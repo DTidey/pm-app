@@ -7,7 +7,7 @@
 **Date:** 2026-12-17
 
 ## Problem statement
-- David Tidey approves Increment 2 (DEC-37.1). He chose this packet on 2026-12-17 as the first step to close Increment 2.
+- David Tidey approves Increment 2 (DEC-37.1). David chose this packet on 2026-12-17 as the first step to close Increment 2.
 - The atomic catalogue `docs/acceptance/increment-2-catalogue.md` (packet 050) lists 442 child cases. Every case is "Not run". Its evidence cites main at `dfc61a1`.
 - Since `dfc61a1`, packets 029, 030, 032, 033, 049 and 051 to 057 merged. Many cases still cite a packet number, not a test.
 - The review record `docs/reviews/increment-2-acceptance.md` describes main at `6d66c84`. Its section 8 holds the items that DEC-47 answered.
@@ -108,4 +108,6 @@ Out of scope / non-goals:
 - 2026-12-17: The run record is a new file in `docs/reviews/`. Reason: it records a run at one commit and decides nothing. The catalogue stays the input (spec 050, "Location of the catalogue").
 - 2026-12-17: The catalogue header status line points at the run record. Reason: spec 050 says that the run adds results "to a copy or a record". A pointer adds no result to the catalogue, and every case keeps "Not run".
 - 2026-12-17: A case is Pass only when its expected outcome is proven. A weaker test gives a Gap. Reason: spec 050, round 3: 06, 03 and 07 decide each expected outcome.
+- 2026-12-17, round 2 (Codex review of `2d11708`): a Pass needs the whole scope of the expected outcome. A scope check of every Pass row changed 14 rows to Gap. Two rows stay Pass with more citations.
+- 2026-12-17, round 2: the manual results go in the packet 033 record (DEC-47.7). The manual script is a worksheet.
 - 2026-12-17: Four read-only reviews mapped the 154 packet and gap cases to the tests on `9f15750`. A script checked that each citation exists in the test inventories of the commit.

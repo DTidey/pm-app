@@ -336,9 +336,10 @@ Release policy:
   - review round 4 result: AT-130 passes (p95 633.5 ms). The reconnect burst still fails (89 of 90, 3 `unavailable` closures). The PM-131 B packet fixes it
   - review round 5: the SQL client of the external database path reads its standard input. The FIX-02 check runs before the API starts. A URL with a control character is refused. David confirmed the two workload values on 2026-12-16. The measurements did not run again
 - The Increment 2 acceptance run on the acceptance commit `9f15750` (packet `060-i2-acceptance-run`, TEST-01, DEC-47.10, DEC-47.11):
-  - the run record `docs/reviews/increment-2-catalogue-run.md`: one table for each of the 45 parents. Of the 442 child cases, 353 are Pass, 1 is Fail, 9 are Manual pending and 79 are Gap
+  - the run record `docs/reviews/increment-2-catalogue-run.md`: one table for each of the 45 parents. Of the 442 child cases, 339 are Pass, 1 is Fail, 9 are Manual pending and 93 are Gap
   - the cases that cited packets 029, 030, 032, 033 and 049 now cite the real tests on main. AT-130.1 failed in one of two `make measure-at130` runs
-  - `docs/reviews/increment-2-acceptance.md` describes `9f15750`, with the closed gaps and 12 current items for David
+  - `docs/reviews/increment-2-acceptance.md` describes `9f15750`, with the closed gaps and 13 current items for David
+  - review round 2: a Pass needs the whole scope of the expected outcome, so 14 rows became Gap. The manual script is a worksheet for the packet 033 record
   - the manual session script `docs/reviews/increment-2-manual-sessions.md` for the AT-31 and AT-136 manual cases. Documentation only. No requirement, test or code changes.
 
 ### Changed

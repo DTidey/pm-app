@@ -108,4 +108,25 @@
 - The first `make measure-at130` run on `9f15750` gave a p95 of 1,171.8 ms with a valid sample. The rerun gave 862.2 ms.
 - The brief says to record a failure on the acceptance commit as Fail with its visible cause. A passing rerun does not remove the first result.
 - The visible cause: 10 reconnect changes (5%) take more than one second, so the p95 is the largest normal value. One move took 1,171.8 ms while other jobs loaded the host (load average about 5 on 4 CPUs).
-- The record gives both runs. Section 8, item 12, of the review record asks David to choose a quiet-host run, a fix packet or the rerun.
+- The record gives both runs. Section 8, item 13, of the review record asks David to choose a quiet-host run, a fix packet or the rerun.
+
+# Packet 060, round 2 (Codex review of `2d11708`)
+
+## Why a Pass needs the whole scope of the outcome
+- Codex found Pass rows whose tests cover less than the outcome. Examples: one tab for "both tabs", and one column for "each column".
+- A scope check read every Pass row with a scope word ("each", "every", "both", "all", "only", "before") against the test bodies. It changed 14 rows to Gap in total.
+- AT-108.5 and AT-108.6 stay Pass. Every AT-108 spec records each address, each history write and the `Cache-Control` header of each `/api/v1/` answer, so the record now cites all of them.
+
+## Why "only after the answer" needs a held answer
+- "Shows only after the server answers" has two parts: absent while the answer is held, present after it. No board test and no task form test checks the first part, so AT-136.13, AT-136.16, AT-136.21 and AT-136.25 are Gap.
+
+## Why the manual script blocks the live socket
+- A role change is an access change. The live hub closes the board of B and B reloads, so B never acts on a stale page. Blocking `*/api/v1/live*` in the browser tools keeps the page stale for the denied and conflict rows.
+- The owner cannot remove the access of a Contributor to an organisation-visible project. So an administrator in a third browser downgrades B.
+
+## Why the central instance run is its own item
+- DEC-37.10 (C) asks for the central instance run before the Increment 2 live-update acceptance. PM-129 A calls the open run non-blocking, but PM-129 A is not a DEC. The GitHub run results are a different question.
+
+## Why PM-37 A and the failed `/me` read are two rows
+- PM-37 A (test plan 034, spec 034) is a failed storage or Cache Storage delete that leaves "Loading." for good.
+- Spec 029 names a different case: a `/me` read that fails after a 4001 leaves "Loading." until the next focus or visibility change.
