@@ -111,16 +111,16 @@ GATE-I2.P (06, section 2.1) passed with DEC-37 on 2026-12-06. The gate record, s
 
 | State | Child cases |
 |---|---|
-| Pass | 353 |
+| Pass | 339 |
 | Fail | 1 |
 | Manual pending | 9 |
-| Gap | 79 |
+| Gap | 93 |
 | Deferred | 0 |
 | Total | 442 |
 
 The rule is not met yet:
 
-- AT-130.1 failed in the first AT-130 run on `9f15750` and passed in the rerun (section 8, item 12).
+- AT-130.1 failed in the first AT-130 run on `9f15750` and passed in the rerun (section 8, item 13).
 - The Manual pending cases wait for the sessions of David.
 - The Gap cases wait for a test packet or a decision (section 8).
 
@@ -134,17 +134,17 @@ The rule is not met yet:
 | R-005 (DEC-37.12, DEC-45.15) | The viewer and project-board parts of AT-92 | AT-92: 11 Pass, 2 Gap. Gap: AT-92.8 (a project board reorder that names a hidden neighbour) and AT-92.12 (the reload holds no hidden card, position or count) | Gap | 028 (PR #81). The two gaps have no packet |
 | R-008 (DEC-37.8, DEC-47.1) | AT-105 must pass | AT-105.1 to AT-105.4 Pass | Pass | 043 (PR #80) |
 | R-009 (DEC-37.9, revised by DEC-47.2) | The project-link move scenario of AT-106 | AT-106: 10 Pass, 2 Gap. AT-106.7 and AT-106.12 wait for catalogue question Q6 | Gap | 043 (PR #80). Q6 is open |
-| R-014 (DEC-37.11, DEC-45.15) | The Increment 2 part of AT-107 | AT-107: 7 Pass, 2 Gap. Gap: AT-107.2 (caches and stored query data of both tabs) and AT-107.8 (two connections of one user) | Gap | 029 (PR #91). The two gaps have no packet |
+| R-014 (DEC-37.11, DEC-45.15) | The Increment 2 part of AT-107 | AT-107: 4 Pass, 5 Gap. The tests cover one tab or one connection. AT-107.1, AT-107.2, AT-107.4 and AT-107.9 need two tabs. AT-107.8 needs two connections of one user | Gap | 029 (PR #91). The five gaps have no packet |
 | N-002 (DEC-37.13, DEC-45.15) | The lock-order tests for column and task rows | `api/tests/test_lock_order_board.py::test_move`, `api/tests/test_lock_order_board.py::test_team_change`, `api/tests/test_lock_order_concurrency.py::test_opposite_moves_across_two_columns`, `api/tests/test_lock_order_concurrency.py::test_adversarial_opposite_column_order_deadlocks` passed | Pass | 035 (PR #72) |
-| N-005 (DEC-37.12, DEC-45.15) | AT-65 and AT-90 show no replay after a reconnect | AT-90.1 to AT-90.5 Pass. AT-65: 8 Pass. AT-65.6 (no presence indicator) is a Gap, but it is not a replay case | Pass for the no-replay part | 028 (PR #81), 029 (PR #91), 030 (PR #92) |
-| N-017 (DEC-37.13) | AT-108 | AT-108: 30 Pass, 10 Gap. Nine gaps are the purge before the first frame or render: AT-108.19, AT-108.21, AT-108.24 and AT-108.35 to AT-108.40. AT-108.33 is the shared storage after a sign-in in a new tab (PM-34 A) | Gap | 029 (PR #91) and 034 (PR #71). Section 8, item 4 |
+| N-005 (DEC-37.12, DEC-45.15) | AT-65 and AT-90 show no replay after a reconnect | AT-90: 4 Pass, 1 Gap. AT-90.4 (no data of the lost project in any view) has a board test only, not a task page test. AT-65: 8 Pass. AT-65.6 (no presence indicator) is a Gap, but it is not a replay case | Gap | 028 (PR #81), 029 (PR #91), 030 (PR #92). AT-90.4 has no packet |
+| N-017 (DEC-37.13) | AT-108 | AT-108: 27 Pass, 13 Gap. Nine gaps are the purge before the first frame or render: AT-108.19, AT-108.21, AT-108.24 and AT-108.35 to AT-108.40. AT-108.33 is the shared storage after a sign-in in a new tab (PM-34 A). AT-108.12 has no two-tab test. AT-108.22 has no Cache Storage entry of A to leak. AT-108.34 checks `localStorage` only | Gap | 029 (PR #91) and 034 (PR #71). Section 8, item 4 |
 
 Not due at Increment 2 acceptance: R-002 (DEC-45.15, build-plan condition 3).
 
 | Status | Count | Findings |
 |---|---|---|
-| Pass | 4 | R-001, R-008, N-002, N-005 (no-replay part) |
-| Gap | 4 | R-005, R-009, R-014, N-017 |
+| Pass | 3 | R-001, R-008, N-002 |
+| Gap | 5 | R-005, R-009, R-014, N-005, N-017 |
 | Not built | 0 | |
 | Total | 8 | |
 
@@ -155,7 +155,7 @@ The first version counted 1 Pass, 2 Partial and 5 Not built.
 | Condition | Source | Evidence on `9f15750` | Status | Closing packet |
 |---|---|---|---|---|
 | AT-102 still runs in Increment 2 | DEC-37.14 | AT-102: 7 Pass, 4 Gap (AT-102.1, AT-102.4, AT-102.8 and AT-102.11, each with partial evidence in `api/tests/test_live_at102.py`) | Gap | 028 (PR #81). The four gaps have no packet |
-| Outbox lock wait at the FIX-02 workload | DEC-37.10 | Measured on a throwaway PostgreSQL 17.12 container (PM-129 A). Highest p95 7.9 ms, below the 50 ms review trigger (live measurement record, section 4.2). The run on the central instance stays open until it exists | Measured. Central instance open | 033 (PR #106), 046 (PR #84) |
+| Outbox lock wait at the FIX-02 workload | DEC-37.10 | Measured on a throwaway PostgreSQL 17.12 container (PM-129 A). Highest p95 7.9 ms, below the 50 ms review trigger (live measurement record, section 4.2). The run on the central instance stays open (section 8, item 12) | Measured on a test container. Central instance open | 033 (PR #106), 046 (PR #84) |
 | Access-change wait at the workload | DEC-37.15 | Measured (live measurement record, sections 5.2 and 15). DEC-37.15 sets no threshold | Measured | 033 (PR #106) |
 | Every protected write uses the helper, with an inventory test | DEC-37.9 | `api/tests/test_write_inventory.py::test_every_write_uses_the_helper`, `api/tests/test_write_inventory.py::test_adversarial_write_without_helper_detected` passed | Pass | 018 |
 | Condition 1, late notifications | DEC-45, build-plan condition 1 | `api/tests/test_inbox_late_commit.py::test_late_commit_below_the_top_cutoff`, `api/tests/test_inbox_late_commit.py::test_late_commit_below_the_bottom_cutoff` passed. AT-64.13 Pass | Pass | 031 (PR #75), 032 (PR #93) |
@@ -190,7 +190,7 @@ The deliverables come from the Increment 2 row of 06, section 2.3, and from sect
 | Create project and task, move it, reload persistence | Built | 012, 013 | |
 | Use keyboard/narrow view | Built | 013, 017, 024, 047 (#85) | The manual sessions M1 to M4 are pending |
 | Deny unauthorized direct requests | Built | 012, 017, 019, 024, 031, 037, 043 | |
-| A second user sees the move within about 1 second without refresh | Built. Measurement failed once | 028, 029, 033 (#106) | AT-130.1 is Fail: p95 1,171.8 ms in the first run on `9f15750`, 862.2 ms in the rerun (section 8, item 12) |
+| A second user sees the move within about 1 second without refresh | Built. Measurement failed once | 028, 029, 033 (#106) | AT-130.1 is Fail: p95 1,171.8 ms in the first run on `9f15750`, 862.2 ms in the rerun (section 8, item 13) |
 | Run the atomic I2 catalogue | Run on `9f15750` | 050 (#87), 060 | The run record holds the result |
 | Manual card order with drag and non-drag reorder (KX-04, KX-10) | Built | 017, 044 | |
 | Board Sort by on standard fields (KX-11) | Built | 017 | |
@@ -198,7 +198,7 @@ The deliverables come from the Increment 2 row of 06, section 2.3, and from sect
 | Start-up catch-up: export file expiry (C, JOB-03) | Moved to Increment 6 | DEC-47.5 | |
 | Start-up catch-up: outbox and session purge (P, OPS-01 note) | Built | 026, 027 | |
 | Section 2.4 slice without its live part | Built | 012, 013 | DEC-36 |
-| Section 2.4 live part | Built. Measurement failed once | 028, 029, 033 | AT-130.1 (section 8, item 12) |
+| Section 2.4 live part | Built. Measurement failed once | 028, 029, 033 | AT-130.1 (section 8, item 13) |
 
 ## 6. Acceptance tests with an Increment 2 part
 
@@ -223,11 +223,11 @@ The counts come from the run record. A parent passes only when all its child cas
 | AT-66 | 6 | 0 | 1 | 0 | Gap | AT-66.2 |
 | AT-95 | 10 | 0 | 4 | 0 | Gap | AT-95.2, AT-95.12, AT-95.13, AT-95.14 |
 | AT-96 | 10 | 0 | 3 | 0 | Gap | AT-96.1, AT-96.11, AT-96.5 |
-| AT-97 | 11 | 0 | 2 | 0 | Gap | AT-97.1, AT-97.11 |
-| AT-98 | 13 | 0 | 2 | 0 | Gap | AT-98.11, AT-98.13 |
+| AT-97 | 10 | 0 | 3 | 0 | Gap | AT-97.1, AT-97.2, AT-97.11 |
+| AT-98 | 12 | 0 | 3 | 0 | Gap | AT-98.5, AT-98.11, AT-98.13 |
 | AT-130 | 10 | 0 | 3 | 1 | Fail | AT-130.1, AT-130.11, AT-130.12, AT-130.13 |
 | AT-133 | 3 | 0 | 3 | 0 | Gap | AT-133.2, AT-133.4, AT-133.6 |
-| AT-136 | 18 | 5 | 6 | 0 | Gap | AT-136.1, AT-136.2, AT-136.20, AT-136.24, AT-136.28, AT-136.3, AT-136.8, AT-136.9, AT-136.10, AT-136.29, AT-136.11 |
+| AT-136 | 14 | 5 | 10 | 0 | Gap | AT-136.1, AT-136.2, AT-136.13, AT-136.16, AT-136.20, AT-136.21, AT-136.24, AT-136.25, AT-136.28, AT-136.3, AT-136.8, AT-136.9, AT-136.10, AT-136.29, AT-136.11 |
 | AT-137 | 11 | 0 | 2 | 0 | Gap | AT-137.12, AT-137.9 |
 | AT-139 | 7 | 0 | 0 | 0 | Pass | none |
 | AT-15 | 5 | 0 | 2 | 0 | Gap | AT-15.3, AT-15.6 |
@@ -241,16 +241,16 @@ The counts come from the run record. A parent passes only when all its child cas
 | AT-41 | 10 | 0 | 1 | 0 | Gap | AT-41.4 |
 | AT-83 | 3 | 0 | 0 | 0 | Pass | none |
 | AT-86 | 3 | 0 | 0 | 0 | Pass | none |
-| AT-88 | 5 | 0 | 4 | 0 | Gap | AT-88.2, AT-88.3, AT-88.8, AT-88.9 |
+| AT-88 | 4 | 0 | 5 | 0 | Gap | AT-88.2, AT-88.3, AT-88.8, AT-88.9, AT-88.5 |
 | AT-89 | 5 | 0 | 3 | 0 | Gap | AT-89.2, AT-89.6, AT-89.8 |
-| AT-90 | 5 | 0 | 0 | 0 | Pass | none |
+| AT-90 | 4 | 0 | 1 | 0 | Gap | AT-90.4 |
 | AT-92 | 11 | 0 | 2 | 0 | Gap | AT-92.12, AT-92.8 |
 | AT-100 | 3 | 0 | 0 | 0 | Pass | none |
 | AT-102 | 7 | 0 | 4 | 0 | Gap | AT-102.1, AT-102.11, AT-102.4, AT-102.8 |
 | AT-105 | 4 | 0 | 0 | 0 | Pass | none |
 | AT-106 | 10 | 0 | 2 | 0 | Gap | AT-106.7, AT-106.12 |
-| AT-107 | 7 | 0 | 2 | 0 | Gap | AT-107.8, AT-107.2 |
-| AT-108 | 30 | 0 | 10 | 0 | Gap | AT-108.19, AT-108.21, AT-108.24, AT-108.35, AT-108.36, AT-108.37, AT-108.38, AT-108.39, AT-108.40, AT-108.33 |
+| AT-107 | 4 | 0 | 5 | 0 | Gap | AT-107.1, AT-107.8, AT-107.2, AT-107.9, AT-107.4 |
+| AT-108 | 27 | 0 | 13 | 0 | Gap | AT-108.19, AT-108.21, AT-108.22, AT-108.24, AT-108.35, AT-108.36, AT-108.37, AT-108.38, AT-108.39, AT-108.40, AT-108.34, AT-108.33, AT-108.12 |
 | AT-110 | 5 | 0 | 1 | 0 | Gap | AT-110.5 |
 | AT-111 | 5 | 0 | 3 | 0 | Gap | AT-111.6, AT-111.7, AT-111.8 |
 
@@ -258,10 +258,10 @@ The counts come from the run record. A parent passes only when all its child cas
 
 | Status | Tests |
 |---|---|
-| Pass (16) | AT-05, AT-06, AT-13, AT-63, AT-64, AT-139, AT-16, AT-17, AT-18, AT-24, AT-39, AT-83, AT-86, AT-90, AT-100, AT-105 |
+| Pass (15) | AT-05, AT-06, AT-13, AT-63, AT-64, AT-139, AT-16, AT-17, AT-18, AT-24, AT-39, AT-83, AT-86, AT-100, AT-105 |
 | Manual pending (1) | AT-31 |
 | Gap (14 of 06) | AT-01, AT-07, AT-28, AT-37, AT-62, AT-65, AT-66, AT-95, AT-96, AT-97, AT-98, AT-133, AT-136, AT-137 |
-| Gap (13 of 03) | AT-15, AT-22, AT-38, AT-41, AT-88, AT-89, AT-92, AT-102, AT-106, AT-107, AT-108, AT-110, AT-111 |
+| Gap (14 of 03) | AT-15, AT-22, AT-38, AT-41, AT-88, AT-89, AT-90, AT-92, AT-102, AT-106, AT-107, AT-108, AT-110, AT-111 |
 | Fail (1) | AT-130 |
 | Total (45) | |
 
@@ -289,13 +289,13 @@ Every packet of spec 025, "Build plan", and of DEC-47.18 merged. No build packet
 
 | Closing packet in the first version | Gap | State on `9f15750` |
 |---|---|---|
-| 028 | AT-83, AT-86, AT-88 and AT-90 server parts, AT-100, AT-92, AT-102, AT-89 event frames, condition 2 | Closed by 028 (PR #81). Open case gaps: AT-88.2, AT-88.3, AT-88.8, AT-88.9, AT-89.2, AT-89.6, AT-89.8, AT-92.8, AT-92.12, AT-102.1, AT-102.4, AT-102.8 and AT-102.11. They have partial evidence and no packet |
+| 028 | AT-83, AT-86, AT-88 and AT-90 server parts, AT-100, AT-92, AT-102, AT-89 event frames, condition 2 | Closed by 028 (PR #81). Open case gaps: AT-88.2, AT-88.3, AT-88.5, AT-88.8, AT-88.9, AT-89.2, AT-89.6, AT-89.8, AT-92.8, AT-92.12, AT-102.1, AT-102.4, AT-102.8 and AT-102.11. They have partial evidence and no packet |
 | 028 | The order after a `LISTEN` reconnect (spec 027, "Follow-ups") | Closed by 028 (PR #81, spec 028, "Order after a `LISTEN` reconnect") |
-| 029 | The board parts of AT-62 and AT-65. The client parts of AT-66 and AT-90. The AT-96 live bullet, AT-107, the AT-108 live parts and N-005. The AT-31 live announcements and the section 2.4 live part | Closed by 029 (PR #91). Open case gaps: AT-62.2, AT-62.4, AT-62.18, AT-62.10, AT-62.17, AT-65.6, AT-66.2, AT-107.2, AT-107.8, and the AT-108 before-render cases (section 8, item 4) |
+| 029 | The board parts of AT-62 and AT-65. The client parts of AT-66 and AT-90. The AT-96 live bullet, AT-107, the AT-108 live parts and N-005. The AT-31 live announcements and the section 2.4 live part | Packet 029 (PR #91) built the live board. Open case gaps: AT-62.2, AT-62.4, AT-62.10, AT-62.17, AT-62.18, AT-65.6, AT-66.2 and AT-90.4. The two-tab cases AT-107.1, AT-107.2, AT-107.4, AT-107.8, AT-107.9 and AT-108.12 are Gap. So are AT-108.22, AT-108.34 and the AT-108 before-render cases (section 8, item 4). The section 2.4 live part is not accepted: AT-130.1 is Fail (section 8, item 13) |
 | 029 | AT-132 (RT-07 part) | Not Increment 2. The index places AT-132 in Increment 7 |
 | 030 | Live task detail: AT-63, AT-62 and AT-65 task detail parts | Closed by 030 (PR #92). Every case is Pass |
 | 032 | AT-64 assignment part, AT-66 polling part, condition 2 | Closed by 032 (PR #93). Every case is Pass |
-| 033 | AT-130, the AT-31 and AT-136 manual sessions, the outbox lock wait, the access-change wait, the hand-off bounds | Closed by 033 (PR #106) for the measurements. The manual sessions are pending (`docs/reviews/increment-2-manual-sessions.md`). AT-130.11 to AT-130.13 wait for Q3 |
+| 033 | AT-130, the AT-31 and AT-136 manual sessions, the outbox lock wait, the access-change wait, the hand-off bounds | Packet 033 (PR #106) delivered the measurement tools and the record `docs/reviews/live-acceptance-measurement.md`. Open: AT-130.1 is Fail on `9f15750` (section 8, item 13). The manual sessions M1 to M9 are Manual pending. AT-130.11 to AT-130.13 wait for Q3. The central instance run of the outbox lock wait is open (section 8, item 12) |
 | No packet planned | The project-link change: AT-17, AT-18, AT-105, the AT-106 project-link scenario, AT-95 bullet 6 and AT-98 | Closed by 043 (PR #80). AT-106.7 and AT-106.12 wait for Q6 |
 | No packet planned | The AT-106 bulk team change and RAG scenarios | Closed by DEC-47.2 (Increments 3 and 4) |
 | No packet planned | A drag to another column with a drop position | Closed by 044 (PR #83) |
@@ -303,11 +303,12 @@ Every packet of spec 025, "Build plan", and of DEC-47.18 merged. No build packet
 | No packet planned | The other "not run" bullets: keyboard activation alone (AT-31, AT-96), AT-137 cursor content, AT-110 rerun, AT-111 audit, AT-38 and AT-41 viewer task read, AT-15 two routes | Open. AT-96.1, AT-137.9, AT-110.5, AT-111.7, AT-38.7, AT-41.4, AT-15.3 and AT-15.6 are Gap. DEC-47 plans no packet for them. AT-31 keyboard activation is in manual session M1 |
 | No packet planned | AT-06 on a team board | Closed by DEC-47.4 (Increment 3) |
 | No packet planned | AT-133 export file expiry and the AT-130 export bullet | Closed by DEC-47.5 (Increment 6) |
-| No packet planned | AT-136 UX-01 checklist record | Closed by DEC-47.7 for the planning. Manual session M5 is pending |
+| No packet planned | AT-136 UX-01 checklist record | Closed by DEC-47.7 for the planning. Open: manual session M5 (the C items) and M6 to M9 (the P items) are Manual pending. AT-136.2, AT-136.3, AT-136.13, AT-136.16, AT-136.20, AT-136.21, AT-136.24, AT-136.25 and AT-136.28 are Gap |
 | No packet planned | The KX-09 column selector | Closed by 047 (PR #85). AT-31.3 and AT-31.8 Pass. Manual session M3 is pending |
 | No packet planned | AT-31 screen sizes and WCAG 2.2 evaluation | Closed by DEC-47.7 (final in Increment 7). Section 8, item 9 |
 | No packet planned | KX-06 in the task create form, KX-07 usable position | Closed by 045 (PR #82) and DEC-47.17 (Increment 3) |
-| Packet not numbered | AT-108 shared storage after a sign-in in a new tab (PM-34 A), the failed purge (PM-37 A) | Open. AT-108.33 is Gap. The failed purge is not a catalogue case. Spec 029 still names it ("Loading." after a failed `/me` read) |
+| Packet not numbered | AT-108 shared storage after a sign-in in a new tab (PM-34 A), the failed purge (PM-37 A) | Open. AT-108.33 is Gap. PM-37 A (David, 2026-12-09): when a storage or Cache Storage delete fails, the page stays on "Loading." for good. It fails closed and shows no content (test plan 034, "Known gaps", spec 034, "Open risks"). A web packet handles it. No packet has a number. The failed purge is not a catalogue case. The risk stays open |
+| Spec 029, "Risks and open items" | A `/me` read that fails after a 4001 leaves the tab on "Loading." until the next focus or visibility change | Open. This is a separate item from PM-37 A. It is not a catalogue case. No packet has a number |
 | No packet planned | The FIX-02 scale profile | Closed by 046 (PR #84) |
 | No packet planned | The atomic I2 catalogue | Closed by 050 (PR #87). Packet 060 runs it |
 
@@ -348,8 +349,9 @@ Current items:
    - Options: the options of each question in the catalogue, section 14.
    - Recommendation: the recommendations of the catalogue. Q1 A, Q2 A, Q3 A, Q4 A, Q5 A and Q6 B.
 2. **Gap cases of built behaviour without a packet.**
-   - Facts: the run has 79 Gap cases. Nine wait for item 1. One is the PM-34 A case (item 5). Nine are AT-108 before-render cases (item 4).
+   - Facts: the run has 93 Gap cases. Nine wait for item 1. One is the PM-34 A case (item 5). Nine are AT-108 before-render cases (item 4).
    - Facts: the others have a partial test or no test, for example AT-01.3, AT-28.1, AT-62.2, AT-88.2, AT-89.2, AT-102.1, AT-107.8 and AT-133.2. The run record, section 5, lists them.
+   - Facts: several gaps need a second tab or connection (AT-107, AT-108.12), or a held server answer for the saved message (AT-136.13, AT-136.16, AT-136.21, AT-136.25).
    - Facts: DEC-47 plans no packet for them. DEC-47, "Not changed by DEC-47", names keyboard activation alone and the AT-137 cursor content.
    - Options: A. a test-only packet adds the missing tests, as packet 049 did. B. a DEC defers named cases with the four DEC-37.2 fields. C. a DEC accepts a partial test as evidence for named cases.
    - Recommendation: A for the API and web cases. B only for a case that needs a feature of a later increment.
@@ -360,10 +362,11 @@ Current items:
    - Recommendation: A for the C items (M1, M2, M3 and M5). A or B for the P items, by the availability of participants.
 4. **Catalogue open item 11: the AT-108 before-render cases.**
    - Facts: open item 11 says that the strict before-render cases of AT-108 become gaps if packet 029 does not take them.
-   - Facts: packet 029 took the strict frame check without focus. AT-108.7, AT-108.8, AT-108.15, AT-108.20, AT-108.22, AT-108.23, AT-108.25 to AT-108.27 Pass. No frame shows data of A.
+   - Facts: packet 029 took the strict frame check without focus. AT-108.7, AT-108.8, AT-108.15, AT-108.20, AT-108.23 and AT-108.25 to AT-108.27 Pass. No frame shows data of A. AT-108.22 is Gap, because the test seeds no Cache Storage entry of A.
    - Facts: the tests check the history state and the storage after the signed-out view, not before the first frame or render. AT-108.19, AT-108.21, AT-108.24 and AT-108.35 to AT-108.40 are Gap.
    - Facts: headless Chromium shows every tab as visible and fires no `visibilitychange` (test plan 034).
    - Options: A. a test packet records the history state and the storage at the first frame of each background tab. B. a DEC accepts the strict frame check as the evidence for these cases. C. a DEC defers them with the four DEC-37.2 fields.
+   - Facts: options B and C each need a DEC by David.
    - Recommendation: A. AC-29 is C, and stored data at rest is a separate exposure from a shown frame. B if a test cannot observe the storage at the first frame.
 5. **The shared storage after a sign-in in a new tab (PM-34 A).**
    - Facts: AT-108.33 is Gap. PM-34 A accepted this "for now" on 2026-12-09. The first packet that stores data in the browser adds the purge (test plan 034).
@@ -391,21 +394,25 @@ Current items:
    - Options: A. keep DEC-47.7. Increment 2 has no screen-size or WCAG verdict. B. add the widths of spec 047 to the Increment 2 sessions as early feedback, with no verdict. C. a DEC brings the WCAG 2.2 evaluation into Increment 2.
    - Recommendation: A. DEC-47.7 decides it. B is cheap if David wants early feedback.
 10. **The demo slice and DEC-37.16.**
-    - Facts: DEC-37.16 says that packets 012 and 013 count as Increment 2 delivery once GATE-I2 passes and the Increment 2 acceptance tests pass. Section 6 shows 16 of 45 parent tests at Pass.
+    - Facts: DEC-37.16 says that packets 012 and 013 count as Increment 2 delivery once GATE-I2 passes and the Increment 2 acceptance tests pass. Section 6 shows 15 of 45 parent tests at Pass.
     - Options: A. apply DEC-37.16 as written (DEC-47.13). B. a DEC changes the conditions.
     - Recommendation: A. The answer of DEC-47.13 stands.
-11. **Evidence that this record did not read.**
+11. **GitHub run results that this record did not read.**
     - Facts: David reported that `E2E` run 50048800750 passed on `9f15750`. The run environment of packet 060 denies `gh`, so the record cites the report of David.
-    - Facts: CI run 50048800568 was running when packet 060 started. Packet 060 did not read its result.
-    - Facts: the outbox lock wait on the central PostgreSQL 17 instance is open (PM-129 A).
+    - Facts: CI run 50048800568 had no result when packet 060 started. Packet 060 did not read its result.
     - Options: A. David confirms both run results in the DEC-49 packet. B. a later run record reads them.
     - Recommendation: A.
-
-12. **AT-130.1 failed its threshold in one of two runs on the acceptance commit.**
+12. **The outbox lock wait on the central PostgreSQL 17 instance.**
+    - Facts: DEC-37.10 (C) says: "New check: before the Increment 2 live-update acceptance, measure the outbox lock wait again on the central PostgreSQL 17 instance at the FIX-02 workload." It also says: "If that p95 is more than 50 ms, per-stream ordering gets a review then."
+    - Facts: decision PM-129 A (David Tidey, 2026-12-15) says: "The run on the central instance stays open until the central PostgreSQL 17 instance of the organisation exists (OI-12, OI-13)." It also says: "This open run is not a blocker."
+    - Facts: packet 033 measured the lock wait on a throwaway PostgreSQL 17.12 test container. The highest p95 was 7.9 ms (live measurement record, section 4.2). PM-129 A is not a DEC.
+    - Options: A. run the measurement on the central instance and record it before Increment 2 acceptance. The record, section 6, gives the command. B. a DEC replaces the condition of DEC-37.10 with the test container run. C. a DEC defers the central instance run with the four DEC-37.2 fields, to the moment the instance exists.
+    - Recommendation: C. The instance does not exist yet, and DEC-37.10 is C, so only a DEC can move it. PM-129 A already gives the reason.
+13. **AT-130.1 failed its threshold in one of two runs on the acceptance commit.**
     - Facts: `make measure-at130` run `f4ee35ef14fa` on `9f15750` gave a p95 of 1,171.8 ms over 200 changes. The threshold is 1,000 ms. The sample was valid, with 0 misses and no problem.
     - Facts: the 10 reconnect changes (5% of the sample) took 1,431.9 to 5,062.4 ms. So the p95 is the largest of the other 190 values, one move of 1,171.8 ms. The p95 of the normal changes was 720.4 ms.
     - Facts: the rerun `34d600c83bdb` passed with a p95 of 862.2 ms. Other jobs ran tests on the host, and the load average was about 5 on 4 CPUs in both runs.
-    - Facts: packet 056, round 4, measured a p95 of 811.6 ms at a load average of 1.3 (live measurement record, section 15.7). The record, section 3.2, says that the p95 fails when one more value goes over one second.
+    - Facts: packet 056, round 4, measured a p95 of 811.6 ms at a load average of 1.3 (live measurement record, section 15.7). The record, section 3.2, says: "With more than 5% reconnect changes, the p95 is more than one second."
     - Options: A. repeat the AT-130 run on a quiet host, and record that run as the acceptance evidence. B. a fix packet reduces the slow tail of the normal changes or the reconnect time, as PM-131 B did for the burst. C. accept the result of the rerun.
     - Recommendation: A, then B if a run on a quiet host also fails. The margin of the p95 is small with 5% reconnect changes.
 
