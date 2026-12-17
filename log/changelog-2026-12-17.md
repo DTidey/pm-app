@@ -175,3 +175,12 @@
 
 ## Why "Create project" has its own options
 - Its 403 depends on the role of the user, not on the state of a project. So item 15 gives a role-change option and a stubbed-test option for it.
+
+# Packet 060, round 6 (PM-150 B)
+
+## Why option D sends the request from the console
+- A role change closes the live subscription, and the screen can remount (`web/src/App.tsx:559`). An open project form can then go before the user selects "Create".
+- A request from the console of the same page does not depend on that timing. It shows the 403 of the API, but not the message of the form.
+
+## Why a spoiled conflict attempt goes through step 7
+- With the live updates blocked, only a reload shows browser B the reset board. Step 7 checks the start position before each new attempt.

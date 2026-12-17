@@ -61,5 +61,5 @@
 - 111 cases are Gap, 9 are Manual pending and 1 is Fail. Increment 2 is not accepted until David answers section 8 of the review record.
 - The completeness review of the catalogue run is best-effort. The acceptance run and David's manual sessions are the real control. Further rows where a test covers less than the case states are recorded as Gap when found.
 - The runs used throwaway test containers and the demo stack. No dedicated acceptance database exists. The AT-130 runs loaded the FIX-02 fixture of packet 046 into a throwaway PostgreSQL 17.12 container, not into an acceptance database.
-- AT-65.2, AT-65.7 and AT-65.8 stay Pass on the same stubbed-reconnect Vitest evidence that moved AT-65.9 to Gap. This record does not reopen them. A later review can apply the same reading.
+- AT-65.2, AT-65.7 and AT-65.8 stay Pass on Vitest cases with a stubbed reconnect. No test saves during a real disconnect, so that behaviour is still unverified. This record does not reopen the rows.
 - Packet 059 changes live code. After it merges, the live cases need a rerun on a new acceptance commit.
