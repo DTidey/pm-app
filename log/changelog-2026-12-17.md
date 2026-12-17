@@ -142,3 +142,18 @@
 | `db/engine.py`, `policy/snapshot.py` | `read_snapshot()`, `actor_snapshot()`, `actors_snapshot()` | Context managers. `async with` already closes them in the task |
 | `auth/dependencies.py` | FastAPI dependencies with `yield` | FastAPI closes them. No cursor |
 | `set_checks.py`, `batched` and `_unions` | async generators of statements | No cursor. No change |
+
+# Packet 059, round 4
+
+## Why `aclosing()` alone left the cursor open
+- SQLAlchemy 2.1.10 `AsyncConnection.stream()` ends with `try: yield ar`, `except GeneratorExit: pass` and `else: await ar.close()`.
+- `aclose()` throws `GeneratorExit` into the generator, so `stream()` skips `ar.close()`. Another exception skips it too.
+- So round 3 closed the Python generator in the right task, but PostgreSQL kept the cursor until the rollback. The round 3 note above names a cursor close where only the generator closed.
+- `streamed()` now calls `await result.close()` in a `finally` block. psycopg `AsyncServerCursor.close()` then takes the connection lock and sends `CLOSE` for the cursor, while the transaction is still open.
+
+## Why the test asks `pg_cursors`
+- psycopg sends `CLOSE` through its own command path. SQLAlchemy `before_cursor_execute` events do not see it.
+- `SELECT count(*) FROM pg_cursors` on the same connection, before the rollback, shows the cursors of that session. It gave 1 on `eb0d6b5` and 0 after the fix.
+
+## Generalising check
+- `api/src` has one `stream()` call, in `streamed()`. Nothing uses `stream_scalars()` or keeps an `AsyncResult`. The consumers of round 3 keep their `aclosing()`.

@@ -15,6 +15,7 @@ Path: `docs/test-plans/059-live-followups.md`
 - Changed tests: the AC2 and AC5 tests of `api/tests/test_live_connection_engine.py`, and the tool tests of `api/tests/test_measure_live_tool.py`.
 - Changed tests for the new read rule: `test_live_timer_admission.py`, `test_live_close_first.py` and `test_live_cancel.py`. Tests of the read path now use an idle deadline, because the absolute deadline closes without a read.
 - Round 3: every consumer of `streamed()` and `union_stream()`, and the `notifies()` loop of the hub, closes the generator with `contextlib.aclosing()`. Specs 025 and 055 mark the either-deadline re-read as superseded by DEC-49.
+- Round 4: `streamed()` closes its `AsyncResult` in a `finally` block, so psycopg sends `CLOSE` for the cursor. The pool row of ARCHITECTURE.md 6.8 and two rows of spec 025 get "Superseded by DEC-49" notes.
 - Changed document tests: `tests/test_live_pool_docs.py` (the idle deadline in the pool row) and `tests/test_session_bound_docs.py` (a later DEC range).
 
 ## Acceptance tests (06)
@@ -49,11 +50,12 @@ Path: `docs/test-plans/059-live-followups.md`
 - AC12: `tests/test_absolute_expiry_docs.py`: `test_register_records_dec49` and `test_architecture_limits_the_re_read_to_the_idle_deadline`. Both check CRLF.
 - AC13: `api/tests/test_measure_live_tool.py::test_cancelled_reload_counts_once`, for the child and for the tool process.
 - AC14: section 17 of `docs/reviews/live-acceptance-measurement.md`.
-- AC15: `api/tests/test_live_set_stream.py::test_cancel_mid_stream_closes_the_cursor_in_the_snapshot`. A pacer waits for ever at row 600, between two fetches of the drain read. The test cancels the examination there. It asserts three results:
+- AC15: `api/tests/test_live_set_stream.py::test_cancel_mid_stream_closes_the_cursor_in_the_snapshot`. A pacer waits for ever at row 600, between two fetches of the drain read. The test cancels the examination there. It asserts four results:
   - The examination task closes the stream, before its snapshot ends.
+  - Round 4: before the rollback, `SELECT count(*) FROM pg_cursors` on the same connection gives 0.
   - The engine of one pooled connection then runs a query within 10 seconds.
   - The loop exception handler gets no error of an async generator.
-- AC16: review of the two changed lines of `docs/specs/025-live-updates-design.md` and `docs/specs/055-live-pool-followups.md`.
+- AC16: `tests/test_absolute_expiry_docs.py::test_spec_025_rows_follow_dec49` checks the SES-01 summary row and the live connection pool row of spec 025, and the LF line endings. Review covers the SES-01 item 7 bullet of spec 025 and the timer row of spec 055.
 
 ## Edge cases
 - From spec:
@@ -70,7 +72,8 @@ Path: `docs/test-plans/059-live-followups.md`
   - A late reload that answered 200 still counts as `unfinished` (`test_late_failed_reload_counts_once`).
   - A load task that ends in `CancelledError` after one of three column reloads counts two `cancelled` reloads (`test_owed_column_reloads_count_each`).
   - A slow admission query of 0.5 seconds does not make the close early (`test_slow_admission_query_does_not_make_the_expiry_early`).
-  - Round 3: the first form of the cancel test checked only the order of the two events, and it passed before the fix. The finalizer task closed the cursor during the rollback by chance. The test now checks that the examination task closes the stream, and it fails before the fix.
+  - Round 3: the first form of the cancel test checked only the order of the two events, and it passed before the fix. The finalizer task closed the stream during the rollback by chance. The test now checks that the examination task closes the stream, and it fails before the fix.
+  - Round 4: on `eb0d6b5` the round 3 test passed, but `pg_cursors` still showed 1 open cursor before the rollback. With the new assertion the test fails there, and it passes after the explicit close.
 
 ## Notes
 - SQLAlchemy ignores `yield_per` for a `text()` statement. The helper test therefore uses a Core `select()`, as the examination does.

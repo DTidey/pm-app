@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/059-live-followups.md`  
 **Spec slug:** live-followups  
-**Status:** Done (round 3)  
+**Status:** Done (round 4)  
 **Owner:** Hermes (for David Tidey)  
 **Date:** 2026-12-17
 
@@ -31,6 +31,11 @@
   - Finding 1: a cancel in the pacer step of the drain read left the async generator of `union_stream()` open at its `yield`. Its finalizer closed the server-side cursor later, in another task. That close can race the snapshot rollback and the return of the connection to the pool.
   - Finding 2: spec 025 and the timer row of spec 055 still state the re-read at every deadline.
   - Not changed: the lateness of the close at the idle deadline and at the absolute deadline stays inside the AC9 bound. Refer to "Follow-ups".
+- Round 4 (Codex review of `eb0d6b5`):
+  - Finding 1: `aclosing()` closes the generator, but not the server-side cursor. `AsyncConnection.stream()` skips `AsyncResult.close()` on `GeneratorExit`. So PostgreSQL keeps the cursor open until the rollback.
+  - Finding 2: the pool row of ARCHITECTURE.md 6.8 has no "Superseded by DEC-49" note. Two rows of spec 025 still state the re-read at every deadline.
+  - Finding 3: one sentence of this spec has 26 words.
+  - Not changed: the timer lateness points (as in round 3) and the counting unit of a task reload in the burst tool. Refer to "Follow-ups".
 
 ## Requirements covered
 
@@ -135,6 +140,13 @@ Round 3 (finding 1): the scoped close of each stream.
 - The generalising check found five places. They are the drain read (`access.py`), the notification and membership reads (`affected.py`), `union_stream()` itself and the `notifies()` loop of the hub on the `LISTEN` connection.
 - The snapshot helpers (`read_snapshot()`, `actor_snapshot()` and `actors_snapshot()`) are context managers. An `async with` already closes them in the task.
 
+Round 4 (finding 1): the explicit close of the result.
+- SQLAlchemy 2.1.10 `AsyncConnection.stream()` closes its `AsyncResult` only when the block ends without an exception. On `GeneratorExit` or another exception it skips the close.
+- `streamed()` therefore calls `await result.close()` in a `finally` block inside the `stream()` block. An `await` in `finally` is allowed during `aclose()`.
+- `AsyncResult.close()` closes the SQLAlchemy result and its psycopg `AsyncServerCursor`. psycopg takes the connection lock. Inside an open transaction it sends `CLOSE` with the cursor name.
+- If the transaction is idle or broken, psycopg sends nothing. A cursor without `WITH HOLD` then has already gone with the transaction.
+- The generalising check found one `stream()` in `api/src`: `streamed()`. No other code uses `stream_scalars()` or holds an `AsyncResult`.
+
 ### The burst tool
 - A reload function returns True when one of its GET requests failed. It records that failure itself, with its label.
 - `LiveClient._load()` counts a late reload as `unfinished` only when the reload function recorded no failure. So a late HTTP 500 reload counts once, under `500`.
@@ -176,11 +188,11 @@ child reload failures: {"500": 1, "oserror": 2}   (before: {"status": 3})
 - AC9: A connection whose absolute deadline comes before its idle deadline closes with `session_ended` at the absolute deadline that the admission gave. The timer makes no session read for it. The close is never early, and it is late by at most the admission query time.
 - AC10: With all 15 connections of the live connection pool held, a connection still closes with `session_ended` at its absolute deadline, within 0.5 seconds. No read of the live connection pool takes place.
 - AC11: The timer still reads the session at an idle deadline that comes before the absolute deadline. A valid session re-arms the timer, and the later absolute deadline closes the connection without a read. A failed read or a read past its 1-second bound still closes with `unavailable`. A read that waits for the pool at the absolute deadline ends with `session_ended` at that deadline. The tests of packet 055 for its AC6, AC15, AC16, AC19 and AC20 still pass.
-- AC12: The register records DEC-49 in the format of DEC-48: record fields, the rule, the reason, the superseded rule text and the ledger rows. ARCHITECTURE.md 4.3 item 7 and the pool row of 6.8 follow DEC-49, with the old text in a "Superseded by DEC-49" note. Both files keep CRLF. The Follow-up of spec 055 marks Codex F1 as done.
+- AC12: The register records DEC-49 in the format of DEC-48: record fields, the rule, the reason, the superseded rule text and the ledger rows. ARCHITECTURE.md 4.3 item 7 and the pool row of 6.8 follow DEC-49. Each keeps the old text in a "Superseded by DEC-49" note (round 4 for the pool row). Both files keep CRLF. The Follow-up of spec 055 marks Codex F1 as done.
 - AC13: The cleanup counts a hung reload once, as `unfinished`. An `OSError` that its cancel raises does not count again, in either process.
 - AC14: The record has a second `make measure-at130` run of round 2, with its p95, its verdict and the host load, beside the first run. The 1,000 ms limit does not change.
-- AC15: A cancel of the examination during the drain read, in the pacer step between two fetches, closes the stream in the examination task. The stream closes before the snapshot ends. The next checkout of a pool of one connection runs a query, and the event loop reports no error of an async generator.
-- AC16: Spec 025 (the SES-01 item 7 bullet) and the timer row of spec 055 state the idle-only re-read of DEC-49. They keep the old text in a "Superseded by DEC-49" note.
+- AC15: A cancel of the examination during the drain read, in the pacer step between two fetches, closes the stream in the examination task. The stream closes before the snapshot ends. Round 4: before the rollback, `pg_cursors` on the same connection shows no open cursor. The next checkout of a pool of one connection runs a query, and the event loop reports no error of an async generator.
+- AC16: Spec 025 states the idle-only re-read of DEC-49 in three places. They are the SES-01 item 7 bullet, the SES-01 summary row and the live connection pool row (round 4). The timer row of spec 055 states it too. Each keeps the old text in a "Superseded by DEC-49" note.
 
 ## Security considerations
 - Auth/authz impact: DEC-49 changes when the hub reads the session before a close. At the absolute deadline the connection now closes without a read, so a full live connection pool cannot turn `session_ended` into a later `unavailable` close.
@@ -222,7 +234,7 @@ child reload failures: {"500": 1, "oserror": 2}   (before: {"status": 3})
 - AC13 -> `api/tests/test_measure_live_tool.py::test_cancelled_reload_counts_once`
 - AC14 -> `docs/reviews/live-acceptance-measurement.md`, section 17
 - AC15 -> `api/tests/test_live_set_stream.py::test_cancel_mid_stream_closes_the_cursor_in_the_snapshot`. The tests of packet 056 pass unchanged
-- AC16 -> review of `docs/specs/025-live-updates-design.md` and `docs/specs/055-live-pool-followups.md`
+- AC16 -> `tests/test_absolute_expiry_docs.py::test_spec_025_rows_follow_dec49`, and review of the SES-01 item 7 bullet of spec 025 and the timer row of spec 055
 
 ## Results (2026-12-17)
 The record is `docs/reviews/live-acceptance-measurement.md`, sections 16 and 17.
@@ -251,6 +263,8 @@ Round 3, section 18:
   - No phase had a fail-closed moment. The slowest examination took 166.1 ms.
 - `make measure-at130` did not run again, as the brief of round 3 requires.
 
+Round 4, section 19: ROUND4_RESULTS
+
 ## Questions for David
 - Answered on 2026-12-17: item 2, option A (DEC-49). AT-130, option A (one more run on a quieter host).
 
@@ -262,6 +276,7 @@ Round 3, section 18:
 
 ## Follow-ups
 - The out-of-scope items stay in the Follow-ups of specs 053, 055 and 056.
+- Round 4 (Codex F4, `clients.py:271`): a task reload sends two GETs, but the burst tool counts one owed reload for it. The unit of the count differs from the unit of the reload. No verdict reads this count.
 - Round 3 note on the AC9 bound: the timer also skips the idle read when the idle deadline lies inside the admission query window. The close then comes at most two query times after the idle deadline. The close is never early, and the delivery guard still checks both deadlines (DEC-45.8). A later packet can narrow this bound if the admission query becomes slow.
 
 ## Decision log
@@ -276,5 +291,8 @@ Round 3, section 18:
 - 2026-12-17, round 2: an error raised during the cancel of a reload is the cancel, not a new failure. Reason: the cleanup already counted that reload as `unfinished`.
 - 2026-12-17, round 2: the new ACs follow AC8, so the numbers that the review of `f30d1a1` used stay valid.
 - 2026-12-17, round 3: `contextlib.aclosing()` at each consumer, not a `try`/`finally` with `aclose()`. Reason: one standard form, and the close runs also when the body raises.
-- 2026-12-17, round 3: the test checks which task closes the stream. Reason: in the first run the finalizer task closed the cursor before the rollback by chance, so the order alone did not fail before the fix.
+- 2026-12-17, round 3: the test checks which task closes the stream. Reason: in the first run the finalizer task closed the stream before the rollback by chance. So the order alone did not fail before the fix.
 - 2026-12-17, round 3: the timer logic does not change for the lateness findings. Reason: both bounds are the accepted AC9 tolerance, and the close is never early.
+- 2026-12-17, round 4: `streamed()` closes its result in `finally`. Reason: `stream()` skips the close on `GeneratorExit`, and only the close sends `CLOSE` to PostgreSQL.
+- 2026-12-17, round 4: the test asks PostgreSQL (`pg_cursors`), not a statement listener. Reason: psycopg sends `CLOSE` itself, outside the `before_cursor_execute` events of SQLAlchemy.
+- 2026-12-17, round 4: Codex F1 and F2 again judged not valid. The timer logic does not change. The close is never early, and a read timeout in the window still fails closed.
