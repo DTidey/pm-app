@@ -24,7 +24,7 @@
 
 ## Acceptance Criteria
 - [x] AC1: The new examination gives the same result as the per-user examination for the same data and subscriptions. The result is the closures, refetches, ended users, examined revision, hub wait target, inbox positions and drains. The cases are membership removed, role change, project moved between teams and user deactivated. They also include inbox affected, inbox not affected, two users sharing one topic and a user with no remaining subscriptions. The last case is two inboxes of one user with different change lists.
-- [x] AC2: One examination opens one connection and one transaction for any number of users. With 100 users it makes the same number of queries as with 2 users, and at most 11.
+- [x] AC2: One examination opens one connection and one transaction for any number of users. With 100 users it makes the same number of queries as with 2 users, and at most 11. This count holds while each statement stays inside the batch limits. The limits are 250 branches, 30,000 bind parameters, 500 IDs for each IN list and 500 users for each inbox state read.
 - [x] AC3: The actors of all users are the first statement of the examination snapshot. An access change that commits after that statement is in no read of the examination. This includes a revoked project grant that only the topic query reads. The examination then reports the earlier revision. The next watcher tick closes only the affected subscription.
 - [x] AC4: `permitted_many()` gives the same result as `permitted()` for each pair, also for a suspended actor, a Portfolio viewer, an administrator, an old scope and more IDs than `ID_BATCH`.
 - [x] AC5: The fail-closed rules do not change. A failed or stalled examination closes every connection with `unavailable` within 5 seconds. The bounds stay 1, 2, 2 and 4 seconds.
@@ -33,7 +33,7 @@
 - [x] AC8: ARCHITECTURE.md 6.4 (CRLF kept), spec 028, spec 039, spec 053 and spec 055 name the set-based examination. The Follow-ups and Open risks of specs 053 and 055 name it as done.
 - [x] AC9: Each set query of the examination has at most 30,000 bind parameters, counted with the team IDs of each actor. The exception is one branch over this limit. It goes alone, and a refused statement fails the examination closed, as on the per-user path. Actors in 300 teams with 50 restored teams give the same results as `permitted()` on the real database.
 - [x] AC10: The examination builds each part only when it runs, and it yields to the event loop before each part. With 20,000 closing subscriptions and a slow statement build, a 1-second bound ends the examination within 1.5 seconds.
-- [x] AC11: The inbox decision finds the first change of each inbox with a binary search. It yields to the event loop as it works. With 50,000 inbox subscriptions at 4,000 positions and 4,000 changes, a 1-second bound ends the examination within 1.5 seconds. The loop never waits 0.5 seconds.
+- [x] AC11: The inbox decision finds the first change of each inbox with a binary search. It yields to the event loop as it works, also inside the undo loop of one case. Every case shares one change list. With 50,000 inbox subscriptions at 4,000 positions and 4,000 changes, a 1-second bound ends the examination within 1.5 seconds. The loop never waits 0.5 seconds.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -104,16 +104,25 @@
 - Finding 3: the new equivalence case `two_inboxes` gives one user two inboxes with different change lists. Only the affected inbox refetches, and both positions advance.
 - Finding 4: the three long sentences are split. ARCHITECTURE.md keeps CRLF.
 
+## Codex review of `1138993` (round 4, option B)
+- Finding 1 is a Follow-up: the bulk reads do not change. The spec now states that event-loop pacing is best-effort. The controls stay the check before send and the fail-closed timer.
+- Finding 2: every inbox case shares one change list by index, and the undo loop yields inside. `test_one_inbox_case_yields_inside_its_undo` sees the undo of one case part done from another task.
+- Finding 3: the mixed-recipient test of `test_query_count_is_fixed` compares the exact closures, refetches, inbox positions, ended users and target with the per-user path.
+- Finding 4: ARCHITECTURE.md 6.4 names the one branch that runs alone over the limit. `test_one_branch_over_the_limit_runs_alone` covers it.
+- Finding 5: AC2 names the batch limits of its query count.
+
 ## Open Risks
 - One measurement run is one sample of the machine load. The host load was about 4 on 4 CPUs.
 - The spread case write response p95 was 1,704.0 ms, over the 1,000 ms that the tool reports. The tool does not fail the run for it. The access check is not its cause.
 - More than 250 branches or 30,000 bind parameters add one statement for each further part. All parts run in the same snapshot.
 - A very large closure set can pass the 2-second bound. The examination then fails closed on time (AC-27 rule 18).
 - Round 2: the spread write response p95 was 3,278.6 ms under a host load of about 3.5. The examination took at most 155.2 ms.
+- Event-loop pacing is best-effort. It shortens each wait of the loop, but it guarantees no wait time.
 - One branch over the bind parameter limit fails the examination closed. This needs an actor in many thousands of teams. The per-user path on `main` and `permitted()` on the REST reads have the same limit.
 
 ## Follow-ups
 - The other Follow-ups of packet 055: the absolute expiry without a database read, the AC5 test and the labels of the burst tool.
 - Bind the team ID lists of the shared policy selectors as one typed array parameter, in a separate packet with a query plan review.
+- Codex R3 finding 1: stream the bulk reads of the examination in batches. Each read now loads all its rows before the decision uses them.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

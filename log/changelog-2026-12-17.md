@@ -25,3 +25,18 @@
 ## Why the one large branch stays
 - An actor in many thousands of teams makes one branch over the parameter limit. The per-user path and `permitted()` send the same statement.
 - Array parameters fix it, but they change the shared selectors of every REST read. A separate packet must review their query plans.
+
+# Packet 056, round 4
+
+## Why an index, not a copy
+- The cases of one examination all read the same change list, from their own first change. An index gives each case its changes without a copy.
+- The undo loop then runs over the shared list, newest first, and yields inside through the Pacer.
+
+## Why the undo test counts and does not time
+- A sleep of 10 microseconds in the undo took much longer on the loaded host. A time limit then failed for the wrong reason.
+- The test now counts the undo steps that another task sees part done. A loop that yields only before the case shows none.
+
+## Why the pacing is best-effort
+- A yield shortens each wait of the event loop. It cannot give a fixed wait time, because one step can still be slow.
+- The controls stay the check before send and the fail-closed timer. Streamed bulk reads are a Follow-up (Codex R3 finding 1).
+
