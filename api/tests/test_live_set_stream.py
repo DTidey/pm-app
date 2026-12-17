@@ -283,7 +283,7 @@ def stall_in_the_pacer(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
     return reached
 
 
-# Round 3 (Codex, AC3): the examination is cancelled in the pacer step of the drain read, while
+# Round 3 (Codex, AC15): the examination is cancelled in the pacer step of the drain read, while
 # its server-side cursor is open. The stream closes before the snapshot ends, not later in the
 # finalizer of the async generator. The one pooled connection then serves the next query, and the
 # loop reports no error of an async generator
@@ -299,11 +299,18 @@ async def test_cancel_mid_stream_closes_the_cursor_in_the_snapshot(
     topic = Topic(TopicKind.PROJECT_BOARD, INTRANET)
     closing = [Subscription(f"s{n}", topic, 0, base) for n in range(10)]
 
+    open_cursors: list[int] = []
+
     async def examine() -> None:
         try:
             async with read_snapshot(one_connection) as connection:
                 decision = _Decision(connection, {}, base + DRAIN_ROWS, base)
-                await decision._frame_rows(closing)
+                try:
+                    await decision._frame_rows(closing)
+                finally:
+                    # Round 4 (Codex): PostgreSQL itself, before the snapshot rollback
+                    found = await connection.scalar(text("SELECT count(*) FROM pg_cursors"))
+                    open_cursors.append(int(found or 0))
         finally:
             events.append(("snapshot ended", asyncio.current_task()))
 
@@ -316,6 +323,9 @@ async def test_cancel_mid_stream_closes_the_cursor_in_the_snapshot(
         # The examination task itself closes the stream, before its snapshot ends. Without the
         # scoped close, the finalizer of the async generator closes it later in another task
         assert events == [("stream closed", running), ("snapshot ended", running)], events
+        # Round 4 (Codex): the server-side cursor is gone too, before the rollback. A close of the
+        # generator alone skipped `AsyncResult.close()`, so PostgreSQL kept the cursor open
+        assert open_cursors == [0], open_cursors
         async with asyncio.timeout(10), one_connection.connect() as connection:
             assert await connection.scalar(select(func.count()).select_from(outbox)) is not None
         for _ in range(5):

@@ -128,12 +128,18 @@ async def streamed(
 
     Round 3: the generator owns the cursor. Consume it in `contextlib.aclosing()`, so a cancel
     closes the cursor in the consuming task, before its transaction ends. Else the finalizer of
-    the async generator closes it later, in another task."""
+    the async generator closes it later, in another task. Round 4: the generator closes the
+    result itself, because `stream()` does not on `GeneratorExit`."""
     options = {"yield_per": STREAM_ROWS}
     async with connection.stream(statement, execution_options=options) as result:
-        async for part in result.partitions():
-            yield part
-            await asyncio.sleep(0)
+        # Round 4: `stream()` skips `AsyncResult.close()` on `GeneratorExit` and on any other
+        # exception. Close it here, so psycopg sends `CLOSE` for the cursor inside the snapshot
+        try:
+            async for part in result.partitions():
+                yield part
+                await asyncio.sleep(0)
+        finally:
+            await result.close()
 
 
 async def union_stream(
