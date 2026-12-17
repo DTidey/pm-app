@@ -75,3 +75,37 @@
 - The test records each hand-off: the task, whether it was pending, and the branches built at that moment. It expects one pending task, no build after it, and a cancelled end. No wall-clock limit is added.
 - A scratch run with the first drain query failing after 251 builds failed only at this check.
 - Repeat runs: 20 of 20 passed. With the tests and a busy loop on CPU 0, 10 of 10 passed.
+
+# Packet 060, Increment 2 acceptance run
+
+## Why a separate run record
+- The catalogue is the input of the run (spec 050, "Location of the catalogue"). Spec 050 says that the run adds its results "to a copy or a record".
+- A record in `docs/reviews/` describes one commit and decides nothing. So the results go to `docs/reviews/increment-2-catalogue-run.md`.
+- The catalogue keeps "Not run" in every case. Only its status line points at the run record.
+
+## Why a weaker test gives a Gap, not a Pass
+- Spec 050, round 3: 06, 03 and 07 decide each expected outcome. A test that asserts less is "Gap. Partial:".
+- Nine cases named packet 029, but the merged tests prove only a part. For example, no test shows the new assignees or the new team on the card of B (AT-62.4, AT-62.18).
+
+## Why no case is Deferred
+- No decision after the catalogue moves a case. The questions Q3 to Q6 are open, so their nine cases stay Gap, "Pending decision".
+- PM-34 A accepts AT-108.33 "for now". It is not a DEC and names no increment, so the case stays Gap.
+
+## How the evidence was checked
+- Test inventories of `9f15750`: `pytest --collect-only`, `vitest list --json` and `playwright test --list`. A script checked every citation against them.
+- Four read-only reviews mapped the 154 cases that cited a packet or a gap. They read the test bodies.
+- A script compared the source of each cited test at `dfc61a1` and `9f15750`. 14 tests changed. A review read the change against its 28 cases. Each still holds.
+
+## Why the record cites the E2E run that David reported
+- DEC-47.11 needs a recorded `E2E` run on the acceptance commit. The run environment denies `gh`, so the packet cannot read run 50048800750 or CI run 50048800568.
+- The packet ran `make e2e-dev` on the same commit as a local check. The record cites run 50048800750 and says that David reported its result.
+
+## Why the review record keeps its structure
+- DEC-47 cites the first version, section 8, items 1 to 15. The new section 8 keeps a table of these items, with the packet or DEC that closed each one.
+- The text of the first version stays in git at `8c54947`.
+
+## Why AT-130.1 is Fail after a passing rerun
+- The first `make measure-at130` run on `9f15750` gave a p95 of 1,171.8 ms with a valid sample. The rerun gave 862.2 ms.
+- The brief says to record a failure on the acceptance commit as Fail with its visible cause. A passing rerun does not remove the first result.
+- The visible cause: 10 reconnect changes (5%) take more than one second, so the p95 is the largest normal value. One move took 1,171.8 ms while other jobs loaded the host (load average about 5 on 4 CPUs).
+- The record gives both runs. Section 8, item 12, of the review record asks David to choose a quiet-host run, a fix packet or the rerun.
