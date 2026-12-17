@@ -59,14 +59,16 @@ Rules of this run:
 
 | State | Cases |
 |---|---|
-| Pass | 339 |
+| Pass | 326 |
 | Fail | 1 |
 | Manual pending | 9 |
-| Gap | 93 |
+| Gap | 106 |
 | Deferred | 0 |
 | **Total** | **442** |
 
-### 4.2 Counts per parent
+### 4.2 Counts per parent, Increment 2 parts only
+
+The counts cover the Increment 2 child cases of each parent. TEST-01 reports a parent as passed only when all its child cases pass. So the full parent verdict stays pending until the parts of later increments run.
 
 | Parent | Pass | Fail | Manual pending | Gap | Deferred | Total |
 |---|---|---|---|---|---|---|
@@ -78,9 +80,9 @@ Rules of this run:
 | AT-28 | 8 | 0 | 0 | 3 | 0 | 11 |
 | AT-31 | 5 | 0 | 4 | 0 | 0 | 9 |
 | AT-37 | 10 | 0 | 0 | 1 | 0 | 11 |
-| AT-62 | 15 | 0 | 0 | 5 | 0 | 20 |
+| AT-62 | 14 | 0 | 0 | 6 | 0 | 20 |
 | AT-63 | 7 | 0 | 0 | 0 | 0 | 7 |
-| AT-64 | 13 | 0 | 0 | 0 | 0 | 13 |
+| AT-64 | 11 | 0 | 0 | 2 | 0 | 13 |
 | AT-65 | 8 | 0 | 0 | 1 | 0 | 9 |
 | AT-66 | 6 | 0 | 0 | 1 | 0 | 7 |
 | AT-95 | 10 | 0 | 0 | 4 | 0 | 14 |
@@ -103,19 +105,19 @@ Rules of this run:
 | AT-41 | 10 | 0 | 0 | 1 | 0 | 11 |
 | AT-83 | 3 | 0 | 0 | 0 | 0 | 3 |
 | AT-86 | 3 | 0 | 0 | 0 | 0 | 3 |
-| AT-88 | 4 | 0 | 0 | 5 | 0 | 9 |
+| AT-88 | 3 | 0 | 0 | 6 | 0 | 9 |
 | AT-89 | 5 | 0 | 0 | 3 | 0 | 8 |
-| AT-90 | 4 | 0 | 0 | 1 | 0 | 5 |
+| AT-90 | 3 | 0 | 0 | 2 | 0 | 5 |
 | AT-92 | 11 | 0 | 0 | 2 | 0 | 13 |
 | AT-100 | 3 | 0 | 0 | 0 | 0 | 3 |
-| AT-102 | 7 | 0 | 0 | 4 | 0 | 11 |
+| AT-102 | 4 | 0 | 0 | 7 | 0 | 11 |
 | AT-105 | 4 | 0 | 0 | 0 | 0 | 4 |
 | AT-106 | 10 | 0 | 0 | 2 | 0 | 12 |
-| AT-107 | 4 | 0 | 0 | 5 | 0 | 9 |
-| AT-108 | 27 | 0 | 0 | 13 | 0 | 40 |
+| AT-107 | 2 | 0 | 0 | 7 | 0 | 9 |
+| AT-108 | 24 | 0 | 0 | 16 | 0 | 40 |
 | AT-110 | 5 | 0 | 0 | 1 | 0 | 6 |
 | AT-111 | 5 | 0 | 0 | 3 | 0 | 8 |
-| **Total** | **339** | **1** | **9** | **93** | **0** | **442** |
+| **Total** | **326** | **1** | **9** | **106** | **0** | **442** |
 
 ## 5. Gap cases by reason
 
@@ -131,7 +133,8 @@ Rules of this run:
 | A test proves only a part, AT-07 | 1 | AT-07.6 |
 | A test proves only a part, AT-28 | 3 | AT-28.1, AT-28.7, AT-28.3 |
 | A test proves only a part, AT-37 | 1 | AT-37.4 |
-| A test proves only a part, AT-62 | 5 | AT-62.2, AT-62.4, AT-62.18, AT-62.10, AT-62.17 |
+| A test proves only a part, AT-62 | 6 | AT-62.2, AT-62.4, AT-62.18, AT-62.10, AT-62.17, AT-62.13 |
+| A test proves only a part, AT-64 | 2 | AT-64.8, AT-64.10 |
 | A test proves only a part, AT-66 | 1 | AT-66.2 |
 | A test proves only a part, AT-95 | 1 | AT-95.2 |
 | A test proves only a part, AT-96 | 2 | AT-96.11, AT-96.5 |
@@ -141,13 +144,13 @@ Rules of this run:
 | A test proves only a part, AT-136 | 9 | AT-136.2, AT-136.13, AT-136.16, AT-136.20, AT-136.21, AT-136.24, AT-136.25, AT-136.28, AT-136.3 |
 | A test proves only a part, AT-137 | 1 | AT-137.12 |
 | A test proves only a part, AT-22 | 2 | AT-22.4, AT-22.5 |
-| A test proves only a part, AT-88 | 5 | AT-88.2, AT-88.3, AT-88.8, AT-88.9, AT-88.5 |
+| A test proves only a part, AT-88 | 6 | AT-88.2, AT-88.3, AT-88.4, AT-88.8, AT-88.9, AT-88.5 |
 | A test proves only a part, AT-89 | 3 | AT-89.2, AT-89.6, AT-89.8 |
-| A test proves only a part, AT-90 | 1 | AT-90.4 |
+| A test proves only a part, AT-90 | 2 | AT-90.3, AT-90.4 |
 | A test proves only a part, AT-92 | 1 | AT-92.12 |
-| A test proves only a part, AT-102 | 4 | AT-102.1, AT-102.11, AT-102.4, AT-102.8 |
-| A test proves only a part, AT-107 | 5 | AT-107.1, AT-107.8, AT-107.2, AT-107.9, AT-107.4 |
-| A test proves only a part, AT-108 | 3 | AT-108.22, AT-108.34, AT-108.12 |
+| A test proves only a part, AT-102 | 7 | AT-102.1, AT-102.11, AT-102.4, AT-102.7, AT-102.8, AT-102.9, AT-102.10 |
+| A test proves only a part, AT-107 | 7 | AT-107.1, AT-107.6, AT-107.8, AT-107.2, AT-107.9, AT-107.3, AT-107.4 |
+| A test proves only a part, AT-108 | 6 | AT-108.1, AT-108.22, AT-108.34, AT-108.5, AT-108.6, AT-108.12 |
 | A test proves only a part, AT-111 | 1 | AT-111.6 |
 | No test on main, AT-65 | 1 | AT-65.6 |
 | No test on main, AT-96 | 1 | AT-96.1 |
@@ -160,7 +163,7 @@ Rules of this run:
 | No test on main, AT-92 | 1 | AT-92.8 |
 | No test on main, AT-110 | 1 | AT-110.5 |
 | No test on main, AT-111 | 1 | AT-111.7 |
-| **Total** | **93** | |
+| **Total** | **106** | |
 
 ## 6. Changes to the planned evidence
 
@@ -171,21 +174,28 @@ Rules of this run:
 - The tests of packets 043 to 048 merged before `dfc61a1`. The catalogue already cites them by name.
 - 14 cited tests changed between `dfc61a1` and `9f15750`. A review read each change against its 28 cases. Each test still asserts the expected outcome. Most changes add the session token of DEC-48 to a read, or replace a focus check with the strict frame check of packet 029.
 - Round 2 (Codex review of `2d11708`) changed 16 rows:
-  - Named by the review: AT-88.5, AT-97.2, AT-107.9, AT-108.12, AT-108.34, AT-136.16, AT-136.21 and AT-136.25 are now Gap. AT-108.6 stays Pass and now cites every AT-108 scenario.
-  - A scope check read every Pass row. It compared each scope word of the expected outcome with the cited tests, for example "each", "both" and "only after". It changed AT-90.4, AT-98.5, AT-107.1, AT-107.4, AT-108.22 and AT-136.13 to Gap. AT-108.5 stays Pass and now cites every AT-108 scenario.
+  - Named by the review: AT-88.5, AT-97.2, AT-107.9, AT-108.12, AT-108.34, AT-136.16, AT-136.21 and AT-136.25 are now Gap. AT-108.6 then cited every AT-108 scenario. Round 3 corrected this claim.
+  - A scope check read every Pass row. It compared each scope word of the expected outcome with the cited tests, for example "each", "both" and "only after". It changed AT-90.4, AT-98.5, AT-107.1, AT-107.4, AT-108.22 and AT-136.13 to Gap. AT-108.5 then cited every AT-108 scenario. Round 3 corrected this claim.
+- Round 3 (Codex review of `8ea741c`) changed 13 rows to Gap:
+  - Closure within 5 seconds of the commit: AT-88.4, AT-102.7, AT-102.9 and AT-102.10. Each test starts its clock after the HTTP answer of the revocation, not at the commit.
+  - Setup: AT-90.3 reconnects with access intact. AT-107.3 and AT-107.6 have no two tabs during the access loss.
+  - AT-108.1 checks tab one after the signed-out view, not before it renders.
+  - AT-108.5 and AT-108.6: the second account-switch test checks no address and records no `Cache-Control` header.
+  - AT-64.8 and AT-64.10: the browser end-to-end purge check is missing (spec 032, PM-126 A, DEC-47.15).
+  - A generalising check of 140 Pass rows for time bounds, setups, "every" claims and order words changed AT-62.13. Its test freezes `Date.now`.
 
 Cases whose state comes from a new test:
 
-79 cases are Pass with evidence that the catalogue named as a packet or a gap. 15 cases named a packet, and the merged packet proves only a part.
+73 cases are Pass with evidence that the catalogue named as a packet or a gap. 21 cases named a packet, and the merged packet proves only a part.
 
 | Parent | Now Pass | Named a packet, now Gap |
 |---|---|---|
 | AT-05 | AT-05.4 | none |
 | AT-07 | AT-07.2, AT-07.8 | none |
 | AT-31 | AT-31.5, AT-31.9, AT-31.6 | none |
-| AT-62 | AT-62.1, AT-62.3, AT-62.5, AT-62.19, AT-62.20, AT-62.7, AT-62.8, AT-62.9, AT-62.14, AT-62.15, AT-62.11, AT-62.16, AT-62.12, AT-62.13 | AT-62.2, AT-62.4, AT-62.18, AT-62.10, AT-62.17 |
+| AT-62 | AT-62.1, AT-62.3, AT-62.5, AT-62.19, AT-62.20, AT-62.7, AT-62.8, AT-62.9, AT-62.14, AT-62.15, AT-62.11, AT-62.16, AT-62.12 | AT-62.2, AT-62.4, AT-62.18, AT-62.10, AT-62.17, AT-62.13 |
 | AT-63 | AT-63.1, AT-63.2, AT-63.3, AT-63.4, AT-63.7, AT-63.5, AT-63.6 | none |
-| AT-64 | AT-64.1, AT-64.2, AT-64.3, AT-64.4, AT-64.5, AT-64.6, AT-64.9, AT-64.7, AT-64.13, AT-64.8, AT-64.10 | none |
+| AT-64 | AT-64.1, AT-64.2, AT-64.3, AT-64.4, AT-64.5, AT-64.6, AT-64.9, AT-64.7, AT-64.13 | AT-64.8, AT-64.10 |
 | AT-65 | AT-65.1, AT-65.2, AT-65.3, AT-65.4, AT-65.7, AT-65.8, AT-65.9 | none |
 | AT-66 | AT-66.3, AT-66.7, AT-66.4 | none |
 | AT-95 | AT-95.7, AT-95.8 | none |
@@ -194,9 +204,9 @@ Cases whose state comes from a new test:
 | AT-130 | AT-130.2, AT-130.3, AT-130.7, AT-130.8, AT-130.9, AT-130.10, AT-130.14, AT-130.4, AT-130.5, AT-130.6 | none |
 | AT-139 | AT-139.3, AT-139.7, AT-139.6 | none |
 | AT-88 | AT-88.6 | none |
-| AT-90 | AT-90.3 | AT-90.4 |
-| AT-107 | AT-107.6, AT-107.3, AT-107.7 | AT-107.1, AT-107.2, AT-107.9, AT-107.4 |
+| AT-107 | AT-107.7 | AT-107.1, AT-107.6, AT-107.2, AT-107.9, AT-107.3, AT-107.4 |
 | AT-108 | AT-108.20, AT-108.23, AT-108.25, AT-108.26, AT-108.15, AT-108.7, AT-108.27, AT-108.8 | AT-108.19, AT-108.21, AT-108.22, AT-108.24, AT-108.12 |
+| AT-90 | none | AT-90.3, AT-90.4 |
 
 ## 7. Parallel packets
 
@@ -331,7 +341,7 @@ Counts: Pass 10, Gap 1. Total 11.
 
 ### AT-62 Live board propagation and drag
 
-Counts: Pass 15, Gap 5. Total 20.
+Counts: Pass 14, Gap 6. Total 20.
 
 | Case | Expected outcome | State | Evidence on `9f15750` |
 |---|---|---|---|
@@ -354,7 +364,7 @@ Counts: Pass 15, Gap 5. Total 20.
 | AT-62.11 | The task leaves the board of B | Pass | `web/src/BoardLive.test.tsx` "a card that leaves a filtered board gives the filter notice, which names no task". Added by packet 029 (updated) |
 | AT-62.16 | B sees a short notice that the task left the board | Pass | `web/src/BoardLive.test.tsx` "a card that leaves a filtered board gives the filter notice, which names no task", `web/src/BoardLive.test.tsx` "a filter departure from a paginated column gives the notice after the check". Added by packet 029 (updated) |
 | AT-62.12 | The indicator shows Live | Pass | `web/src/BoardLive.test.tsx` "the indicator shows Live, then Reconnecting with the time of the last update", `e2e/tests/live-board.spec.ts` "a move and a reorder of user A reach the board of user B with no reload (AT-62, AT-96)". E2E run 50048800750. Added by packet 029 (updated) |
-| AT-62.13 | The indicator shows Reconnecting with the time of the last update received | Pass | `web/src/BoardLive.test.tsx` "the indicator shows Live, then Reconnecting with the time of the last update". Added by packet 029 (updated) |
+| AT-62.13 | The indicator shows Reconnecting with the time of the last update received | Gap | Gap. Partial: `web/src/BoardLive.test.tsx` "the indicator shows Live, then Reconnecting with the time of the last update" freezes `Date.now`, so it cannot tell the last-update time from the drop time (updated) |
 
 ### AT-63 Open editor change notice
 
@@ -372,7 +382,7 @@ Counts: Pass 7. Total 7.
 
 ### AT-64 Live notifications and polling fallback
 
-Counts: Pass 13. Total 13.
+Counts: Pass 11, Gap 2. Total 13.
 
 | Case | Expected outcome | State | Evidence on `9f15750` |
 |---|---|---|---|
@@ -387,8 +397,8 @@ Counts: Pass 13. Total 13.
 | AT-64.11 | The refresh holds the late notification | Pass | `api/tests/test_inbox_late_commit.py::test_late_commit_below_the_bottom_cutoff` |
 | AT-64.12 | The refresh holds the late notification | Pass | `api/tests/test_inbox_late_commit.py::test_late_commit_below_the_top_cutoff` |
 | AT-64.13 | The open inbox shows the late notification | Pass | `web/src/NotificationLive.test.tsx` "a late notification below the cutoff shows after a live reload", `web/src/NotificationLive.test.tsx` "a late row below the old bottom row shows after 60 newer rows". Added by packet 032 (updated) |
-| AT-64.8 | B receives the invalidation of the purged row | Pass | `api/tests/test_live_purge_invalidation.py::test_purge_reaches_connected_inbox`, `web/src/NotificationLive.test.tsx` "the purge invalidation removes the purged row from the open inbox". Added by packet 032. No browser case (PM-126 A) (updated) |
-| AT-64.10 | A purged row of a task that B cannot read sends no frame to B | Pass | `api/tests/test_live_purge_invalidation.py::test_purge_reaches_connected_inbox`. Added by packets 028 and 032 (updated) |
+| AT-64.8 | B receives the invalidation of the purged row | Gap | Gap. Partial: `api/tests/test_live_purge_invalidation.py::test_purge_reaches_connected_inbox` (server, live client) and `web/src/NotificationLive.test.tsx` "the purge invalidation removes the purged row from the open inbox" (injected frame). The browser end-to-end check is open (spec 032, PM-126 A, DEC-47.15) (updated) |
+| AT-64.10 | A purged row of a task that B cannot read sends no frame to B | Gap | Gap. Partial: `api/tests/test_live_purge_invalidation.py::test_purge_reaches_connected_inbox` checks the server side only. The browser end-to-end check is open (spec 032, PM-126 A, DEC-47.15) (updated) |
 
 ### AT-65 Reconnect refetch
 
@@ -758,14 +768,14 @@ Counts: Pass 3. Total 3.
 
 ### AT-88 Subscription closure on access loss
 
-Counts: Pass 4, Gap 5. Total 9.
+Counts: Pass 3, Gap 6. Total 9.
 
 | Case | Expected outcome | State | Evidence on `9f15750` |
 |---|---|---|---|
 | AT-88.1 | The server closes the subscription | Pass | `api/tests/test_live_access_change.py::test_membership_removal_closes` |
 | AT-88.2 | The server closes the subscription | Gap | Gap. Partial: `api/tests/test_live_access_change.py::test_downgrade_closes` uses an organisation-visible board. `api/tests/test_live_set_examination.py::test_set_examination_matches_per_user` decides a restricted board closure without a socket (updated) |
 | AT-88.3 | The server closes the connection | Gap | Gap. Partial: `api/tests/test_live_access_change.py::test_suspension_closes_connection` uses an organisation-visible board, not a restricted one |
-| AT-88.4 | The closure comes within 5 seconds | Pass | `api/tests/test_live_access_change.py::test_membership_removal_closes` |
+| AT-88.4 | The closure comes within 5 seconds | Gap | Gap. Partial: `api/tests/test_live_access_change.py::test_membership_removal_closes` starts its clock after the HTTP answer of the removal (`_leave_platform()`), not at the commit. A slow answer can hide a late closure |
 | AT-88.8 | The closure comes within 5 seconds | Gap | Gap. Partial: `api/tests/test_live_access_change.py::test_downgrade_closes` uses an organisation-visible board |
 | AT-88.9 | The closure comes within 5 seconds | Gap | Gap. Partial: `api/tests/test_live_session_end.py::test_suspension_closes` uses no board subscription |
 | AT-88.5 | No frame checked under the old authority arrives | Gap | Gap. Partial: `api/tests/test_live_at102.py::test_point1_revocation_first` holds the hand-off before the first access check, not after a frame was checked under the old authority |
@@ -789,14 +799,14 @@ Counts: Pass 5, Gap 3. Total 8.
 
 ### AT-90 No replay after access loss
 
-Counts: Pass 4, Gap 1. Total 5.
+Counts: Pass 3, Gap 2. Total 5.
 
 | Case | Expected outcome | State | Evidence on `9f15750` |
 |---|---|---|---|
 | AT-90.1 | The server replays no event | Pass | `api/tests/test_live_subscribe.py::test_no_replay_after_access_loss` |
 | AT-90.2 | The answer is the non-disclosing not-found answer | Pass | `api/tests/test_live_subscribe.py::test_no_replay_after_access_loss` |
 | AT-90.5 | The answer is the 404 not-found answer | Pass | `api/tests/test_live_subscribe.py::test_no_replay_after_access_loss` |
-| AT-90.3 | The client refetches its open views | Pass | `web/src/BoardLive.test.tsx` "a reconnect drops the reloads of the old connection and loads the board again", `web/src/TaskLive.test.tsx` "the board and the task page both reload after a reconnect". Added by packets 029 and 030 (updated) |
+| AT-90.3 | The client refetches its open views | Gap | Gap. Partial: `web/src/BoardLive.test.tsx` "a reconnect drops the reloads of the old connection and loads the board again" and `web/src/TaskLive.test.tsx` "the board and the task page both reload after a reconnect" reconnect with access intact, not after access loss (updated) |
 | AT-90.4 | No data of that project shows | Gap | Gap. Partial: `web/src/BoardLive.test.tsx` "a reconnect to a lost board shows the denial and removes every card" covers the board only, not the task page (updated) |
 
 ### AT-92 Reorder denial and restricted-board reorder
@@ -831,7 +841,7 @@ Counts: Pass 3. Total 3.
 
 ### AT-102 Revocation during hand-off
 
-Counts: Pass 7, Gap 4. Total 11.
+Counts: Pass 4, Gap 7. Total 11.
 
 | Case | Expected outcome | State | Evidence on `9f15750` |
 |---|---|---|---|
@@ -842,10 +852,10 @@ Counts: Pass 7, Gap 4. Total 11.
 | AT-102.4 | No event under the old authority is handed over | Gap | Gap. Partial: `api/tests/test_live_at102.py::test_point3_fan_out_stopped` creates no event while the fan-out is stopped |
 | AT-102.5 | The frame is not handed over | Pass | `api/tests/test_live_at102.py::test_sign_out_first_stops_frame` |
 | AT-102.6 | The sign-out waits for the hand-off | Pass | `api/tests/test_live_at102.py::test_hand_off_first_sign_out_waits` |
-| AT-102.7 | The closure comes within 5 seconds | Pass | `api/tests/test_live_watch_order.py::test_stalled_examination_closes_within_deadline` |
+| AT-102.7 | The closure comes within 5 seconds | Gap | Gap. Partial: `api/tests/test_live_watch_order.py::test_stalled_examination_closes_within_deadline` starts its clock after the HTTP answer of the removal, not at the commit |
 | AT-102.8 | The closure comes within 5 seconds | Gap | Gap. Partial: `api/tests/test_live_at102.py::test_point1_revocation_first` holds the hand-off before the first access check |
-| AT-102.9 | The closure comes within 5 seconds | Pass | `api/tests/test_live_at102.py::test_point2_queued_events` |
-| AT-102.10 | The closure comes within 5 seconds | Pass | `api/tests/test_live_at102.py::test_point3_fan_out_stopped` |
+| AT-102.9 | The closure comes within 5 seconds | Gap | Gap. Partial: `api/tests/test_live_at102.py::test_point2_queued_events` starts its clock after the removal returns, not at the commit |
+| AT-102.10 | The closure comes within 5 seconds | Gap | Gap. Partial: `api/tests/test_live_at102.py::test_point3_fan_out_stopped` starts its clock after the removal returns, not at the commit |
 
 ### AT-105 Project-link attach and visibility confirmation
 
@@ -879,27 +889,27 @@ Counts: Pass 10, Gap 2. Total 12.
 
 ### AT-107 Client purge on partial access loss
 
-Counts: Pass 4, Gap 5. Total 9.
+Counts: Pass 2, Gap 7. Total 9.
 
 | Case | Expected outcome | State | Evidence on `9f15750` |
 |---|---|---|---|
 | AT-107.1 | The control names only the affected view | Gap | Gap. Partial: `api/tests/test_live_access_change.py::test_membership_removal_closes` closes only the R subscription of one connection. No test has two tabs on the R board (updated) |
-| AT-107.6 | The control carries no disclosure revision | Pass | `api/tests/test_live_access_change.py::test_membership_removal_closes`. The frame equals type, sub and reason only (updated) |
+| AT-107.6 | The control carries no disclosure revision | Gap | Gap. Partial: `api/tests/test_live_access_change.py::test_membership_removal_closes` checks the control frame of one connection. No test has two tabs during the access loss (updated) |
 | AT-107.8 | Each connection receives the purge control | Gap | Gap. Partial: `api/tests/test_live_access_change.py::test_membership_removal_closes` uses one connection |
 | AT-107.2 | Both tabs remove every R card and value from views, caches and stored query data | Gap | Gap. Partial: `web/src/BoardLive.test.tsx` "a purge with the create form and the filters open leaves no text of any read answer" checks the page text of one tab, not caches or stored query data (updated) |
 | AT-107.9 | Both tabs refetch their open views | Gap | Gap. Partial: `web/src/BoardLive.test.tsx` "subscription.closed purges the board at once and the reload shows the denial" shows the refetch of one tab. No test has two tabs (updated) |
-| AT-107.3 | The drag is cancelled | Pass | `web/src/BoardLive.test.tsx` "subscription.closed during a drag ends the drag with the lost-drag notice". Added by packet 029 (updated) |
+| AT-107.3 | The drag is cancelled | Gap | Gap. Partial: `web/src/BoardLive.test.tsx` "subscription.closed during a drag ends the drag with the lost-drag notice" covers one rendered board. No test has two tabs during the access loss (updated) |
 | AT-107.4 | The editor shows no R data | Gap | Gap. Partial: `web/src/TaskLive.test.tsx` "subscription.closed purges the page and the editor at once, then the reload shows not found" covers the editor of one tab, not both tabs (updated) |
 | AT-107.5 | The user receives no purge control | Pass | `api/tests/test_live_access_change.py::test_no_refetch_without_difference` |
 | AT-107.7 | After the refetch, the view holds no R card or value | Pass | `web/src/BoardLive.test.tsx` "view.refetch drops the queued reloads, purges the board and keeps only what the reload returns". Added by packet 029 (updated) |
 
 ### AT-108 Browser state after sign-out and account switch
 
-Counts: Pass 27, Gap 13. Total 40.
+Counts: Pass 24, Gap 16. Total 40.
 
 | Case | Expected outcome | State | Evidence on `9f15750` |
 |---|---|---|---|
-| AT-108.1 | Tab one clears the signed-in state before it renders | Pass | `e2e/tests/at108-two-tabs.spec.ts` "sign-out in one tab clears the signed-in state in both tabs (AT-108)". E2E run 50048800750 |
+| AT-108.1 | Tab one clears the signed-in state before it renders | Gap | Gap. Partial: `e2e/tests/at108-two-tabs.spec.ts` "sign-out in one tab clears the signed-in state in both tabs (AT-108)" checks the history state and storage of tab one after the signed-out view shows, not before it renders |
 | AT-108.14 | Tab two clears its session storage | Pass | `e2e/tests/at108-two-tabs.spec.ts` "sign-out in one tab clears the signed-in state in both tabs (AT-108)". E2E run 50048800750 |
 | AT-108.16 | Tab two shows the signed-out view | Pass | `e2e/tests/at108-two-tabs.spec.ts` "sign-out in one tab clears the signed-in state in both tabs (AT-108)". E2E run 50048800750 |
 | AT-108.17 | Tab two holds no board return state of A | Pass | `e2e/tests/at108-two-tabs.spec.ts` "sign-out in one tab clears the signed-in state in both tabs (AT-108)". E2E run 50048800750 |
@@ -926,8 +936,8 @@ Counts: Pass 27, Gap 13. Total 40.
 | AT-108.34 | The browser storage is empty | Gap | Gap. Partial: `web/src/App.test.tsx` "a resumed tab that finds no session shows the sign-in link and empty storage" checks `localStorage` only, not `sessionStorage`, IndexedDB or Cache Storage |
 | AT-108.32 | No seeded entry of A remains | Pass | `e2e/tests/at108-two-tabs.spec.ts` "sign-out in one tab clears the signed-in state in both tabs (AT-108)". E2E run 50048800750 |
 | AT-108.33 | No entry of A remains | Gap | Gap. Accepted for now by PM-34 A. Partial: `e2e/tests/at108-account-switch.spec.ts` "an account switch in the same browser shows none of the data of A (AT-108)" finds no shared entry, but A stores none (updated) |
-| AT-108.5 | No URL or history entry holds a name, title or field value | Pass | `e2e/tests/at108-two-tabs.spec.ts` "sign-out in one tab clears the signed-in state in both tabs (AT-108)", `e2e/tests/at108-back-forward.spec.ts` "Back and Forward after sign-out, and for the next user, show no data of A (AT-108)", `e2e/tests/at108-restored-tab.spec.ts` "a tab restored from the back-forward cache shows no data of A (AT-108)", `e2e/tests/at108-account-switch.spec.ts` "an account switch in the same browser shows none of the data of A (AT-108)", `e2e/tests/at108-session-expiry.spec.ts` "an expired session shows no signed-in data, and the next action signs in again (AT-108)", `e2e/tests/at108-screen-signed-out.spec.ts` "a screen 401 and the /me 401 purge the same state: ${order.name} (AT-108)", `e2e/tests/at108-evicted-tab.spec.ts` "a tab evicted with 4003 clears with no focus when another tab signs out (AT-108)", `e2e/tests/at108-evicted-tab.spec.ts` "a fresh-tab sign-in of B clears the evicted tab of A with no focus (AT-108)". E2E run 50048800750. Each AT-108 scenario checks every address and every history write |
-| AT-108.6 | Each answer carries `Cache-Control: no-store` | Pass | `e2e/tests/at108-two-tabs.spec.ts` "sign-out in one tab clears the signed-in state in both tabs (AT-108)", `e2e/tests/at108-back-forward.spec.ts` "Back and Forward after sign-out, and for the next user, show no data of A (AT-108)", `e2e/tests/at108-restored-tab.spec.ts` "a tab restored from the back-forward cache shows no data of A (AT-108)", `e2e/tests/at108-account-switch.spec.ts` "an account switch in the same browser shows none of the data of A (AT-108)", `e2e/tests/at108-session-expiry.spec.ts` "an expired session shows no signed-in data, and the next action signs in again (AT-108)", `e2e/tests/at108-screen-signed-out.spec.ts` "a screen 401 and the /me 401 purge the same state: ${order.name} (AT-108)", `e2e/tests/at108-evicted-tab.spec.ts` "a tab evicted with 4003 clears with no focus when another tab signs out (AT-108)", `e2e/tests/at108-evicted-tab.spec.ts` "a fresh-tab sign-in of B clears the evicted tab of A with no focus (AT-108)". E2E run 50048800750. Each AT-108 scenario records the `Cache-Control` header of every `/api/v1/` answer and expects no problem (updated) |
+| AT-108.5 | No URL or history entry holds a name, title or field value | Gap | Gap. Partial: the eight AT-108 scenario tests of AT-108.6 check every address and history write. `e2e/tests/at108-account-switch.spec.ts` "after an account switch the task opening comes from the answer to B (AT-108)" checks history writes but no address (updated) |
+| AT-108.6 | Each answer carries `Cache-Control: no-store` | Gap | Gap. Partial: eight AT-108 scenario tests record the `Cache-Control` header of every `/api/v1/` answer. `e2e/tests/at108-account-switch.spec.ts` "after an account switch the task opening comes from the answer to B (AT-108)" records none (updated) |
 | AT-108.7 | No data of A shows | Pass | `e2e/tests/at108-account-switch.spec.ts` "an account switch in the same browser shows none of the data of A (AT-108)". E2E run 50048800750. Added by packet 029 strict frame check (updated) |
 | AT-108.27 | No data of A shows | Pass | `e2e/tests/at108-account-switch.spec.ts` "an account switch in the same browser shows none of the data of A (AT-108)". E2E run 50048800750. Added by packet 029 strict frame check (updated) |
 | AT-108.28 | No frame shows data of A | Pass | `e2e/tests/at108-account-switch.spec.ts` "an account switch in the same browser shows none of the data of A (AT-108)". E2E run 50048800750 |
