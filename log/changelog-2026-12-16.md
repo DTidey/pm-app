@@ -268,3 +268,13 @@
 ## Why a `/me` 401 keeps `answerWithoutBody()`
 - `fetchMe()` returns on a 401 without a body read. `answerJson()` would then wait forever.
 - A screen 401 goes through `failureOf()`, which reads the body. That step needs `answerJson()`.
+
+# Packet 057, round 3
+
+## Why the resume `/me` answer now uses `answerJson()`
+- `fetchMe()` reads the body of a 200 answer with `response.json()`. So `answerJson()` ends, and the checks run after the App handled the answer.
+- An answer inside `act()` alone has no such proof. The round 2 rule in the spec decision log already asked for `answerJson()`.
+
+## Why the release checks count the `/me` requests
+- A wrong session decision reads `/me` again. An extra `/me` that returns A again leaves the user names unchanged.
+- A count of exactly 3 `/me` requests detects that extra read in both orders.
