@@ -130,3 +130,23 @@
 ## Why PM-37 A and the failed `/me` read are two rows
 - PM-37 A (test plan 034, spec 034) is a failed storage or Cache Storage delete that leaves "Loading." for good.
 - Spec 029 names a different case: a `/me` read that fails after a 4001 leaves "Loading." until the next focus or visibility change.
+
+# Packet 060, round 3 (Codex review of `8ea741c`)
+
+## Why a closure clock must start at the commit
+- AT-88.4 and AT-102.7, AT-102.9 and AT-102.10 measure the time from the commit to the closure.
+- Each cited test takes its start time after the HTTP answer of the revocation. A slow answer then hides a late closure, so the rows are Gap.
+
+## Why condition 2 is open
+- Spec 032 says that PM-126 A accepts the missing browser end-to-end purge check for packet 032 only. A later test-harness packet adds it.
+- So AT-64.8 and AT-64.10 are Gap, and condition 2 is Open with its own item for David.
+
+## Why section 7.2 has three states
+- A row was "closed" while some of its cases stayed Gap. Each row is now Closed (packet, PR), Open (remaining cases) or Moved (decision, increment).
+
+## Why the 403 rows of M5 stay Manual pending
+- On `9f15750` a move, edit, drop or reorder gets 403 only in a Completed, Cancelled or archived project, or for an archived task. The demo data has no task there, and no Increment 2 screen changes that state.
+- A Portfolio viewer gets 404 for a write and 403 for the board read. That is access loss, so it has its own rows.
+
+## Why M5 holds each request
+- Without a hold, the answer comes too fast to see the pending state. A custom throttling profile with a 10-second latency gives a fixed window before the answer.
