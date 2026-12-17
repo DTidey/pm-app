@@ -245,6 +245,12 @@ Round 2, section 17:
   - The slowest normal change took 606.6 ms. The 1,000 ms limit did not change.
 - So the expected result of the brief holds. The first AT-130 rerun failed at a load of about 4.7, and the second passed at a load of 1.02.
 
+Round 3, section 18:
+- `make measure-live` (start 22:07 UTC, load average about 4.8 on 4 CPUs): exit status 0, no problem. R-038 burst: Pass.
+  - Every burst case reconnected 100 of 100 clients and subscribed 90 of 90, with no `unavailable` closure and no failed reload.
+  - No phase had a fail-closed moment. The slowest examination took 166.1 ms.
+- `make measure-at130` did not run again, as the brief of round 3 requires.
+
 ## Questions for David
 - Answered on 2026-12-17: item 2, option A (DEC-49). AT-130, option A (one more run on a quieter host).
 

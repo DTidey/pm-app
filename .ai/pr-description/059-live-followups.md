@@ -17,6 +17,7 @@
   - The child process labels a refused or reset reload `oserror`, and an HTTP failure with its status.
   - The cleanup counts each column reload that a load task still owes.
   - Round 2: a reload that the cleanup cancels counts only as `unfinished`.
+- Round 3: each streamed read closes its server-side cursor in the consuming task (`contextlib.aclosing()`). A cancel in the middle of a stream no longer leaves the close to the finalizer of the async generator.
 
 ## Spec
 - Spec: `docs/specs/059-live-followups.md`
@@ -44,6 +45,8 @@
 - [x] AC12: The register records DEC-49 in the format of DEC-48: record fields, the rule, the reason, the superseded rule text and the ledger rows. ARCHITECTURE.md 4.3 item 7 and the pool row of 6.8 follow DEC-49, with the old text in a "Superseded by DEC-49" note. Both files keep CRLF. The Follow-up of spec 055 marks Codex F1 as done.
 - [x] AC13: The cleanup counts a hung reload once, as `unfinished`. An `OSError` that its cancel raises does not count again, in either process.
 - [x] AC14: The record has a second `make measure-at130` run of round 2, with its p95, its verdict and the host load, beside the first run. The 1,000 ms limit does not change.
+- [x] AC15: A cancel of the examination during the drain read, in the pacer step between two fetches, closes the stream in the examination task. The stream closes before the snapshot ends. The next checkout of a pool of one connection runs a query, and the event loop reports no error of an async generator.
+- [x] AC16: Spec 025 (the SES-01 item 7 bullet) and the timer row of spec 055 state the idle-only re-read of DEC-49. They keep the old text in a "Superseded by DEC-49" note.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -62,6 +65,13 @@
 - [x] `make lint`
 - [x] `make test`
 - [x] `make security`
+- Round 3 `make lint`: passed. mypy found no issue in 363 source files. Import-linter kept 4 of 4 contracts.
+- Round 3 `make test`: passed. pytest 3844 passed. Vitest 956 passed in 41 files. The build and the no-eval check passed.
+- Round 3 `make security` and `make precommit`: passed. pip-audit and both npm audits found no vulnerability.
+- Round 3 `make e2e-dev`: 46 passed in 3.5 minutes. `make e2e-clean` ran after it, with no other e2e stack on the host. Nothing remains.
+- Round 3 negative check: before the fix, `test_cancel_mid_stream_closes_the_cursor_in_the_snapshot` failed. The finalizer task `async_generator_athrow` closed the stream, not the examination task.
+- Round 3: the tests of packet 056 passed unchanged.
+- Round 3 `make measure-live` (start 22:07 UTC, load average about 4.8): exit status 0, no problem. R-038 spread burst: Pass. Every burst case kept 100 of 100 connections, with no `unavailable` closure and no failed reload.
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree.
 - Round 2 `make lint`: passed. mypy found no issue in 363 source files. Import-linter kept 4 of 4 contracts.
 - Round 2 `make test`: passed. pytest 3843 passed. Vitest 956 passed in 41 files. The build and the no-eval check passed.
@@ -96,6 +106,11 @@
 - Finding 6: ARCHITECTURE.md 6.4 names a fixed number of statements, and states that a larger result needs more round trips.
 - Finding 7: the footer of this draft has no emoji.
 - Finding 8: the perfect tense of the spec and the 26-word sentence of the test plan are rewritten.
+
+## Codex review of `71cb518`
+- Finding 1 (`access.py:374`): fixed with `contextlib.aclosing()` at every consumer of `streamed()` and `union_stream()`, inside `union_stream()` and in the `notifies()` loop of the hub. `test_cancel_mid_stream_closes_the_cursor_in_the_snapshot` covers it.
+- Finding 2: spec 025 and the timer row of spec 055 follow DEC-49, with the old text in "Superseded by DEC-49" notes.
+- Not changed: the two lateness findings stay inside the accepted AC9 bound. The spec Follow-ups state the bound for the idle case.
 
 ## Questions for David
 - None. David answered both round 1 questions on 2026-12-17: DEC-49 (option A) and one more AT-130 run (option A).
