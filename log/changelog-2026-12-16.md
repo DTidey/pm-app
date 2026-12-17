@@ -243,3 +243,38 @@
 - The new `cancelled` count changes how a burst case counts its reloads, so `make measure-live` ran once.
 - The spread case passed. One stress case lost all 100 connections, because two examinations of the access check passed their 2-second bound.
 - The examination opens one snapshot for each user. A set-based examination is a Follow-up, so the packet records the result and tries no other design.
+
+# Packet 057
+
+## Why test 1 checks one purge, not two
+- Codex asked for separate promises for the account-switch purge and the screen-401 purge. That finding came before packet 051.
+- After packet 051 (DEC-48), a 401 of the old session changes nothing during a switch. The tab holds no current session, so no second purge starts.
+- So the separate promises now prove that exactly one purge runs. With the old shared promise, a wrong `session_changed` recovery also showed B, so the test passed.
+
+## Why test 1 needed two mutations
+- A change to `onSignedOut()` alone did not reach the test. The `api.ts` check maps a 401 of a session that is not current to `failed`, so no screen calls `onSignedOut()`.
+- The mutation that removes both guards starts a second purge. Only the new test detects it.
+
+## Why test 3 keeps the old order
+- In the old order, the apply of the newer `/me` answer advances the generation. That alone stops the switch, so the old order passes without the resume boundary.
+- The new order detects a missing boundary. The old order still covers a purge that ends after the newer answer applied, so it stays as a separate test.
+
+# Packet 057, round 2
+
+## Why an `answerJson()` step counts as proven
+- `answerJson()` waits until the App calls `json()` on the held response. That only happens after the request went out and the App handled its answer.
+- So the older tests that use it need no extra call count. The Follow-ups list only steps that use `answerWithoutBody()` or a bare release.
+
+## Why a `/me` 401 keeps `answerWithoutBody()`
+- `fetchMe()` returns on a 401 without a body read. `answerJson()` would then wait forever.
+- A screen 401 goes through `failureOf()`, which reads the body. That step needs `answerJson()`.
+
+# Packet 057, round 3
+
+## Why the resume `/me` answer now uses `answerJson()`
+- `fetchMe()` reads the body of a 200 answer with `response.json()`. So `answerJson()` ends, and the checks run after the App handled the answer.
+- An answer inside `act()` alone has no such proof. The round 2 rule in the spec decision log already asked for `answerJson()`.
+
+## Why the release checks count the `/me` requests
+- A wrong session decision reads `/me` again. An extra `/me` that returns A again leaves the user names unchanged.
+- A count of exactly 3 `/me` requests detects that extra read in both orders.
