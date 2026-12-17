@@ -54,6 +54,13 @@
 - [x] `make test`
 - [x] `make security`
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree.
+- Round 4 `make lint`: passed. mypy found no issue in 361 source files. Import-linter kept 4 of 4 contracts.
+- Round 4 `make test`: passed. pytest 3826 passed. Vitest 955 passed in 41 files. The build and the no-eval check passed.
+- Round 4 `make security` and `make precommit`: passed.
+- Round 4 `make e2e-dev`: 46 passed in 3.4 minutes. `make e2e-clean` ran after it, with no other e2e stack on the host. Nothing remains.
+- Round 4 negative checks: with one pacing step before each case, the undo test failed. With no parameter limit, the lone-branch test failed.
+- Round 4 `make measure-live` (start 06:41 UTC on 2026-12-17): exit status 0, no problem. R-038 spread burst: Pass. Every burst case kept 100 of 100 connections. Examination burst p95 97.5 to 143.4 ms.
+- Round 4 `make measure-at130` (run `dcf30aa0c533`): Pass for the scoped rerun. Whole sample p95 811.6 ms, n 200, 0 misses. Save time p95 106.7 ms.
 - Round 3 `make lint`: passed. mypy found no issue in 361 source files. Import-linter kept 4 of 4 contracts.
 - Round 3 `make test`: passed. pytest 3824 passed. Vitest 955 passed in 41 files. The build and the no-eval check passed.
 - Round 3 `make security` and `make precommit`: passed. pip-audit and both npm audits found no vulnerability.
