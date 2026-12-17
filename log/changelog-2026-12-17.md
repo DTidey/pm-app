@@ -164,3 +164,14 @@
 
 ## Why the held create goes to another project
 - The "Held create" card of M5 changed the To Do lists that M7 repeats. A create in the project "Keyboard check" keeps "Website relaunch" as M4 expects.
+
+# Packet 060, round 5 (Codex review of `e29b0d2`, PM-149 A)
+
+## Why the second computer follows the README
+- The development proxy listens on `127.0.0.1:8443` of the stack host only. README.md, "Browser on another computer", gives the SSH port forward and the trust of `.dev-certs/rootCA.pem`. The manual script now uses those steps.
+
+## Why browser B reloads after each reset
+- With the live updates blocked, browser B does not see reset R. A reload and a check of the card position make each conflict row start from the same state.
+
+## Why "Create project" has its own options
+- Its 403 depends on the role of the user, not on the state of a project. So item 15 gives a role-change option and a stubbed-test option for it.
