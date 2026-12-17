@@ -37,9 +37,12 @@ class Admission:
     session: ActiveSession
     csrf_token: str = field(repr=False)
     # Packet 055: (loop time after the checkout and before the query, seconds left until the
-    # earlier session deadline).
+    # earlier session deadline, packet 059: loop time after the query).
     # The deadline timer starts from it, so it reads nothing when the connection opens.
-    time_left: tuple[float, float]
+    time_left: tuple[float, float, float]
+    # Packet 059: the window of the absolute expiry in loop time, from the clock before the query
+    # to the clock after it. The connection closes at its end, so never early
+    expiry: tuple[float, float]
 
 
 async def _admit(websocket: WebSocket, registry: LiveRegistry) -> Admission | str:
@@ -54,14 +57,17 @@ async def _admit(websocket: WebSocket, registry: LiveRegistry) -> Admission | st
     async with registry.engine.begin() as connection:
         # Round 3: after the pool checkout, so a checkout wait does not make the timer early.
         # Before the query, which measures the time left, so the timer is never late.
-        started = asyncio.get_running_loop().time()
+        loop = asyncio.get_running_loop()
+        started = loop.time()
         found = await check_session_time_left(
             connection, session_token_hash(token), registry.limits
         )
+        finished = loop.time()
     if found is None:
         return "session"
-    active, left = found
-    return Admission(active, csrf_token(token), (started, left))
+    active, left, absolute_left = found
+    expiry = (started + absolute_left, finished + absolute_left)
+    return Admission(active, csrf_token(token), (started, left, finished), expiry)
 
 
 async def _hello(websocket: WebSocket, expected: str, gate: MessageGate) -> CloseReason | None:
@@ -111,6 +117,7 @@ async def _open(websocket: WebSocket, registry: LiveRegistry) -> LiveConnection 
             registry.cleanup,
             registry.topics,
             admission.time_left,
+            admission.expiry,
         )
         registry.add(connection)  # before the place is free, so the process count never drops
     return connection

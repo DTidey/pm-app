@@ -140,7 +140,8 @@ class LiveConnection:
         hello_token: str | None = None,
         cleanup: Cleanup | None = None,
         topics: TopicIndex | None = None,
-        time_left: tuple[float, float] | None = None,
+        time_left: tuple[float, float, float] | None = None,
+        expiry: tuple[float, float] | None = None,
     ) -> None:
         self.id = uuid.uuid7()
         # Round 4, finding 2: cancelled database work ends here, after the socket closed
@@ -164,9 +165,13 @@ class LiveConnection:
         self._close_requested = asyncio.Event()
         self._close_reason: CloseReason | None = None
         self._finishing = False
-        # Packet 055: (loop time, seconds left) from the handshake admission read. None: the
-        # deadline timer reads the session itself first.
+        # Packet 055: (loop time before the query, seconds left, loop time after the query) from
+        # the handshake admission read. None: the deadline timer reads the session itself first.
         self._admitted = time_left
+        # Packet 059: the window of the absolute expiry in loop time, from the admission read.
+        # The connection closes at its end without a read, because the absolute deadline never
+        # moves later. None: no expiry timer
+        self._expiry = expiry
 
     @property
     def closing(self) -> bool:
@@ -279,6 +284,9 @@ class LiveConnection:
     async def run(self, hello: Hello) -> CloseReason:
         """The deadline timer runs from the upgrade. The writer and the reader start only after a
         valid `hello`. A close request during the `hello` wait ends the wait at once."""
+        if self._expiry is not None:
+            loop = asyncio.get_running_loop()
+            self._deadlines.append(loop.call_at(self._expiry[1], self._expired))
         tasks = [asyncio.create_task(self._watch_deadline(), name=f"live-deadline-{self.id}")]
         try:
             refusal = await self._await_hello(hello)
@@ -459,20 +467,32 @@ class LiveConnection:
                 self.request_close(refusal)
                 return
 
-    async def _time_left(self) -> tuple[float, float | None]:
-        """(loop time, seconds left or None). Round 3: the clock is taken after the pool checkout,
-        so a checkout wait does not make the timer early, and before the query, which measures
-        the time left, so the timer is never late."""
+    def _expired(self) -> None:
+        """Packet 059 (AC-27 rule 21): the absolute expiry of the admission read has come."""
+        self.request_close(CloseReason.SESSION_ENDED)
+
+    async def _time_left(self) -> tuple[float, float | None, float]:
+        """(loop time before the query, seconds left or None, loop time after the query).
+
+        Round 3: the first clock is taken after the pool checkout, so a checkout wait does not
+        make the timer early, and before the query, which measures the time left, so the timer
+        is never late. Packet 059: the second clock ends the window of the real deadline."""
         async with self._engine.connect() as connection:
-            started = asyncio.get_running_loop().time()
-            return started, await session_time_left(connection, self.session_id, self._limits)
+            loop = asyncio.get_running_loop()
+            started = loop.time()
+            left = await session_time_left(connection, self.session_id, self._limits)
+            return started, left, loop.time()
 
     async def _watch_deadline(self) -> None:
         """Close at the earlier deadline. Re-read the session with database time first, because
         another tab can extend the idle clock (SES-01 item 7). A valid session re-arms.
 
         Packet 055: the first deadline comes from the handshake admission read, so the timer
-        makes no read when the connection opens. It reads at each deadline."""
+        makes no read when the connection opens. It reads at each deadline.
+        Packet 059: the real deadline lies between the two clocks of a read plus the seconds
+        left. When the window of the absolute expiry starts inside or before that window, the
+        absolute expiry is the earlier deadline, or it comes at most two query times later. The
+        timer then reads nothing: `_expired()` closes at the end of the expiry window."""
         loop = asyncio.get_running_loop()
         known, self._admitted = self._admitted, None
         while True:
@@ -480,12 +500,15 @@ class LiveConnection:
                 known = await self._read_time_left()
                 if known is None:
                     return
-            (started, left), known = known, None
+            (started, left, finished), known = known, None
+            if self._expiry is not None and self._expiry[0] <= finished + left:
+                return
             await asyncio.sleep(max(0.0, started + left - loop.time()))
 
-    async def _read_time_left(self) -> tuple[float, float] | None:
-        """(loop time, seconds left), or None after a close request: `unavailable` when the read
-        fails or passes its 1-second bound, `session_ended` when the session is no longer valid."""
+    async def _read_time_left(self) -> tuple[float, float, float] | None:
+        """(loop time before the query, seconds left, loop time after the query), or None after a
+        close request: `unavailable` when the read fails or passes its 1-second bound,
+        `session_ended` when the session is no longer valid."""
         reading = asyncio.create_task(self._time_left())
         try:
             # Round 4, finding 2: a bound that does not wait for the query cancel
@@ -496,8 +519,8 @@ class LiveConnection:
         if reading.cancelled() or not reading.done() or reading.exception() is not None:
             self.request_close(CloseReason.UNAVAILABLE)
             return None
-        started, left = reading.result()
+        started, left, finished = reading.result()
         if left is None:
             self.request_close(CloseReason.SESSION_ENDED)
             return None
-        return started, left
+        return started, left, finished

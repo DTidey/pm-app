@@ -33,6 +33,7 @@ from live_support import (
     only_connection,
     serve,
     set_absolute_deadline,
+    set_idle_deadline,
     until,
 )
 from pm.auth.sessions import lock_session, session_time_left
@@ -86,7 +87,8 @@ async def _closes_first(
 ) -> None:
     token = (await world.browser(app, "contributor")).session_token
     assert token is not None
-    await set_absolute_deadline(world.engine, token, 2.0)
+    # Packet 059: an idle deadline, because the absolute expiry closes without a timer read
+    await set_idle_deadline(world.engine, token, app.state.session_limits.idle_seconds, 2.0)
     async with live_client(url, token) as client:
         connection = await only_connection(app)
         connection.enqueue(frame("test.frame"))
@@ -143,7 +145,7 @@ async def test_timer_bound_does_not_wait_for_cancel(
     monkeypatch.setattr(connection_module, "session_time_left", stuck)
     token = (await world.browser(app, "contributor")).session_token
     assert token is not None
-    await set_absolute_deadline(world.engine, token, 1.5)
+    await set_idle_deadline(world.engine, token, app.state.session_limits.idle_seconds, 1.5)
     async with serve(app) as url, live_client(url, token) as client:
         await only_connection(app)
         deadline = await deadline_epoch(world.engine, token, app.state.session_limits.idle_seconds)
