@@ -374,8 +374,9 @@ Release policy:
 - `fixture-scale` no longer refuses a loaded database as busy while autovacuum works on it (packet `058-ci-reliability`, FIX-03):
   - A refused `NOWAIT` table lock is tried 5 times in 1.5 seconds.
   - When the lock stays unavailable, committed rows give the "not empty" refusal. An empty database stays busy.
-  - Without that lock, the reads first take their own `ROW EXCLUSIVE` table lock with `NOWAIT`. A refused read lock also gives the busy refusal.
-  - The command still never waits for a table lock, and it loads only after it holds the lock. The refusal messages do not change.
+  - Without the table lock, the command ends its revision row lock before it reads the tables.
+  - Before the reads, a `pg_locks` check refuses as busy when another session holds `ACCESS EXCLUSIVE` on a checked table or an index. A lock that arrives later makes a read wait at most 100 ms.
+  - The command loads only after it holds both locks. The refusal messages do not change.
 - Tests that failed at random on slow runners now check counts, loop-clock order or fake timers (packet `058-ci-reliability`, AC-27, DEC-45.8, RT-01):
   - the AC11 bound test of packet 056
   - the reconciliation cadence test and the backstop sign-out test

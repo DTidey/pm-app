@@ -151,3 +151,28 @@
 - The AC11, cadence and backstop tests passed 20 of 20 without load and 10 of 10 under contention.
 - The 4 web tests passed 20 of 20 without load and 10 of 10 under contention.
 - AC11 under contention: the first paced unit at 0.49 to 0.51 s, paced units in 13 to 14 turns.
+
+# Packet 058, round 3 (Codex review of 5fd9d9b)
+
+## Why the fallback cannot avoid every lock wait
+- The planner of a read takes `ACCESS SHARE` on every index of the table. `LOCK TABLE` on an index fails with "cannot lock relation". So option (a) of the review is not possible.
+- A probe showed that `ALTER INDEX ... SET TABLESPACE` holds `ACCESS EXCLUSIVE` on the index only, with no lock on the table. Such a holder also passed the `EXCLUSIVE` table lock of the normal path.
+- The fix combines options (b) and (c):
+  - A `pg_locks` check before the reads refuses as busy when another session holds `ACCESS EXCLUSIVE` on a checked table, a partition or an index.
+  - The reads run with a `lock_timeout` of 100 ms, for a lock that arrives after the check.
+  - Without the table lock, a rollback to a savepoint ends the revision row lock before the reads.
+- No deadlock: a holder that the check did not see takes its lock after the check. Its wait for the command starts later too, and the command ends within about 100 ms. The default `deadlock_timeout` is 1 s.
+- The first draft used `pg_partition_tree()`. It returns no row for a plain table, so the check found nothing. The tests showed it, and the query now walks `pg_inherits`.
+
+## Why the inbox scan has its own test
+- The integration test counts only `Pacer.step` calls. Without the step call in the inbox scan of `_refetches()`, the scan was invisible, and the test still passed.
+- The new test counts the `bisect_right` calls of the scan, one for each inbox. It needs no database and no timer.
+
+## Why the positions come from RETURNING
+- The test took the inbox positions from `max(pos)`. The changes use `nextval()`, so a sequence gap shifts every change. A gap of 4,000 merges all inboxes into one change case.
+- The test now starts each inbox just before a position that PostgreSQL returned, and checks 4,000 distinct first changes.
+
+## Round 3 runs
+- The 12 changed scale load tests passed 30 of 30 without load and 10 of 10 under contention.
+- The AC11 integration test, the inbox scan test, the cadence test and the backstop test passed 20 of 20 and 10 of 10.
+- AC11 under contention: the first paced unit at 0.47 to 0.50 s, and the bound end at 1.12 to 1.17 s.
