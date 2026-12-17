@@ -12,6 +12,7 @@ transactional".
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,11 @@ _REQUIRED = (
 )  # fmt: skip
 # The same row lock as lock_disclosure_revision(exclusive=True). No identifier is interpolated.
 _LOCK_REVISION = "SELECT value FROM disclosure_revision FOR UPDATE"
+# Packet 058: the waits between the five NOWAIT tries of the table lock, 1.5 seconds in total.
+LOCK_RETRY_DELAYS = (0.1, 0.2, 0.4, 0.8)
+# The longest lock wait of a read when the table lock is not available. Under the default
+# deadlock_timeout of 1 second, so this read gives up before a deadlock check runs.
+_READ_WAIT = "SET LOCAL lock_timeout = '200ms'"
 _MIGRATIONS = Path(pm.db.__file__).parent / "migrations"
 
 
@@ -94,25 +100,62 @@ async def _driver(connection: AsyncConnection, statement: sql.Composable) -> Any
     return None if row is None else row[0]
 
 
+async def _try_lock(connection: AsyncConnection, lock: sql.Composable) -> bool:
+    """One NOWAIT try in a savepoint, so a refused lock leaves the transaction usable."""
+    try:
+        async with connection.begin_nested():
+            await _driver(connection, lock)
+    except psycopg.errors.LockNotAvailable:
+        return False
+    return True
+
+
+async def _lock_with_retries(connection: AsyncConnection, lock: sql.Composable) -> bool:
+    """Packet 058: try the NOWAIT lock again after each delay. Autovacuum and autoanalyze hold
+    SHARE UPDATE EXCLUSIVE on freshly written tables for a moment, and NOWAIT tries do not
+    interrupt them (test_scale_load.py). Each try is still NOWAIT: no plain wait in name order."""
+    for delay in LOCK_RETRY_DELAYS:
+        if await _try_lock(connection, lock):
+            return True
+        await asyncio.sleep(delay)
+    return await _try_lock(connection, lock)
+
+
 async def _non_empty_tables(connection: AsyncConnection) -> list[str]:
     """Lock every checked table IN EXCLUSIVE MODE, then return the ones with rows, as
     `schema.table`. The lock blocks every insert and row lock of another transaction until the
     commit, and still allows reads (PostgreSQL 17, "Table-Level Locks"). So no row can arrive
-    between the check and the commit."""
+    between the check and the commit. Without the lock, a non-empty list or Refused: the caller
+    never loads then."""
     rows = await connection.execute(_CHECKED_TABLES, {"internal": sorted(INTERNAL_TABLES)})
     # The names come from the catalogue, never from input.
     tables = [(f"{schema}.{name}", sql.Identifier(schema, name)) for schema, name in rows]
     if not tables:
         return []
     names = sql.SQL(", ").join(identifier for _label, identifier in tables)
+    # NOWAIT (round 3): a writer that already holds a lock on one of these tables, for example a
+    # sign-in between its "user" and session inserts, makes the load refuse. A wait here can
+    # deadlock with it, because the lock order is the name order.
+    lock = sql.SQL("LOCK TABLE {} IN EXCLUSIVE MODE NOWAIT").format(names)
+    if await _lock_with_retries(connection, lock):
+        return await _tables_with_rows(connection, tables)
+    # Packet 058: without the lock, committed rows still decide "not empty", and the caller
+    # refuses, so nothing is written. A read waits at most _READ_WAIT for a lock (for example
+    # behind an ACCESS EXCLUSIVE holder), so this path has no plain wait either.
     try:
-        # NOWAIT (round 3): a writer that already holds a lock on one of these tables, for
-        # example a sign-in between its "user" and session inserts, makes the load refuse at
-        # once. A wait here can deadlock with it, because the lock order is the name order.
-        lock = sql.SQL("LOCK TABLE {} IN EXCLUSIVE MODE NOWAIT").format(names)
-        await _driver(connection, lock)
-    except psycopg.errors.LockNotAvailable as error:
-        raise Refused("the database is busy: another transaction writes to it") from error
+        async with connection.begin_nested():
+            await connection.execute(text(_READ_WAIT))
+            found = await _tables_with_rows(connection, tables)
+    except psycopg.errors.LockNotAvailable:
+        found = []
+    if not found:
+        raise Refused("the database is busy: another transaction writes to it")
+    return found
+
+
+async def _tables_with_rows(
+    connection: AsyncConnection, tables: list[tuple[str, sql.Identifier]]
+) -> list[str]:
     found = []
     for label, identifier in tables:
         exists = sql.SQL("SELECT EXISTS (SELECT 1 FROM {})").format(identifier)

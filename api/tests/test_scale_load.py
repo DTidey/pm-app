@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import threading
 import time
 import uuid
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -751,3 +752,166 @@ def test_command_checks_names_with_colons(
         "fixture-scale: refused: the database is not empty: public.p046\\:odd\n"
     )
     assert _counts(scale_env)["user"] == 0
+
+
+# ---- Packet 058: the lock of autovacuum on freshly loaded tables ----
+
+# Every autovacuum worker lock on a table of the current database, with its mode.
+AUTOVACUUM_LOCKS = (
+    "SELECT c.relname, l.mode FROM pg_locks l"
+    " JOIN pg_stat_activity a ON a.pid = l.pid JOIN pg_class c ON c.oid = l.relation"
+    " WHERE a.backend_type = 'autovacuum worker' AND l.granted AND c.relkind = 'r'"
+    " AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+)
+# A vacuum of activity that starts at once after a load and then holds its lock for seconds:
+# the cost limit makes it sleep 100 ms after nearly every page.
+SLOW_VACUUM = (
+    "ALTER TABLE activity SET (autovacuum_vacuum_insert_threshold = 1,"
+    " autovacuum_vacuum_insert_scale_factor = 0, autovacuum_vacuum_cost_delay = 100,"
+    " autovacuum_vacuum_cost_limit = 1)"
+)
+NOT_EMPTY = "fixture-scale: refused: the database is not empty: public.activity, public.project"
+BUSY = "fixture-scale: refused: the database is busy: another transaction writes to it\n"
+
+
+@pytest.fixture
+def fast_autovacuum(owner_url: str) -> Iterator[None]:
+    """The autovacuum launcher of the test container visits each database every second, for
+    this test only. The setting is reset after it."""
+    admin = create_engine(owner_url, isolation_level="AUTOCOMMIT")
+    try:
+        with admin.connect() as connection:
+            connection.exec_driver_sql("ALTER SYSTEM SET autovacuum_naptime = '1s'")
+            connection.exec_driver_sql("SELECT pg_reload_conf()")
+        yield
+    finally:
+        with admin.connect() as connection:
+            connection.exec_driver_sql("ALTER SYSTEM RESET autovacuum_naptime")
+            connection.exec_driver_sql("SELECT pg_reload_conf()")
+        admin.dispose()
+
+
+def _autovacuum_on(engine: Engine, table: str) -> set[str]:
+    with engine.connect() as connection:
+        rows = connection.execute(text(AUTOVACUUM_LOCKS)).all()
+    return {mode for relname, mode in rows if relname == table}
+
+
+def _wait_for_autovacuum(engine: Engine, table: str) -> set[str]:
+    deadline = time.monotonic() + 60
+    while not (modes := _autovacuum_on(engine, table)):
+        assert time.monotonic() < deadline, f"no autovacuum worker locked {table}"
+        time.sleep(0.05)
+    return modes
+
+
+@pytest.fixture
+def tries(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """The result of each NOWAIT try of the table lock."""
+    seen: list[bool] = []
+    real = load._try_lock
+
+    async def recorded(connection: AsyncConnection, lock: Any) -> bool:
+        seen.append(await real(connection, lock))
+        return seen[-1]
+
+    monkeypatch.setattr(load, "_try_lock", recorded)
+    return seen
+
+
+# AC1 (the cause of the CI failure on 8c734e0): an autovacuum worker on a freshly loaded table
+# holds SHARE UPDATE EXCLUSIVE, so a single NOWAIT EXCLUSIVE lock fails, as in the old command.
+# The command now refuses with the tables that have rows, not as busy.
+def test_autovacuum_lock_refuses_as_not_empty(
+    fresh_database: tuple[str, Engine],
+    fast_autovacuum: None,
+    tries: list[bool],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _name, engine = fresh_database
+    _upgrade("head")
+    execute(engine, SLOW_VACUUM)
+    assert _run() == 0
+    assert "ShareUpdateExclusiveLock" in _wait_for_autovacuum(engine, "activity")
+    with pytest.raises(OperationalError, match="could not obtain lock"):
+        with engine.begin() as connection:
+            connection.execute(text("LOCK TABLE activity IN EXCLUSIVE MODE NOWAIT"))
+    before = _table_digests(engine)
+    capsys.readouterr()
+    tries.clear()  # only the tries of the second run
+    assert _run("--seed", "47") == 1
+    assert capsys.readouterr().err.startswith(NOT_EMPTY)
+    assert tries == [False] * 5  # the worker held its lock through every try
+    assert _autovacuum_on(engine, "activity")  # and still holds it: the race was real
+    assert _table_digests(engine) == before
+
+
+def _hold(engine: Engine, statement: str, held: threading.Event, until: Callable[[], bool]) -> None:
+    """Hold the lock of `statement` until `until()` is true, at most 60 seconds."""
+    deadline = time.monotonic() + 60
+    with engine.connect() as holder:
+        transaction = holder.begin()
+        holder.execute(text(statement))
+        held.set()
+        while not until() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        transaction.rollback()
+
+
+# AC1 (adversarial): a lock that autovacuum would take, released within the retry window, delays
+# the load and does not refuse it.
+def test_lock_released_within_retries_loads(scale_env: Engine, tries: list[bool]) -> None:
+    held = threading.Event()
+    statement = "LOCK TABLE activity IN SHARE UPDATE EXCLUSIVE MODE"
+    with ThreadPoolExecutor(1) as pool:
+        holding = pool.submit(_hold, scale_env, statement, held, lambda: False in tries)
+        assert held.wait(30)
+        assert _run() == 0  # the holder ends its lock after the first refused try
+        holding.result(timeout=90)
+    assert tries[0] is False and tries[-1] is True and len(tries) <= 5, tries
+    assert _counts(scale_env)["task"] == 5_000
+
+
+# AC1 (adversarial): the same lock, held past the retry window on a database with rows. The rows
+# decide the refusal. A real writer on an empty database is still busy
+# (test_command_refuses_busy_database).
+def test_lock_held_on_non_empty_refuses_as_not_empty(
+    scale_env: Engine, tries: list[bool], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run() == 0
+    capsys.readouterr()
+    tries.clear()  # only the tries of the second run
+    held = threading.Event()
+    statement = "LOCK TABLE activity IN SHARE UPDATE EXCLUSIVE MODE"
+    with ThreadPoolExecutor(1) as pool:
+        ended = threading.Event()
+        holding = pool.submit(_hold, scale_env, statement, held, ended.is_set)
+        assert held.wait(30)
+        assert _run("--seed", "47") == 1
+        ended.set()
+        holding.result(timeout=90)
+    assert capsys.readouterr().err.startswith(NOT_EMPTY)
+    assert tries == [False] * 5
+
+
+# AC1 (adversarial): an ACCESS EXCLUSIVE holder also blocks plain reads. Without the lock the
+# reads give up after their short lock timeout, so the command refuses as busy while the holder
+# still holds. A plain wait would last until the 60-second end of the holder.
+def test_access_exclusive_holder_refuses_as_busy_quickly(
+    scale_env: Engine, tries: list[bool], capsys: pytest.CaptureFixture[str]
+) -> None:
+    held = threading.Event()
+    statement = "LOCK TABLE team IN ACCESS EXCLUSIVE MODE"
+    with ThreadPoolExecutor(1) as pool:
+        ended = threading.Event()
+        holding = pool.submit(_hold, scale_env, statement, held, ended.is_set)
+        assert held.wait(30)
+        started = time.monotonic()
+        assert _run() == 1
+        seconds = time.monotonic() - started
+        ended.set()
+        holding.result(timeout=90)
+    assert capsys.readouterr().err == BUSY
+    assert tries == [False] * 5
+    assert seconds < 30, seconds  # about 2 s (1.5 s of retries): no plain wait of 60 s
+    assert _counts(scale_env) == dict.fromkeys(TABLES, 0)
