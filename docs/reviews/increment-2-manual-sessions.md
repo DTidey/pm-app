@@ -113,7 +113,7 @@ Hold each request for 10 seconds:
 | "Move to" | On "Manual check card", select "Blocked" under "Move to" | A visible pending state shows. The card stays in To Do, and its "Move to" buttons are off. No move message shows | "The move is saved." then "T-<n> moved to Blocked." show. The card is in Blocked | | | | |
 | Drag to another column | Drag "Manual check card" from To Do to In Progress | A visible pending state shows. The board stays still, and other drops wait. No move message shows | "The move is saved." then "T-<n> moved to In Progress." show | | | | |
 | "Top" | On "Manual check card" (third in To Do), select "Top" | A visible pending state shows. The other reorder and "Move to" buttons are off. No reorder message shows | "T-<n> moved to the top." shows. The card is first in To Do | | | | |
-| "Create task" | Select "Create task", type the title "Held create", choose the team Platform, select "Create" | A visible pending state shows. "Create" and "Cancel" are off. No "created" message shows | "Task T-<n> created." shows | | | | |
+| "Create task" | Open the board of "Keyboard check" (M1), so that "Website relaunch" keeps its cards. Select "Create task", type the title "Held create", choose the team Platform, select "Create" | A visible pending state shows. "Create" and "Cancel" are off. No "created" message shows | "Task T-<n> created." shows | | | | |
 | "Create project" | On "Projects", select "Create project", type the name "Held project", select "Create" | A visible pending state shows. The form buttons are off. No "created" message shows | "Project P-<n> created: Held project" shows | | | | |
 
 The web tests show that the board keeps the card and turns the buttons off. No board test shows a separate pending indicator (AT-136.2, AT-136.20 and AT-136.24 are Gap). Record what the screen shows. AT-136 asks that pending feedback looks different from a saved confirmation.
@@ -127,16 +127,16 @@ No manual path on the demo stack reaches a 403 for these writes while the read a
 - A team board reorder by a member gets 403, but Increment 2 has no team board screen.
 - A Portfolio viewer gets 404, not 403, and has no write controls.
 
-So the denied state of task page "Save", "Move to", the drag, the reorder, "Create task" and "Create project" stays Manual pending in M5. The web tests of AT-136.14, AT-136.17, AT-136.22 and AT-136.26 show the 403 messages with a stubbed answer. Write "Not reachable on the demo stack" in these cells.
+So the denied state of task page "Save", "Move to", the drag, the reorder, "Create task" and "Create project" is not reachable on the demo stack. The cells below say so. The web tests of AT-136.14, AT-136.17, AT-136.22 and AT-136.26 show the 403 messages with a stubbed answer. `docs/reviews/increment-2-acceptance.md`, section 8, item 15, asks for a test setup that reaches these cells.
 
 | Action | Denied (403) result | Evidence or notes |
 |---|---|---|
-| Task page "Save" | | |
-| "Move to" | | |
-| Drag to another column | | |
-| Reorder | | |
-| "Create task" | | |
-| "Create project" | | |
+| Task page "Save" | Not reachable on the demo stack | |
+| "Move to" | Not reachable on the demo stack | |
+| Drag to another column | Not reachable on the demo stack | |
+| Reorder | Not reachable on the demo stack | |
+| "Create task" | Not reachable on the demo stack | |
+| "Create project" | Not reachable on the demo stack | |
 
 ### Access loss
 
@@ -152,17 +152,26 @@ The API tests `api/tests/test_board_api.py::test_viewer_board_denied` (403) and 
 
 ### Conflicts (409)
 
-For the board actions, B needs a stale card. The live updates of B refresh the board before B acts, so block them first:
-1. In browser B, open the browser tools, then Network, then "Request blocking". Block the pattern `*/api/v1/live*` and reload the page. The board shows "Reconnecting".
-2. If the board still shows "Live", the block failed, and a live refresh can update B first.
-3. Remove the block after the conflict rows.
+For the board actions, B needs a stale card when it acts. Two things refresh the board of B before that, so stop both:
+1. Live updates. In browser B, open the browser tools, then Network, then "Request blocking". Block the pattern `*/api/v1/live*` and reload the page. The board shows "Reconnecting". If it still shows "Live", the block failed.
+2. Window focus. Each window focus reloads the board (`web/src/useBoard.ts:996`). So run browser A on a second device, for example a second computer or a virtual machine. Then a change in A does not take the focus from B.
+
+Do each board row in this exact order:
+1. Click once into the window of B. Do not leave it until the row ends.
+2. In browser B, select the "Held 10 s" throttling profile.
+3. On the second device, A makes its change.
+4. B acts on its stale card by keyboard or pointer, inside its window.
+5. During the hold, check the pending state. After the hold, check that the conflict message replaces the pending state and that the buttons are on again.
+6. Select "No throttling". If B left its window before step 4, the card was no longer stale: do reset R and start the row again.
+
+Remove the block after the conflict rows.
 
 | Action | Steps | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|
-| Task page "Save" | B opens "Build the page templates", selects "Edit" and types a title. A saves another title of the same task. Then B selects "Save". No block is needed: the editor keeps the text of B | "This task changed while you edited it. The current values are shown. Your changes are kept." shows. The text of B stays | | |
-| "Move to" | With the block, A moves "Manual check card" to Done. Then B selects "In Progress" under "Move to" on its stale card | "This task changed. The board is reloaded." shows. The board shows the card in Done | | |
-| Drag to another column | With the block, A moves "Manual check card" to Done. Then B drags its stale card to Blocked | "This task changed. The board is reloaded." shows | | |
-| Reorder | With the block, A moves "Manual check card" to Blocked. Then B selects "Top" on its stale card | "This card moved. The column is reloaded." shows | | |
+| Task page "Save" | B opens "Build the page templates", selects "Edit" and types a title. A saves another title of the same task. B selects "Held 10 s", then "Save". No block is needed: the editor keeps the text of B | "Saving." shows first. Then "This task changed while you edited it. The current values are shown. Your changes are kept." replaces it. The text of B stays | | |
+| "Move to" | A moves "Manual check card" to Done. Then B selects "In Progress" under "Move to" on its stale card | The pending state shows first. Then "This task changed. The board is reloaded." replaces it. The board shows the card in Done | | |
+| Drag to another column | A moves "Manual check card" to Done. Then B drags its stale card to Blocked | The pending state shows first. Then "This task changed. The board is reloaded." replaces it | | |
+| Reorder | A moves "Manual check card" to Blocked. Then B selects "Top" on its stale card | The pending state shows first. Then "This card moved. The column is reloaded." replaces it | | |
 | "Create task" and "Create project" | No conflict state exists | Write "n/a" | | |
 
 ### Board and search states
@@ -184,7 +193,7 @@ Start: the state that M5 leaves.
 | ID | Case | Action | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|---|
 | M6 | AT-136.8 | First-time Contributors each create a task, move a card, reorder a card and find a task by display ID, alone and without help | Each journey completes without help | | |
-| M7 | AT-136.9 | Repeat M1, M2 and M4 while browser A changes the same board and task. Do reset R before each one | No session finds a blocking accessibility fault | | |
+| M7 | AT-136.9 | Repeat M1, M2 and M4 while browser A changes the same board and task. Do reset R before each one. Use the project names "Keyboard check 2" and "Pointer check 2". To Do also holds "Narrow check card" (M3), below the set-up cards. So in M2 step 5, "Bottom" puts "Manual check card" fourth. Select "Up" once to return it to third | No session finds a blocking accessibility fault | | |
 | M8 | AT-136.10 | Compare the project list, project form, board, task page, My tasks, search and the inbox with the shared components | The screens use the shared design-system components | | |
 
 M6 needs participants other than David. If no participant is available, write "Not run" and the reason.
