@@ -1072,3 +1072,27 @@ def test_partition_index_holder_refuses_as_busy_without_waiting(
     assert tries == [True]
     assert waits == 0
     assert seconds < 30, seconds
+
+
+# Round 4 (Codex finding 1, AC9 of packet 046): a holder of the revision row lock creates and
+# fills a new table in public, then commits while the load waits for that row. The load reads
+# its list of checked tables after the wait, so it checks the new table and refuses.
+def test_table_created_while_load_waits_is_checked(
+    scale_env: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    try:
+        with ThreadPoolExecutor(1) as pool, scale_env.connect() as holder:
+            transaction = holder.begin()
+            holder.execute(text("SELECT value FROM disclosure_revision FOR UPDATE"))
+            holder.execute(text("CREATE TABLE public.p058_late (x int)"))
+            holder.execute(text("INSERT INTO public.p058_late VALUES (1)"))
+            loading = pool.submit(_run)
+            _wait_for(scale_env, LOAD_WAITS)
+            transaction.commit()
+            assert loading.result(timeout=120) == 1
+    finally:
+        execute(scale_env, "DROP TABLE IF EXISTS public.p058_late")
+    assert capsys.readouterr().err == (
+        "fixture-scale: refused: the database is not empty: public.p058_late\n"
+    )
+    assert _counts(scale_env) == dict.fromkeys(TABLES, 0)

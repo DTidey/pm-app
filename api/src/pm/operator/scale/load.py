@@ -218,9 +218,11 @@ async def prepare_load(connection: AsyncConnection) -> str:
     without the table lock, the command releases the revision row lock and then refuses, as
     "not empty" or as busy. It loads only with both locks."""
     head = await _check_schema(connection)
-    tables = await _checked_tables(connection)
     held = await connection.begin_nested()  # the revision row lock and the table lock
     await _lock_revision_row(connection)
+    # Round 4: the list comes after the revision row lock, as in packet 046. A table that a
+    # holder of that lock creates and fills before its commit is in the list, so it is checked.
+    tables = await _checked_tables(connection)
     if not tables:
         await held.commit()
         return head
