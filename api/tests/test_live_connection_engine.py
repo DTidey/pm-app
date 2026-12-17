@@ -14,6 +14,7 @@ import asyncio
 import contextlib
 import json
 import time
+import uuid
 from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from typing import Any
@@ -37,7 +38,9 @@ from live_support import close_of, live_client, only_connection, until
 from pm.db.engine import LIVE_CHECK_POOL_SIZE, LIVE_CONNECTION_POOL_SIZE
 from pm.live import access, checks, handoff, registry, subscribe
 from pm.live import connection as connection_module
+from pm.live.checks import Check
 from pm.live.connection import TIMER_READ_SECONDS, LiveConnection
+from pm.live.outqueue import QUEUE_FRAMES
 from pm.live.protocol import frame
 from subscription_support import (
     INTRANET,
@@ -98,6 +101,21 @@ def record_timer_reads(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     return reads
 
 
+def record_read_results(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """The connection ID of each session read of a deadline timer that ended with a value."""
+    ended: list[Any] = []
+    real = LiveConnection._time_left
+
+    async def time_left(self: LiveConnection) -> tuple[float, float | None]:
+        found = await real(self)
+        if found[1] is not None:
+            ended.append(self.id)
+        return found
+
+    monkeypatch.setattr(LiveConnection, "_time_left", time_left)
+    return ended
+
+
 async def leave_platform(owner: AsyncEngine, world: World) -> None:
     """An access change on the owner role, outside the request pool: the contributor leaves
     Platform, so the Research board is no longer readable. The watcher sees the new revision."""
@@ -127,7 +145,9 @@ async def test_connection_checks_have_their_own_pool(app: FastAPI, world: World,
 
 
 # AC2: with every request connection held, each moved check still runs. The access change comes
-# through the owner role, and its closure frame leaves through a hand-off within its deadline
+# through the owner role, and its closure frame leaves through a hand-off within its deadline.
+# Packet 059 (Codex finding 3 of `dee3e4b`): the queue goes over its limit with frames of hidden
+# tasks, so the writer runs the queue screen too. The screen drops them, and nothing closes
 async def test_moved_checks_run_when_request_pool_is_exhausted(
     app: FastAPI,
     world: World,
@@ -136,6 +156,7 @@ async def test_moved_checks_run_when_request_pool_is_exhausted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     reads = record_timer_reads(monkeypatch)
+    screens = record_screens(monkeypatch)
     token = await token_of(world, app, "contributor")
     async with live_client(url, token) as client:
         await subscribed(client, "r", board(RESEARCH))
@@ -146,11 +167,41 @@ async def test_moved_checks_run_when_request_pool_is_exhausted(
                 await until(lambda: any(at > held for at in reads), TIMER_READ_SECONDS * 2)
             assert not connection.closing
             await subscribed(client, "i", board(INTRANET))  # the subscribe check and a hand-off
+            await screened_over_limit(app, connection)  # the queue screen
+            assert screens == [app.state.live_connection_engine]
+            assert not connection.closing
             await leave_platform(owner_async_engine, world)
             changed = time.monotonic()
             assert await next_frame(client, CLOSURE_SECONDS) == closed("r")
             assert time.monotonic() - changed < CLOSURE_SECONDS
             await still_open(client, HOLD_SECONDS)
+
+
+def record_screens(monkeypatch: pytest.MonkeyPatch) -> list[AsyncEngine]:
+    """The engine of each queue screen that ended without an error."""
+    screens: list[AsyncEngine] = []
+    real = getattr(connection_module, "screen_queue")  # noqa: B009 - not re-exported
+
+    async def screen(engine: AsyncEngine, *args: Any) -> Any:
+        found = await real(engine, *args)
+        screens.append(engine)
+        return found
+
+    monkeypatch.setattr(connection_module, "screen_queue", screen)
+    return screens
+
+
+async def screened_over_limit(app: FastAPI, connection: LiveConnection) -> None:
+    """Queue one frame more than the limit for the open `r` subscription, each for a task that
+    does not exist. No await comes between them, so the writer finds the queue over its limit and
+    screens it. The screen drops every frame."""
+    stats = app.state.live_registry.stats
+    dropped = stats.frames_dropped
+    subscription = connection.subscriptions["r"]
+    for number in range(QUEUE_FRAMES + 1):
+        text = frame("task.changed", sub="r", n=number)
+        assert connection.enqueue(text, Check(task=uuid.uuid7()), subscription)
+    await until(lambda: stats.frames_dropped - dropped == QUEUE_FRAMES + 1, CLOSURE_SECONDS)
 
 
 def unreachable_engine() -> AsyncEngine:
@@ -231,13 +282,16 @@ async def test_moved_checks_reopen_after_loss(
 # AC5: the timer, a subscribe check and a hand-off of five live connections run at the same time.
 # Each extra timer has no admission value, so it reads at once, as a timer does at its deadline.
 # Each of the 15 callers holds a connection of the live connection pool until all 15 hold one,
-# with the request pool held. The barrier sits at the first query of each check
+# with the request pool held. The barrier sits at the first query of each check. Packet 059 (Codex
+# F2 of `e84d109`): the test waits until each timer read has ended with a value, before it cancels
+# the timers, so a read that fails after the barrier cannot hide
 async def test_all_callers_at_once_close_nothing(
     app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engine: AsyncEngine = app.state.live_connection_engine
     gate = Gate(CONNECTIONS_AT_ONCE * len(CALLERS))
     gate.install(monkeypatch)
+    timer_reads = record_read_results(monkeypatch)
     token = await token_of(world, app, "contributor")
     async with contextlib.AsyncExitStack() as stack:
         clients = [
@@ -258,10 +312,14 @@ async def test_all_callers_at_once_close_nothing(
             for connection in connections:  # last: the timer read has a 1-second bound
                 await timers.enter_async_context(extra_timer(connection))
             await until(lambda: len(gate.met) == len(CALLERS) * CONNECTIONS_AT_ONCE, 5.0)
+            # Packet 059: every extra timer ends its read with a value, with the request pool
+            # still held. Only then does the stack cancel the timers
+            await until(lambda: len(timer_reads) == CONNECTIONS_AT_ONCE, TIMER_READ_SECONDS * 2)
             for client in clients:
                 await until_subscribed(client, "r")
         assert Counter(name for name, _ in gate.met) == dict.fromkeys(CALLERS, CONNECTIONS_AT_ONCE)
         assert all(used is engine for _, used in gate.met)
+        assert sorted(timer_reads) == sorted(connection.id for connection in connections)
         assert live.stats.closures - before == Counter()
         assert not any(connection.closing for connection in connections)
 
