@@ -12,10 +12,12 @@ This script holds the manual cases of `docs/acceptance/increment-2-catalogue.md`
 
 Use this script as a worksheet. Enter the completed verdicts and evidence in `docs/reviews/live-acceptance-measurement.md`, section 8. The run record `docs/reviews/increment-2-catalogue-run.md` shows these cases as "Manual pending".
 
+Run the sessions in the order M1 to M9. Each session starts from the state that the session before it leaves.
+
 ## Set-up
 
 1. Start the demo stack on the acceptance commit. Refer to README.md, "Local stack" and "Sign in as each synthetic role". Open `https://pm.localhost:8443`.
-2. Use three browsers, or three browser profiles:
+2. Use three browsers, or three browser profiles, each 1280 CSS pixels wide:
    - Browser A: sign in as `owner`.
    - Browser B: sign in as `contributor`.
    - Browser C: sign in as `admin`. Only M5 uses it.
@@ -28,6 +30,11 @@ Use this script as a worksheet. Enter the completed verdicts and evidence in `do
 6. Fill in the session fields before each session.
 7. Write "Pass" or "Fail" for each step. A Fail gets a short note of the fault. Evidence is, for example, a screenshot name, a screen-reader log or a short note.
 
+Reset R returns the board to the set-up state:
+1. With "Move to", return each named card of step 5 to its set-up column.
+2. With "Top" and "Bottom", make To Do start with "Agree the page list", "Write the style guide" and "Manual check card", in this order. A card that a session created stays below them.
+3. If a session changed the title of "Build the page templates", change it back.
+
 | Session field | Value |
 |---|---|
 | Date (YYYY-MM-DD) | |
@@ -37,18 +44,18 @@ Use this script as a worksheet. Enter the completed verdicts and evidence in `do
 
 ## M1. AT-31.1: keyboard only (C, DEC-11, SC-08)
 
-In browser B, do not use the pointer. Use Tab, Shift+Tab, Enter, Space and the arrow keys only. M1 works in a new project, so the board of "Website relaunch" stays in the set-up state.
+Start: the set-up state, browser B 1280 CSS pixels wide. In browser B, do not use the pointer. Use Tab, Shift+Tab, Enter, Space and the arrow keys only. M1 works in a new project, so the board of "Website relaunch" stays in the set-up state.
 
 | Step | Action | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|
-| 1 | Go to "Projects". Select "Create project", type the name "Keyboard check", select "Create" | The project shows in the list. The focus is always visible | | |
+| 1 | Go to "Projects". Select "Create project", type the name "Keyboard check", select "Create" | "Project P-<n> created: Keyboard check" shows. The project is in the list. The focus is always visible | | |
 | 2 | Open the board of "Keyboard check". Select "Create task", type a title, choose the team Platform, select "Create" | "Task T-<n> created." shows. The card is in To Do | | |
-| 3 | On the new card, choose "In Progress" under "Move to" | The card moves to In Progress. "T-<n> moved to In Progress." shows. The focus stays visible | | |
+| 3 | On the new card, select "In Progress" under "Move to" | The card moves to In Progress. "T-<n> moved to In Progress." shows. The focus stays visible | | |
 | 4 | Open the task page from the title link. Select "Edit", change the title, select "Save" | "Saved." shows, and the page shows the new title | | |
 
 ## M2. AT-31.2: simple pointer (C, DEC-11, SC-08, KX-10)
 
-In browser B, use single clicks only. Do not drag. Start with the board of "Website relaunch" in the set-up state.
+Start: the set-up state. In browser B, use single clicks only. Do not drag.
 
 | Step | Action | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|
@@ -60,85 +67,124 @@ In browser B, use single clicks only. Do not drag. Start with the board of "Webs
 
 ## M3. AT-31.4: narrow phone view with the KX-09 column selector (C, KX-09, DEC-47.8)
 
-Make browser B 375 CSS pixels wide, or use the device mode of the browser. Use the keyboard only. Start with the board of "Website relaunch" in the set-up state.
+Start: the set-up state. Make browser B 375 CSS pixels wide, or use the device mode of the browser. Use the keyboard only.
 
 | Step | Action | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|
 | 1 | Open the board of "Website relaunch" | One column shows. The "Column" selector shows "To Do (3)", "In Progress (1)", "Blocked (1)" and the Done count | | |
 | 2 | Choose each column with the "Column" selector | The chosen column shows. Its cards match its count | | |
 | 3 | Choose To Do. Select "Create task", type the title "Narrow check card", choose the team Platform, select "Create" | "Task T-<n> created." shows. "To Do (4)" shows in the selector | | |
-| 4 | Use the filters. Filter on the team Data, then clear the filters | The counts follow the filters. After the clear, "To Do (4)" shows | | |
+| 4 | Filter on the team Data, then clear the filters | The counts follow the filters. After the clear, "To Do (4)" shows | | |
 | 5 | Open "Agree the page list" from its title link | The task page opens | | |
 | 6 | Select "Back to board" | The board of "Website relaunch" shows To Do again | | |
-| 7 | On "Narrow check card", choose "In Progress" under "Move to" | The card moves. The selector shows "To Do (3)" and "In Progress (2)" | | |
-| 8 | Choose In Progress. On "Narrow check card", choose "To Do" under "Move to". Choose To Do | "Narrow check card" is at the bottom of To Do | | |
-| 9 | On "Narrow check card", use "Up", "Down", "Top" and "Bottom", in this order | Each reorder works by keyboard. "Narrow check card" ends at the bottom of To Do | | |
+| 7 | On "Narrow check card", select "In Progress" under "Move to" | The card moves. The selector shows "To Do (3)" and "In Progress (2)" | | |
+| 8 | Choose In Progress. On "Narrow check card", select "To Do" under "Move to". Choose To Do | "Narrow check card" is at the bottom of To Do | | |
+| 9 | On "Narrow check card", use "Up", then "Down", "Top" and "Bottom" | Each reorder works by keyboard. "Narrow check card" ends at the bottom of To Do | | |
+| 10 | Make browser B 1280 CSS pixels wide again | The board shows four columns. To Do holds the three set-up cards and "Narrow check card", in this order | | |
 
 ## M4. AT-31.7: screen reader with live announcements (P, UX-01, R-051)
 
-Start a screen reader in browser B. Browser A makes the changes. Note what the screen reader says and where the focus is after each change of A.
+Start: the state that M3 leaves, with browser B 1280 CSS pixels wide, so that a drag between columns works. To Do reads "Agree the page list", "Write the style guide", "Manual check card" and "Narrow check card". Start a screen reader in browser B. Browser A makes the changes. Note what the screen reader says and where the focus is after each change of A.
 
 | Step | Action | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|
-| 1 | B starts a pointer drag of "Write the style guide" and holds it. A moves "Agree the page list" to Blocked. Wait 3 seconds | The board of B does not change. The drag goes on. No announcement interrupts it | | |
-| 2 | B drops "Write the style guide" in In Progress | The board of B shows the drop and the move of A. The focus does not jump | | |
-| 3 | B moves the focus to "Up" on "Manual check card". A moves "Migrate the news archive" to To Do | The focus stays on "Up" | | |
-| 4 | B opens the task page of "Build the page templates", selects "Edit" and types in the title. A changes the status of the same task | The text of B stays. The focus stays in the title field. The "Changed by" notice is announced politely | | |
-| 5 | A changes the title of the same task | The same outcome as step 4 | | |
-| 6 | B selects "Cancel". A and B return the cards of steps 1 to 3 to the set-up state with "Move to" | The board is in the set-up state again | | |
+| 1 | B starts a pointer drag of "Write the style guide" and holds it. A selects "Blocked" under "Move to" on "Agree the page list". Wait 3 seconds | The board of B does not change yet. The drag goes on. No announcement interrupts it | | |
+| 2 | B drops "Write the style guide" in In Progress | The board of B shows the drop and the move of A. To Do reads "Manual check card", "Narrow check card". The focus does not jump | | |
+| 3 | B moves the focus to "Down" on "Manual check card" by keyboard. A selects "To Do" under "Move to" on "Migrate the news archive" | When the board of B shows "Migrate the news archive" at the bottom of To Do, the focus is still on "Down" of "Manual check card" | | |
+| 4 | B presses Enter on "Down" | To Do reads "Narrow check card", "Manual check card", "Migrate the news archive". "T-<n> moved down." is announced. The focus stays on a reorder control of "Manual check card" | | |
+| 5 | B opens the task page of "Build the page templates", selects "Edit" and types in the title. A selects "Blocked" under "Move to" on the same task | The text of B stays. The focus stays in the title field. The "Changed by" notice is announced politely | | |
+| 6 | A changes the title of the same task on its task page | The same outcome as step 5 | | |
+| 7 | B selects "Cancel". A and B do reset R | The board is in the set-up state, with "Narrow check card" below it in To Do | | |
 
 ## M5. AT-136.1: the C items of the UX-01 checklist (C, KX-07, KX-09, DEC-47.7)
 
-Controlled set-up of the states:
-- Pending: in browser B, set the network throttling of the browser tools to "Slow 3G" before the action.
-- Stale page for "denied" and "conflict": the live updates of B refresh the page before B acts. So block them first. In browser B, open the browser tools, then Network, then "Request blocking". Block the pattern `*/api/v1/live*` and reload the page. The board shows "Reconnecting". If it still shows "Live", the block failed, and a live refresh can update B first.
-- Denied: in browser C, go to the administration users list. Set "Role for" the Contributor user to "Portfolio viewer" and select "Save role". Browser B keeps its stale page and then does the action. Afterwards, set the role back to "Contributor".
-- Conflict: browser A changes the same card or task first. Browser B keeps its stale page and then does the action.
-- Remove the request block and the throttling after M5. Return the board to the set-up state.
+Start: the state that M4 leaves. Browser B is 1280 CSS pixels wide. After each row, do reset R before the next row.
 
-| Action | State | Steps in browser B | Expected outcome | Result | Evidence or notes |
-|---|---|---|---|---|---|
-| Task page "Save" | Pending | Open "Build the page templates", select "Edit", change the title, select "Save" | "Saving." shows before the answer. "Save" and "Cancel" are off | | |
-| Task page "Save" | Saved | The same, without throttling | "Saved." shows only after the answer | | |
-| Task page "Save" | Denied | Open the editor, then C downgrades B, then select "Save" | "This task is no longer available." replaces the pending state. The editor keeps the text | | |
-| Task page "Save" | Conflict | Open the editor and type a title. A saves another title of the same task. Then select "Save" | "This task changed while you edited it." shows with the current values. The text of B stays | | |
-| "Move to" | Pending | Choose "Blocked" under "Move to" on "Manual check card" | A pending state shows before the answer. The card stays and the "Move to" buttons are off | | |
-| "Move to" | Saved | The same, without throttling | "The move is saved." then "T-<n> moved to Blocked." show only after the answer | | |
-| "Move to" | Denied | C downgrades B. Then choose "In Progress" under "Move to" on a card | "This task is no longer available. The board is reloaded." replaces the pending state | | |
-| "Move to" | Conflict | A moves "Manual check card" to Done. Then B chooses "In Progress" under "Move to" on its stale card | "This task changed. The board is reloaded." shows. The board shows the card in Done | | |
-| Drag to another column | Pending | Drag "Manual check card" to In Progress | A pending state shows before the answer. The board stays still and other drops wait | | |
-| Drag to another column | Saved | The same, without throttling | "The move is saved." shows only after the answer | | |
-| Drag to another column | Denied | C downgrades B. Then drag a card to another column | "This task is no longer available. The board is reloaded." replaces the pending state | | |
-| Drag to another column | Conflict | A moves "Manual check card" to Done. Then B drags its stale card to Blocked | "This task changed. The board is reloaded." shows | | |
-| "Up", "Down", "Top", "Bottom" | Pending | Select "Top" on "Manual check card" | A pending state shows before the answer. The other reorder and "Move to" buttons are off | | |
-| "Up", "Down", "Top", "Bottom" | Saved | The same, without throttling | "T-<n> moved to the top." shows only after the answer | | |
-| "Up", "Down", "Top", "Bottom" | Denied | C downgrades B. Then select "Top" on a card | "This task is no longer available." shows, with the reload result | | |
-| "Up", "Down", "Top", "Bottom" | Conflict | A moves "Manual check card" to Blocked. Then B selects "Top" on its stale card | "This card moved." shows, with the reload result | | |
-| "Create task" | Pending | Select "Create task", type a title, choose a team, select "Create" | A pending state shows before the answer. "Create" and "Cancel" are off | | |
-| "Create task" | Saved | The same, without throttling | "Task T-<n> created." shows only after the answer | | |
-| "Create task" | Denied | Open the form. C downgrades B. Then select "Create" | "You cannot create a task in this project." shows. The form keeps its values | | |
-| "Create project" | Pending | Select "Create project", type a name, select "Create" | A pending state shows before the answer. The form buttons are off | | |
-| "Create project" | Saved | The same, without throttling | The project shows in the list only after the answer | | |
-| "Create project" | Denied | Open the form. C downgrades B. Then select "Create" | "You cannot create a project." shows | | |
+### Held requests: pending, no early confirmation, confirmation
 
-Board and search states:
+Hold each request for 10 seconds:
+1. In browser B, open the browser tools, then the network throttling list. Add a custom profile "Held 10 s" with a latency of 10,000 ms.
+2. Select "Held 10 s" before the action. Watch the screen for the 10 seconds of the hold.
+3. Select "No throttling" after the confirmation shows.
+
+| Action | Steps in browser B | During the hold, expected | After the hold, expected | Result: pending state | Result: no confirmation during the hold | Result: confirmation | Evidence or notes |
+|---|---|---|---|---|---|---|---|
+| Task page "Save" | Open "Build the page templates", select "Edit", type the title "Held save", select "Save" | "Saving." shows. "Save" and "Cancel" are off. "Saved." does not show | "Saved." shows, and the title is "Held save". Change the title back afterwards | | | | |
+| "Move to" | On "Manual check card", select "Blocked" under "Move to" | A visible pending state shows. The card stays in To Do, and its "Move to" buttons are off. No move message shows | "The move is saved." then "T-<n> moved to Blocked." show. The card is in Blocked | | | | |
+| Drag to another column | Drag "Manual check card" from To Do to In Progress | A visible pending state shows. The board stays still, and other drops wait. No move message shows | "The move is saved." then "T-<n> moved to In Progress." show | | | | |
+| "Top" | On "Manual check card" (third in To Do), select "Top" | A visible pending state shows. The other reorder and "Move to" buttons are off. No reorder message shows | "T-<n> moved to the top." shows. The card is first in To Do | | | | |
+| "Create task" | Select "Create task", type the title "Held create", choose the team Platform, select "Create" | A visible pending state shows. "Create" and "Cancel" are off. No "created" message shows | "Task T-<n> created." shows | | | | |
+| "Create project" | On "Projects", select "Create project", type the name "Held project", select "Create" | A visible pending state shows. The form buttons are off. No "created" message shows | "Project P-<n> created: Held project" shows | | | | |
+
+The web tests show that the board keeps the card and turns the buttons off. No board test shows a separate pending indicator (AT-136.2, AT-136.20 and AT-136.24 are Gap). Record what the screen shows. AT-136 asks that pending feedback looks different from a saved confirmation.
+
+### Denied writes (403)
+
+No manual path on the demo stack reaches a 403 for these writes while the read access stays:
+- On `9f15750`, a move, an edit, a drop or a reorder of a project task gets 403 only in two cases. The project is Completed, Cancelled or archived, or the task is archived.
+- Refer to `api/tests/test_task_move_api.py:220`, `api/tests/test_task_edit_denials.py:103`, `api/tests/test_task_reorder_api.py:193` and `api/tests/test_task_drop_api.py:313`.
+- The demo data has no task in a project in that state. Increment 2 has no screen that changes the state of a project or archives a task.
+- A team board reorder by a member gets 403, but Increment 2 has no team board screen.
+- A Portfolio viewer gets 404, not 403, and has no write controls.
+
+So the denied state of task page "Save", "Move to", the drag, the reorder, "Create task" and "Create project" stays Manual pending in M5. The web tests of AT-136.14, AT-136.17, AT-136.22 and AT-136.26 show the 403 messages with a stubbed answer. Write "Not reachable on the demo stack" in these cells.
+
+| Action | Denied (403) result | Evidence or notes |
+|---|---|---|
+| Task page "Save" | | |
+| "Move to" | | |
+| Drag to another column | | |
+| Reorder | | |
+| "Create task" | | |
+| "Create project" | | |
+
+### Access loss
+
+These rows check real access loss. They are not the denied state of the checklist. A Portfolio viewer gets 403 for the board read and 404 for a task write.
+
+| Step | Action | Expected outcome | Result | Evidence or notes |
+|---|---|---|---|---|
+| 1 | In browser C, go to the administration users list. Set "Role for" the Contributor user to "Portfolio viewer" and select "Save role" | The role shows "Portfolio viewer" | | |
+| 2 | Look at browser B, which shows the board of "Website relaunch" | The board of B closes at once and shows "You do not have access to this board.". No "Move to" or reorder control stays | | |
+| 3 | In browser C, set the role back to "Contributor". In browser B, reload the board | The board shows again with its write controls | | |
+
+The API tests `api/tests/test_board_api.py::test_viewer_board_denied` (403) and `api/tests/test_task_move_api.py::test_viewer_move_is_not_found` (404) show the two answers.
+
+### Conflicts (409)
+
+For the board actions, B needs a stale card. The live updates of B refresh the board before B acts, so block them first:
+1. In browser B, open the browser tools, then Network, then "Request blocking". Block the pattern `*/api/v1/live*` and reload the page. The board shows "Reconnecting".
+2. If the board still shows "Live", the block failed, and a live refresh can update B first.
+3. Remove the block after the conflict rows.
+
+| Action | Steps | Expected outcome | Result | Evidence or notes |
+|---|---|---|---|---|
+| Task page "Save" | B opens "Build the page templates", selects "Edit" and types a title. A saves another title of the same task. Then B selects "Save". No block is needed: the editor keeps the text of B | "This task changed while you edited it. The current values are shown. Your changes are kept." shows. The text of B stays | | |
+| "Move to" | With the block, A moves "Manual check card" to Done. Then B selects "In Progress" under "Move to" on its stale card | "This task changed. The board is reloaded." shows. The board shows the card in Done | | |
+| Drag to another column | With the block, A moves "Manual check card" to Done. Then B drags its stale card to Blocked | "This task changed. The board is reloaded." shows | | |
+| Reorder | With the block, A moves "Manual check card" to Blocked. Then B selects "Top" on its stale card | "This card moved. The column is reloaded." shows | | |
+| "Create task" and "Create project" | No conflict state exists | Write "n/a" | | |
+
+### Board and search states
 
 | State | Steps in browser B | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|
 | Empty | Open the board of "Keyboard check" (M1). Read the Blocked column | "No tasks." shows in the empty column | | |
-| No match | On "Website relaunch", filter on a team that has no card in a column | "No tasks match the filters." shows. It differs from "No tasks." | | |
-| Loading failure | Stop the API container, then open a board | "The board could not be loaded. Try Refresh." shows | | |
-| Denied | As `viewer`, open the address of the board of "Website relaunch" | "You do not have access to this board." shows | | |
-| Search failure | Stop the API container, then search | The failure message offers "Try again" | | |
+| No match | On "Website relaunch", filter on the team Data | A column with no Data card shows "No tasks match the filters.". It differs from "No tasks." | | |
+| Loading failure | Stop the API container, then open a board | "The board could not be loaded. Try Refresh." shows. Start the API container again afterwards | | |
+| Denied | Sign in as `viewer` in browser B. Open the address of the board of "Website relaunch". Sign in as `contributor` again afterwards | "You do not have access to this board." shows | | |
+| Search failure | Stop the API container, then search. Start it again afterwards | The failure message offers "Try again" | | |
 
-The pending rows check AT-136 as written: pending feedback must look different from a saved confirmation. The web tests show that the board keeps the card and turns the buttons off. No board test shows a separate pending indicator (AT-136.2, AT-136.20 and AT-136.24 are Gap). Record what the screen shows.
+End of M5: remove the throttling profile and the request block. Do reset R.
 
 ## M6 to M9. The P items of the UX-01 checklist (P, UX-01, R-051)
+
+Start: the state that M5 leaves.
 
 | ID | Case | Action | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|---|
 | M6 | AT-136.8 | First-time Contributors each create a task, move a card, reorder a card and find a task by display ID, alone and without help | Each journey completes without help | | |
-| M7 | AT-136.9 | Repeat M1, M2 and M4 while browser A changes the same board and task | No session finds a blocking accessibility fault | | |
+| M7 | AT-136.9 | Repeat M1, M2 and M4 while browser A changes the same board and task. Do reset R before each one | No session finds a blocking accessibility fault | | |
 | M8 | AT-136.10 | Compare the project list, project form, board, task page, My tasks, search and the inbox with the shared components | The screens use the shared design-system components | | |
 
 M6 needs participants other than David. If no participant is available, write "Not run" and the reason.
