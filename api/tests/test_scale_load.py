@@ -807,9 +807,12 @@ def _wait_for_autovacuum(engine: Engine, table: str) -> set[str]:
 
 @pytest.fixture
 def tries(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
-    """The result of each NOWAIT try of the table lock."""
+    """The result of each NOWAIT try of the table lock. Round 2: `load.py` of `main` has no
+    _try_lock. Then nothing is recorded, so the AC1 test runs on it and fails at its message."""
     seen: list[bool] = []
-    real = load._try_lock
+    real = getattr(load, "_try_lock", None)
+    if real is None:
+        return seen
 
     async def recorded(connection: AsyncConnection, lock: Any) -> bool:
         seen.append(await real(connection, lock))
@@ -894,24 +897,64 @@ def test_lock_held_on_non_empty_refuses_as_not_empty(
     assert tries == [False] * 5
 
 
-# AC1 (adversarial): an ACCESS EXCLUSIVE holder also blocks plain reads. Without the lock the
-# reads give up after their short lock timeout, so the command refuses as busy while the holder
-# still holds. A plain wait would last until the 60-second end of the holder.
-def test_access_exclusive_holder_refuses_as_busy_quickly(
+# Every lock in this database that a backend waits for.
+UNGRANTED = (
+    "SELECT count(*) FROM pg_locks WHERE NOT granted"
+    " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+)
+
+
+def _busy_without_waiting(engine: Engine, statement: str) -> tuple[float, int]:
+    """Run the command while another session holds the lock of `statement`, until the command
+    ends. Return the run time and the number of samples, every 10 ms, that found a backend
+    waiting for a lock. The holder waits for nothing, so only the command can wait."""
+    held, ended = threading.Event(), threading.Event()
+    waits = [0]
+
+    def sample() -> None:
+        with engine.connect() as connection:
+            while not ended.is_set():
+                waits[0] += int(connection.execute(text(UNGRANTED)).scalar_one())
+                connection.rollback()
+                time.sleep(0.01)
+
+    with ThreadPoolExecutor(2) as pool:
+        holding = pool.submit(_hold, engine, statement, held, ended.is_set)
+        assert held.wait(30)
+        sampling = pool.submit(sample)
+        started = time.monotonic()
+        try:
+            assert _run() == 1
+        finally:
+            seconds = time.monotonic() - started
+            ended.set()
+        holding.result(timeout=90)
+        sampling.result(timeout=90)
+    return seconds, waits[0]
+
+
+# AC3 (round 2, Codex finding 1): an ACCESS EXCLUSIVE holder blocks every read. The command
+# refuses as busy and never waits for a lock: the reads take their own table lock NOWAIT. A
+# waiting read can close a deadlock cycle with a holder that then waits for disclosure_revision.
+def test_access_exclusive_holder_refuses_as_busy_without_waiting(
     scale_env: Engine, tries: list[bool], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    held = threading.Event()
-    statement = "LOCK TABLE team IN ACCESS EXCLUSIVE MODE"
-    with ThreadPoolExecutor(1) as pool:
-        ended = threading.Event()
-        holding = pool.submit(_hold, scale_env, statement, held, ended.is_set)
-        assert held.wait(30)
-        started = time.monotonic()
-        assert _run() == 1
-        seconds = time.monotonic() - started
-        ended.set()
-        holding.result(timeout=90)
+    seconds, waits = _busy_without_waiting(scale_env, "LOCK TABLE team IN ACCESS EXCLUSIVE MODE")
     assert capsys.readouterr().err == BUSY
     assert tries == [False] * 5
-    assert seconds < 30, seconds  # about 2 s (1.5 s of retries): no plain wait of 60 s
+    assert waits == 0  # no backend waited for a lock
+    assert seconds < 30, seconds  # about 1.5 s of retries. A wait lasts the 60 s of the holder
     assert _counts(scale_env) == dict.fromkeys(TABLES, 0)
+
+
+# AC3 (round 2, adversarial): a REINDEX in an open transaction holds SHARE on the table and
+# ACCESS EXCLUSIVE on its indexes. The planner of a read locks the indexes, so the read lock of
+# the command must conflict with SHARE too.
+def test_reindex_holder_refuses_as_busy_without_waiting(
+    scale_env: Engine, tries: list[bool], capsys: pytest.CaptureFixture[str]
+) -> None:
+    seconds, waits = _busy_without_waiting(scale_env, "REINDEX TABLE activity")
+    assert capsys.readouterr().err == BUSY
+    assert tries == [False] * 5
+    assert waits == 0
+    assert seconds < 30, seconds

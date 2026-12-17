@@ -47,9 +47,11 @@ _REQUIRED = (
 _LOCK_REVISION = "SELECT value FROM disclosure_revision FOR UPDATE"
 # Packet 058: the waits between the five NOWAIT tries of the table lock, 1.5 seconds in total.
 LOCK_RETRY_DELAYS = (0.1, 0.2, 0.4, 0.8)
-# The longest lock wait of a read when the table lock is not available. Under the default
-# deadlock_timeout of 1 second, so this read gives up before a deadlock check runs.
-_READ_WAIT = "SET LOCAL lock_timeout = '200ms'"
+# Packet 058 round 2: the table lock of the reads when the EXCLUSIVE lock is not available. It
+# allows autovacuum (SHARE UPDATE EXCLUSIVE) and plain writers. It conflicts with SHARE and
+# stronger modes, so a REINDEX or DDL that holds an index lock refuses it, and the planner of a
+# read never waits for such an index. ACCESS SHARE does not conflict with a REINDEX.
+_READ_LOCK_MODE = "ROW EXCLUSIVE"
 _MIGRATIONS = Path(pm.db.__file__).parent / "migrations"
 
 
@@ -140,11 +142,12 @@ async def _non_empty_tables(connection: AsyncConnection) -> list[str]:
     if await _lock_with_retries(connection, lock):
         return await _tables_with_rows(connection, tables)
     # Packet 058: without the lock, committed rows still decide "not empty", and the caller
-    # refuses, so nothing is written. A read waits at most _READ_WAIT for a lock (for example
-    # behind an ACCESS EXCLUSIVE holder), so this path has no plain wait either.
+    # refuses, so nothing is written. Round 2: the reads first take their own table lock NOWAIT,
+    # so this path never waits for a lock either. A refused read lock is "busy".
+    read_lock = sql.SQL("LOCK TABLE {} IN " + _READ_LOCK_MODE + " MODE NOWAIT").format(names)
     try:
         async with connection.begin_nested():
-            await connection.execute(text(_READ_WAIT))
+            await _driver(connection, read_lock)
             found = await _tables_with_rows(connection, tables)
     except psycopg.errors.LockNotAvailable:
         found = []
