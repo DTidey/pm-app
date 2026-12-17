@@ -11,7 +11,7 @@
 - Source 1: `api/tests/test_scale_load.py::test_command_refuses_non_empty` failed on GitHub CI on `main` `8c734e0` (run 49917601659).
   - The second `fixture-scale` run refused with "the database is busy: another transaction writes to it".
   - The test expects "the database is not empty: public.activity, public.project".
-- Source 2: AC11 of spec 056 checks that the event loop never waits 0.5 seconds. Under CPU contention the longest wait reached 0.44 seconds. The margin depends on the machine speed.
+- Source 2: AC11 of spec 056 checks that the event loop never waits 0.5 seconds. Under CPU contention the longest wait reached 0.44 seconds.
 - Source 3: other tests can have wall-clock limits with the same small margin. This packet checks them.
 - Spec 056 also states "about 0.13 seconds for 250 branches". The measured value in the CI fix round was 0.21 to 0.29 seconds.
 - Goal: the tests give the same result on a fast machine and on a slow, loaded runner. The refusal rules of packet 046 stay.
@@ -19,19 +19,21 @@
 
 ## Cause
 ### The busy refusal
-- `_non_empty_tables()` in `api/src/pm/operator/scale/load.py` locks every checked table with one `LOCK TABLE ... IN EXCLUSIVE MODE NOWAIT`. A refused lock gave the busy refusal at once.
-- A probe test sampled `pg_locks` and `pg_stat_activity` every 5 milliseconds during 80 load cycles. It found only one kind of other lock holder: `autovacuum worker`.
-  - The workers held `ShareUpdateExclusiveLock` on `activity`, `project`, `task`, `task_assignment`, `team_membership`, `outbox` and `disclosure_revision`.
+- The command of `main` locks every checked table with one `LOCK TABLE ... IN EXCLUSIVE MODE NOWAIT`. A refused lock gives the busy refusal at once.
+- The CI log does not name the lock holder. The most likely holder is autovacuum or autoanalyze. This packet reproduces that case by force. Nobody observed it in the CI run.
+- A probe test sampled `pg_locks` and `pg_stat_activity` every 5 milliseconds during 80 load cycles. It recorded only backends that are not client backends.
+  - It found `autovacuum worker` backends with `ShareUpdateExclusiveLock` on `activity`, `project`, `task`, `task_assignment`, `team_membership`, `outbox` and `disclosure_revision`.
   - One worker held `AccessExclusiveLock` on `task_assignment`. Vacuum takes this lock to truncate empty pages at the end of a table.
-- PostgreSQL 17, "Table-Level Locks": `EXCLUSIVE` conflicts with `SHARE UPDATE EXCLUSIVE`. So the `NOWAIT` lock fails while autovacuum or autoanalyze works on a freshly loaded table.
-- PostgreSQL 17, "The Autovacuum Daemon": a conflicting lock request interrupts autovacuum. The page does not say when. It also says that an autovacuum to prevent transaction ID wraparound is not interrupted.
+  - The 80 cycles had no busy refusal.
+- PostgreSQL 17, "Table-Level Locks": `EXCLUSIVE` conflicts with `SHARE UPDATE EXCLUSIVE`. So the `NOWAIT` lock fails while autovacuum or autoanalyze works on a table.
+- PostgreSQL 17, "The Autovacuum Daemon": a conflicting lock request interrupts autovacuum. The page does not say when. An autovacuum to prevent transaction ID wraparound is not interrupted.
 - The new test shows a worker that keeps its lock through 5 `NOWAIT` tries. So `NOWAIT` tries do not interrupt it.
-- The launcher visits a database once in each `autovacuum_naptime` (1 minute by default). So the race is rare, and it depends on the time.
-- `test_autovacuum_lock_refuses_as_not_empty` reproduces the CI failure with the old command: the refusal is "busy".
+- `test_autovacuum_lock_refuses_as_not_empty` forces a slow autovacuum. With `load.py` of `main`, it gets the busy refusal of the CI run.
 
 ### The AC11 loop check
 - `test_bound_fires_on_time_with_many_inboxes_and_changes` measured the longest gap between two turns of a sampler task.
-- A stack sampler showed the longest gap (0.32 seconds on pvectaidev) in a turn with no paced work. It is in `_Decision.examine()` (`api/src/pm/live/access.py`), in `permitted_many()` and `topic_check()` for all 50,000 subscriptions. These loops have no pacing.
+- A stack sampler found the longest gap (0.32 seconds on pvectaidev) in a turn with no paced work.
+- That gap is in `_Decision.examine()` (`api/src/pm/live/access.py`), in `permitted_many()` and `topic_check()` for all 50,000 subscriptions. These loops have no pacing.
 - So the gap measures the machine speed, not the pacing of the inbox decision. Packet 059 owns `api/src/pm/live/`. Refer to "Questions for David".
 
 ## Requirements covered
@@ -47,12 +49,16 @@
 
 ## Scope
 In scope:
-- `api/src/pm/operator/scale/load.py`: the retry of the table lock and the refusal without the lock.
-- `api/tests/test_scale_load.py`: 4 new tests.
-- `api/tests/test_live_set_batches.py`: only the AC11 test `test_bound_fires_on_time_with_many_inboxes_and_changes`.
+- `api/src/pm/operator/scale/load.py`: the retry of the table lock, the check of other locks and the refusal without the table lock.
+- `api/tests/test_scale_load.py`: new tests for these rules.
+- `api/tests/test_live_set_batches.py`: only the AC11 tests.
 - Spec 056: AC11, one decision-log line and the 0.13-second line.
-- Spec 046: two notes on the refusal rule.
-- The thresholds under 2 times that the survey found: `test_live_reconcile.py::test_fixed_cadence`, `test_live_send_deadline.py::test_stall_past_backstop_then_sign_out`, one test in `web/src/TaskLive.test.tsx` and one test in `web/src/AppLive.test.tsx`.
+- Spec 046: notes on the refusal rule.
+- The thresholds under 2 times that the survey found:
+  - `test_live_reconcile.py::test_fixed_cadence`
+  - `test_live_send_deadline.py::test_stall_past_backstop_then_sign_out`
+  - one test in `web/src/TaskLive.test.tsx`
+  - one test in `web/src/AppLive.test.tsx`.
 - This spec, the test plan, the PR draft, a `CHANGELOG.md` entry and a log entry.
 
 Out of scope / non-goals:
@@ -63,64 +69,104 @@ Out of scope / non-goals:
 - Any connection to `pm_app_dev`.
 
 ## Assumptions
-- The margin of a wall-clock check is its slack divided by the part of the time that depends on the machine speed. The slack is the limit minus the fixed timers on the path. A check is under 2 times when the slack is less than twice that part on a slow runner.
-- A limit that a requirement states stays. An example is the 5 seconds of a fail-closed closure. The packet changes the check only when the slack is under 2 times.
+- The margin of a wall-clock check is its slack divided by the part of the time that depends on the machine speed.
+- The slack is the limit minus the fixed timers on the path. A check is under 2 times when the slack is less than twice that part on a slow runner.
+- A limit that a requirement states stays. An example is the 5 seconds of a fail-closed closure.
 
 ## Proposed behavior / API
 ### Public interface
 - `pm.operator.scale.load`:
   - New constant `LOCK_RETRY_DELAYS = (0.1, 0.2, 0.4, 0.8)`.
-  - New functions `_try_lock()`, `_lock_with_retries()` and `_tables_with_rows()`.
-  - Round 2: new constant `_READ_LOCK_MODE = "ROW EXCLUSIVE"`. The constant `_READ_WAIT` is gone.
-  - `_non_empty_tables()` keeps its signature and its messages.
+  - New constants `_READ_WAIT` (`lock_timeout` 100 milliseconds), `_HELD_BY_OTHERS` (a `pg_locks` query) and `BUSY`.
+  - New functions `_try_lock()`, `_lock_with_retries()`, `_checked_tables()`, `_rows_or_busy()` and `_tables_with_rows()`.
+  - `_non_empty_tables()` is gone. `prepare_load()` keeps its signature.
 - No change to the CLI arguments, the exit codes or the refusal messages.
 
 ### Inputs / outputs
 - Inputs: no change.
-- Outputs:
-  - The command tries the `NOWAIT` table lock up to 5 times. It waits 0.1, 0.2, 0.4 and 0.8 seconds between the tries. Each try runs in a savepoint, so a refused try leaves the transaction usable.
-  - With the lock, the command checks the tables as before.
-  - Without the lock after the fifth try, the command takes `LOCK TABLE ... IN ROW EXCLUSIVE MODE NOWAIT` on the checked tables in a savepoint. Then it reads each table:
-    - Tables with committed rows give "the database is not empty: <tables>".
-    - No table with rows gives "the database is busy: another transaction writes to it".
-    - A refused read lock also gives the busy refusal.
-  - Round 2 (Codex finding 1): round 1 read with `lock_timeout` 200 milliseconds. That read waited, and a holder of an `ACCESS EXCLUSIVE` lock that then waits for `disclosure_revision` closes a deadlock cycle. Its own deadlock check can find the cycle first.
-  - The command loads only after it holds the lock.
+- Outputs, in this order:
+  1. The checks of the name, the revision and the relations, as in packet 046.
+  2. The list of checked tables, from the catalogue, before the revision row lock.
+  3. A savepoint, then `disclosure_revision` `FOR UPDATE` (DEC-29.4 step 1).
+  4. Up to 5 tries of `LOCK TABLE ... IN EXCLUSIVE MODE NOWAIT`, each in a savepoint. The waits between them are 0.1, 0.2, 0.4 and 0.8 seconds.
+  5. Without the table lock: a rollback to the savepoint of step 3. This ends the revision row lock before any read.
+  6. The check of other locks: `ACCESS EXCLUSIVE`, held by another session, on a checked table, a partition of it or an index of either. Any such lock gives the busy refusal.
+  7. The reads, in a savepoint with `lock_timeout` 100 milliseconds. A timeout gives the busy refusal. The rollback of this savepoint ends the setting.
+- The refusals:
+  - Tables with committed rows give "the database is not empty: <tables>".
+  - Without the table lock and with no rows: "the database is busy: another transaction writes to it".
+- The command loads only after it holds the revision row lock and the table lock.
 - Error handling: no change. `Refused` gives exit status 1.
+
+### Why these steps
+- `ACCESS EXCLUSIVE` is the only mode that conflicts with the `ACCESS SHARE` lock of a read (PostgreSQL 17, "Table-Level Locks").
+- The planner of a read takes `ACCESS SHARE` on every index of the table. `LOCK TABLE` cannot lock an index. PostgreSQL 17 refuses it with "cannot lock relation".
+- `ALTER INDEX ... SET TABLESPACE` holds `ACCESS EXCLUSIVE` on one index only. A probe showed no lock on its table. So a table lock alone cannot keep a read from waiting.
+- Option (a) of the review is therefore not possible. This packet combines option (b) and option (c).
+  - Option (c): the reads without the table lock run after the end of the revision row lock.
+  - Option (b): the check of other locks, and a bound of 100 milliseconds for a lock that arrives after the check.
+
+### Lock waits of each step
+| Step | Lock | Can it wait | Why not while the command holds the revision row lock |
+|---|---|---|---|
+| 1. Schema checks | `ACCESS SHARE` on `alembic_version` and on catalogues | yes, behind `ACCESS EXCLUSIVE` on them | it runs before the revision row lock |
+| 2. List of checked tables | catalogue reads | yes, behind `ACCESS EXCLUSIVE` on a catalogue | it runs before the revision row lock |
+| 3. `FOR UPDATE` | the revision row | yes: the first lock of packet 046 (DEC-29.4) | it is that lock |
+| 4. Table lock | `EXCLUSIVE` with `NOWAIT` | no | `NOWAIT`. The waits between the tries are timers |
+| 5. Rollback | none | no | it ends the revision row lock |
+| 6. Check of other locks | `pg_index`, `pg_inherits` and `pg_locks` | only behind `ACCESS EXCLUSIVE` on a catalogue | refer to "Open risks" |
+| 7. Reads | `ACCESS SHARE` on the table and its indexes | at most 100 ms, for a lock taken after step 6 | without the table lock, the revision row lock has ended. With it, the wait is at most 100 ms |
+
+### Why no deadlock
+- A cycle needs a session that waits for a lock of the command and holds a lock that a read of the command waits for.
+- Step 6 refuses when another session already holds such a lock. So that session takes its lock after step 6.
+- So its wait for the command also starts after step 6. The command ends steps 6 and 7 within the reads plus 100 milliseconds.
+- The default `deadlock_timeout` is 1 second. So no deadlock check runs while the cycle exists. The command never runs its own check, because its wait is shorter.
 
 ### Examples
 ```bash
-uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries or non_empty or busy or access_exclusive" -q
+uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries or non_empty or busy or holder or late_index" -q
 ```
 
 ## Acceptance criteria
-- AC1: A test proves the cause on PostgreSQL 17. An autovacuum worker holds `SHARE UPDATE EXCLUSIVE` on the freshly loaded `activity` table, by `pg_locks` and `pg_stat_activity`. A single `LOCK TABLE activity IN EXCLUSIVE MODE NOWAIT` then fails. The command refuses with "the database is not empty: public.activity, public.project", after 5 refused tries. The worker still holds its lock afterwards. With the `main` version of `load.py`, the same test gets the busy refusal. Round 2: the test runs on `load.py` of `main` with no other change.
-- AC2: The command tries the `NOWAIT` lock 5 times in savepoints, with waits of 0.1, 0.2, 0.4 and 0.8 seconds. A lock that another session releases inside this window does not refuse the load. Each try stays `NOWAIT`, so the command never waits for a lock in name order.
-- AC3: When the lock stays unavailable, committed rows give the "not empty" refusal with the table names. An empty database gives the "busy" refusal. The refusal messages do not change. `test_command_refuses_busy_database` passes unchanged. Round 2:
-  - The reads without the `EXCLUSIVE` lock first take `ROW EXCLUSIVE` on the checked tables with `NOWAIT`. When that read lock is not available, the command gives the busy refusal.
-  - With another session that holds `ACCESS EXCLUSIVE` on a checked table, the command refuses as busy. No backend of the database waits for a lock during the run, by `pg_locks`.
-  - The same holds for a `REINDEX` in an open transaction. It holds `SHARE` on the table and `ACCESS EXCLUSIVE` on its indexes.
+- AC1: A test proves the forced case on PostgreSQL 17.
+  - An autovacuum worker holds `SHARE UPDATE EXCLUSIVE` on the freshly loaded `activity` table, by `pg_locks` and `pg_stat_activity`.
+  - A single `LOCK TABLE activity IN EXCLUSIVE MODE NOWAIT` then fails.
+  - The command refuses with the whole "not empty" message after 5 refused tries. The worker still holds its lock afterwards.
+  - With the `main` version of `load.py`, and no other change, the same test gets the busy refusal.
+- AC2: The command tries the `NOWAIT` lock 5 times in savepoints, with waits of 0.1, 0.2, 0.4 and 0.8 seconds. A lock that another session releases inside this window does not refuse the load.
+- AC3: The refusal without the table lock.
+  - Committed rows give the "not empty" refusal with every table name. An empty database gives the "busy" refusal.
+  - The refusal messages do not change. `test_command_refuses_busy_database` passes unchanged.
+  - Round 3: the reads without the table lock run after the end of the revision row lock.
 - AC4: `test_command_refuses_non_empty` gives the same result with and without autovacuum. It passes 30 separate runs in a row.
-- AC5: The AC11 test counts the work units of every `Pacer` step in each loop turn of a ticker task. Each turn holds at most two budgets of 20,000 units and one step. The test proves that the bound ended the examination:
-  - `_bounded()` hands the pending examination to the cleanup exactly once.
-  - The paced work started before the hand-off, and no unit runs after it.
-  - The cancel ends the handed task.
-  - The 1.5-second check of AC11 stays. AC11 and the decision log of spec 056 record the change.
-  - Round 2 (Codex finding 2): the handed task was suspended inside a `Pacer` step at the hand-off, and its cancel arrived there. Paced units ran in at least 2 loop turns before the hand-off.
-  - Round 2 (Codex finding 3): the test pins the budget of spec 056 AC11 (20,000 units). It does not take the limit from `pm.live`.
-- AC6: Spec 056 states the measured time of one part, 0.21 to 0.29 seconds on pvectaidev, and that it depends on the machine speed.
-- AC7: The test plan lists each wall-clock check in `api/tests` and `web/src` with its margin. `api/tests/measure/` is out of scope. Each check under 2 times changes to counts, loop-clock order, fake timers or a limit far above the typical time:
+- AC5: The AC11 tests.
+  - The integration test counts the units of every `Pacer` step in each loop turn of a ticker task. A turn holds at most two budgets of 20,000 units and one step.
+  - It proves that the bound ended the examination. `_bounded()` hands the pending examination to the cleanup exactly once.
+  - At the hand-off, the task is suspended inside a `Pacer` step, and the cancel arrives there. Paced units ran in at least 2 loop turns before it.
+  - No unit runs after the hand-off. The 1.5-second check of AC11 stays.
+  - The test pins the budget of spec 056 AC11 (20,000 units). It does not take the limit from `pm.live`.
+  - Round 3: the test takes the change positions from `INSERT ... RETURNING pos`. It checks that the inboxes start at 4,000 distinct changes.
+  - Round 3: a deterministic test counts the inbox scan of `_refetches()` without `Pacer.step`. No loop turn scans more than 20,000 inboxes.
+  - AC11 and the decision log of spec 056 record the change.
+- AC6: Spec 056 states the measured duration of one part, 0.21 to 0.29 seconds on pvectaidev, and that it depends on the machine speed.
+- AC7: The test plan lists each wall-clock check in `api/tests` and `web/src` with its margin. Each check under 2 times changes to counts, loop-clock order, fake timers or a limit far above the typical time:
   - `test_fixed_cadence`
-  - `test_stall_past_backstop_then_sign_out`
+  - `test_stall_past_backstop_then_sign_out`. It also reads the backstop of the hand-off transaction (2 seconds) and checks the order "backstop", "signed out", "resumed".
   - "the debounce window starts at the first frame and does not restart"
   - "after a close before the first valid frame, no socket opens until /me answers".
-  - Round 2 (Codex finding 4): `test_stall_past_backstop_then_sign_out` reads the backstop of the hand-off transaction (`idle_in_transaction_session_timeout`, 2 seconds). It checks the order "backstop", "signed out", "resumed".
-  - Round 2 (Codex finding 5): the survey also lists the 5-, 10- and 20-second limits of the two long-outage retry tests in `BoardLive.test.tsx` and `TaskLive.test.tsx`.
-- AC8: A named mutation makes each changed check fail. Each changed test passes 20 separate runs. Each changed test passes 10 separate runs pinned to CPU 0 next to a busy loop on CPU 0. Round 2: for each removed or replaced wall-clock check, the test plan names the regression that it caught and one mutation of that regression. The new test rejects each mutation. The `AppLive` change only raises the test time limit. Its unchanged 3-second `waitFor` rejects a slower retry.
+- AC8: A named mutation makes each changed check fail. The test plan lists each mutation and the assertion that rejects it.
+  - Each changed test passes 20 separate runs. Each changed scale load test passes 30.
+  - Each changed test passes 10 separate runs pinned to CPU 0 next to a busy loop on CPU 0.
+  - The `AppLive` change only raises the test time limit. Its unchanged 3-second `waitFor` rejects a slower retry.
+- AC9 (round 3): While the command holds the revision row lock, it waits for no lock. The exceptions are in "Lock waits of each step".
+  - Another session with `ACCESS EXCLUSIVE` on a table, an index, a partition index or a `REINDEX` gives "busy" at once. No backend waits, by `pg_locks`.
+  - A lock that arrives after the check makes a read wait at most 100 milliseconds. Then the command refuses as busy.
+  - Without the table lock, no sample finds a waiting backend of the command that holds a lock on `disclosure_revision`.
 
 ## Security considerations
 - Auth/authz impact: none. The tests check the session and access rules. They do not change them.
-- Input handling or injection risk: none. The table names still come from the catalogue and go through `psycopg.sql.Identifier`. The read lock mode is a constant.
+- Input handling or injection risk: none. The table names and the oids come from the catalogue. The names go through `psycopg.sql.Identifier`. The oids are a bound array parameter.
 - Secrets or credential handling: none.
 - Data exposure or privacy impact: none. The refusal messages do not change.
 - File system access impact: none.
@@ -128,41 +174,50 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 - Dependency or supply-chain impact: none. No new dependency.
 - Security notes for reviewers/testers:
   - The load still writes only after it holds the `EXCLUSIVE` lock on every checked table. So the guarantee of packet 046 stays: no row of another transaction arrives between the check and the commit.
-  - The retry holds the `disclosure_revision` row lock for at most about 1.5 seconds longer. Access-change writers wait for that time at most. No new deadlock is possible, because the command waits for no lock.
+  - The retry holds the `disclosure_revision` row lock for at most about 1.5 seconds longer. Access-change writers wait for that time at most.
   - The test fixture `fast_autovacuum` changes `autovacuum_naptime` of the throwaway test container for one test, and resets it.
 
 ## Edge cases
 - A real writer holds a lock on a checked table of an empty database: "busy" after about 1.5 seconds, no write.
 - A writer holds a lock, and another table has committed rows: "not empty". This refusal is also correct, and the command writes nothing.
-- An `ACCESS EXCLUSIVE` holder: the `ROW EXCLUSIVE NOWAIT` read lock is refused, so "busy" with no wait.
-- A `REINDEX` in an open transaction: the read lock conflicts with its `SHARE` lock, so "busy". An `ACCESS SHARE` read lock does not conflict with it. The planner of a read then waits for the `ACCESS EXCLUSIVE` lock on the indexes.
+- An `ACCESS EXCLUSIVE` holder on a table, an index or a partition index: "busy" at the check of other locks, with no read.
+- A `REINDEX` in an open transaction: `ACCESS EXCLUSIVE` on the indexes, so "busy" at the same check.
 - A lock that ends between two tries: the next try gets the lock, and the load continues.
-- The bound of AC11 fires before the paced work starts: the AC11 test fails. Its check of the pacing then has no data.
+- The bound of AC11 fires before the paced work starts: the AC11 integration test fails. Its check of the pacing then has no data.
 
 ## Test guidance
 - AC1 -> `api/tests/test_scale_load.py::test_autovacuum_lock_refuses_as_not_empty`
 - AC2 -> `api/tests/test_scale_load.py::test_lock_released_within_retries_loads`
-- AC3 -> `api/tests/test_scale_load.py::test_lock_held_on_non_empty_refuses_as_not_empty`, `test_access_exclusive_holder_refuses_as_busy_without_waiting`, `test_reindex_holder_refuses_as_busy_without_waiting`, `test_command_refuses_busy_database`
+- AC3 -> `api/tests/test_scale_load.py::test_lock_held_on_non_empty_refuses_as_not_empty`, `test_command_refuses_busy_database`, `test_late_index_lock_waits_without_the_revision_lock`
 - AC4 -> `api/tests/test_scale_load.py::test_command_refuses_non_empty`, 30 runs
-- AC5 -> `api/tests/test_live_set_batches.py::test_bound_fires_on_time_with_many_inboxes_and_changes`
+- AC5 -> `api/tests/test_live_set_batches.py`: `test_bound_fires_on_time_with_many_inboxes_and_changes`, `test_inbox_scan_yields_every_budget`
 - AC6 -> review of spec 056, "Open risks"
 - AC7 -> `api/tests/test_live_reconcile.py::test_fixed_cadence`, `api/tests/test_live_send_deadline.py::test_stall_past_backstop_then_sign_out`, `web/src/TaskLive.test.tsx` and `web/src/AppLive.test.tsx`, the survey table in the test plan
-- AC8 -> the repeat and mutation runs in the PR draft
+- AC8 -> the repeat and mutation runs in the test plan and the PR draft
+- AC9 -> `api/tests/test_scale_load.py`: the five `*_holder_refuses_as_busy_without_waiting` tests and the two `test_late_index_lock_*` tests
 
 ## Questions for David
-- The unpaced loops of `_Decision.examine()` over all subscriptions held the event loop for 0.32 seconds with 50,000 subscriptions on pvectaidev. A slower runner can stretch this past 0.5 seconds. AC11 no longer checks it. Packet 059 owns `api/src/pm/live/`. Do you want a Follow-up there that paces these loops?
+- The unpaced loops of `_Decision.examine()` held the event loop for 0.32 seconds with 50,000 subscriptions on pvectaidev.
+  - A slower runner can stretch this past 0.5 seconds. AC11 no longer checks it.
+  - Packet 059 owns `api/src/pm/live/`. Do you want a Follow-up there that paces these loops?
 
 ## Open risks
-- The AC11 test needs the paced work to start before the 1-second bound. Without load, the first paced unit ran at 0.24 to 0.42 seconds. Under contention on CPU 0, it ran at 0.48 to 0.51 seconds. A runner more than 2 times slower than that fails the test at its unit count. It does not pass with an empty check.
-- The AC11 test runs its 4,000 changes once in each test session. In a second run in the same session, the outbox sequence has moved past the deleted changes. Every inbox then has the same first change, and the examination ends before the bound. The test fails in that case. `make test` runs it once.
-- Round 2: a read without the `EXCLUSIVE` lock takes `ROW EXCLUSIVE` with `NOWAIT`. `REINDEX CONCURRENTLY` and `CREATE INDEX CONCURRENTLY` hold `SHARE UPDATE EXCLUSIVE` on the table, which this mode allows. If one of them holds a stronger lock on an index at that moment, the planner of the read can wait. The tests do not cover this case. The locked path is not affected, because `EXCLUSIVE` conflicts with `SHARE UPDATE EXCLUSIVE`.
+- The AC11 integration test needs the paced work to start before the 1-second bound.
+  - Without load, the first paced unit ran at 0.23 to 0.42 seconds. Under contention on CPU 0, it ran at 0.48 to 0.51 seconds.
+  - A runner more than 2 times slower fails the test at its unit count. It does not pass with an empty check.
+- Steps 1, 2 and 6 read system catalogues. A session with `ACCESS EXCLUSIVE` on a catalogue, for example `VACUUM FULL pg_class`, makes every statement of every session wait. This packet does not cover that case.
+- A lock taken after the check of other locks can make a read wait at most 100 milliseconds. With the table lock, the command holds the revision row lock during that wait.
 
 ## Decision log
-- 2026-12-17: retry plus a refusal without the lock, not only one of them. Reason: the retry covers a short autovacuum on an empty database. The rows decide a non-empty database, also when a long vacuum or a wraparound vacuum holds its lock.
-- 2026-12-17: the test keeps autovacuum on. Reason: the command now gives the same result with and without the lock, so the test needs no change. `test_autovacuum_lock_refuses_as_not_empty` forces the autovacuum case on purpose.
-- 2026-12-17: the reads without the lock have a 200-millisecond lock timeout. Reason: an `ACCESS EXCLUSIVE` holder also blocks reads. A plain wait there can last as long as that holder. Superseded in round 2.
-- 2026-12-17, round 2: the reads take `ROW EXCLUSIVE` with `NOWAIT` first, not a lock timeout. Reason: a read that waits can close a deadlock cycle with a holder that then waits for `disclosure_revision`.
-- 2026-12-17, round 2: `ROW EXCLUSIVE`, not the `ACCESS SHARE` of the Codex proposal. Reason: `ACCESS SHARE` allows a `REINDEX` in an open transaction. A test then found the planner of a read waiting for about 53 seconds. `ROW EXCLUSIVE` still allows autovacuum and plain writers.
-- 2026-12-17, round 2: the backstop test reads `idle_in_transaction_session_timeout` inside the hand-off transaction. Reason: a longer backstop passes the order check alone, because `gather()` keeps the stall open until the sign-out ends.
-- 2026-12-17: the AC11 test keeps its 1.5-second limit. Reason: the bound fires during paced work, so it is late by one turn of about 0.1 seconds. The slack of 0.5 seconds is more than 2 times that.
+- 2026-12-17: retry plus a refusal without the lock, not only one of them. Reason: the retry covers a short autovacuum on an empty database. The rows decide a non-empty database, also during a long vacuum.
+- 2026-12-17: the test keeps autovacuum on. Reason: the command gives the same result with and without the lock. `test_autovacuum_lock_refuses_as_not_empty` forces the autovacuum case on purpose.
+- 2026-12-17: the reads without the lock have a 200-millisecond lock timeout. Superseded in round 2.
+- 2026-12-17, round 2: the reads take `ROW EXCLUSIVE` with `NOWAIT` first. Reason: a read that waits while the command holds `disclosure_revision` can close a deadlock cycle. Superseded in round 3.
+- 2026-12-17, round 2: `ROW EXCLUSIVE`, not `ACCESS SHARE`. Reason: with `ACCESS SHARE`, the planner of a read waited about 53 seconds behind a `REINDEX`.
+- 2026-12-17, round 2: the backstop test reads `idle_in_transaction_session_timeout` inside the hand-off transaction. Reason: a longer backstop passes the order check alone.
+- 2026-12-17, round 3: the check of other locks in `pg_locks` and the 100-millisecond bound. Without the table lock, the revision row lock ends before the reads. Reason: a table lock cannot cover the index locks of the planner.
+- 2026-12-17, round 3: the round 2 `ROW EXCLUSIVE` read lock is gone. Reason: the check of other locks covers the table and its indexes.
+- 2026-12-17, round 3: `pg_inherits`, not `pg_partition_tree()`. Reason: `pg_partition_tree()` returns no row for a table that is not partitioned. A test showed the missed lock.
+- 2026-12-17, round 3: the inbox scan test counts `bisect_right` calls. Reason: `_refetches()` calls it once for each inbox, and the count does not depend on `Pacer.step`.
+- 2026-12-17: the AC11 test keeps its 1.5-second limit. Reason: the bound fires during paced work, so it is late by one turn of about 0.1 seconds.
 - 2026-12-17: the fail-closed and closure limits of the live tests stay. Reason: a requirement states them, and their slack is at least 2 times the part that depends on the machine speed.

@@ -3,9 +3,13 @@
 Path: `docs/test-plans/058-ci-reliability.md`
 
 ## What changed
-- `fixture-scale` tries its `NOWAIT` table lock 5 times, in savepoints, with waits of 0.1, 0.2, 0.4 and 0.8 seconds. Without the lock, committed rows give "not empty". An empty database gives "busy". Round 2: the reads without the lock first take `ROW EXCLUSIVE` with `NOWAIT`. A refused read lock gives "busy". The round 1 lock timeout is gone.
+- `fixture-scale` tries its `NOWAIT` table lock 5 times, in savepoints, with waits of 0.1, 0.2, 0.4 and 0.8 seconds. Without the lock, committed rows give "not empty". An empty database gives "busy".
+  - Round 3: a `pg_locks` check runs before the reads. It refuses as busy when another session holds `ACCESS EXCLUSIVE` on a checked table, a partition or an index.
+  - Round 3: the reads run with a 100-millisecond `lock_timeout`. Without the table lock, the revision row lock ends before them. The round 2 `ROW EXCLUSIVE` read lock is gone.
 - Four new tests in `api/tests/test_scale_load.py` prove the cause and the new rules. Round 2 replaces the `ACCESS EXCLUSIVE` test and adds a `REINDEX` test. Both sample `pg_locks` for a waiting backend.
-- The AC11 test of packet 056 counts the work units in each loop turn. It no longer measures the longest loop gap.
+- The AC11 test of packet 056 counts the work units in each loop turn. It no longer measures the longest loop gap. Round 3: it takes the change positions from `RETURNING pos`.
+- Round 3: a new deterministic AC11 test counts the inbox scan of `_refetches()` in each loop turn, without `Pacer.step`.
+- Round 3: the two not-empty refusal tests check the whole message.
 - `test_fixed_cadence` checks loop-clock order and run counts, not wall-clock gaps.
 - `test_stall_past_backstop_then_sign_out` checks the order of the sign-out and the stall, not a 2.8-second limit. Round 2: it also reads the 2-second backstop inside the hand-off transaction.
 - The `TaskLive` debounce test uses fake timers, as the board debounce test does.
@@ -32,15 +36,26 @@ Path: `docs/test-plans/058-ci-reliability.md`
   - `test_access_exclusive_holder_refuses_as_busy_without_waiting` (round 2): an `ACCESS EXCLUSIVE` holder on `team` of an empty database. "busy" after 5 refused tries. A sampler reads `pg_locks` every 10 milliseconds and finds no backend that waits for a lock. The holder ends only after the command.
   - `test_reindex_holder_refuses_as_busy_without_waiting` (round 2): `REINDEX TABLE activity` in an open transaction. The same checks.
   - `test_command_refuses_busy_database`: unchanged. A real writer on "user" still gives "busy".
+  - `test_late_index_lock_waits_without_the_revision_lock` (round 3): refer to AC9.
 - AC4: `test_command_refuses_non_empty`, 30 separate runs.
 - AC5: `test_bound_fires_on_time_with_many_inboxes_and_changes` with the helper class `PacedRun`.
   - `PacedRun` wraps `Pacer.step` and `Cleanup.adopt`. It counts the units of each ticker turn, and records each hand-off with its pending state and the units done.
   - The test expects one pending hand-off after more than 0 units, the same unit count at the end, and a cancelled task.
   - Round 2: the hand-off finds the task suspended inside a `Pacer` step. The `CancelledError` arrives inside that step, exactly once. Paced units ran in at least 2 loop turns.
   - Round 2: `SPEC_YIELD_UNITS = 20_000` in the test pins the AC11 budget. The test checks `YIELD_UNITS == SPEC_YIELD_UNITS`. Each turn holds at most `2 * SPEC_YIELD_UNITS` units plus the largest step.
+  - Round 3: the test inserts the 4,000 changes with `RETURNING pos`. Each inbox starts just before one returned position. The test checks 4,000 distinct first changes.
+  - Round 3: `test_inbox_scan_yields_every_budget` runs `_refetches()` over 50,000 inboxes with a connection that never yields. A proxy of `bisect` counts one call for each inbox in each ticker turn. No turn holds more than 20,000 inboxes.
 - AC6: review of "Open risks" in spec 056.
 - AC7: the four changed tests and the survey below.
-- AC8: the repeat and mutation runs in the PR draft.
+- AC8: the mutation tables below and the repeat runs in the PR draft.
+- AC9 (round 3): the tests sample `pg_locks` every 10 milliseconds while another session holds its locks until the command ends.
+  - `test_access_exclusive_holder_refuses_as_busy_without_waiting`: `ACCESS EXCLUSIVE` on `team`. "busy", no waiting sample.
+  - `test_reindex_holder_refuses_as_busy_without_waiting`: `REINDEX TABLE activity` in an open transaction. The same checks.
+  - `test_index_holder_refuses_as_busy_without_waiting`: `ALTER INDEX ix_activity_task SET TABLESPACE pg_default`. It holds `ACCESS EXCLUSIVE` on the index only, so the table lock succeeds. "busy", no waiting sample.
+  - `test_fallback_index_holder_refuses_as_busy_without_waiting`: the same index lock and `SHARE UPDATE EXCLUSIVE` on `team`. The path without the table lock gives "busy", no waiting sample.
+  - `test_partition_index_holder_refuses_as_busy_without_waiting`: the index lock on a partition of a partitioned table in another schema. "busy", no waiting sample.
+  - `test_late_index_lock_waits_without_the_revision_lock`: the check sees nothing, as for a lock that arrives after it. The read waits, then "busy". No waiting sample holds `disclosure_revision`.
+  - `test_late_index_lock_with_the_table_lock_waits_briefly`: the same, with the table lock. The waiting samples are at most 30, that is about 3 times the 100-millisecond wait.
 
 ## Survey of wall-clock checks
 The margin is the slack divided by the part of the time that depends on the machine speed. The slack is the limit minus the fixed timers on the path. "Under 2x" means that the slack is less than twice that part on a slow runner. The values come from the code and from the runs of this packet.
@@ -58,8 +73,8 @@ The margin is the slack divided by the part of the time that depends on the mach
 ### Checked, not changed
 | Test | Check | Fixed timers | Slack | Margin |
 |---|---|---|---|---|
-| `test_live_set_batches.py`, AC10 test | elapsed under 1.5 s | 1.0 s bound | 0.5 s | late by one part (0.06 to 0.17 s): 3 to 8 times. Outside the scope of this packet |
-| `test_live_set_batches.py`, AC11 test | elapsed under 1.5 s | 1.0 s bound | 0.5 s | late by one paced turn (about 0.1 s): about 4 times |
+| `test_live_set_batches.py`, AC10 test | elapsed under 1.5 s | 1.0 s bound | 0.5 s | the measured overrun past the bound is 0.06 to 0.17 s: 3 to 8 times. The duration of one part (0.21 to 0.29 s, spec 056) is a separate measurement. Outside the scope of this packet |
+| `test_live_set_batches.py`, AC11 integration test | elapsed under 1.5 s | 1.0 s bound | 0.5 s | the measured overrun is 0.06 to 0.17 s (one paced turn): about 3 to 8 times |
 | `test_live_access_watch.py:67`, `:87`, `test_live_watch_order.py:124`, `:145`, `test_live_access_engine.py:102` | closure under 5 s | 4 s fail-closed bound and up to 1 s tick phase | 1 s or more | close frame and loop delay in milliseconds: more than 10 times |
 | `test_live_reconcile.py:144` | closure under 5 s | 3 s cadence and 0.5 s query | 1.5 s | more than 10 times |
 | `test_live_reconcile.py:176` | fail closed under 2.5 s | 1 s query bound | 1.5 s | more than 10 times |
@@ -72,8 +87,12 @@ The margin is the slack divided by the part of the time that depends on the mach
 | `test_live_timer_admission.py` (lower limits) | read at or after the deadline minus 0.1 s | the deadline | 80 ms | a query of 5 to 20 ms: 4 times or more |
 | `test_live_hub.py:192` to `:220` | one stall log with the liveness timeout patched to 0.3 s | 0.3 s | a ping of milliseconds | more than 10 times |
 | `test_measure_live_tool.py:628`, `:649`, `:668` | small limits of the tool test | 0.01 to 0.05 s | 90 ms or more | more than 10 times. Packet 059 owns the tool |
+| `test_measure_live_tool.py:197` (round 3) | a failed lock attempt timed from 5 ms to under 500 ms | a fake statement that sleeps 10 ms | 490 ms | about 50 times on the whole time. Packet 059 owns the tool. Not changed |
+| `AppLive.test.tsx`, "no socket opens until /me answers": the `waitFor` of 3 s (round 3) | the second socket after the `/me` answer | the 1 s retry | about 2 s | the whole test took 2.6 to 2.7 s, also under contention. The part after the answer is about 1.2 s: more than 2 times |
+| `BoardOrder.test.tsx:478` (round 3) | 20 s limit of the 300-card reload test | none: 300 cards render | about 15 s | measured 2.1 to 2.2 s without load and 5.2 to 5.4 s under contention: 3.7 times or more |
 | `test_scale_load.py::test_command_refuses_busy_database` | under 30 s | 1.5 s of retries | 28 s | more than 10 times |
-| `test_scale_load.py`, the two round 2 holder tests | under 30 s | 1.5 s of retries | 28 s | more than 10 times. A plain wait lasts the 60 s of the holder, and the `pg_locks` sampler finds it first |
+| `test_scale_load.py`, the holder tests of rounds 2 and 3 | under 30 s | 1.5 s of retries | 28 s | more than 10 times. A plain wait lasts the 60 s of the holder, and the `pg_locks` sampler finds it first |
+| `test_late_index_lock_with_the_table_lock_waits_briefly` (round 3) | at most 30 waiting samples | the 100 ms `lock_timeout` | about 200 ms | a sample takes 10 ms or more, so a slow sampler gives fewer samples: 3 times or more |
 | `BoardLive.test.tsx:368`, `TaskLive.test.tsx:489` (round 2): each refused retry | `waitFor` under 5 s | one retry of 1 s (`random` is 0) | 4 s | more than 10 times |
 | the same tests: the fifth socket | `waitFor` under 10 s | one retry of 1 s | 9 s | more than 10 times |
 | the same tests: the whole test | 20 s limit | 4 retries of 1 s | about 15.7 s | measured 4.2 to 4.3 s without load. Refer to the PR draft for contention |
@@ -86,6 +105,9 @@ Not thresholds: the poll deadlines (`test_dex_sign_in.py:82`, `test_live_access_
 - A lock that ends between two tries: `test_lock_released_within_retries_loads`.
 - An `ACCESS EXCLUSIVE` holder that blocks reads: `test_access_exclusive_holder_refuses_as_busy_without_waiting`.
 - A `REINDEX` that holds index locks: `test_reindex_holder_refuses_as_busy_without_waiting`.
+- An index lock with no table lock: `test_index_holder_refuses_as_busy_without_waiting`.
+- An index lock on a partition: `test_partition_index_holder_refuses_as_busy_without_waiting`.
+- A sequence gap between the changes: the AC11 integration test takes the real positions.
 - The bound fires before the paced work: the AC11 test fails at its unit count.
 - A second frame exactly at the end of the window: the fake-timer test checks 299 ms and 300 ms.
 
@@ -101,6 +123,7 @@ Not thresholds: the poll deadlines (`test_dex_sign_in.py:82`, `test_live_access_
   - `YIELD_UNITS` set to 10 to the power 9: the AC11 test finds 8,010,002 units in one turn.
   - The reconciliation sets its next deadline after the query: `test_fixed_cadence` fails at the deadline order.
   - The task debounce window restarts on each frame: the debounce test finds 2 task reads at 300 ms.
+  - Round 3: refer to the tables below.
 
 ## Generalising check (round 2)
 Each removed or replaced wall-clock check, the regression that it caught, and one mutation of that regression. None of the mutations is committed.
@@ -118,18 +141,27 @@ Each removed or replaced wall-clock check, the regression that it caught, and on
 | debounce test: second frame inside the real 300 ms window | a longer window | `REFETCH_DEBOUNCE_MS` 400 | 2 task reads at 300 ms, 3 expected |
 | `AppLive` retry test: the 5 s Vitest default | a slower retry | `MIN_RETRY_MS` 4,000 | the unchanged `waitFor` of 3 s: 1 socket, 2 expected |
 
-## No lock wait in `load.py`
-Every new path of `_non_empty_tables()` takes its locks with `NOWAIT` and has no `lock_timeout` wait:
-- `_try_lock()`: `LOCK TABLE ... IN EXCLUSIVE MODE NOWAIT` in a savepoint. `asyncio.sleep()` between the tries waits for time, not for a lock.
-- The reads with the `EXCLUSIVE` lock: `EXCLUSIVE` allows only `ACCESS SHARE`. So no `REINDEX`, concurrent index build or DDL holds a table lock at the same time.
-- The reads without the `EXCLUSIVE` lock: `LOCK TABLE ... IN ROW EXCLUSIVE MODE NOWAIT` first. `ROW EXCLUSIVE` conflicts with `SHARE` and stronger modes, so a `REINDEX` or DDL index lock refuses it.
-- The two holder tests sample `pg_locks` for any waiting backend during the run.
-- Not tested: `REINDEX CONCURRENTLY` and `CREATE INDEX CONCURRENTLY` hold `SHARE UPDATE EXCLUSIVE` on the table, which `ROW EXCLUSIVE` allows. One of them can hold a stronger lock on an index during a read without the `EXCLUSIVE` lock. The planner of that read can then wait. Refer to "Open risks" in spec 058.
-- The `disclosure_revision` `FOR UPDATE` lock before these steps is the plain wait of packet 046 (DEC-29.4, first lock). This packet does not change it.
+## Mutations of round 3
+None of the mutations is committed. Each one fails the named test. The other tests of the file pass.
+
+| Counter or rule | Mutation | Test that rejects it | Assertion |
+|---|---|---|---|
+| AC11 inbox scan | no `pacer.step()` in the inbox scan of `_refetches()` (`access.py`) | `test_inbox_scan_yields_every_budget` | at most 20,000 inboxes in a turn. The 1.5 s integration test passes this mutation |
+| AC11 change scan | no `pacer.step()` in the change loop of `_starts()` (`affected.py`) | `test_bound_fires_on_time_with_many_inboxes_and_changes` | the hand-off record: `(True, 58003, False)`, the task was not in a step |
+| AC11 undo loop | no `pacer.step()` in the undo loop of `inboxes_affected()` | `test_one_inbox_case_yields_inside_its_undo` | at least 3 samples with the undo part done |
+| AC10 branch build | no loop turn before each part in `batched()` (`set_checks.py`) | `test_union_rows_yields_between_parts` | the three parts run in three different ticker turns |
+| `load.py`: check of other locks | `_HELD_BY_OTHERS` never runs | the five `*_holder_refuses_as_busy_without_waiting` tests | `waits == 0` |
+| `load.py`: release of the revision row lock | no rollback to the savepoint before the reads without the table lock | `test_late_index_lock_waits_without_the_revision_lock` | `revision_waits == [0]` |
+| `load.py`: bound of the reads | no `lock_timeout` for the reads | both `test_late_index_lock_*` tests | the read waits until the holder ends after 60 s |
+| `load.py`: the partition tree | `pg_partition_tree()` instead of `pg_inherits` (the first round 3 draft) | the four holder tests on plain tables | `waits == 0`. `pg_partition_tree()` returns no row for a plain table. The partition test passes this mutation |
+
+## Lock waits in `load.py`
+- Spec 058, "Lock waits of each step", lists each lock and catalogue access of both paths. It says whether each one can wait, and why it cannot wait while the command holds the revision row lock.
+- Round 2 used a `ROW EXCLUSIVE` read lock. Round 3 removes it. A probe showed that `ALTER INDEX ... SET TABLESPACE` locks the index only, so no table lock can cover it.
 
 ## Old-code reproduction (AC1)
 - Round 1: the `tries` fixture needed `load._try_lock`, which `main` does not have. For the round 1 run, Hermes added a stub `_try_lock` to the copy of `main`. The command never called it.
-- Round 2: the `tries` fixture records nothing when `_try_lock` is missing. Hermes copied `load.py` of `main` over the file with `git show main:api/src/pm/operator/scale/load.py` and made no other change. `test_autovacuum_lock_refuses_as_not_empty` then failed at its message check with "the database is busy: another transaction writes to it". Hermes restored the file after the run.
+- Round 2 and round 3: the `tries` fixture records nothing when `_try_lock` is missing. Hermes copied `load.py` of `main` over the file with `git show main:api/src/pm/operator/scale/load.py` and made no other change. `test_autovacuum_lock_refuses_as_not_empty` then failed at its message check with "the database is busy: another transaction writes to it". Hermes restored the file after the run.
 
 ## Notes
 - The repeat runs use a separate `pytest` process for each run. The contention runs pin the test process to CPU 0, next to a busy loop on CPU 0. The script starts the busy loop and stops it by its own PID.
