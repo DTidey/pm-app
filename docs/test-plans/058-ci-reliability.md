@@ -10,7 +10,8 @@ Path: `docs/test-plans/058-ci-reliability.md`
 - The AC11 test of packet 056 counts the work units in each loop turn. It no longer measures the longest loop gap. Round 3: it takes the change positions from `RETURNING pos`.
 - Round 3: a new deterministic AC11 test counts the inbox scan of `_refetches()` in each loop turn, without `Pacer.step`.
 - Round 3: the two not-empty refusal tests check the whole message.
-- `test_fixed_cadence` checks loop-clock order and run counts, not wall-clock gaps. Round 4: each deadline is the loop clock reading that computed it, plus exactly 1 second.
+- `test_fixed_cadence` checks loop-clock order and run counts, not wall-clock gaps. Round 4: each deadline is the loop clock reading that computed it, plus exactly 1 second. Round 5: each query dispatch comes in the same loop turn as the end of its wait.
+- Round 5: the read savepoint of `fixture-scale` is released on success, so the read locks stay until the commit. A name check after the table lock refuses a renamed table.
 - Round 4: `fixture-scale` reads the list of checked tables after the revision row lock again. A new two-session test covers a table created during the wait.
 - Round 4: a deterministic AC11 test counts the change scan of `_starts()` without `Pacer.step`.
 - `test_stall_past_backstop_then_sign_out` checks the order of the sign-out and the stall, not a 2.8-second limit. Round 2: it also reads the 2-second backstop inside the hand-off transaction.
@@ -46,6 +47,7 @@ Path: `docs/test-plans/058-ci-reliability.md`
   - Round 2: the hand-off finds the task suspended inside a `Pacer` step. The `CancelledError` arrives inside that step, exactly once. Paced units ran in at least 2 loop turns.
   - Round 2: `SPEC_YIELD_UNITS = 20_000` in the test pins the AC11 budget. The test checks `YIELD_UNITS == SPEC_YIELD_UNITS`. Each turn holds at most `2 * SPEC_YIELD_UNITS` units plus the largest step.
   - Round 3: the test inserts the 4,000 changes with `RETURNING pos`. Each inbox starts just before one returned position. The test checks 4,000 distinct first changes.
+  - Round 5: the integration test keeps only `result is None` and the 1.5 s limit. `test_bound_hands_off_inside_a_pacer_step` replaces `asyncio.wait` of the access module. The wait ends after 200,000 paced units, not at the 1 s timer.
   - Round 4: `test_change_scan_yields_every_budget` runs `_starts()` over 5 cases of 20,000 changes with a connection that never yields. A `dict` subclass counts each `get()` on a change in each ticker turn. No turn reads more than 20,000 changes.
   - Round 3: `test_inbox_scan_yields_every_budget` runs `_refetches()` over 50,000 inboxes with a connection that never yields. A proxy of `bisect` counts one call for each inbox in each ticker turn. No turn holds more than 20,000 inboxes.
 - AC6: review of "Open risks" in spec 056.
@@ -60,6 +62,9 @@ Path: `docs/test-plans/058-ci-reliability.md`
   - `test_partition_index_holder_refuses_as_busy_without_waiting`: the index lock on a partition of a partitioned table in another schema. "busy", no waiting sample.
   - `test_late_index_lock_waits_without_the_revision_lock`: the check sees nothing, as for a lock that arrives after it. The read waits, then "busy". No waiting sample holds `disclosure_revision`.
   - `test_table_created_while_load_waits_is_checked` (round 4): another session takes the revision row lock, creates `public.p058_late`, inserts one row and commits while the load waits. The load refuses with "not empty: public.p058_late". No fixture row is written.
+  - `test_renamed_table_refuses_as_busy` (round 5): after the first refused try, another session renames `public.p058_swap` (one row) and creates an empty table with its name. The command refuses as busy. The old table keeps its row.
+  - `test_read_locks_stay_until_the_commit` (round 5): after `prepare_load()` returns, a second session finds a granted lock of the load session on every index of the loaded tables. `SHOW lock_timeout` gives `7s`, the value from before the check.
+  - Round 5: both `test_late_index_lock_*` tests read the `lock_timeout` and the revision row lock of the session when each read starts, and the SQLSTATE that ends it. They expect `100ms` and `55P03`.
   - `test_late_index_lock_with_the_table_lock_waits_briefly`: the same, with the table lock. The waiting samples are at most 30, that is about 3 times the 100-millisecond wait.
 
 ## Survey of wall-clock checks
@@ -121,10 +126,11 @@ Each check is on its own row. The measured values come from 5 runs without load 
 | `test_outbox_publish.py:168` | at least 3.9 s for two lock waits of 2 s | the server timer cannot fire early | not measured | not speed-dependent |
 | `test_measure_live_tool.py:76`, `:197` | at least 15 ms and 5 ms | the sleeps of the fake cannot end early | not measured | not speed-dependent. Packet 059 owns the tool |
 | `test_live_send_deadline.py:122` | the write after the second session step | none: an order of events | not measured | not a time limit |
+| `test_live_timer_admission.py:96` (round 5) | the admission time left and a later reading differ by less than 5 s | the gap grows by the loop delay | 0.505 s, and 0.509 to 0.510 s under contention. The fixed part is the 0.5 s `OPEN_WAIT_SECONDS` | slack 4.5 s against about 10 ms: more than 10 times |
 | `NotificationLive.test.tsx:469` | polls at least 60 s apart | none: fake timers, also for `Date` | not measured | not a wall-clock check |
 | `live.test.ts:227`, `:239` | retry delays of at least 1 s and above 4,990 ms | none: arithmetic of `retryDelay()` | not measured | not a wall-clock check |
 
-No lower bound is under 2 times, so none changes.
+No lower bound is under 2 times, so none changes. The row of `test_live_timer_admission.py:96` is a two-sided check. Round 5 adds it here.
 
 Not thresholds: the poll deadlines (`test_dex_sign_in.py:82`, `test_live_access_engine.py:164`, `test_scale_load.py` `_wait_for` and `_wait_for_autovacuum`) and every `lock_timeout` that a test expects to fire.
 
@@ -198,6 +204,33 @@ None of the mutations is committed.
 | change scan of `_starts()` | `test_change_scan_yields_every_budget` | `get()` calls on the changes in each ticker turn |
 | undo loop of `inboxes_affected()` | `test_one_inbox_case_yields_inside_its_undo` | undo calls seen by another task |
 | branch build of `batched()` (AC10) | `test_union_rows_yields_between_parts` | the ticker turn of each statement |
+
+## Mutations of round 5
+None of the mutations is committed.
+
+| Rule | Mutation | Test that rejects it | Assertion |
+|---|---|---|---|
+| read locks kept until the commit | roll the read savepoint back also on success (round 3 and 4) | `test_read_locks_stay_until_the_commit` | 22 indexes with no lock, 0 expected |
+| `lock_timeout` restored | release the read savepoint without `set_config()` | `test_read_locks_stay_until_the_commit` | `lock_timeout` is `100ms`, `7s` expected |
+| name check after the table lock | no check of the names against their oids | `test_renamed_table_refuses_as_busy` | the load succeeds (status 0), status 1 expected |
+| read `lock_timeout` of 100 ms | `lock_timeout` of 1 s for the reads | both `test_late_index_lock_*` tests | `('1s', ...)`, `('100ms', ...)` expected |
+| AC11 hand-off inside a step | 3 paced turns, then a stalled query | `test_bound_hands_off_inside_a_pacer_step` | 110,000 units and `(True, 110000, False)` at the hand-off |
+| query dispatch after each wait | `asyncio.sleep(0.4)` after each wait of the reconciliation | `test_fixed_cadence` | `('sleep', 92742)` before the dispatch, `('wait ended', 3)` expected |
+| query dispatch after each wait | `asyncio.sleep(0)` after each wait | `test_fixed_cadence` | the dispatch in turn 4, the wait ended in turn 3 |
+
+## Real timers and the phase of their expiry (round 5)
+No assertion of the AC11 and AC7 tests that this packet changed depends on the phase in which a real timer expires.
+
+| Test | Real timer | Phase assertion | Mutation that it rejects |
+|---|---|---|---|
+| `test_bound_fires_on_time_with_many_inboxes_and_changes` | the 1 s bound | none: `result is None` and the 1.5 s limit only | a bound that does not fail closed |
+| `test_bound_hands_off_inside_a_pacer_step` | none: the test ends the wait after 200,000 paced units | the hand-off inside a step | 3 paced turns, then a stalled query |
+| `test_inbox_scan_yields_every_budget` | none | none | no `pacer.step()` in the inbox scan |
+| `test_change_scan_yields_every_budget` | none | none | no `pacer.step()` in the change scan |
+| `test_fixed_cadence` | the 1 s cadence | none: loop clock readings, event order and loop turns | a 0.5 s cadence, a drifting cadence, a sleep after each wait, a closure one run late |
+| `test_stall_past_backstop_then_sign_out` | the stall sleeps | none: the backstop value and the event order | a 4 s backstop |
+| task debounce test | none: fake timers | none | a window that restarts, a 400 ms window |
+| `AppLive` retry test | the 1 s retry | none: it waits up to 3 s for the second socket | a 4 s minimum retry |
 
 ## Lock waits in `load.py`
 - Spec 058, "Lock waits of each step", lists each lock and catalogue access of both paths. It says whether each one can wait, and why it cannot wait while the command holds the revision row lock.
