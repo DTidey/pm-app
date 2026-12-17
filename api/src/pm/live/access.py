@@ -29,6 +29,7 @@ after it.
 from __future__ import annotations
 
 import asyncio
+import bisect
 import contextlib
 import logging
 import uuid
@@ -50,7 +51,7 @@ from pm.live.hub import HubEvent, HubMessage, HubSignal
 from pm.live.models import outbox
 from pm.live.protocol import CloseReason
 from pm.live.registry import LiveRegistry
-from pm.live.set_checks import permitted_many, union_rows
+from pm.live.set_checks import Pacer, permitted_many, union_rows
 from pm.live.topics import Subscription, TopicKind
 from pm.policy.actor import Actor
 from pm.policy.models import disclosure_revision
@@ -323,21 +324,27 @@ class _Decision:
 
     async def _refetches(self, inboxes: list[tuple[Entry, Actor]], result: Examination) -> None:
         """One read of the changes for every inbox. Each inbox counts only the changes after its
-        own position, and each pair of a user and a change list is decided once."""
+        own position, and each pair of a user and a change list is decided once. Round 3 (Codex
+        finding 1): `changes` is in position order, so a binary search finds the first change of
+        each inbox, and the user and that index name the case. The loop yields as it goes."""
         low = min(entry[1].examined_up_to for entry, _actor in inboxes)
         changes = await self._changes_after(low)
-        cases: dict[tuple[uuid.UUID, tuple[int, ...]], int] = {}
+        positions = [pos for pos, _payload in changes]
+        cases: dict[tuple[uuid.UUID, int], int] = {}
         listed: list[tuple[Actor, list[Mapping[str, Any]]]] = []
         pending: list[tuple[Entry, int]] = []
+        pacer = Pacer()
         for entry, actor in inboxes:
+            await pacer.step()
             result.seen.append((entry[1], self.highest))
-            after = [(pos, payload) for pos, payload in changes if pos > entry[1].examined_up_to]
-            if not after:
+            start = bisect.bisect_right(positions, entry[1].examined_up_to)
+            if start == len(changes):
                 continue
-            key = (actor.user_id, tuple(pos for pos, _p in after))
+            key = (actor.user_id, start)
             if key not in cases:
                 cases[key] = len(listed)
-                listed.append((actor, [payload for _pos, payload in after]))
+                listed.append((actor, [payload for _pos, payload in changes[start:]]))
+                await pacer.step(len(changes) - start)
             pending.append((entry, cases[key]))
         if not listed:
             return
@@ -362,9 +369,12 @@ class _Decision:
             for n, subscription in enumerate(subscriptions)
             if subscription.topic.kind is not TopicKind.USER
         )
+        pacer = Pacer()
         for row in await union_rows(self.connection, branches):
+            await pacer.step()
             drains[id(subscriptions[row.n])].append((int(row.pos), row.event_type, row.payload))
         for rows in drains.values():
+            await pacer.step(len(rows) + 1)
             rows.sort(key=lambda row: row[0])
         return drains
 

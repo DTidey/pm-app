@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from pm.auth.models import Role
 from pm.live.checks import ID_BATCH, Scope, _batches
-from pm.live.set_checks import readable_tasks, scopes_readable
+from pm.live.set_checks import Pacer, readable_tasks, scopes_readable
 from pm.modules.notifications.models import notification
 from pm.modules.teams.models import team, team_membership
 from pm.policy.actor import Actor
@@ -86,6 +86,7 @@ async def _notified(
 ) -> dict[uuid.UUID, set[uuid.UUID]]:
     """The task IDs of the notifications of each user, ID_BATCH users for each statement."""
     found: dict[uuid.UUID, set[uuid.UUID]] = {}
+    pacer = Pacer()
     for part in _batches(users, ID_BATCH):
         statement = (
             select(notification.c.recipient_id, notification.c.task_id)
@@ -93,6 +94,7 @@ async def _notified(
             .distinct()
         )
         for row in await connection.execute(statement):
+            await pacer.step()
             found.setdefault(row.recipient_id, set()).add(row.task_id)
     return found
 
@@ -102,26 +104,31 @@ async def _starts(connection: AsyncConnection, cases: Sequence[Case]) -> list[_B
     the teams that its changes name."""
     users = sorted({actor.user_id for actor, _changes in cases})
     members: dict[uuid.UUID, set[uuid.UUID]] = {user_id: set() for user_id in users}
+    pacer = Pacer()
     for part in _batches(users, ID_BATCH):
         statement = select(team_membership.c.user_id, team_membership.c.team_id).where(
             team_membership.c.user_id.in_(part)
         )
         for row in await connection.execute(statement):
+            await pacer.step()
             members[row.user_id].add(row.team_id)
-    candidates = [
-        members[actor.user_id]
-        | {uuid.UUID(change["team_id"]) for change in changes if change.get("team_id")}
-        for actor, changes in cases
-    ]
-    named = sorted(set[uuid.UUID]().union(*candidates))
+    candidates: list[set[uuid.UUID]] = []
+    every: set[uuid.UUID] = set()
+    for actor, changes in cases:  # cases times (teams and changes): it yields as it goes
+        await pacer.step(len(members[actor.user_id]) + len(changes))
+        in_changes = {uuid.UUID(c["team_id"]) for c in changes if c.get("team_id")}
+        candidates.append(members[actor.user_id] | in_changes)
+        every |= candidates[-1]
+    named = sorted(every)
     retired: set[uuid.UUID] = set()
     for part in _batches(named, ID_BATCH):
         statement = select(team.c.id).where(team.c.id.in_(part), team.c.retired.is_(True))
         retired |= set((await connection.execute(statement)).scalars())
-    return [
-        _Before(actor.role, set(members[actor.user_id]), retired & teams)
-        for (actor, _changes), teams in zip(cases, candidates, strict=True)
-    ]
+    befores: list[_Before] = []
+    for (actor, _changes), teams in zip(cases, candidates, strict=True):
+        await pacer.step(len(teams))
+        befores.append(_Before(actor.role, set(members[actor.user_id]), retired & teams))
+    return befores
 
 
 async def inboxes_affected(connection: AsyncConnection, cases: Sequence[Case]) -> list[bool]:
@@ -135,9 +142,11 @@ async def inboxes_affected(connection: AsyncConnection, cases: Sequence[Case]) -
     befores = await _starts(connection, [cases[n] for n in live])
     wanted: dict[int, tuple[Actor | None, set[uuid.UUID]]] = {}
     moved_scopes: list[tuple[int, Actor, uuid.UUID, Scope]] = []
+    pacer = Pacer()
     for n, before in zip(live, befores, strict=True):
         actor, changes = cases[n]
         rows = notified[actor.user_id]
+        await pacer.step(len(changes) + len(rows))  # cases times (changes and rows)
         retired_now = set(before.retired)
         for change in reversed(changes):
             before.undo(actor, change)
@@ -152,4 +161,8 @@ async def inboxes_affected(connection: AsyncConnection, cases: Sequence[Case]) -
     for (n, _actor, task_id, _scope), ok in zip(moved_scopes, in_scopes, strict=True):
         if ok:
             readable[2 * n].add(task_id)
-    return [n in live and readable[2 * n] != readable[2 * n + 1] for n in range(len(cases))]
+    decided = [False] * len(cases)
+    for n in live:
+        await pacer.step(len(readable[2 * n + 1]) + 1)
+        decided[n] = readable[2 * n] != readable[2 * n + 1]
+    return decided

@@ -30,6 +30,24 @@ BRANCH_BATCH = 250  # the branches of one UNION ALL. An inbox read has 2 for eac
 PARAM_BATCH = 30_000
 
 Wanted = Mapping[int, tuple[Actor | None, set[uuid.UUID]]]
+# Round 3 (Codex finding 1): the work units between two loop turns. A unit is one small step, for
+# example one inbox, one change of an undo or one row. 20,000 units take a few milliseconds.
+YIELD_UNITS = 20_000
+
+
+class Pacer:
+    """Gives the event loop a turn after every YIELD_UNITS units of synchronous work. A loop whose
+    cost grows with subscriptions times changes or rows then never holds the loop for long, and
+    the fail-closed bound fires on time (AC-27 rule 18)."""
+
+    def __init__(self) -> None:
+        self._units = 0
+
+    async def step(self, units: int = 1) -> None:
+        self._units += units
+        if self._units >= YIELD_UNITS:
+            self._units = 0
+            await asyncio.sleep(0)
 
 
 def _key(n: int) -> Any:
@@ -87,7 +105,9 @@ async def readable_tasks(connection: AsyncConnection, wanted: Wanted) -> dict[in
         for part in _batches(sorted(ids), ID_BATCH)
     )
     found: dict[int, set[uuid.UUID]] = {n: set() for n in wanted}
+    pacer = Pacer()
     for row in await union_rows(connection, branches):
+        await pacer.step()
         found[row.n].add(row.id)
     return found
 
@@ -105,7 +125,9 @@ async def _readable_boards(
         for part in _batches(sorted(ids), ID_BATCH)
     )
     found: dict[int, set[uuid.UUID]] = {n: set() for n in wanted}
+    pacer = Pacer()
     for row in await union_rows(connection, branches):
+        await pacer.step()
         actor = wanted[row.n][0]
         if authorize(actor, Action.PROJECT_BOARD_READ, ProjectRecord.from_row(row)):
             found[row.n].add(row.id)
