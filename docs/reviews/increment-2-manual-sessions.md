@@ -136,7 +136,7 @@ So the denied state of task page "Save", "Move to", the drag, the reorder, "Crea
 | Drag to another column | Not reachable on the demo stack | |
 | Reorder | Not reachable on the demo stack | |
 | "Create task" | Not reachable on the demo stack | |
-| "Create project" | Not reachable on the demo stack | |
+| "Create project" | Not reachable through the form on the demo stack | `docs/reviews/increment-2-acceptance.md`, section 8, item 15, option D, gives a controlled browser check of the API answer. Write its result here if David chooses it |
 
 ### Access loss
 
@@ -161,7 +161,7 @@ Set up the client as README.md, "Browser on another computer", describes:
 2. Copy only `.dev-certs/rootCA.pem` from the stack host to the client. Never copy `rootCA-key.pem`.
 3. Add `rootCA.pem` to the trust store of the client with the command for its system in that README section. Firefox and Chrome on Linux need their own stores, as the README says.
 4. On the client, open `https://pm.localhost:8443` and sign in as `owner`. This is browser A for the conflict rows.
-5. After the session, remove the root from the client with the command of the README, and close the SSH session.
+5. After the session, remove the root from the client with the command of the README. If you imported the root in Firefox, also delete it there: Settings, Privacy & Security, Certificates, View Certificates, Authorities. Then close the SSH session.
 
 Do each board row in this exact order:
 1. Click once into the window of B. Do not leave it until the row ends.
@@ -169,7 +169,7 @@ Do each board row in this exact order:
 3. On the second device, A makes its change.
 4. B acts on its stale card by keyboard or pointer, inside its window.
 5. During the hold, check the pending state. After the hold, check that the conflict message replaces the pending state and that the buttons are on again.
-6. Select "No throttling". If B left its window before step 4, the card was no longer stale: do reset R and start the row again.
+6. Select "No throttling". If B left its window before step 4, a focus refresh made the card current, and the attempt does not count. Do step 7, then start the row again at step 1.
 7. Do reset R. With the live updates blocked, browser B does not see the reset. Reload the page in browser B and check that "Manual check card" is third in To Do before the next row.
 
 Remove the block after the conflict rows.

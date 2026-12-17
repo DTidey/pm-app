@@ -365,7 +365,7 @@ Current items:
    - Recommendation: A for the C items (M1, M2, M3 and M5). A or B for the P items, by the availability of participants.
 4. **Catalogue open item 11: the AT-108 before-render cases.**
    - Facts: open item 11 says that the strict before-render cases of AT-108 become gaps if packet 029 does not take them.
-   - Facts: packet 029 took the strict frame check without focus. AT-108.7, AT-108.8, AT-108.15, AT-108.20 and AT-108.25 to AT-108.27 Pass. No frame shows data of A. AT-108.23 is Gap, because the frame check leaves out the board filter "page list" of A. AT-108.22 is Gap, because the test seeds no Cache Storage entry of A.
+   - Facts: packet 029 took the strict frame check without focus. AT-108.7, AT-108.8, AT-108.15, AT-108.20 and AT-108.25 to AT-108.27 Pass. The strict frame check found none of the values of A that it watched. AT-108.23 is Gap, because the frame check leaves out the board filter "page list" of A. AT-108.22 is Gap, because the test seeds no Cache Storage entry of A.
    - Facts: the tests check the history state and the storage after the signed-out view, not before the first frame or render. AT-108.19, AT-108.21, AT-108.24 and AT-108.35 to AT-108.40 are Gap.
    - Facts: headless Chromium shows every tab as visible and fires no `visibilitychange` (test plan 034).
    - Options: A. a test packet records the history state and the storage at the first frame of each background tab. B. a DEC accepts the strict frame check as the evidence for these cases. C. a DEC defers them with the four DEC-37.2 fields.
@@ -436,8 +436,8 @@ Current items:
     - Facts: "Create project" gets 403 by the role of the user, not by the state of a project. A Portfolio viewer gets 403 (`api/tests/test_project_create_api.py::test_viewer_cannot_create`). A viewer has no "Create project" control, so the 403 needs a role change while the form is open. `web/src/ProjectForm.test.tsx` "a viewer role change on the server gives 403 in the form" shows the message with a stubbed answer.
     - Facts: the manual script marks these M5 cells "Not reachable on the demo stack".
     - Options for the task writes: A. a later packet adds a test setup that reaches the cells. An example is a demo project in the Completed state with a task. B. a DEC accepts the Vitest cases with a stubbed 403 as the evidence. C. a DEC defers the cells with the four DEC-37.2 fields, to the increment that adds the project lifecycle screens.
-    - Options for "Create project": D. the manual session opens the form as `contributor`, an administrator sets the role to Portfolio viewer, then the user selects "Create". E. a DEC accepts the stubbed Vitest case and the API test as the evidence.
-    - Recommendation: A for the task writes, because a seed change is small and shows the real 403 message. D for "Create project", because the demo stack supports it without a code change.
+    - Options for "Create project": D. a controlled browser check. Browser B, signed in as `contributor`, reads the CSRF token from `GET /api/v1/me` in the browser console. An administrator then sets the role of B to Portfolio viewer. B sends `POST /api/v1/projects` with the body `{"name": "Denied check"}` and the token in `X-PM-CSRF-Token`, from the console of the same page. The expected answer is 403. Limit: D checks the API answer only, not the message of the form. The role change closes the live subscription, and the screen can remount (`web/src/App.tsx:559`) and discard an open form, so the form path depends on timing. E. a DEC accepts the stubbed Vitest case and the API test as the evidence.
+    - Recommendation: A for the task writes, because a seed change is small and shows the real 403 message. D for "Create project", because it shows the real 403 of the API on the demo stack. The stubbed Vitest case still covers the message of the form.
 
 ## 9. Follow-ups
 
