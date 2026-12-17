@@ -288,6 +288,58 @@ async def test_inbox_scan_yields_every_budget(monkeypatch: pytest.MonkeyPatch) -
     assert len(scanned) >= INBOXES // SPEC_YIELD_UNITS, scanned  # the scan spans several turns
 
 
+class EmptyResult(list[Any]):
+    """No row, for both iteration and scalars()."""
+
+    def scalars(self) -> list[Any]:
+        return []
+
+
+class EmptyConnection:
+    """Returns no row and never yields."""
+
+    async def execute(self, statement: Any) -> EmptyResult:
+        return EmptyResult()
+
+
+SCAN_CASES = 5  # inbox cases of the change scan test
+SCAN_CHANGES = 20_000  # changes after the first change of each case: 100,000 units in total
+
+
+# Round 4 (Codex finding 2), AC11: the change scan of _starts() yields after at most 20,000
+# changes. The count does not come from Pacer.step: the scan calls get() once on each change it
+# reads, and a ticker task numbers the loop turns. No database and no timer. The 1.5-second
+# integration test can end before the change scan on a slow runner, so this test covers it.
+async def test_change_scan_yields_every_budget() -> None:
+    turns = [0]
+    read: Counter[int] = Counter()  # the changes that each ticker turn reads
+
+    class CountedChange(dict[str, Any]):
+        def get(self, key: str, default: Any = None) -> Any:
+            read[turns[0]] += 1
+            return super().get(key, default)
+
+    changes = [CountedChange(kind="team.retired") for _ in range(SCAN_CHANGES)]
+    cases = [
+        (cast(Any, SimpleNamespace(user_id=uuid.uuid4(), role=None)), 0) for _ in range(SCAN_CASES)
+    ]
+    stop = asyncio.Event()
+
+    async def ticker() -> None:
+        while not stop.is_set():
+            turns[0] += 1
+            await asyncio.sleep(0)
+
+    running = asyncio.create_task(ticker())
+    connection = cast(AsyncConnection, EmptyConnection())
+    await affected_module._starts(connection, cast(Any, changes), cases)
+    stop.set()
+    await running
+    assert sum(read.values()) == SCAN_CASES * SCAN_CHANGES
+    assert max(read.values()) <= SPEC_YIELD_UNITS, read
+    assert len(read) >= SCAN_CASES * SCAN_CHANGES // SPEC_YIELD_UNITS, read
+
+
 class PacedRun:
     """Packet 058: one examination under the 1-second bound. It counts the work units of every
     Pacer step in each turn that the event loop gives a ticker task, and each hand-off of

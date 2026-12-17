@@ -69,15 +69,37 @@ async def test_listen_hook_before_catch_up(world: World, identity_urls: tuple[st
     assert order.index("listen") < order.index("event")
 
 
+class _RecordedClock:
+    """Packet 058 round 4: the event loop of the reconciliation. It records each reading of the
+    loop clock, and forwards every other name."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop, readings: list[float]) -> None:
+        self._loop = loop
+        self._readings = readings
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._loop, name)
+
+    def time(self) -> float:
+        reading = self._loop.time()
+        self._readings.append(reading)
+        return reading
+
+
 class _RecordedDeadlines:
     """Packet 058: the `asyncio` of the registry module. It records each deadline of
-    `asyncio.timeout_at()`, on the loop clock, and forwards every other name."""
+    `asyncio.timeout_at()`, on the loop clock, and forwards every other name. Round 4: it also
+    records each loop clock reading of the registry (only run_reconciliation() reads it)."""
 
     def __init__(self) -> None:
         self.deadlines: list[float] = []
+        self.readings: list[float] = []
 
     def __getattr__(self, name: str) -> Any:
         return getattr(asyncio, name)
+
+    def get_running_loop(self) -> Any:
+        return _RecordedClock(asyncio.get_running_loop(), self.readings)
 
     def timeout_at(self, when: float | None) -> asyncio.Timeout:
         assert when is not None
@@ -132,9 +154,22 @@ async def test_fixed_cadence(app: FastAPI, world: World, monkeypatch: pytest.Mon
     # the end of each run sets it at least 0.4 seconds after that query start.
     following = recorded.deadlines[1 : len(starts) + 1]
     assert len(starts) >= 3 and len(following) >= 2, (starts, recorded.deadlines)
-    assert all(
-        deadline - 1.0 <= start for deadline, start in zip(following, starts, strict=False)
-    ), (following, starts)
+    # Round 4 (Codex finding 4): reading k of the loop clock computes deadline k. The first
+    # deadline is the first reading, and every later one is its reading plus exactly the 1-second
+    # cadence. Float arithmetic, not a wall-clock margin: a 0.5-second cadence fails here.
+    readings = recorded.readings[: len(recorded.deadlines)]
+    assert len(readings) == len(recorded.deadlines), (recorded.readings, recorded.deadlines)
+    assert recorded.deadlines[0] == readings[0]
+    offsets = [
+        deadline - read for deadline, read in zip(recorded.deadlines[1:], readings[1:], strict=True)
+    ]
+    assert offsets == pytest.approx([1.0] * len(offsets), abs=1e-6), offsets
+    # The reading for run k + 1 comes before the query of run k starts, so the query time does
+    # not move the cadence.
+    assert all(read <= start for read, start in zip(readings[1:], starts, strict=False)), (
+        readings,
+        starts,
+    )
     assert closed_in_run == [3]  # the next run after the snapshot that missed the sign-out
 
 
