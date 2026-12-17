@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from pm.auth.models import Role
 from pm.live.checks import ID_BATCH, Scope, _batches
-from pm.live.set_checks import Pacer, readable_tasks, scopes_readable
+from pm.live.set_checks import Pacer, readable_tasks, scopes_readable, streamed
 from pm.modules.notifications.models import notification
 from pm.modules.teams.models import team, team_membership
 from pm.policy.actor import Actor
@@ -86,7 +86,8 @@ Case = tuple[Actor, int]
 async def _notified(
     connection: AsyncConnection, users: list[uuid.UUID]
 ) -> dict[uuid.UUID, set[uuid.UUID]]:
-    """The task IDs of the notifications of each user, ID_BATCH users for each statement."""
+    """The task IDs of the notifications of each user, ID_BATCH users for each statement.
+    Packet 059: the rows stream in parts."""
     found: dict[uuid.UUID, set[uuid.UUID]] = {}
     pacer = Pacer()
     for part in _batches(users, ID_BATCH):
@@ -95,9 +96,10 @@ async def _notified(
             .where(notification.c.recipient_id.in_(part))
             .distinct()
         )
-        for row in await connection.execute(statement):
-            await pacer.step()
-            found.setdefault(row.recipient_id, set()).add(row.task_id)
+        async for rows in streamed(connection, statement):
+            for row in rows:
+                await pacer.step()
+                found.setdefault(row.recipient_id, set()).add(row.task_id)
     return found
 
 
@@ -105,7 +107,7 @@ async def _starts(
     connection: AsyncConnection, changes: Sequence[Change], cases: Sequence[Case]
 ) -> list[_Before]:
     """The current state of each case, with the retired teams among the user's memberships and
-    the teams that its changes name."""
+    the teams that its changes name. Packet 059: the memberships stream in parts."""
     users = sorted({actor.user_id for actor, _start in cases})
     members: dict[uuid.UUID, set[uuid.UUID]] = {user_id: set() for user_id in users}
     pacer = Pacer()
@@ -113,9 +115,10 @@ async def _starts(
         statement = select(team_membership.c.user_id, team_membership.c.team_id).where(
             team_membership.c.user_id.in_(part)
         )
-        for row in await connection.execute(statement):
-            await pacer.step()
-            members[row.user_id].add(row.team_id)
+        async for rows in streamed(connection, statement):
+            for row in rows:
+                await pacer.step()
+                members[row.user_id].add(row.team_id)
     candidates: list[set[uuid.UUID]] = []
     every: set[uuid.UUID] = set()
     for actor, start in cases:  # cases times (teams and changes): it yields as it goes

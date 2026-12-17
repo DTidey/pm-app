@@ -12,7 +12,16 @@ import uuid
 from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 from typing import Any
 
-from sqlalchemy import ClauseElement, Integer, Row, Select, literal, select, union_all
+from sqlalchemy import (
+    ClauseElement,
+    CompoundSelect,
+    Integer,
+    Row,
+    Select,
+    literal,
+    select,
+    union_all,
+)
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql import visitors
 from sqlalchemy.sql.elements import BindParameter
@@ -25,6 +34,9 @@ from pm.policy.actor import Actor
 from pm.policy.selectors import scope_visible, visible_projects, visible_tasks
 
 BRANCH_BATCH = 250  # the branches of one UNION ALL. An inbox read has 2 for each user
+# P (packet 059): the rows of one fetch of a server-side cursor. A streamed read decodes one part
+# at a time and gives the event loop a turn between parts
+STREAM_ROWS = 500
 # Round 2 (Codex finding 2): the bind parameters of one statement, counted on the real branches.
 # A margin under the 32,767 of asyncpg. PostgreSQL itself allows 65,535.
 PARAM_BATCH = 30_000
@@ -84,16 +96,48 @@ async def batched[T: ClauseElement](items: Iterable[T], limit: int) -> AsyncIter
         yield part
 
 
+async def _unions(
+    branches: Iterable[Select[Any]],
+) -> AsyncIterator[Select[Any] | CompoundSelect[Any]]:
+    """One statement for each part of the branches: the branch alone, or a UNION ALL."""
+    async for part in batched(branches, BRANCH_BATCH):
+        yield part[0] if len(part) == 1 else union_all(*part)
+
+
 async def union_rows(
     connection: AsyncConnection, branches: Iterable[Select[Any]]
 ) -> list[Row[Any]]:
     """The rows of every branch, with few statements. Pass a generator: each branch is built
     only when its part runs."""
     rows: list[Row[Any]] = []
-    async for part in batched(branches, BRANCH_BATCH):
-        statement = part[0] if len(part) == 1 else union_all(*part)
+    async for statement in _unions(branches):
         rows.extend(await connection.execute(statement))
     return rows
+
+
+async def streamed(
+    connection: AsyncConnection, statement: Select[Any] | CompoundSelect[Any]
+) -> AsyncIterator[Sequence[Row[Any]]]:
+    """The rows of `statement` in parts of at most STREAM_ROWS (packet 059).
+
+    `execute()` on the async psycopg cursor fetches and decodes every row before it returns.
+    `stream()` uses a server-side cursor instead: one `DECLARE` in the transaction of
+    `connection`, so its snapshot, then one `FETCH` for each part. The loop gets a turn after
+    each part. A Core select only: SQLAlchemy ignores `yield_per` for a `text()` statement."""
+    options = {"yield_per": STREAM_ROWS}
+    async with connection.stream(statement, execution_options=options) as result:
+        async for part in result.partitions():
+            yield part
+            await asyncio.sleep(0)
+
+
+async def union_stream(
+    connection: AsyncConnection, branches: Iterable[Select[Any]]
+) -> AsyncIterator[Sequence[Row[Any]]]:
+    """The rows of every branch in parts, with the statements of `union_rows()` (packet 059)."""
+    async for statement in _unions(branches):
+        async for part in streamed(connection, statement):
+            yield part
 
 
 async def readable_tasks(connection: AsyncConnection, wanted: Wanted) -> dict[int, set[uuid.UUID]]:
