@@ -3,7 +3,7 @@
 Codex R3 finding 1 of packet 056: the notification read, the membership read and the drain read
 loaded and decoded their full result before the examination used the first row. The async
 psycopg cursor of SQLAlchemy calls `fetchall()` inside `execute()`. Now these reads use a
-server-side cursor and fetch at most STREAM_ROWS rows at a time.
+server-side cursor and fetch at most 500 rows at a time (P, spec 059).
 
 The tests count values that psycopg decodes, with a counting loader on one connection, and the
 turns that the event loop gives another task. No test has a wall-clock limit.
@@ -33,12 +33,14 @@ from pm.live import affected as affected_module
 from pm.live.access import DRAIN_ROWS, FRAME_EVENTS, _Decision
 from pm.live.affected import _starts, inboxes_affected
 from pm.live.models import outbox
-from pm.live.set_checks import STREAM_ROWS, streamed
+from pm.live.set_checks import streamed
 from pm.live.topics import Subscription, Topic, TopicKind
 from subscription_support import INTRANET
 from task_support import insert_task
 
 DECODED = [0]  # the values that the counting loaders decoded
+# Round 2 (Codex): the cap of spec 059 as a literal, so a change of the constant fails the test
+CAP = 500
 
 
 class CountingUUIDLoader(UUIDLoader):
@@ -99,7 +101,7 @@ def part_done(seen: list[int], total: int) -> set[int]:
 # AC6: the helper fetches and decodes one part at a time. The loop runs another task between
 # the parts, so it sees a count between none and all of the values
 async def test_streamed_decodes_one_part_at_a_time(counting_engine: AsyncEngine) -> None:
-    rows = 4 * STREAM_ROWS
+    rows = 4 * CAP
     # A Core select, as in the examination: SQLAlchemy ignores `yield_per` for `text()`
     statement = select(func.gen_random_uuid().label("id")).select_from(
         func.generate_series(1, rows)
@@ -110,7 +112,7 @@ async def test_streamed_decodes_one_part_at_a_time(counting_engine: AsyncEngine)
 
     async with counted_snapshot(counting_engine, "uuid") as connection:
         sizes, seen = await sampled(read(connection))
-    assert sizes == [STREAM_ROWS] * 4
+    assert sizes == [500, 500, 500, 500]
     assert DECODED[0] == rows
     assert len(part_done(seen, rows)) >= 3, sorted(part_done(seen, rows))
 
@@ -173,12 +175,12 @@ async def _many_teams(world: World, count: int) -> None:
 async def test_memberships_stream_before_the_result_is_decoded(
     world: World, counting_engine: AsyncEngine
 ) -> None:
-    await _many_teams(world, 3 * STREAM_ROWS)
+    await _many_teams(world, 3 * CAP)
     actor = await world.actor("contributor")
     async with counted_snapshot(counting_engine, "uuid") as connection:
         (before,), seen = await sampled(_starts(connection, [], [(actor, 0)]))
     membership_values = 2 * len(before.members)  # a user ID and a team ID for each row
-    assert len(before.members) > 3 * STREAM_ROWS
+    assert len(before.members) > 3 * CAP
     assert DECODED[0] >= membership_values  # the retired team read can add a few
     # A turn while only a part of the membership rows is decoded, not only after them
     assert part_done(seen, membership_values), sorted(set(seen))[:5]
