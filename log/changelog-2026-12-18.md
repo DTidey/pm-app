@@ -46,3 +46,15 @@
 
 ## The 5-second check of the access engine
 - `test_live_access_engine.py:84` waits up to 5 s for the access check to examine a new revision. The check ran after 0.85 to 0.91 s, also under contention. The margin is about 5.5 times, so the check stays.
+
+# Packet 058, round 8 (Codex review of 8e1a9dc, PM-158 A)
+
+## Why the hand-off test records what ended the wait
+- The controlled wait ends at the release, at the end of the task, or after a 30-second watchdog. The test did not check which one.
+- A scratch run with a release event that nobody sets passed every other assertion. The new check fails it with `['watchdog']` after 30.3 s.
+
+## Other points
+- The 5 swap cases passed 10 more runs, so 30 of 30 in total.
+- `test_registration_during_tick` gets its closure frame 0.009 s after the commit, and 0.019 s under contention. The 5-second limit stays.
+- The test plan credits `test_bound_fires_on_time_with_many_inboxes_and_changes` for AT-102 point 3.
+- Spec 058 and the CHANGELOG now say the same as "Open risks". The busy refusal is guaranteed for name-resolution and wrong-object errors after the identity check. Other rename or replace cases are best-effort.

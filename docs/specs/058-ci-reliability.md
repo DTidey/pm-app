@@ -141,7 +141,7 @@ Out of scope / non-goals:
 - Round 7: `_try_lock()` and `_rows_or_busy()` catch `UndefinedTable`, `InvalidSchemaName`, `UndefinedObject` and `WrongObjectType`. They then run the identity check of step 8.
 - A changed identity gives the busy refusal. When every listed name still names its listed oid, the error is not a change of a listed table, and the command raises it.
 - Round 7: without the table lock, the identity check also runs before a "not empty" refusal. A sequence under the old name has a row, so it read as a table with rows.
-- So no change of a listed table ends as "failed (...)". Both refusals write no row.
+- Round 8: so the busy refusal is guaranteed for these four error classes on a listed table, after the identity check. Other rename or replace cases are best-effort. Refer to "Open risks". Both refusals write no row.
 
 ### Savepoints and the locks that stay
 | Savepoint | On success | Locks that stay until the commit | On failure |

@@ -20,14 +20,14 @@ Path: `docs/test-plans/058-ci-reliability.md`
 
 ## Acceptance tests (06)
 - No AT-nn of 06 tests the operator command directly. FIX-02 and FIX-03 are the fixture rules (06, section 4).
-- AT-102 point 3 (C / P): the AC11 test is mechanism evidence that the bound of the examination fails closed on time.
+- AT-102 point 3 (C / P): `test_bound_fires_on_time_with_many_inboxes_and_changes` is mechanism evidence that a stalled examination fails closed on time. Round 8: this test, not the hand-off test, gets the credit. The hand-off test uses a deadline that the test controls.
 - AT-63.1 to AT-63.3 and RT-01: the `TaskLive` debounce test is mechanism evidence of the live task reload.
 
 | AT or rule | Part | Level | Test |
 |---|---|---|---|
 | FIX-03 | A database with rows is refused, also while autovacuum holds a lock | API, PostgreSQL 17 | `test_autovacuum_lock_refuses_as_not_empty`, `test_command_refuses_non_empty` |
 | FIX-02 | The load goes on after a short lock | API, PostgreSQL 17 | `test_lock_released_within_retries_loads` |
-| AT-102 point 3 | The bound ends the examination during paced work | API, examination | `test_bound_fires_on_time_with_many_inboxes_and_changes` |
+| AT-102 point 3 | The real 1 s bound ends a long examination and fails closed within 1.5 s | API, examination | `test_bound_fires_on_time_with_many_inboxes_and_changes` |
 | DEC-45.8 | The reconciliation cadence does not drift by the query time | API, WebSocket | `test_fixed_cadence` |
 | RT-01 | The debounce window starts at the first frame | Web unit (Vitest) | "the debounce window starts at the first frame and does not restart" |
 
@@ -53,6 +53,7 @@ Path: `docs/test-plans/058-ci-reliability.md`
     - The hand-off finds the task suspended inside a `Pacer` step. The `CancelledError` arrives inside that step, exactly once. Paced units ran in at least 2 loop turns.
     - `SPEC_YIELD_UNITS = 20_000` pins the AC11 budget. The test checks `YIELD_UNITS == SPEC_YIELD_UNITS`. Each turn holds at most `2 * SPEC_YIELD_UNITS` units plus the largest step.
     - Round 7: the wait of `_bounded()` gets exactly 1.0 seconds.
+    - Round 8 (B1): the release task, not the 30 s watchdog, ends the one wait: `endings == ['released']`.
   - `test_change_scan_yields_every_budget` (round 4) runs `_starts()` over 5 cases of 20,000 changes with a connection that never yields. A `dict` subclass counts each `get()` on a change in each ticker turn. No turn reads more than 20,000 changes.
   - `test_inbox_scan_yields_every_budget` (round 3) runs `_refetches()` over 50,000 inboxes with a connection that never yields. A proxy of `bisect` counts one call for each inbox in each ticker turn. No turn holds more than 20,000 inboxes.
 - AC6: review of "Open risks" in spec 056.
@@ -95,6 +96,7 @@ The margin is the slack divided by the part of the time that depends on the mach
 | `test_live_set_batches.py`, AC11 integration test | elapsed under 1.5 s | 1.0 s bound | 0.5 s | the measured overrun is 0.06 to 0.17 s (one paced turn): about 3 to 8 times |
 | `test_live_access_watch.py:67`, `:87`, `test_live_watch_order.py:124`, `:145`, `test_live_access_engine.py:102` | closure under 5 s | 4 s fail-closed bound and up to 1 s tick phase | 1 s or more | close frame and loop delay in milliseconds: more than 10 times |
 | `test_live_access_engine.py:84` (round 7) | the access check examines the new revision within 5 s, with the request pool exhausted | the 1 s read interval | 4 s or more | measured 0.85 to 0.91 s, also under contention: about 5.5 times. Not changed |
+| `test_live_watch_order.py:104`, `test_registration_during_tick` (round 8) | the closure frame within 5 s of the commit of the revoke | none: the test opens the gate of the revision read at the commit | about 5 s | measured 0.009 s, and 0.018 to 0.020 s under contention: more than 200 times. Not changed |
 | `test_live_reconcile.py:144` | closure under 5 s | 3 s cadence and 0.5 s query | 1.5 s | more than 10 times |
 | `test_live_reconcile.py:176` | fail closed under 2.5 s | 1 s query bound | 1.5 s | more than 10 times |
 | `test_live_session_end.py:106` | closure under 4 s | up to 3 s reconcile phase | 0.95 s or more | more than 10 times |
@@ -245,6 +247,13 @@ None of the mutations is committed.
 | the bound hands off a pending examination | a database error at once in the inbox decision | `test_bound_fires_on_time_with_many_inboxes_and_changes` | no hand-off: `[] == [True]` |
 | the backstop ends the paused hand-off | no `SET LOCAL idle_in_transaction_session_timeout` | `test_stall_past_backstop_then_sign_out` | `TimeoutError` at the 20 s limit after 20.3 s, no hang |
 | the backstop is 2 s | a 4 s backstop | `test_stall_past_backstop_then_sign_out` | the trace starts with "backstop 4s" |
+
+## Mutations of round 8
+None of the mutations is committed.
+
+| Rule | Mutation | Test that rejects it | Assertion |
+|---|---|---|---|
+| the release task ends the controlled wait | a release event that nobody sets, so the 30 s watchdog ends the wait | `test_bound_hands_off_inside_a_pacer_step` | `['watchdog'] == ['released']` after 30.3 s. Every other assertion of the test passes |
 
 ## Mutations of round 7
 None of the mutations is committed.

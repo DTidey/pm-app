@@ -60,6 +60,12 @@
   - NB4: the survey adds `test_live_access_engine.py:84`. It ran after 0.85 to 0.91 s against 5 s, so it stays.
   - NB5: the test plan lists the assertions of each AC11 test where they now are.
   - Spec 058 states plainly that other rename or replace cases are best-effort.
+- Round 8 (Codex review of `8e1a9dc`, PM-158 A):
+  - B1: the hand-off test records what ended the controlled wait and expects the release task, not the 30 s watchdog.
+  - B2: the 5 swap cases passed 10 more runs, 30 of 30 in total.
+  - NB3: the survey adds `test_registration_during_tick`. The frame came after 0.009 s against 5 s, so it stays.
+  - NB4: the test plan credits the integration test for AT-102 point 3.
+  - NB5: spec 058 and the CHANGELOG say what "Open risks" says. Busy is guaranteed for name-resolution and wrong-object errors after the identity check. Other rename or replace cases are best-effort.
 
 ## Spec
 - Spec: `docs/specs/058-ci-reliability.md`
@@ -132,14 +138,15 @@
 - [x] `UV_NO_SYNC=1 make test`
 - [x] `UV_NO_SYNC=1 make security`
 - [x] `UV_NO_SYNC=1 make precommit`
-- Results (round 7):
+- Results (round 8):
   - `make lint`: ruff, ruff format (656 files), mypy (361 files), import-linter (4 contracts kept), tsc and ESLint pass.
   - `make test`: pytest 3846 passed. Vitest 956 passed in 41 files. The web build and the no-eval check pass.
-  - `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
   - `make precommit`: ruff and ruff-format pass.
-  - Repeat runs of the 5 swap cases and the two AC11 bound tests, each in a new process. They passed 20 of 20 without load and 10 of 10 under contention. The swap cases took 0.15 to 0.22 s after a try and 1.56 to 1.80 s before the reads. The hand-off test took 0.94 to 3.41 s and has no time limit.
-  - Contention: the test process runs pinned to CPU 0, next to a busy loop on CPU 0. The script stops the loop by its own PID.
-  - Mutations, not committed: the test plan lists each one with the assertion that rejects it. Round 7 adds four, the `timeout=0` run included.
+  - `make security` passed in round 7. Round 8 changes one test file and documents only.
+  - Repeat runs, each in a new process:
+    - The 5 swap cases (AC8 evidence): 30 of 30 without load, that is 20 in round 7 and 10 in round 8. Under contention they passed 10 of 10 in round 7.
+    - `test_bound_hands_off_inside_a_pacer_step`: 20 of 20. The call took 0.74 to 0.80 s.
+  - Scratch run, not committed: a release event that nobody sets. The hand-off test then fails at `['watchdog'] == ['released']` after 30.3 s. Every other assertion of the test passes.
   - The STE check of each changed Markdown file finds 0 errors.
   - `.github/scripts/validate_pr.py` passes on this draft.
 

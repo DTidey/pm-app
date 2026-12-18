@@ -378,7 +378,7 @@ Release policy:
   - Before the reads, a `pg_locks` check refuses as busy when another session holds `ACCESS EXCLUSIVE` on a checked table or an index. A lock that arrives later makes a read wait at most 100 ms.
   - The command reads the list of checked tables after the revision row lock, as in packet 046.
   - The read locks on the indexes stay until the commit, as in packet 046. After the table lock, each listed name must still name its listed table.
-  - A listed table that is renamed, dropped or replaced during the load gives the busy refusal, not "failed (...)". A check of the table identity decides.
+  - A name-resolution or wrong-object error on a listed table gives the busy refusal after a check of the table identity, not "failed (...)". Other rename or replace cases are best-effort.
   - The command loads only after it holds both locks. The refusal messages do not change.
 - Tests that failed at random on slow runners now check counts, loop-clock order or fake timers (packet `058-ci-reliability`, AC-27, DEC-45.8, RT-01):
   - the AC11 bound test of packet 056
