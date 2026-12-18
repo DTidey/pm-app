@@ -1,0 +1,146 @@
+// Packet 063, manual session M4 (AT-31.7, P, UX-01, R-051) and its live part of M7 (AT-136.9):
+// user B works on the board and on the task page while user A changes the same board and task.
+// The test checks what a screen reader would get: the polite live regions (role=status) hold the
+// announcements, and the focus and the typed text stay. A real screen reader stays a manual
+// check (spec 063): the test cannot hear what the screen reader says.
+import { type BrowserContext, type Page, expect, test } from "@playwright/test";
+
+import { focusAfterAction, focusOf, tabTo } from "./manual-input";
+import { WIDE, moveButton, notice, observeFor, openBoard, recordBoardReads, seedProject, signedInPage, stamp, statusText, titlesOf, waitIdle } from "./manual-support";
+import { USERS, card, column, escapeRegExp } from "./support";
+
+// The live socket of B passes through the test unchanged. The test counts the column frames.
+async function countFrames(context: BrowserContext): Promise<() => number> {
+  let frames = 0;
+  await context.routeWebSocket(/\/api\/v1\/live$/, (route) => {
+    const server = route.connectToServer();
+    route.onMessage((message) => server.send(message));
+    server.onMessage((message) => {
+      if ((JSON.parse(String(message)) as { type?: string }).type === "column.changed") {
+        frames += 1;
+      }
+      route.send(message);
+    });
+  });
+  return () => frames;
+}
+
+async function boardState(page: Page): Promise<string> {
+  const columns = await Promise.all(["To Do", "In Progress", "Blocked"].map((label) => titlesOf(page, label)));
+  return JSON.stringify({ columns, status: await statusText(page) });
+}
+
+// A status region that announces politely: role=status, and no assertive override.
+async function expectPolite(page: Page, text: string | RegExp): Promise<void> {
+  const region = notice(page, text);
+  await expect(region).toBeVisible();
+  expect(await region.getAttribute("aria-live"), "no assertive announcement").not.toBe("assertive");
+}
+
+test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never interrupt a drag and keep the typed text", async ({
+  browser,
+}) => {
+  const word = stamp();
+  const [agree, style, manual, narrowCard] = [`Agree list ${word}`, `Style guide ${word}`, `Manual live ${word}`, `Narrow live ${word}`];
+  const [templates, archive] = [`Templates ${word}`, `Archive ${word}`];
+  const a = await signedInPage(browser, USERS.owner);
+  let frames: () => number = () => 0;
+  const b = await signedInPage(browser, USERS.contributor, WIDE, async (context) => {
+    frames = await countFrames(context);
+  });
+  const project = await seedProject(a.page, `Live check ${word}`, {
+    todo: [agree, style, manual, narrowCard],
+    in_progress: [templates],
+    blocked: [archive],
+  });
+  const manualId = project.tasks[manual].display_id;
+  await openBoard(a.page, project);
+  await openBoard(b.page, project);
+  await expect(b.page.getByText("Live", { exact: true })).toBeVisible();
+  const reads = recordBoardReads(b.page);
+
+  await test.step("step 1: B holds a drag, A moves a card: the board of B does not change for 3 s", async () => {
+    const dragged = card(column(b.page, "To Do"), style);
+    // No drag starts while background work runs (boardDrag.ts): wait until the board is idle.
+    await waitIdle(b.page);
+    // The press lands on the card ID text, which has no control, so no button takes the focus.
+    await dragged.getByText(project.tasks[style].display_id, { exact: true }).hover();
+    await b.page.mouse.down();
+    await dragged.hover({ position: { x: 12, y: 12 } });
+    await column(b.page, "In Progress").hover();
+    await column(b.page, "In Progress").hover({ position: { x: 30, y: 30 } });
+    await expect(dragged).toHaveClass(/dragging/);
+    const before = await boardState(b.page);
+    const [framesBefore, readsBefore] = [frames(), reads.count()];
+    await moveButton(a.page, "To Do", agree, "Blocked").click();
+    await expect.poll(() => frames(), { message: "the column frame reached B" }).toBeGreaterThan(framesBefore);
+    const seen = await observeFor(3_000, () => boardState(b.page));
+    expect(new Set(seen), "the board and the status of B during the drag").toEqual(new Set([before]));
+    expect(reads.count(), "no board read of B during the drag").toBe(readsBefore);
+    await expect(dragged).toHaveClass(/dragging/);
+  });
+
+  await test.step("step 2: B drops in In Progress: the board shows the drop and the move of A, the focus stays", async () => {
+    const focus = await focusOf(b.page);
+    await column(b.page, "In Progress").hover();
+    await b.page.mouse.up();
+    await expect(card(column(b.page, "In Progress"), style)).toBeVisible();
+    await expect(card(column(b.page, "Blocked"), agree)).toBeVisible();
+    await expect.poll(() => titlesOf(b.page, "To Do")).toEqual([manual, narrowCard]);
+    expect(await focusOf(b.page), "the focus of B after the drop").toEqual(focus);
+  });
+
+  await test.step("step 3: the focus of B on Down stays when A moves a card to the bottom of To Do", async () => {
+    await tabTo(b.page, `Move ${manualId} down`);
+    await moveButton(a.page, "Blocked", archive, "To Do").click();
+    await expect.poll(() => titlesOf(b.page, "To Do")).toEqual([manual, narrowCard, archive]);
+    expect((await focusOf(b.page)).name, "the focus of B after the live move").toBe(`Move ${manualId} down`);
+  });
+
+  await test.step("step 4: Enter on Down: the polite status says moved down, and the run records the focus", async () => {
+    await b.page.keyboard.press("Enter");
+    await expect.poll(() => titlesOf(b.page, "To Do")).toEqual([narrowCard, manual, archive]);
+    await expectPolite(b.page, new RegExp(`^${manualId} moved down\\.$`));
+    // The manual script expects the focus on a reorder control of the card. In Chromium, a keyboard
+    // reorder loses the focus (spec 063, Questions for David). manual-m4-reorder-focus.spec.ts holds the
+    // check as test.fixme. Here the run records where the focus went.
+    await focusAfterAction(b.page, "after Down");
+  });
+
+  const form = b.page.getByRole("form", { name: "Edit task" });
+  const title = form.getByLabel("Title");
+  const draft = `Draft of B ${word}`;
+  await test.step("step 5: B types in the editor, A moves the task: the text and the focus stay, Changed by is polite", async () => {
+    await card(column(b.page, "In Progress"), templates).getByRole("link", { name: templates }).click();
+    await b.page.getByRole("button", { name: "Edit" }).click();
+    await title.fill(draft);
+    await expect(title).toBeFocused();
+    await moveButton(a.page, "In Progress", templates, "Blocked").click();
+    await expect(b.page.getByRole("definition").filter({ hasText: /^Blocked$/ })).toBeVisible();
+    await expectPolite(b.page, "Changed by owner.");
+    await expect(title).toHaveValue(draft);
+    await expect(title).toBeFocused();
+  });
+
+  await test.step("step 6: A changes the title on its task page: the same outcome", async () => {
+    const renamed = `Templates renamed ${word}`;
+    await card(column(a.page, "Blocked"), templates).getByRole("link", { name: templates }).click();
+    await a.page.getByRole("button", { name: "Edit" }).click();
+    await a.page.getByRole("form", { name: "Edit task" }).getByLabel("Title").fill(renamed);
+    await a.page.getByRole("form", { name: "Edit task" }).getByRole("button", { name: "Save" }).click();
+    await expect(a.page.getByRole("status").filter({ hasText: /^Saved\.$/ })).toBeVisible();
+    const heading = new RegExp(`^${escapeRegExp(renamed)} \\(T-\\d+\\)$`);
+    await expect(b.page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
+    await expectPolite(b.page, "Changed by owner.");
+    await expect(title).toHaveValue(draft);
+    await expect(title).toBeFocused();
+  });
+
+  await test.step("step 7: B selects Cancel", async () => {
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(form).toHaveCount(0);
+  });
+
+  await a.context.close();
+  await b.context.close();
+});
