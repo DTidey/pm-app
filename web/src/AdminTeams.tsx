@@ -2,6 +2,8 @@
 // restore a retired team: no rule defines it.
 import { useCallback, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+
 import { type AdminTeam, listTeams, retireTeam } from "./adminApi";
 import { AdminNav } from "./AdminNav";
 import { type Me, type SessionHandle, isCurrentSession } from "./api";
@@ -61,9 +63,9 @@ export function AdminTeams({ me, navigate, onSignedOut, onSessionChanged }: Admi
       <AdminNav navigate={navigate} />
       <div className="actions">
         {panel.kind !== "create" && (
-          <button type="button" disabled={busy} onClick={() => open({ kind: "create" })}>
+          <Button variant="outline" type="button" disabled={busy} onClick={() => open({ kind: "create" })}>
             Create team
-          </button>
+          </Button>
         )}
       </div>
       <p role="status">{saved || writes.notice}</p>
@@ -114,22 +116,26 @@ export function AdminTeams({ me, navigate, onSignedOut, onSessionChanged }: Admi
                 <td>
                   {!team.retired && (
                     <div className="actions">
-                      <button
+                      <Button
+                        variant="outline"
+                        size="sm"
                         type="button"
                         aria-label={`Edit ${team.name}`}
                         disabled={busy}
                         onClick={() => open({ kind: "edit", team })}
                       >
                         Edit
-                      </button>
-                      <button
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
                         type="button"
                         aria-label={`Retire ${team.name}`}
                         disabled={busy}
                         onClick={() => open({ kind: "retire", team })}
                       >
                         Retire
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </td>
@@ -164,12 +170,12 @@ function RetireConfirmation({ team, csrfToken, writes, onClose }: RetireConfirma
       <h3 id="retire-heading">Retire team {team.name}?</h3>
       <p>Members lose access through this team at once. A retired team cannot be restored.</p>
       <div className="actions">
-        <button type="button" disabled={writes.pending} onClick={() => void confirm()}>
+        <Button variant="outline" type="button" disabled={writes.pending} onClick={() => void confirm()}>
           Retire team
-        </button>
-        <button type="button" disabled={writes.pending} onClick={onClose}>
+        </Button>
+        <Button variant="outline" type="button" disabled={writes.pending} onClick={onClose}>
           Cancel
-        </button>
+        </Button>
       </div>
     </div>
   );

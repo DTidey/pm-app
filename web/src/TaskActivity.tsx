@@ -1,6 +1,8 @@
 // Packet 019: the task activity of the task page, newest first (ACT-01, KX-07). Each entry names
 // the actor, the server time and the change. It never shows old text. A team or a project that the
 // reader cannot read now shows as "a team you cannot see".
+import { Button } from "@/components/ui/button";
+
 import type { ApiResult } from "./api";
 import { WORKFLOW_LABELS } from "./labels";
 import {
@@ -56,7 +58,7 @@ interface TaskActivityProps {
 
 export function TaskActivity({ activity, onMore }: TaskActivityProps) {
   return (
-    <section aria-labelledby="activity-heading">
+    <section className="panel task-activity" aria-labelledby="activity-heading">
       <h3 id="activity-heading">Activity</h3>
       {activity === null && <p>Loading.</p>}
       {activity !== null && activity.kind !== "ok" && activity.kind !== "signed-out" && (
@@ -73,9 +75,9 @@ export function TaskActivity({ activity, onMore }: TaskActivityProps) {
             ))}
           </ol>
           {activity.data.next_cursor !== null && (
-            <button type="button" onClick={onMore}>
+            <Button variant="outline" type="button" onClick={onMore}>
               Show more activity
-            </button>
+            </Button>
           )}
         </>
       )}

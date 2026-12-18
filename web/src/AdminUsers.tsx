@@ -1,6 +1,9 @@
 // Packet 018: the user screen (AC-16). Change the role, suspend and reactivate.
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
+
 import { type AdminUser, changeRole, listUsers, reactivateUser, suspendUser } from "./adminApi";
 import { AdminNav } from "./AdminNav";
 import { type Me, ROLE_LABELS, type Role } from "./api";
@@ -105,7 +108,7 @@ function UserRow({ user, me, writes }: UserRowProps) {
       <td>{user.email ?? ""}</td>
       <td>
         <div className="actions">
-          <select
+          <NativeSelect
             aria-label={`Role for ${name}`}
             value={role}
             disabled={writes.pending}
@@ -116,37 +119,40 @@ function UserRow({ user, me, writes }: UserRowProps) {
                 {ROLE_LABELS[value]}
               </option>
             ))}
-          </select>
-          <button
+          </NativeSelect>
+          <Button
+            variant="outline"
             type="button"
             aria-label={`Save role for ${name}`}
             disabled={writes.pending || role === user.role}
             onClick={() => void saveRole()}
           >
             Save role
-          </button>
+          </Button>
         </div>
       </td>
       <td>{user.suspended ? "Suspended" : "Active"}</td>
       <td>
         {user.suspended ? (
-          <button
+          <Button
+            variant="outline"
             type="button"
             aria-label={`Reactivate ${name}`}
             disabled={writes.pending}
             onClick={() => void reactivate()}
           >
             Reactivate
-          </button>
+          </Button>
         ) : (
-          <button
+          <Button
+            variant="outline"
             type="button"
             aria-label={`Suspend ${name}`}
             disabled={writes.pending}
             onClick={() => void suspend()}
           >
             Suspend
-          </button>
+          </Button>
         )}
       </td>
     </tr>

@@ -10,6 +10,9 @@ import {
   listUsers,
   removeMember,
 } from "./adminApi";
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
+
 import { AdminNav } from "./AdminNav";
 import { firstFailure } from "./adminSession";
 import type { ApiResult, Interaction, Me } from "./api";
@@ -141,14 +144,16 @@ function TeamMembers({ data, csrfToken, writes }: TeamMembersProps) {
                 <td>{user.email ?? ""}</td>
                 <td>{user.suspended ? "Suspended" : "Active"}</td>
                 <td>
-                  <button
+                  <Button
+                    variant="outline"
+                    size="sm"
                     type="button"
                     aria-label={`Remove ${displayName(user)}`}
                     disabled={writes.pending}
                     onClick={() => void remove(user)}
                   >
                     Remove
-                  </button>
+                  </Button>
                 </td>
               </tr>
             ))}
@@ -182,7 +187,7 @@ function AddMember({ data, csrfToken, writes }: TeamMembersProps) {
       <h3 id="add-member-heading">Add member</h3>
       <div className="field">
         <label htmlFor="add-member-user">Person</label>
-        <select id="add-member-user" value={userId} onChange={(e) => setUserId(e.target.value)}>
+        <NativeSelect id="add-member-user" value={userId} onChange={(e) => setUserId(e.target.value)}>
           <option value="">Choose a person</option>
           {candidates.map((user) => (
             <option key={user.id} value={user.id}>
@@ -190,12 +195,12 @@ function AddMember({ data, csrfToken, writes }: TeamMembersProps) {
               {user.email ? ` (${user.email})` : ""}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
       <div className="actions">
-        <button type="submit" disabled={writes.pending || userId === ""}>
+        <Button type="submit" disabled={writes.pending || userId === ""}>
           Add member
-        </button>
+        </Button>
       </div>
     </form>
   );

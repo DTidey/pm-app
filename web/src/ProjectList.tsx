@@ -1,6 +1,8 @@
 // Packet 013: the combined project list (PR-01, PR-03) with Create project (AC-05).
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
+
 import { type ApiResult, type Me, type SessionHandle, canWrite, isCurrentSession } from "./api";
 import { LIFECYCLE_LABELS, WORKFLOW_LABELS, WORKFLOW_STATES } from "./labels";
 import { Link } from "./Link";
@@ -36,7 +38,7 @@ export function ProjectList({ me, navigate, onSignedOut }: ProjectListProps) {
       <h2 id="projects-heading">Projects</h2>
       <div className="actions">
         {writer && !formOpen && (
-          <button
+          <Button
             type="button"
             onClick={() => {
               setNotice("");
@@ -44,11 +46,11 @@ export function ProjectList({ me, navigate, onSignedOut }: ProjectListProps) {
             }}
           >
             Create project
-          </button>
+          </Button>
         )}
-        <button type="button" onClick={() => void reload("user")}>
+        <Button variant="outline" type="button" onClick={() => void reload("user")}>
           Refresh
-        </button>
+        </Button>
       </div>
       <p role="status">{notice}</p>
       {writer && formOpen && (
@@ -103,8 +105,8 @@ function ProjectTable({ result, linked, navigate }: ProjectTableProps) {
         <tbody>
           {items.map((project) => (
             <tr key={project.id}>
-              <td>{project.display_id}</td>
-              <td>
+              <td className="text-muted-foreground">{project.display_id}</td>
+              <td className="font-semibold">
                 {linked ? (
                   <Link to={projectPath(project.id)} navigate={navigate}>
                     {project.name}
@@ -115,7 +117,9 @@ function ProjectTable({ result, linked, navigate }: ProjectTableProps) {
               </td>
               <td>{LIFECYCLE_LABELS[project.lifecycle_status] ?? project.lifecycle_status}</td>
               {WORKFLOW_STATES.map((state) => (
-                <td key={state}>{project.task_counts[state]}</td>
+                <td key={state} className="tabular-nums">
+                  {project.task_counts[state]}
+                </td>
               ))}
             </tr>
           ))}

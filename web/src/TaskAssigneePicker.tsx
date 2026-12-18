@@ -2,6 +2,9 @@
 // the server returned. The server checks every chosen person again when it saves the task.
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
+
 import type { Person } from "./boardApi";
 import { FieldError, describedBy } from "./FieldError";
 import { personName } from "./taskApi";
@@ -41,14 +44,15 @@ export function TaskAssigneePicker(props: TaskAssigneePickerProps) {
           {chosen.map((person) => (
             <li key={person.id}>
               {personName(person)}{" "}
-              <button
+              <Button
+                variant="outline"
                 type="button"
                 disabled={disabled}
                 aria-label={`Remove ${personName(person)}`}
                 onClick={() => onChange(chosen.filter((item) => item.id !== person.id))}
               >
                 Remove
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
@@ -56,7 +60,7 @@ export function TaskAssigneePicker(props: TaskAssigneePickerProps) {
       {people !== null && (
         <div className="actions">
           <label htmlFor="task-assignee">Add assignee</label>
-          <select
+          <NativeSelect
             id="task-assignee"
             value={current}
             disabled={disabled}
@@ -69,10 +73,10 @@ export function TaskAssigneePicker(props: TaskAssigneePickerProps) {
                 {personName(person)}
               </option>
             ))}
-          </select>
-          <button type="button" disabled={disabled || current === ""} onClick={add}>
+          </NativeSelect>
+          <Button variant="outline" type="button" disabled={disabled || current === ""} onClick={add}>
             Add
-          </button>
+          </Button>
         </div>
       )}
       {failed && <p role="alert">The people list failed to load. You can create the task without assignees.</p>}

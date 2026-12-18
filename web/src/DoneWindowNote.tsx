@@ -1,5 +1,7 @@
 // Packet 013, KX-05: the exact UTC cutoff, the recent Done count and the complete Done count,
 // with Show older Done.
+import { Button } from "@/components/ui/button";
+
 import type { DoneScope, DoneWindow } from "./boardApi";
 
 // An ISO 8601 date-time with seconds, an optional fraction and a UTC offset, as the API sends it.
@@ -39,9 +41,9 @@ export function DoneWindowNote({ window, onChange }: DoneWindowNoteProps) {
     return (
       <div className="done-window">
         <p>All {window.all_total} Done tasks.</p>
-        <button type="button" onClick={() => onChange("recent")}>
+        <Button variant="outline" type="button" onClick={() => onChange("recent")}>
           Show recent Done
-        </button>
+        </Button>
       </div>
     );
   }
@@ -51,9 +53,9 @@ export function DoneWindowNote({ window, onChange }: DoneWindowNoteProps) {
         Entered Done since {exactUtc(window.cutoff)}: {window.recent_total} of{" "}
         {window.all_total} Done tasks.
       </p>
-      <button type="button" onClick={() => onChange("all")}>
+      <Button variant="outline" type="button" onClick={() => onChange("all")}>
         Show older Done
-      </button>
+      </Button>
     </div>
   );
 }

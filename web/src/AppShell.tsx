@@ -1,0 +1,114 @@
+// Packet 064: the top bar of the application shell. It holds the page heading with the logo mark
+// and the wordmark, and the signed-in user bar (navigation, search, inbox, user, Sign out). On a
+// narrow viewport (NARROW_QUERY, KX-09) a Menu button (a Base UI Collapsible trigger, the
+// disclosure pattern) opens and closes the user bar. The user bar stays mounted while closed
+// (keepMounted), so a draft search term stays. Base UI hides the closed panel with `hidden`.
+import { MenuIcon } from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+
+import { cn } from "cn";
+
+import { buttonVariants } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+
+import { BrandMark } from "./BrandMark";
+import { PRODUCT_NAME, WORDMARK } from "./brand";
+import { Link } from "./Link";
+import { type Navigate, PROJECTS_PATH } from "./route";
+import { useNarrowView } from "./useNarrowView";
+
+interface TopBarProps {
+  // Signed in: the wordmark links to the project list. Signed out: no link and no user bar.
+  navigate: Navigate | null;
+  // Each navigation adds 1 (useRoute). A change closes the narrow menu.
+  visit: number;
+  // The resumed tab hides the user bar until /me answers (DEC-29.5).
+  hidden?: boolean;
+  children?: ReactNode;
+}
+
+const MENU_ID = "app-menu";
+
+export function TopBar({ navigate, visit, hidden = false, children }: TopBarProps) {
+  const narrow = useNarrowView();
+  const [open, setOpen] = useState(false);
+  const [seenVisit, setSeenVisit] = useState(visit);
+  const trigger = useRef<HTMLButtonElement>(null);
+  if (seenVisit !== visit) {
+    setSeenVisit(visit);
+    setOpen(false);
+  }
+  const closeOnEscape = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (narrow && open && event.key === "Escape") {
+      event.preventDefault();
+      setOpen(false);
+      trigger.current?.focus();
+    }
+  };
+  const userBar = children !== undefined && navigate !== null;
+  return (
+    <div className="sticky top-0 z-10 border-b border-border bg-card">
+      <Collapsible
+        open={!narrow || open}
+        onOpenChange={setOpen}
+        className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-5 gap-y-2 px-5 py-2 narrow:px-3"
+      >
+        <h1 className="text-base font-bold tracking-[0.01em]">
+          <Brand navigate={navigate} />
+        </h1>
+        {userBar && narrow && !hidden && (
+          <CollapsibleTrigger
+            ref={trigger}
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "ml-auto")}
+          >
+            <MenuIcon aria-hidden="true" />
+            Menu
+          </CollapsibleTrigger>
+        )}
+        {userBar && (
+          <CollapsibleContent
+            keepMounted
+            id={MENU_ID}
+            onKeyDown={closeOnEscape}
+            className="min-w-0 flex-1 narrow:basis-full"
+          >
+            <div
+              hidden={hidden}
+              className="user-bar flex flex-wrap items-center gap-x-4 gap-y-2 narrow:flex-col narrow:items-stretch narrow:border-t narrow:border-border narrow:py-3"
+            >
+              {children}
+            </div>
+          </CollapsibleContent>
+        )}
+      </Collapsible>
+    </div>
+  );
+}
+
+// The visible wordmark comes from CSS generated content, so the heading text stays PRODUCT_NAME
+// for assistive technology and for the page text.
+function Brand({ navigate }: { navigate: Navigate | null }) {
+  const inner = (
+    <>
+      <BrandMark className="size-7 flex-none" />
+      <span className="sr-only">{PRODUCT_NAME}</span>
+      <span
+        aria-hidden="true"
+        data-before={WORDMARK.before}
+        data-after={WORDMARK.after}
+        className="before:content-[attr(data-before)] after:content-[attr(data-after)]"
+      >
+        <span data-dot={WORDMARK.dot} className="text-primary before:content-[attr(data-dot)]" />
+      </span>
+    </>
+  );
+  const look = "inline-flex items-center gap-2.5 text-foreground no-underline";
+  if (navigate === null) {
+    return <span className={look}>{inner}</span>;
+  }
+  return (
+    <Link to={PROJECTS_PATH} navigate={navigate} className={look}>
+      {inner}
+    </Link>
+  );
+}

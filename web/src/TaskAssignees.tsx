@@ -2,6 +2,9 @@
 // an eligible person. The server decides eligibility (TK-03.P, AC-17).
 import { useEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
+
 import type { ApiResult } from "./api";
 import type { Person } from "./boardApi";
 import {
@@ -97,14 +100,15 @@ export function TaskAssignees(props: TaskAssigneesProps) {
             <li key={person.id}>
               {personName(person)}{" "}
               {writer && (
-                <button
+                <Button
+                  variant="outline"
                   type="button"
                   disabled={busy}
                   aria-label={`Remove ${personName(person)}`}
                   onClick={() => void change(person, false)}
                 >
                   Remove
-                </button>
+                </Button>
               )}
             </li>
           ))}
@@ -113,15 +117,16 @@ export function TaskAssignees(props: TaskAssigneesProps) {
       {writer && candidates !== null && (
         <div className="actions">
           <label htmlFor="add-assignee">Add assignee</label>
-          <select id="add-assignee" value={selected} disabled={busy} onChange={(event) => setChosen(event.target.value)}>
+          <NativeSelect id="add-assignee" value={selected} disabled={busy} onChange={(event) => setChosen(event.target.value)}>
             <option value="">Choose a person</option>
             {free.map((person) => (
               <option key={person.id} value={person.id}>
                 {personName(person)}
               </option>
             ))}
-          </select>
-          <button
+          </NativeSelect>
+          <Button
+            variant="outline"
             type="button"
             disabled={busy || selected === "" || !current}
             onClick={() => {
@@ -132,7 +137,7 @@ export function TaskAssignees(props: TaskAssigneesProps) {
             }}
           >
             Add
-          </button>
+          </Button>
         </div>
       )}
     </section>

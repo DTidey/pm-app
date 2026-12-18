@@ -14,10 +14,13 @@ import {
   setSessionToken,
   signOut,
 } from "./api";
+import { Button, buttonVariants } from "@/components/ui/button";
+
 import { AdminTeamMembers } from "./AdminTeamMembers";
 import { AdminTeams } from "./AdminTeams";
 import { AdminUsers } from "./AdminUsers";
 import { type AdminCheck, adminAvailable, registerAdminGate } from "./adminSession";
+import { TopBar } from "./AppShell";
 import { Board, type TextMemory } from "./Board";
 import { dropForeignColumns } from "./columnChoice";
 import { Inbox } from "./Inbox";
@@ -49,6 +52,11 @@ import { NotificationFeed } from "./useNotificationFeed";
 // Packet 037 (FND-01, DEC-29.5): the last search term in page memory, never in the address or the
 // history state. It belongs to one user in one role. `run` counts the searches, so each one mounts
 // a new page.
+// Packet 064: the main navigation links of the top bar.
+const NAV_LINKS =
+  "flex flex-wrap items-center gap-1 [&_a]:rounded-control [&_a]:px-2.5 [&_a]:py-1.5 [&_a]:font-medium " +
+  "[&_a]:text-muted-foreground [&_a]:no-underline [&_a:hover]:bg-muted [&_a:hover]:text-foreground";
+
 interface SearchMemory {
   userId: string;
   role: Role;
@@ -479,76 +487,93 @@ export function App({ navigate = replaceLocation }: AppProps) {
     }
   };
 
+  const signedIn = session.status === "signed-in" ? session : null;
   return (
-    <main>
-      <h1>pm-app</h1>
+    <main className="min-h-screen">
+      {/* Packet 064: the top bar holds the page heading and, when signed in, the user bar. */}
+      <TopBar navigate={signedIn && navigateRoute} visit={visit} hidden={resuming}>
+        {signedIn !== null && (
+          <>
+            <nav aria-label="Main" className={NAV_LINKS}>
+              {/* Packet 024 (MY-01): My tasks for Contributors and administrators. */}
+              {canWrite(signedIn.me.role) && (
+                <Link to={MY_TASKS_PATH} navigate={navigateRoute}>
+                  My tasks
+                </Link>
+              )}
+              {/* Packet 031 (NT-01, AC-21): the inbox with its unread count. The key holds the
+                  session and the role, so an account switch or a role change reads the count again
+                  (DEC-29.5, round 2). */}
+              {canWrite(signedIn.me.role) && inboxDenied && (
+                <Link to={INBOX_PATH} navigate={navigateRoute}>
+                  Inbox
+                </Link>
+              )}
+              {inboxIndicator && (
+                <InboxLink
+                  key={`${signedIn.me.id}:${signedIn.me.role}:${signedIn.epoch}`}
+                  refresh={inboxRefresh}
+                  liveRefresh={feedRefresh}
+                  liveStart={feedMayStart}
+                  navigate={navigateRoute}
+                  onSignedOut={screenSignedOut}
+                  onAccessLost={inboxAccessLost}
+                />
+              )}
+              <Link to={PROJECTS_PATH} navigate={navigateRoute}>
+                Projects
+              </Link>
+              {/* Packet 018: administrators only. The server stays the authority (AC-16). */}
+              {adminAvailable(signedIn.me, adminCheck) && (
+                <Link to={ADMIN_USERS_PATH} navigate={navigateRoute}>
+                  Administration
+                </Link>
+              )}
+            </nav>
+            <SearchForm
+              key={`${signedIn.me.id}:${signedIn.me.role}`}
+              readsTasks={canWrite(signedIn.me.role)}
+              initial={searchFor(signedIn.me)?.term ?? ""}
+              onSearch={(term) => startSearch(signedIn.me, term)}
+            />
+            <div className="flex flex-wrap items-center gap-3 wide:ml-auto">
+              <p className="text-muted-foreground">
+                Signed in as <strong className="text-foreground">{signedIn.me.name || signedIn.me.email || "unnamed user"}</strong>
+                {" "}({ROLE_LABELS[signedIn.me.role]})
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleSignOut(signedIn.me, signedIn.epoch)}
+              >
+                Sign out
+              </Button>
+            </div>
+          </>
+        )}
+      </TopBar>
+      <div className="mx-auto flex max-w-[90rem] flex-col gap-4 px-6 pt-5 pb-10 narrow:px-3 narrow:pt-3.5">
       {(session.status === "loading" || (session.status === "signed-in" && resuming)) && (
-        <p>Loading.</p>
+        <p className="text-muted-foreground">Loading.</p>
       )}
       {session.status === "signed-out" && (
         <p>
-          <a href={SIGN_IN_PATH}>Sign in</a>
+          <a href={SIGN_IN_PATH} className={`${buttonVariants()} no-underline`}>
+            Sign in
+          </a>
         </p>
       )}
       {session.status === "signed-in" && (
-        <div hidden={resuming}>
-          <div className="user-bar">
-            <p>
-              Signed in as <strong>{session.me.name || session.me.email || "unnamed user"}</strong>
-              {" "}({ROLE_LABELS[session.me.role]})
-            </p>
-            {/* Packet 024 (MY-01): My tasks for Contributors and administrators. */}
-            {canWrite(session.me.role) && (
-              <Link to={MY_TASKS_PATH} navigate={navigateRoute}>
-                My tasks
-              </Link>
-            )}
-            {/* Packet 031 (NT-01, AC-21): the inbox with its unread count. The key holds the
-                session and the role, so an account switch or a role change reads the count again
-                (DEC-29.5, round 2). */}
-            {canWrite(session.me.role) && inboxDenied && (
-              <Link to={INBOX_PATH} navigate={navigateRoute}>
-                Inbox
-              </Link>
-            )}
-            {inboxIndicator && (
-              <InboxLink
-                key={`${session.me.id}:${session.me.role}:${session.epoch}`}
-                refresh={inboxRefresh}
-                liveRefresh={feedRefresh}
-                liveStart={feedMayStart}
-                navigate={navigateRoute}
-                onSignedOut={screenSignedOut}
-                onAccessLost={inboxAccessLost}
-              />
-            )}
-            <Link to={PROJECTS_PATH} navigate={navigateRoute}>
-              Projects
-            </Link>
-            <SearchForm
-              key={`${session.me.id}:${session.me.role}`}
-              readsTasks={canWrite(session.me.role)}
-              initial={searchFor(session.me)?.term ?? ""}
-              onSearch={(term) => startSearch(session.me, term)}
-            />
-            {/* Packet 018: administrators only. The server stays the authority (AC-16). */}
-            {adminAvailable(session.me, adminCheck) && (
-              <Link to={ADMIN_USERS_PATH} navigate={navigateRoute}>
-                Administration
-              </Link>
-            )}
-            <button type="button" onClick={() => void handleSignOut(session.me, session.epoch)}>
-              Sign out
-            </button>
-          </div>
+        <div hidden={resuming} className="flex flex-col gap-4">
           {signOutFailed && <p role="alert">Sign-out failed. Try again.</p>}
           {adminCheck === "checking" && <p role="status">Checking your access.</p>}
           {adminCheck === "failed" && (
-            <div className="actions">
+            <div className="flex flex-wrap items-center gap-2">
               <p role="alert">Your access could not be checked.</p>
-              <button type="button" onClick={accessLost}>
+              <Button type="button" variant="outline" onClick={accessLost}>
                 Check again
-              </button>
+              </Button>
             </div>
           )}
           {/* The key drops every draft, list and board of the previous user (DEC-29.5). Packet
@@ -582,6 +607,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
           </MountInteraction.Provider>
         </div>
       )}
+      </div>
     </main>
   );
 }
