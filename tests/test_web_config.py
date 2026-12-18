@@ -16,7 +16,15 @@ WEB = Path("web")
 # The agreed libraries (DEC-11) and their supported major line. The exact patch version lives in
 # package.json only, so a Dependabot patch or minor bump does not break this test.
 # React 19 is named in ARCHITECTURE.md 3.3. A major jump needs a spec change.
-DEPENDENCIES = {"react": "19", "react-dom": "19"}
+# Packet 064 (David's decision 2026-12-18): shadcn/ui on Base UI, the cn class merger and Lucide
+# icons. cn is on the 0.5 line, so a minor jump needs a spec change too.
+DEPENDENCIES = {
+    "react": "19",
+    "react-dom": "19",
+    "@base-ui/react": "1",
+    "cn": "0.5",
+    "lucide-react": "1",
+}
 DEV_DEPENDENCIES = {
     # ESLint and its parser for TS and TSX (decision D2, packet 002 AC8, packet 003 AC18).
     "eslint": "10",
@@ -33,6 +41,9 @@ DEV_DEPENDENCIES = {
     "typescript": "6",
     "vite": "8",
     "vitest": "5",
+    # Packet 064: Tailwind CSS v4 (C, DEC-15) and its Vite plugin.
+    "tailwindcss": "4",
+    "@tailwindcss/vite": "4",
 }
 EXACT_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 ENV_NAMES = [
@@ -126,7 +137,12 @@ def _set_pin(package: dict, key: str, name: str, version: str | None) -> None:
         ("dependencies", "react", "github:facebook/react"),
         ("dependencies", "@tanstack/react-router", "1.0.0"),
         ("dependencies", "zustand", "5.0.0"),
-        ("devDependencies", "tailwindcss", "4.0.0"),
+        # Packet 064: Tailwind CSS 4 is agreed now. Radix, clsx and tailwind-merge are not.
+        ("devDependencies", "tailwindcss", "5.0.0"),
+        ("dependencies", "radix-ui", "1.9.1"),
+        ("dependencies", "clsx", "2.1.1"),
+        ("dependencies", "tailwind-merge", "3.7.3"),
+        ("dependencies", "cn", "0.6.0"),
         ("dependencies", "react-dom", None),
         ("dependencies", "react", "20.0.0"),
         ("devDependencies", "vite", "9.0.0"),
@@ -474,7 +490,7 @@ def web_source_problems(files: dict[str, str]) -> list[str]:
     ]
     imports = {name: STYLESHEET_IMPORT.findall(text) for name, text in files.items()}
     stylesheets = [(name, css) for name, found in imports.items() for css in found]
-    if stylesheets != [("main.tsx", "./styles.css")]:
+    if stylesheets != [("main.tsx", "./styles/index.css")]:
         problems.append(f"stylesheet imports: {stylesheets}")
     return problems
 
@@ -513,9 +529,10 @@ def test_adversarial_web_source_problem_detected(extra: str) -> None:
 
 
 # Packet 037, round 3 (KX-09): the search page lets the term, names and titles wrap, so a phone
-# never scrolls sideways. jsdom applies no stylesheet, so this file checks the rule.
+# never scrolls sideways. jsdom applies no stylesheet, so this file checks the rule. Packet 064
+# moved the rule to styles/index.css.
 def test_search_page_text_wraps() -> None:
-    css = (WEB / "src/styles.css").read_text("utf-8")
+    css = (WEB / "src/styles/index.css").read_text("utf-8")
     rule = re.search(r"\.search-term,\s*\.search-results p\s*\{([^}]*)\}", css)
     assert rule, "no wrap rule for the search page"
     assert "overflow-wrap: anywhere;" in rule.group(1)
@@ -525,7 +542,8 @@ def test_search_page_text_wraps() -> None:
 
 
 def test_adversarial_search_wrap_rule_removed() -> None:
-    css = (WEB / "src/styles.css").read_text("utf-8").replace("overflow-wrap: anywhere;", "")
+    css = (WEB / "src/styles/index.css").read_text("utf-8")
+    css = css.replace("overflow-wrap: anywhere;", "")
     rule = re.search(r"\.search-term,\s*\.search-results p\s*\{([^}]*)\}", css)
     assert rule is not None
     assert "overflow-wrap: anywhere;" not in rule.group(1)
