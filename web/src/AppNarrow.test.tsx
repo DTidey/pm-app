@@ -1,6 +1,6 @@
 // Packet 064, round 3 (NT-03, KX-09): on a narrow screen the inbox link with its unread count
 // stays in the top bar, outside the closed Menu, as on main. One inbox link exists, never two.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
@@ -129,4 +129,154 @@ test("a search from the open narrow Menu focuses the results heading, not the Me
   await waitFor(() => expect(document.activeElement).toBe(heading));
   expect(menu.getAttribute("aria-expanded")).toBe("false");
   expect(menuFocus).toBe(0);
+});
+
+// ---- Round 5: the focus invariant of the narrow Menu (spec 064, AC6) ----
+// No change of route, layout or Menu state hides the element that has the focus. If the Menu
+// closes while it holds the focus, the focus goes to the Menu button, except for a search
+// submission, where the Search results heading takes it.
+
+async function openNarrowMenu() {
+  const menu = await screen.findByRole("button", { name: "Menu" });
+  fireEvent.click(menu);
+  expect(menu.getAttribute("aria-expanded")).toBe("true");
+  return menu;
+}
+
+function searchBox(): HTMLInputElement {
+  return screen.getByRole("searchbox", { name: "Search projects and tasks" }) as HTMLInputElement;
+}
+
+// (a) Back or Forward (popstate) with the focus in the search box of the open Menu.
+test("Back with the focus in the Menu search box closes the Menu and focuses the Menu button", async () => {
+  stubViewport(true);
+  signedIn();
+  render(<App />);
+  const menu = await openNarrowMenu();
+  searchBox().focus();
+  act(() => {
+    window.history.pushState(null, "", "/search");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await screen.findByRole("heading", { name: "Search results" });
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(menu);
+});
+
+// (c) A second search while the search screen shows: the route does not change, so no new visit
+// starts. The Menu still closes, and the results heading takes the focus.
+test("a second search from the open Menu on the search screen closes it and focuses the heading", async () => {
+  stubViewport(true);
+  signedIn({
+    "GET /api/v1/search?q=relaunch&limit=50": () => json({ items: [], total: 0, next_cursor: null }),
+    "GET /api/v1/search?q=intranet&limit=50": () => json({ items: [], total: 0, next_cursor: null }),
+  });
+  render(<App />);
+  let menu = await openNarrowMenu();
+  fireEvent.change(searchBox(), { target: { value: "relaunch" } });
+  pressEnter(screen.getByRole("button", { name: "Search" }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Search results" })));
+  const path = window.location.pathname;
+  menu = await openNarrowMenu();
+  let menuFocus = 0;
+  menu.addEventListener("focus", () => {
+    menuFocus += 1;
+  });
+  fireEvent.change(searchBox(), { target: { value: "intranet" } });
+  pressEnter(screen.getByRole("button", { name: "Search" }));
+  await screen.findByText("Results for: intranet");
+  expect(window.location.pathname).toBe(path);
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Search results" })));
+  expect(menuFocus).toBe(0);
+});
+
+// Round 5 adversarial: an empty search from the Menu is no search submission for the focus rule.
+// The search screen shows its prompt and focuses nothing, so the Menu button takes the focus.
+test("an empty search from the open Menu focuses the Menu button", async () => {
+  stubViewport(true);
+  signedIn();
+  render(<App />);
+  const menu = await openNarrowMenu();
+  pressEnter(screen.getByRole("button", { name: "Search" }));
+  await screen.findByRole("heading", { name: "Search results" });
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(menu);
+});
+
+// Finding 3: a resize into the narrow layout with the focus in the user bar opens the Menu, so
+// the focused control stays visible and focused. A resize back keeps it.
+test.each([
+  ["the Projects link", () => screen.getByRole("link", { name: "Projects" })],
+  ["the search box", () => searchBox()],
+])("a resize to narrow with the focus on %s opens the Menu and keeps the focus", async (_, control) => {
+  const viewport = stubViewport(false);
+  signedIn();
+  render(<App />);
+  await screen.findByRole("navigation", { name: "Main" });
+  const focused = control();
+  focused.focus();
+  viewport.resize(true);
+  const menu = screen.getByRole("button", { name: "Menu" });
+  expect(menu.getAttribute("aria-expanded")).toBe("true");
+  expect(focused.closest("[hidden]")).toBeNull();
+  expect(document.activeElement).toBe(focused);
+  viewport.resize(false);
+  expect(focused.closest("[hidden]")).toBeNull();
+  expect(document.activeElement).toBe(focused);
+});
+
+// Round 5 adversarial: a resize to narrow with the focus on the page leaves the Menu closed.
+test("a resize to narrow with the focus on the page keeps the Menu closed", async () => {
+  const viewport = stubViewport(false);
+  signedIn();
+  render(<App />);
+  await screen.findByRole("navigation", { name: "Main" });
+  const refresh = await screen.findByRole("button", { name: "Refresh" });
+  refresh.focus();
+  viewport.resize(true);
+  expect(screen.getByRole("button", { name: "Menu" }).getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(refresh);
+});
+
+// Finding 4: Escape outside the Menu panel and the Menu button does nothing to the focus.
+test("Escape on the narrow inbox link keeps the focus there", async () => {
+  stubViewport(true);
+  signedIn();
+  render(<App />);
+  const menu = await openNarrowMenu();
+  const inbox = await screen.findByRole("link", { name: "Inbox (3 unread)" });
+  inbox.focus();
+  fireEvent.keyDown(inbox, { key: "Escape" });
+  expect(document.activeElement).toBe(inbox);
+  expect(menu.getAttribute("aria-expanded")).toBe("true");
+});
+
+// Focus table: the Menu button opens and closes the Menu and keeps the focus.
+test("the Menu button keeps the focus when it opens and closes the Menu", async () => {
+  stubViewport(true);
+  signedIn();
+  render(<App />);
+  const menu = await screen.findByRole("button", { name: "Menu" });
+  menu.focus();
+  pressEnter(menu);
+  expect(menu.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement).toBe(menu);
+  pressEnter(menu);
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(menu);
+});
+
+// Focus table: a failed sign-out keeps the Menu open and the focus on Sign out.
+test("a failed sign-out from the open Menu keeps the Menu open and the focus on Sign out", async () => {
+  stubViewport(true);
+  signedIn({ "POST /auth/logout": () => json({}, 500) });
+  render(<App />);
+  const menu = await openNarrowMenu();
+  const signOut = screen.getByRole("button", { name: "Sign out" });
+  signOut.focus();
+  pressEnter(signOut);
+  await screen.findByText("Sign-out failed. Try again.");
+  expect(menu.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement).toBe(signOut);
 });

@@ -4,7 +4,14 @@
 // disclosure pattern) opens and closes the user bar. The user bar stays mounted while closed
 // (keepMounted), so a draft search term stays. Base UI hides the closed panel with `hidden`.
 import { MenuIcon } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { buttonVariants } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -34,22 +41,59 @@ const MENU_ID = "app-menu";
 const INBOX_LINK =
   "[&_a]:rounded-control [&_a]:px-2 [&_a]:py-1.5 [&_a]:font-medium [&_a]:text-foreground [&_a]:no-underline";
 
+// The focus invariant of the narrow Menu (spec 064, AC6): no change of route, layout or Menu state
+// hides the element that has the focus. If the Menu closes while it holds the focus, the focus
+// goes to the Menu button, except for a search submission, where the Search results heading
+// takes it. The cases:
+// - a new visit (a link, Back or Forward) closes the open Menu. Focus in the Menu moves to the
+//   Menu button (round 2, 3 and 5).
+// - a non-empty search submitted from the open Menu closes it and leaves the focus to the Search
+//   screen, also when the route does not change (round 4 and 5).
+// - Escape on the Menu button or in the panel closes it and focuses the button. Escape anywhere
+//   else in the top bar does nothing (round 5).
+// - a change to the narrow layout with the focus in the user bar opens the Menu (round 5).
 export function TopBar({ navigate, visit, hidden = false, inbox, children }: TopBarProps) {
   const narrow = useNarrowView();
   const [open, setOpen] = useState(false);
   const [seenVisit, setSeenVisit] = useState(visit);
+  const [seenNarrow, setSeenNarrow] = useState(narrow);
   const trigger = useRef<HTMLButtonElement>(null);
+  // Round 5: set by a non-empty search submission from the Menu, for the visit it starts.
+  const searchSubmitted = useRef(false);
   // Round 2: a navigation that closes the open narrow menu hides the focused link. Round 3: this
   // render sees the new visit before the commit unmounts the old screen, so the focus is still
   // where the user left it. Only focus inside the open menu moves to the Menu button.
   const [refocus, setRefocus] = useState(false);
   if (seenVisit !== visit) {
     setSeenVisit(visit);
-    setRefocus(narrow && open && focusInMenu());
+    setRefocus(narrow && open && !searchSubmitted.current && focusInMenu());
     setOpen(false);
   }
+  // Round 5: the user bar is open on a wide screen. A change to the narrow layout with the focus
+  // in it opens the Menu, so the focused control stays visible.
+  if (seenNarrow !== narrow) {
+    setSeenNarrow(narrow);
+    if (narrow && focusInMenu()) {
+      setOpen(true);
+    }
+  }
   useRefocusMenuButton(refocus, () => setRefocus(false), trigger);
-  const closeOnEscape = (event: KeyboardEvent<HTMLDivElement>) => {
+  // Round 5: a non-empty search from the open Menu closes it. The Search screen focuses its
+  // heading, so the Menu button must not take the focus. The mark lasts for the render of this
+  // event only. An empty search is no search submission for this rule.
+  const markSearch = (event: FormEvent<HTMLDivElement>) => {
+    const form = event.target as HTMLFormElement;
+    const term = form.querySelector("input")?.value.trim() ?? "";
+    if (!narrow || !open || form.getAttribute("role") !== "search" || term === "") {
+      return;
+    }
+    searchSubmitted.current = true;
+    setTimeout(() => {
+      searchSubmitted.current = false;
+    }, 0);
+    setOpen(false);
+  };
+  const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
     if (narrow && open && event.key === "Escape") {
       event.preventDefault();
       setOpen(false);
@@ -65,8 +109,6 @@ export function TopBar({ navigate, visit, hidden = false, inbox, children }: Top
       <Collapsible
         open={!narrow || open}
         onOpenChange={setOpen}
-        // Escape on the Menu button or anywhere in the open menu closes it.
-        onKeyDown={closeOnEscape}
         className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-5 gap-y-2 px-5 py-2 narrow:px-3"
       >
         <h1 className="text-base font-bold tracking-[0.01em]">
@@ -79,6 +121,8 @@ export function TopBar({ navigate, visit, hidden = false, inbox, children }: Top
             {!hidden && (
               <CollapsibleTrigger
                 ref={trigger}
+                // Round 5: Escape works on the Menu button and in the panel only.
+                onKeyDown={closeOnEscape}
                 className={buttonVariants({ variant: "outline", size: "sm" })}
               >
                 <MenuIcon aria-hidden="true" />
@@ -91,6 +135,8 @@ export function TopBar({ navigate, visit, hidden = false, inbox, children }: Top
           <CollapsibleContent
             keepMounted
             id={MENU_ID}
+            onKeyDown={closeOnEscape}
+            onSubmitCapture={markSearch}
             className="min-w-0 flex-1 narrow:basis-full"
           >
             <div
@@ -130,14 +176,9 @@ function useTopBarClearance() {
   return bar;
 }
 
-// Round 4 (packet 037): a search submitted from the Menu is no menu navigation. The Search
-// results heading takes the focus once, as on main, so the Menu button must not take it first.
 function focusInMenu(): boolean {
   const active = document.activeElement;
-  if (active === null || active.closest('[role="search"]') !== null) {
-    return false;
-  }
-  return document.getElementById(MENU_ID)?.contains(active) === true;
+  return active !== null && document.getElementById(MENU_ID)?.contains(active) === true;
 }
 
 // Round 2: after a navigation from inside the open narrow menu closed it, the focus goes to the
