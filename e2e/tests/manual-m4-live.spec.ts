@@ -6,7 +6,7 @@
 import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
 import { focusAfterAction, focusOf, tabTo } from "./manual-input";
-import { WIDE, moveButton, notice, observeFor, openBoard, recordBoardReads, seedProject, signedInPage, stamp, statusText, titlesOf, waitIdle } from "./manual-support";
+import { WIDE, moveButton, notice, observeFor, openBoard, recordBoardReads, seedProject, settledPage, signedInPage, stamp, statusText, titlesOf, waitIdle } from "./manual-support";
 import { USERS, card, column, escapeRegExp } from "./support";
 
 // The live socket of B passes through the test unchanged. The test counts the column frames.
@@ -43,7 +43,7 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
   const word = stamp();
   const [agree, style, manual, narrowCard] = [`Agree list ${word}`, `Style guide ${word}`, `Manual live ${word}`, `Narrow live ${word}`];
   const [templates, archive] = [`Templates ${word}`, `Archive ${word}`];
-  const a = await signedInPage(browser, USERS.owner);
+  const a = await settledPage(browser, USERS.owner);
   let frames: () => number = () => 0;
   const b = await signedInPage(browser, USERS.contributor, WIDE, async (context) => {
     frames = await countFrames(context);
@@ -58,6 +58,15 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
   await openBoard(b.page, project);
   await expect(b.page.getByText("Live", { exact: true })).toBeVisible();
   const reads = recordBoardReads(b.page);
+  // A moves a card by a click. The own move of A comes back to A as a live frame, and the
+  // background reload ignores a click. So A acts on an idle board and waits for that reload.
+  const moveByA = async (from: string, title: string, to: string) => {
+    await waitIdle(a.page);
+    const since = Date.now();
+    await moveButton(a.page, from, title, to).click();
+    await expect(card(column(a.page, to), title)).toBeVisible();
+    await a.settle(since);
+  };
 
   await test.step("step 1: B holds a drag, A moves a card: the board of B does not change for 3 s", async () => {
     const dragged = card(column(b.page, "To Do"), style);
@@ -72,7 +81,7 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
     await expect(dragged).toHaveClass(/dragging/);
     const before = await boardState(b.page);
     const [framesBefore, readsBefore] = [frames(), reads.count()];
-    await moveButton(a.page, "To Do", agree, "Blocked").click();
+    await moveByA("To Do", agree, "Blocked");
     await expect.poll(() => frames(), { message: "the column frame reached B" }).toBeGreaterThan(framesBefore);
     const seen = await observeFor(3_000, () => boardState(b.page));
     expect(new Set(seen), "the board and the status of B during the drag").toEqual(new Set([before]));
@@ -92,7 +101,7 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
 
   await test.step("step 3: the focus of B on Down stays when A moves a card to the bottom of To Do", async () => {
     await tabTo(b.page, `Move ${manualId} down`);
-    await moveButton(a.page, "Blocked", archive, "To Do").click();
+    await moveByA("Blocked", archive, "To Do");
     await expect.poll(() => titlesOf(b.page, "To Do")).toEqual([manual, narrowCard, archive]);
     expect((await focusOf(b.page)).name, "the focus of B after the live move").toBe(`Move ${manualId} down`);
   });
@@ -115,7 +124,7 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
     await b.page.getByRole("button", { name: "Edit" }).click();
     await title.fill(draft);
     await expect(title).toBeFocused();
-    await moveButton(a.page, "In Progress", templates, "Blocked").click();
+    await moveByA("In Progress", templates, "Blocked");
     await expect(b.page.getByRole("definition").filter({ hasText: /^Blocked$/ })).toBeVisible();
     await expectPolite(b.page, "Changed by owner.");
     await expect(title).toHaveValue(draft);
