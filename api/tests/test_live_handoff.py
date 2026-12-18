@@ -234,6 +234,23 @@ async def test_failed_commit_closes(
 
 
 SESSION_LEFT_SECONDS = 60.0  # the absolute deadline: far after the whole test
+# Round 3: the send deadline comes after the guard, so each wait for the socket must use the guard
+TEST_SEND_DEADLINE_SECONDS = 120.0
+
+
+class RecordedTimeouts:
+    """Round 3: the `asyncio` of the hand-off module. It records the deadline of each
+    `timeout_at()`, the bound of each wait for the socket. Every other name is the real one."""
+
+    def __init__(self, deadlines: list[float | None]) -> None:
+        self._deadlines = deadlines
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(asyncio, name)
+
+    def timeout_at(self, when: float | None) -> asyncio.Timeout:
+        self._deadlines.append(when)
+        return asyncio.timeout_at(when)
 
 
 class MovableGuard:
@@ -258,9 +275,11 @@ class MovableGuard:
 async def test_guard_between_frames(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(handoff_module, "SEND_DEADLINE_SECONDS", 10.0)
+    monkeypatch.setattr(handoff_module, "SEND_DEADLINE_SECONDS", TEST_SEND_DEADLINE_SECONDS)
     monkeypatch.setattr(MovableGuard, "made", [])
     monkeypatch.setattr(handoff_module, "Deadlines", MovableGuard)
+    bounds: list[float | None] = []
+    monkeypatch.setattr(handoff_module, "asyncio", RecordedTimeouts(bounds))
     token = await _token(app, world)
     session_id: uuid.UUID = await session_id_of(world.engine, token)
     await set_absolute_deadline(world.engine, token, SESSION_LEFT_SECONDS)
@@ -288,8 +307,12 @@ async def test_guard_between_frames(
     (deadlines,) = MovableGuard.made
     assert ended < deadlines.send  # the send deadline did not pass
     # The database measured the session time left in the session step: about 60 seconds
-    left = deadlines.database_guard - (deadlines.send - 10.0)
+    left = deadlines.database_guard - (deadlines.send - TEST_SEND_DEADLINE_SECONDS)
     assert SESSION_LEFT_SECONDS - 10.0 < left <= SESSION_LEFT_SECONDS, left
+    # Round 3: the guard comes before the send deadline, so both waits for the socket end at the
+    # guard of the database. No screen runs, so no other timeout_at() bound is set
+    assert deadlines.database_guard < deadlines.send
+    assert bounds == [deadlines.database_guard] * 2, (bounds, deadlines.database_guard)
     assert await _waiting_on_lock(world) == 0
 
 
