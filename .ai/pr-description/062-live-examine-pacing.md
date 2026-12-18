@@ -16,6 +16,12 @@
   - Finding 2: `_readable_old_scopes()` builds the map of the actors and the arguments of `scopes_readable()` with `Pacer` steps.
   - Finding 3: the hand-off test design above. The transaction is idle for microseconds only, far under its 2-second backstop.
   - The generalising check lists every remaining one-pass build in spec 062. Each one takes steps or is a single call with its cost at 50,000 items.
+- Round 3 (Codex review of `fe02e4a`). The code of round 2 stays. The tests change:
+  - Finding 1: the all-close test uses entries that count each read of their subscription. A separate pass that builds the drain input now fails the test.
+  - Finding 2: a role change after the inbox cutoff affects all 40,000 inboxes, so the refetch loop runs at scale. The results of `inboxes_affected()` count each read. A ninth cancel case stops in the refetch loop. Every cancel test cancels in a `finally` block.
+  - Finding 3: spec 062 states which work packet 062 covers. It adds two Follow-ups: the case lists of `inboxes_affected()` and the row buffer of `union_rows()`.
+  - Finding 4: the hand-off test records the bound of each wait for the socket. With the guard before the send deadline, both waits must use the guard.
+  - Spec 062 names, for each `Pacer` step of this packet, the test that fails without it.
 
 ## Spec
 - Spec: `docs/specs/062-live-examine-pacing.md`
@@ -36,6 +42,7 @@
 - [x] AC7: Round 2. When all 50,000 subscriptions close, `examine()` still yields at least every `YIELD_UNITS` units. The drain input and the drain map come from paced loops. The test counts turns, with no wall-clock limit.
 - [x] AC8: Round 2. With 25,000 distinct old scopes of one actor, `_readable_old_scopes()` yields at least every `YIELD_UNITS` units. The results equal `permitted()` for that actor. The scope reads keep their order, their parts of 100 and their bind limit.
 - [x] AC9: Round 2. Every remaining one-pass build in `examine()`, `permitted_many()` and their helpers in scope either takes `Pacer` steps or is a single call. "Open risks" names each single call with its cost at 50,000 items.
+- [x] AC10: Round 3. Each `Pacer` step that packet 062 adds has a test that fails when that one step is missing. Else this spec says why no test can show it.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -52,6 +59,17 @@
 - [x] `make test`
 - [x] `make security`
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree.
+- Round 3 `make lint`: passed. mypy found no issue in 364 source files. Import-linter kept 4 of 4 contracts.
+- Round 3 `make test`: passed. pytest 3879 passed. Vitest 956 passed in 41 files. The build and the no-eval check passed.
+- Round 3 `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
+- Round 3 `make precommit`: passed.
+- Round 3 scratch runs (not committed), one for each removed step. Spec 062 has the full table.
+  - The unpaced pass for the drain input, back in `examine()`: `test_examine_yields_every_budget_when_all_close` failed with 50,000 subscription reads in one turn.
+  - No step in the refetch list: `test_examine_yields_every_budget` failed with 40,000 items in one turn. The refetch-list cancel case failed too.
+  - The socket wait bound by the send deadline only: `test_guard_between_frames` failed. The recorded bound was 60 seconds after the guard.
+  - Each other step of the packet has a failing test, except the actor map of `_readable_old_scopes()`. It has at most 1,000 items, so no item count can show its step.
+- Round 3, after the change: `test_examine_yields_every_budget` takes 375,000 items in 22 turns. The all-close test takes 300,000 items in 16 turns and 100,000 subscription reads. `test_old_scopes_are_paced` takes 125,000 items in 9 turns. Each turn holds at most 20,000 items and at most 20,000 reads.
+- Round 3 repeats of `test_guard_between_frames`: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 - Round 2 `make lint`: passed. mypy found no issue in 364 source files. Import-linter kept 4 of 4 contracts.
 - Round 2 `make test`: passed. pytest 3878 passed. Vitest 956 passed in 41 files. The build and the no-eval check passed.
 - Round 2 `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
@@ -90,6 +108,10 @@
 - `test_guard_between_frames` moves a controlled guard. `test_live_deadlines.py::test_absolute_deadline` covers the loop timer of the real guard.
 
 ## Follow-ups
+- Packet 062 covers only `_Decision.examine()`, `permitted_many()`, `_readable_old_scopes()`, and the closure and inbox loops of `_frame_rows()` and `_refetches()`.
+- Packet 062 does not cover any other work on the examination path. Round 3 adds two sources of event loop delay there:
+  - `inboxes_affected()` builds its user set, its list of live cases and the argument of `_starts()` with no yield. Distinct inbox cutoffs can give many cases for one user.
+  - `union_rows()` decodes and keeps all rows of one SQL statement at once. One statement of `readable_tasks()` can match more than 20,000 rows.
 - Event loop work outside `_Decision.examine()` and `permitted_many()` that still grows with the subscriptions and has no pacing:
   - `AccessWatcher._entries()` and the `by_user` loop of `AccessWatcher._examine()`
   - `AccessWatcher._apply()`, which closes, drains and refetches every result in one loop turn

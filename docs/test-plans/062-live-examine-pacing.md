@@ -6,7 +6,7 @@ Path: `docs/test-plans/062-live-examine-pacing.md`
 - `api/src/pm/live/access.py`: `_Decision.examine()` makes one `Pacer`. The loop that pairs each subscription with its actor and its check takes one step for each subscription. The loop that sorts the results into closures and inboxes does too. It passes the `Pacer` to `permitted_many()`. Round 2: the sort loop also builds the drain input. `_frame_rows()` and `_refetches()` take the `Pacer` of `examine()` and step in each loop over the closures or the inboxes.
 - `api/src/pm/live/set_checks.py`: `permitted_many()` takes an optional `pacer`. Its grouping loop and its result loop take one step for each pair. `_readable_old_scopes()` takes one step for each pair and for each scope result. Round 2: it also takes one step for each actor of its map and for each argument of `scopes_readable()`.
 - `api/tests/test_live_examine_pacing.py` (new): the pacing tests.
-- `api/tests/test_live_handoff.py::test_guard_between_frames`: round 2. A controlled `Deadlines` keeps the guard of the database. The second wait for the socket moves that guard to the loop clock.
+- `api/tests/test_live_handoff.py::test_guard_between_frames`: round 2. A controlled `Deadlines` keeps the guard of the database. The second wait for the socket moves that guard to the loop clock. Round 3: the test also records the bound of each wait for the socket.
 
 ## Acceptance tests (06)
 - AT-102 point 3 (C / P): the fail-closed bound of the examination fires on time. The examination now yields to the event loop in every loop over the subscriptions. The unchanged AC10 and AC11 tests of `test_live_set_batches.py` cover the bound itself.
@@ -24,13 +24,17 @@ Path: `docs/test-plans/062-live-examine-pacing.md`
   - 50,000 subscriptions of two users: 40,000 readable inboxes, 5,000 boards that close and 5,000 boards that stay open.
   - The test wraps the entry lists, the pairs and the results in lists that count each item that a loop takes. A ticker task numbers the turns.
   - Round 2: the test also wraps the drain input of `_frame_rows()` and the inboxes of `_refetches()`.
+  - Round 3: a role change of the contributor after the inbox cutoff affects all 40,000 inboxes. The results of `inboxes_affected()` count each index read, so the refetch loop counts one item for each inbox.
   - The test asserts at most 20,000 items in each turn, and at least as many turns as the items divided by 20,000.
-- AC2: the same test asserts the closures, in order. They are the 5,000 boards of the contributor. It also asserts their drain keys, no refetch, 40,000 inbox positions and no ended user. The unchanged files `test_live_set_examination.py`, `test_live_set_checks.py`, `test_live_set_batches.py`, `test_live_set_stream.py`, `test_live_access_watch.py` and `test_live_watch_order.py` pass.
-- AC3: `api/tests/test_live_examine_pacing.py::test_cancel_in_a_new_pacer_step_leaves_nothing_open`, 8 cases. A pacer stops for ever in one step of each paced loop. Round 2 adds the drain input and the two loops over the inboxes. The test checks the name of the function that took the step. It cancels the examination there, then asserts these results:
-  - The engine of one pooled connection has no connection checked out.
-  - Round 2: before the next checkout, another connection finds the examined backend `idle`, not in a transaction.
-  - The next checkout runs on that same backend, within 10 seconds.
-  - `pg_stat_activity` shows no session idle in a transaction.
+- AC2: the same test asserts the closures, in order. They are the 5,000 boards of the contributor. It also asserts their drain keys, 40,000 inbox positions and no ended user. Round 3: it asserts that all 40,000 inboxes refetch, in the order of the entries. The unchanged files `test_live_set_examination.py`, `test_live_set_checks.py`, `test_live_set_batches.py`, `test_live_set_stream.py`, `test_live_access_watch.py` and `test_live_watch_order.py` pass.
+- AC3: `api/tests/test_live_examine_pacing.py::test_cancel_in_a_new_pacer_step_leaves_nothing_open`, 9 cases. A pacer stops for ever in one step of each paced loop. Round 2 adds the drain input and the two loops over the inboxes. Round 3 adds the refetch list, after the role change.
+  - The test checks the name of the function that took the step. Round 3: it also checks whether `inboxes_affected()` ran before that step.
+  - Round 3: the test cancels and awaits the examination in a `finally` block, so a failed assertion cannot leave the snapshot open.
+  - After the cancel, the test asserts these results:
+    - The engine of one pooled connection has no connection checked out.
+    - Round 2: before the next checkout, another connection finds the examined backend `idle`, not in a transaction.
+    - The next checkout runs on that same backend, within 10 seconds.
+    - `pg_stat_activity` shows no session idle in a transaction.
 - AC4: `api/tests/test_live_examine_pacing.py`:
   - `test_permitted_many_uses_the_caller_pacer`: a `Pacer` one unit short of its budget yields during the only pair. No statement runs, so only that `Pacer` can give the turn.
   - `test_skipped_pairs_are_paced`: 60,000 pairs with no actor or a disabled actor, and no `Pacer` of the caller. Each turn holds at most 20,000 pairs.
@@ -41,15 +45,18 @@ Path: `docs/test-plans/062-live-examine-pacing.md`
   - The test asserts `Result(Outcome.GUARD, 1)`, exactly the first frame sent and two waits. A backstop end gives `FAILED`, not `GUARD`.
   - The test asserts that the send deadline did not pass, and that the database measured between 50 and 60 seconds.
   - `test_live_deadlines.py::test_absolute_deadline` (AT-89) covers the real guard: no send after the absolute deadline.
+  - Round 3: the send deadline is 120 seconds, after the guard. The test records the deadline of each `asyncio.timeout_at()` in the hand-off module. Both waits for the socket use the guard of the database.
   - Repeat runs: refer to "Runs".
 - AC6: review of spec 058 ("Questions for David") and of spec 062 ("Follow-ups closed in packet 062").
 - AC7: `api/tests/test_live_examine_pacing.py::test_examine_yields_every_budget_when_all_close`. 50,000 board subscriptions close. The test asserts every closure in order, an empty drain for each, and at most 20,000 items in each turn.
+  - Round 3: the entries count each read of their subscription in a second counter. The test asserts 100,000 reads, at most 20,000 in each turn. A separate pass that builds the drain input breaks this limit.
 - AC8: `api/tests/test_live_examine_pacing.py::test_old_scopes_are_paced`. 25,000 tasks that do not exist, each with a distinct old scope: Intranet refresh, Private budget or no project, with a new team. The test asserts these results:
   - The results equal `permitted()` for the actor, and only the Intranet refresh scopes pass.
   - `scopes_readable()` gets the scopes in the sorted order of the old code.
   - Its parts hold 100 conditions each, and no part has more than `PARAM_BATCH` bind parameters.
   - Each turn holds at most 20,000 items of the pairs and of the sorted old scopes.
 - AC9: review of "The generalising check (round 2)" in spec 062.
+- AC10: the table "Tests of each Pacer step (round 3)" in spec 062. It names the test that fails when each step is missing, from scratch runs. The step of the actor map has no test, and the spec says why.
 
 ## Edge cases
 - From spec:
@@ -57,6 +64,9 @@ Path: `docs/test-plans/062-live-examine-pacing.md`
   - Pairs with no actor, a disabled actor or no check take their steps (`test_skipped_pairs_are_paced`).
   - Fewer than 20,000 units give no new yield. The small equivalence cases of packet 056 run as before.
 - Additional adversarial cases:
+  - Round 3: with the unpaced pass for the drain input back in `examine()`, `test_examine_yields_every_budget_when_all_close` fails. One turn holds 50,000 subscription reads.
+  - Round 3: without the step of the refetch list, `test_examine_yields_every_budget` fails with 40,000 items in one turn. The refetch-list cancel case also fails.
+  - Round 3: with only the send deadline as the bound of the socket wait, `test_guard_between_frames` fails. The recorded bound is 60 seconds after the guard.
   - Without the new steps, `test_examine_yields_every_budget` fails. One turn holds 150,000 items. Refer to "Runs".
   - Without the `Pacer` of the caller, `test_permitted_many_uses_the_caller_pacer` fails: no turn comes during the call.
   - Without the steps of `permitted_many()`, `test_skipped_pairs_are_paced` fails. One turn holds 180,000 items.
@@ -82,6 +92,8 @@ Path: `docs/test-plans/062-live-examine-pacing.md`
   - `test_old_scopes_are_paced`: at most 35,000 items in one turn.
 - Round 2, scratch run with only the round 2 steps removed: the same tests failed. One turn held up to 40,000, 60,000 and 35,000 items.
 - Round 2, after the change: 335,000 items in 19 turns, 300,000 in 16 turns and 125,000 in 9 turns. Each turn holds at most 20,000 items.
+- Round 3: refer to the table "Tests of each Pacer step (round 3)" in spec 062 for one scratch run for each step. After the change, with the round 3 tests: `test_examine_yields_every_budget` takes 375,000 items in 22 turns. The all-close test takes 300,000 items in 16 turns and 100,000 subscription reads. `test_old_scopes_are_paced` takes 125,000 items in 9 turns. Each turn holds at most 20,000 items and at most 20,000 reads.
+- Round 3 repeats of `test_guard_between_frames`, each run a separate pytest process: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 - Round 2 repeats of `test_guard_between_frames`, each run a separate pytest process: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 
 ## Notes

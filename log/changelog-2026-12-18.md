@@ -98,3 +98,23 @@
 - The guard check after the wait for the socket reads `Deadlines.guard`. The test replaces `Deadlines` with a class that lets it move the guard.
 - The armed timeout of the wait uses the guard of the database: 60 seconds. So the test cannot end the wait through that timeout. It ends the wait itself, and the check after the wait stops the frame.
 - The measured database time left is between 50 and 60 seconds in the test. `test_absolute_deadline` covers the real guard timer.
+
+# Packet 062, round 3 (Codex review of fe02e4a)
+
+## Why the all-close test counts subscription reads
+- The counts began at the argument of `_frame_rows()`. An unpaced pass in `examine()` that built that argument did not show.
+- The entries of the all-close test now count each read of `entry[1]` in a second counter. The pair loop and the sort loop each read it once for each entry.
+- With the unpaced pass back, one turn held 50,000 reads, and the test failed.
+
+## Why a role change from no profile
+- No fixture had an access change after the inbox cutoff, so `_refetches()` returned before its refetch loop.
+- The change `{user_id, from_role: null}` makes the state before read nothing. The contributor has a notification of an Intranet refresh task, so every inbox differs and refetches.
+- `inboxes_affected()` returns a list that counts each index read. The refetch loop reads one result for each pending inbox.
+
+## Why the hand-off test records the bound
+- The second `ready()` returned at once. A wait bound by the send deadline only still passed the test.
+- The send deadline is now 120 seconds, after the 60-second guard. A stand-in for `asyncio` in the hand-off module records the deadline of each `timeout_at()`.
+
+## The actor map step
+- No test fails without the step of the actor map in `_readable_old_scopes()`. The map has one item for each actor, at most 1,000, and the loop reads no list that a test can count.
+- The step stays, so the shared `Pacer` counts every unit of the examination.
