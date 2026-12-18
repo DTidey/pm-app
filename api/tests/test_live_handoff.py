@@ -233,27 +233,47 @@ async def test_failed_commit_closes(
         assert await close_of(client) == (4002, "unavailable")
 
 
+GUARD_WINDOW_SECONDS = 2.0  # from the session step to the absolute deadline
+
+
 # AC4 and AC7: the delivery guard stops the frames of one batch when the deadline passes between
-# them. The rest stays unsent. A direct hand-off, with a slow send.
+# them. The rest stays unsent. A direct hand-off. Packet 062: the deadline is set at the session
+# step, so the checkout and the locks before it use none of the window. The first frame goes at
+# once. The wait for the socket before the second frame ends only at the guard.
 async def test_guard_between_frames(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(handoff_module, "SEND_DEADLINE_SECONDS", 10.0)
     token = await _token(app, world)
     session_id: uuid.UUID = await session_id_of(world.engine, token)
-    await set_absolute_deadline(world.engine, token, 0.5)
-    sent: list[str] = []
+    left: list[float | None] = []
 
-    async def slow_send(text_frame: str) -> None:
-        await asyncio.sleep(0.2)
+    async def deadline_now(connection: AsyncConnection, *args: Any) -> float | None:
+        await set_absolute_deadline(world.engine, token, GUARD_WINDOW_SECONDS)
+        left.append(await lock_session(connection, *args))  # the database measures the window
+        return left[-1]
+
+    monkeypatch.setattr(handoff_module, "lock_session", deadline_now)
+    sent: list[str] = []
+    waits = [0]
+
+    async def ready() -> None:
+        waits[0] += 1
+        if waits[0] > 1:
+            await asyncio.Event().wait()  # only the guard ends this wait
+
+    async def send(text_frame: str) -> None:
         sent.append(text_frame)
 
     frames = [frame("test.frame", n=n) for n in range(10)]
     limits = app.state.session_limits
-    result = await hand_off(app.state.engine, session_id, limits, frames, slow_send, lambda: False)
-    assert result.outcome is Outcome.GUARD
-    assert 0 < result.sent < 10
-    assert len(sent) <= result.sent + 1  # a send cut by the guard never completes
+    result = await hand_off(
+        app.state.engine, session_id, limits, frames, send, lambda: False, ready=ready
+    )
+    assert len(left) == 1 and left[0] is not None and 0 < left[0] <= GUARD_WINDOW_SECONDS, left
+    assert result == Result(Outcome.GUARD, 1)
+    assert sent == frames[:1]  # the guard stopped the batch between the first and second frame
+    assert waits[0] == 2  # the second frame waited for the socket, and the guard ended the wait
     assert await _waiting_on_lock(world) == 0
 
 
