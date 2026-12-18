@@ -118,3 +118,17 @@
 ## The actor map step
 - No test fails without the step of the actor map in `_readable_old_scopes()`. The map has one item for each actor, at most 1,000, and the loop reads no list that a test can count.
 - The step stays, so the shared `Pacer` counts every unit of the examination.
+
+# Packet 062, round 4 (Codex review of bbe9d94)
+
+## Why the guard test has no clock margin
+- The test set the absolute deadline before the checkout and asserted more than 50 seconds left. A setup of 10 seconds failed it, also when the guard worked.
+- The session now has 3,600 seconds left, and the test asserts only `0 < left <= 3,600`. A slow setup makes `left` smaller, but not 0.
+- `test_live_deadlines.py::test_absolute_deadline` covers the guard from the database time.
+
+## Why ready() checks the open timeout
+- The recorded bounds also passed when the sender awaited `ready()` before it entered the timeout.
+- The stand-in for `asyncio` keeps the deadline of each open `timeout_at()` context. `ready` asserts one open context with the database guard as its bound.
+
+## The actor map step
+- Round 3 said that no test can show this step. A `Pacer` two units short of its budget shows it: one pair takes one unit, so only the actor map step can yield.

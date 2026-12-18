@@ -39,13 +39,15 @@ Path: `docs/test-plans/062-live-examine-pacing.md`
   - `test_permitted_many_uses_the_caller_pacer`: a `Pacer` one unit short of its budget yields during the only pair. No statement runs, so only that `Pacer` can give the turn.
   - `test_skipped_pairs_are_paced`: 60,000 pairs with no actor or a disabled actor, and no `Pacer` of the caller. Each turn holds at most 20,000 pairs.
 - AC5: `api/tests/test_live_handoff.py::test_guard_between_frames`. Round 2 design:
-  - The session has 60 seconds left. The database measures it in the real session step.
+  - The session has 60 seconds left. The database measures it in the real session step. Round 4: 3,600 seconds.
   - The test replaces `Deadlines` of the hand-off module with `MovableGuard`, which keeps the guard of the database.
   - When the second wait for the socket begins, `ready` moves the guard to the loop clock and returns.
   - The test asserts `Result(Outcome.GUARD, 1)`, exactly the first frame sent and two waits. A backstop end gives `FAILED`, not `GUARD`.
-  - The test asserts that the send deadline did not pass, and that the database measured between 50 and 60 seconds.
+  - Round 2 asserted that the send deadline did not pass and that the database measured between 50 and 60 seconds. Round 4 removes both clock margins.
+  - Round 4: the test asserts only `0 < left <= 3,600` for the database time left. A slow setup makes `left` smaller, but never 0.
   - `test_live_deadlines.py::test_absolute_deadline` (AT-89) covers the real guard: no send after the absolute deadline.
-  - Round 3: the send deadline is 120 seconds, after the guard. The test records the deadline of each `asyncio.timeout_at()` in the hand-off module. Both waits for the socket use the guard of the database.
+  - Round 3: the send deadline is 120 seconds, after the guard. The test records the deadline of each `asyncio.timeout_at()` in the hand-off module. Both waits for the socket use the guard of the database. Round 4: 7,200 seconds.
+  - Round 4: each call of `ready` asserts that it runs inside exactly one open `timeout_at()` context, with the database guard as its bound.
   - Repeat runs: refer to "Runs".
 - AC6: review of spec 058 ("Questions for David") and of spec 062 ("Follow-ups closed in packet 062").
 - AC7: `api/tests/test_live_examine_pacing.py::test_examine_yields_every_budget_when_all_close`. 50,000 board subscriptions close. The test asserts every closure in order, an empty drain for each, and at most 20,000 items in each turn.
@@ -56,7 +58,8 @@ Path: `docs/test-plans/062-live-examine-pacing.md`
   - Its parts hold 100 conditions each, and no part has more than `PARAM_BATCH` bind parameters.
   - Each turn holds at most 20,000 items of the pairs and of the sorted old scopes.
 - AC9: review of "The generalising check (round 2)" in spec 062.
-- AC10: the table "Tests of each Pacer step (round 3)" in spec 062. It names the test that fails when each step is missing, from scratch runs. The step of the actor map has no test, and the spec says why.
+- AC10: the table "Tests of each Pacer step (round 3)" in spec 062. It names the test that fails when each step is missing, from scratch runs.
+  - Round 4: `api/tests/test_live_examine_pacing.py::test_actor_map_step_yields` covers the step of the actor map. The `Pacer` starts two units short of its budget, and one pair with no old scope takes one unit. So only the actor map step can yield. No statement runs.
 
 ## Edge cases
 - From spec:
@@ -67,6 +70,8 @@ Path: `docs/test-plans/062-live-examine-pacing.md`
   - Round 3: with the unpaced pass for the drain input back in `examine()`, `test_examine_yields_every_budget_when_all_close` fails. One turn holds 50,000 subscription reads.
   - Round 3: without the step of the refetch list, `test_examine_yields_every_budget` fails with 40,000 items in one turn. The refetch-list cancel case also fails.
   - Round 3: with only the send deadline as the bound of the socket wait, `test_guard_between_frames` fails. The recorded bound is 60 seconds after the guard.
+  - Round 4: with `ready()` awaited before the timeout in `handoff.py`, `test_guard_between_frames` fails. `ready()` finds no open timeout.
+  - Round 4: without the step of the actor map, `test_actor_map_step_yields` fails. No turn comes during the call.
   - Without the new steps, `test_examine_yields_every_budget` fails. One turn holds 150,000 items. Refer to "Runs".
   - Without the `Pacer` of the caller, `test_permitted_many_uses_the_caller_pacer` fails: no turn comes during the call.
   - Without the steps of `permitted_many()`, `test_skipped_pairs_are_paced` fails. One turn holds 180,000 items.
@@ -94,8 +99,14 @@ Path: `docs/test-plans/062-live-examine-pacing.md`
 - Round 2, after the change: 335,000 items in 19 turns, 300,000 in 16 turns and 125,000 in 9 turns. Each turn holds at most 20,000 items.
 - Round 3: refer to the table "Tests of each Pacer step (round 3)" in spec 062 for one scratch run for each step. After the change, with the round 3 tests: `test_examine_yields_every_budget` takes 375,000 items in 22 turns. The all-close test takes 300,000 items in 16 turns and 100,000 subscription reads. `test_old_scopes_are_paced` takes 125,000 items in 9 turns. Each turn holds at most 20,000 items and at most 20,000 reads.
 - Round 3 repeats of `test_guard_between_frames`, each run a separate pytest process: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
+- Round 4 repeats of `test_guard_between_frames`, each run a separate pytest process: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 - Round 2 repeats of `test_guard_between_frames`, each run a separate pytest process: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 
 ## Notes
-- Flaky risks: round 2 removes the time window of `test_guard_between_frames`. The session has 60 seconds left, and the test moves the guard itself.
+- Flaky risks: round 2 removes the time window of `test_guard_between_frames`. Round 4 removes its clock margins. The session has 3,600 seconds left, and the test moves the guard itself.
+- Round 4 review of real clocks in `test_live_handoff.py` and `test_live_examine_pacing.py`:
+  - `test_guard_between_frames`: no margin is left. `0 < left <= 3,600` and `database_guard < send` are orders that a slow host cannot break.
+  - `test_batch_budget` sleeps 0.2 seconds, then expects no extra hand-off. A slow host gives fewer extra hand-offs, not more, so it cannot fail that check.
+  - `test_sign_out_commits_first` and `test_hand_off_holds_lock_first` have 10-second waits, and the cancel tests have 60-second and 10-second waits. Each one only ends a hung test. A pass does not depend on them.
+  - `test_ended_session_sends_nothing` sets the absolute deadline 1 second in the past. A slow host only makes it later in the past.
 - Determinism considerations: the pacing tests count items and loop turns, not time. A slow host gives more turns, not fewer.

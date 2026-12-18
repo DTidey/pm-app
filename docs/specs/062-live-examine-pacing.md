@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/062-live-examine-pacing.md`  
 **Spec slug:** live-examine-pacing  
-**Status:** Done (round 3)  
+**Status:** Done (round 4)  
 **Owner:** Hermes (for David Tidey)  
 **Date:** 2026-12-18
 
@@ -14,7 +14,9 @@
     - the `checked` comprehension and the `topic_check()` call for each subscription
     - the grouping loop of `permitted_many()`, the old-scope comprehension of `_readable_old_scopes()` and the result comprehension of `permitted_many()`
     - the `closing` and `inboxes` comprehensions.
-  - A slower runner can stretch this gap past the 1-second bound of the examination. The fail-closed bound (AC-27 rule 18) then fires late.
+  - A slower runner can stretch this gap and make the bounds fire late. The fail-closed bound (AC-27 rule 18) then fires late too.
+  - Round 4: in production, the watcher gives the examination at most 2 seconds (`EXAMINE_BOUND_SECONDS`) and the revision read 1 second (`READ_BOUND_SECONDS`). The deadline of the fail-closed bound can make each bound shorter.
+  - The AC10 and AC11 tests of `test_live_set_batches.py` call `_bounded()` with 1 second (`BOUND_SECONDS`).
 - `api/tests/test_live_handoff.py::test_guard_between_frames` failed once in a full local `make test` on a loaded host, with `sent=0`.
   - The test set the absolute deadline to 0.5 seconds before `hand_off()` started.
   - The connection checkout, the backstop and the revision lock ran inside that window. On a slow host they used up the window before the first frame.
@@ -29,6 +31,12 @@
   - Finding 2: no fixture has an access change after the inbox cutoff. So the refetch loop of `_refetches()` never runs in a test.
   - Finding 3: two more sources of event loop delay on the examination path have no Follow-up.
   - Finding 4: the second wait for the socket returns at once. A wait that ignores the guard deadline still passes the hand-off test.
+
+- Round 4 (Codex review of `bbe9d94`). The code and the round 3 tests stay:
+  - Finding 1 (blocker): the hand-off test asserts more than 50 seconds left in the session. A setup of 10 seconds fails it, also when the guard works.
+  - Finding 2: the test also passes when the sender awaits `ready()` outside the timeout of the guard.
+  - Finding 3: a test can show the step of the actor map in `_readable_old_scopes()`.
+  - Finding 4: the spec called 1 second the bound of the examination. Production gives it 2 seconds.
 
 ## Requirements covered
 
@@ -84,20 +92,23 @@ Out of scope / non-goals:
 - Error handling: no change. A cancel during a `Pacer` step raises `CancelledError` in the examination task. These loops hold no cursor and no other resource. `actors_snapshot()` then ends the snapshot, as before.
 
 ### The hand-off guard test (round 2)
-- The session has 60 seconds left. The real session step measures this time with the database.
+- The session has 60 seconds left. The real session step measures this time with the database. Round 4: 3,600 seconds.
 - The test replaces `Deadlines` of the hand-off module with a class that keeps the guard of the database and lets the test move it.
 - `ready` gives the first frame at once. When the second wait for the socket begins, it moves the guard to the loop clock and returns.
 - The sender checks both deadlines after the wait. It finds the guard passed and stops the batch with one frame sent.
 - No real time window remains. The transaction is idle for microseconds only, far under its 2-second backstop.
-- The send deadline stays 10 seconds, so the guard ends the batch, not the send deadline.
-- The test asserts the time left that the database measured, between 50 and 60 seconds. `test_live_deadlines.py::test_absolute_deadline` (AT-89) also covers the guard from the database time: no send comes after the absolute deadline.
+- The send deadline stays 10 seconds, so the guard ends the batch, not the send deadline. Round 4: 7,200 seconds, after the guard.
+- Round 2 asserted a database time left between 50 and 60 seconds. Round 4 removes this margin, because a slow setup failed it. The test asserts only `0 < left <= 3,600`.
+- `test_live_deadlines.py::test_absolute_deadline` (AT-89) covers the guard from the database time: no send comes after the absolute deadline.
+- Round 4: the stand-in for `asyncio` also keeps the deadline of each open `timeout_at()` context. Each call of `ready` asserts that it runs inside exactly one open timeout, with the database guard as its bound.
+- Round 4: no assertion of the test compares a real clock with a margin.
 
 ### The tests of round 3
 - The all-close test gives `examine()` entries that count each read of their subscription (`entry[1]`). A separate pass that builds the drain input then shows in the turn counts.
 - The scale test and the cancel tests get a role change of the contributor after the inbox cutoff. Before the change, the contributor had no profile. Now the inbox reads a notification of an Intranet refresh task. So every one of the 40,000 inboxes refetches.
 - The results of `inboxes_affected()` count each index read. The refetch loop reads one result for each pending inbox.
 - A ninth cancel case stops in the refetch loop. Every cancel test cancels and awaits the examination in a `finally` block.
-- The hand-off test sets the send deadline to 120 seconds, after the guard of 60 seconds. It records the deadline of each `asyncio.timeout_at()` in the hand-off. Both waits for the socket must use the guard of the database.
+- The hand-off test sets the send deadline to 120 seconds, after the guard of 60 seconds. Round 4 uses 7,200 and 3,600 seconds. It records the deadline of each `asyncio.timeout_at()` in the hand-off. Both waits for the socket must use the guard of the database.
 
 ### Examples
 ```text
@@ -145,12 +156,12 @@ hand-off test: before, sent 0 to 2 frames, depending on the host. After, sent ex
 - AC2 -> `test_examine_yields_every_budget` (the results), `api/tests/test_live_set_examination.py`, `api/tests/test_live_set_checks.py`, `api/tests/test_live_set_batches.py`, `api/tests/test_live_set_stream.py` (unchanged)
 - AC3 -> `api/tests/test_live_examine_pacing.py::test_cancel_in_a_new_pacer_step_leaves_nothing_open`
 - AC4 -> `api/tests/test_live_examine_pacing.py`: `test_permitted_many_uses_the_caller_pacer`, `test_skipped_pairs_are_paced`
-- AC5 -> `api/tests/test_live_handoff.py::test_guard_between_frames`, 20 runs and 10 runs under contention
+- AC5 -> `api/tests/test_live_handoff.py::test_guard_between_frames`, 20 runs and 10 runs under contention. The database deadline: `api/tests/test_live_deadlines.py::test_absolute_deadline`
 - AC6 -> review of spec 058 and of this spec
 - AC7 -> `api/tests/test_live_examine_pacing.py::test_examine_yields_every_budget_when_all_close`
 - AC8 -> `api/tests/test_live_examine_pacing.py::test_old_scopes_are_paced`
 - AC9 -> review of "The generalising check (round 2)" below
-- AC10 -> "Tests of each Pacer step (round 3)" below, from scratch runs that are not committed
+- AC10 -> "Tests of each Pacer step (round 3)" below, from scratch runs that are not committed. Round 4: `api/tests/test_live_examine_pacing.py::test_actor_map_step_yields`
 
 ## The generalising check (round 2)
 Each one-pass build in `examine()`, `permitted_many()`, `_readable_old_scopes()`, `_frame_rows()` and `_refetches()`:
@@ -183,15 +194,16 @@ Each scratch run removes one `Pacer` step that packet 062 adds, runs the tests a
 | `permitted_many()`, grouping loop | both scale tests, 7 cancel cases, `test_skipped_pairs_are_paced`, `test_old_scopes_are_paced` | most items 60,000 in the scale tests, 80,000 and 25,000 in the other two |
 | `permitted_many()`, result loop | both scale tests, 5 cancel cases, `test_skipped_pairs_are_paced`, `test_old_scopes_are_paced` | most items 69,998 and 69,999 in the scale tests, 60,000 and 25,001 in the other two |
 | `_readable_old_scopes()`, old scope of each pair | both scale tests, 6 cancel cases, `test_skipped_pairs_are_paced`, `test_old_scopes_are_paced` | most items 69,998 and 69,999 in the scale tests, 80,000 and 39,999 in the other two |
-| `_readable_old_scopes()`, map of the actors | none | refer to the note below |
+| `_readable_old_scopes()`, map of the actors | round 4: `test_actor_map_step_yields` | no turn comes during the call |
 | `_readable_old_scopes()`, arguments of `scopes_readable()` | `test_old_scopes_are_paced` | most items 35,000 |
 | `_readable_old_scopes()`, scope results | `test_old_scopes_are_paced` | most items 29,999 |
 | `_frame_rows()`, drain map | `test_examine_yields_every_budget_when_all_close` | most items 60,001 |
 | `_refetches()`, lowest examined position | `test_examine_yields_every_budget`, 2 cancel cases | most items 40,000 |
 | `_refetches()`, refetch list (finding 2) | `test_examine_yields_every_budget`, the refetch-list cancel case | most items 40,000. The cancel case finds no step to stop in, and its wait ends after 60 seconds |
 | Sender of the hand-off, the wait bound (finding 4) | `test_guard_between_frames` | with only the send deadline as the bound, the recorded bound is the send deadline, 60 seconds after the guard |
+| Sender of the hand-off, `ready()` inside the timeout (round 4) | `test_guard_between_frames` | with `ready()` awaited before the timeout, `ready()` finds no open timeout |
 
-Note on the map of the actors: the map has one item for each actor. The loop reads no list that a test can count. The live hub has at most 1,000 connections, so at most 1,000 actors. So the loop alone never reaches one budget of 20,000 units, and no item count can show its step. The step only adds its units to the shared counter.
+Note on the map of the actors (round 4): the map has one item for each actor, so an item count cannot show its step. `test_actor_map_step_yields` starts the `Pacer` two units short of its budget. One pair with no old scope takes one unit, so only the step of the actor map can yield.
 
 ## Results (2026-12-18)
 - Round 1. `test_examine_yields_every_budget` counted the loop items of each loop turn:
@@ -209,6 +221,9 @@ Note on the map of the actors: the map has one item for each actor. The loop rea
 - Round 2. `test_guard_between_frames` repeats: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 - Round 3. Refer to "Tests of each Pacer step (round 3)" for the scratch runs. With the round 3 tests, after the change: `test_examine_yields_every_budget` takes 375,000 items in 22 turns. The all-close test takes 300,000 items in 16 turns and 100,000 subscription reads. `test_old_scopes_are_paced` takes 125,000 items in 9 turns. Each turn holds at most 20,000 items and at most 20,000 reads.
 - Round 3. `test_guard_between_frames` repeats: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
+- Round 4. Scratch run without the step of the actor map: `test_actor_map_step_yields` fails, because no turn comes during the call.
+- Round 4. Scratch run with `ready()` awaited before the timeout in `handoff.py`: `test_guard_between_frames` fails. `ready()` finds no open timeout.
+- Round 4. `test_guard_between_frames` repeats: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 
 ## Follow-ups closed in packet 062
 - The gap of `_Decision.examine()` from spec 058 ("Questions for David"): done in packet 062.
@@ -252,4 +267,6 @@ Note on the map of the actors: the map has one item for each actor. The loop rea
 - 2026-12-18, round 3: the all-close test counts the reads of `entry[1]` in a second counter. Reason: the pair loop and the sort loop each take an item and read the subscription. One counter then holds two counts for each step.
 - 2026-12-18, round 3: a role change from no profile makes every inbox refetch. Reason: the state before then reads nothing, and the inbox reads one notification now. No team or grant changes.
 - 2026-12-18, round 3: the hand-off test records the bound of each `timeout_at()` in the hand-off module. Reason: the bound is a value, so the test needs no clock and no sleep.
-- 2026-12-18, round 3: the step of the actor map stays, with no test of its own. Reason: the map has at most 1,000 items. The step keeps the count of the shared `Pacer` complete.
+- 2026-12-18, round 3: the step of the actor map stays, with no test of its own. Superseded in round 4: `test_actor_map_step_yields` shows the step.
+- 2026-12-18, round 4: the hand-off test asserts no margin on a real clock. Reason: a slow setup used up the margin. The session has 3,600 seconds left, so no setup can end it.
+- 2026-12-18, round 4: `ready` asserts the open timeout from inside the wait. Reason: the recorded bounds alone also pass when the sender awaits `ready()` before the timeout.

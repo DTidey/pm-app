@@ -22,6 +22,11 @@
   - Finding 3: spec 062 states which work packet 062 covers. It adds two Follow-ups: the case lists of `inboxes_affected()` and the row buffer of `union_rows()`.
   - Finding 4: the hand-off test records the bound of each wait for the socket. With the guard before the send deadline, both waits must use the guard.
   - Spec 062 names, for each `Pacer` step of this packet, the test that fails without it.
+- Round 4 (Codex review of `bbe9d94`). The code and the round 3 tests stay:
+  - Finding 1: `test_guard_between_frames` asserts no margin on a real clock. The session has 3,600 seconds left, and the test asserts only `0 < left <= 3,600`. `test_live_deadlines.py::test_absolute_deadline` covers the database deadline.
+  - Finding 2: each call of `ready` asserts that it runs inside one open `timeout_at()` context, with the database guard as its bound.
+  - Finding 3: `test_actor_map_step_yields` covers the step of the actor map in `_readable_old_scopes()`.
+  - Finding 4: spec 062 names the production bound of the examination (2 seconds) and the bound of the AC10 and AC11 tests (1 second) separately.
 
 ## Spec
 - Spec: `docs/specs/062-live-examine-pacing.md`
@@ -59,6 +64,14 @@
 - [x] `make test`
 - [x] `make security`
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree.
+- Round 4 `make lint`: passed. mypy found no issue in 364 source files. Import-linter kept 4 of 4 contracts.
+- Round 4 `make test`: passed. pytest 3880 passed. Vitest 956 passed in 41 files. The build and the no-eval check passed.
+- Round 4 `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
+- Round 4 `make precommit`: passed.
+- Round 4 scratch runs (not committed):
+  - Without the step of the actor map, `test_actor_map_step_yields` failed: no turn came during the call.
+  - With `ready()` awaited before the timeout in `handoff.py`, `test_guard_between_frames` failed: `ready()` found no open timeout.
+- Round 4 repeats of `test_guard_between_frames`: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 - Round 3 `make lint`: passed. mypy found no issue in 364 source files. Import-linter kept 4 of 4 contracts.
 - Round 3 `make test`: passed. pytest 3879 passed. Vitest 956 passed in 41 files. The build and the no-eval check passed.
 - Round 3 `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
@@ -67,7 +80,7 @@
   - The unpaced pass for the drain input, back in `examine()`: `test_examine_yields_every_budget_when_all_close` failed with 50,000 subscription reads in one turn.
   - No step in the refetch list: `test_examine_yields_every_budget` failed with 40,000 items in one turn. The refetch-list cancel case failed too.
   - The socket wait bound by the send deadline only: `test_guard_between_frames` failed. The recorded bound was 60 seconds after the guard.
-  - Each other step of the packet has a failing test, except the actor map of `_readable_old_scopes()`. It has at most 1,000 items, so no item count can show its step.
+  - Each other step of the packet has a failing test. Round 4 adds the test of the actor map step.
 - Round 3, after the change: `test_examine_yields_every_budget` takes 375,000 items in 22 turns. The all-close test takes 300,000 items in 16 turns and 100,000 subscription reads. `test_old_scopes_are_paced` takes 125,000 items in 9 turns. Each turn holds at most 20,000 items and at most 20,000 reads.
 - Round 3 repeats of `test_guard_between_frames`: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 - Round 2 `make lint`: passed. mypy found no issue in 364 source files. Import-linter kept 4 of 4 contracts.
