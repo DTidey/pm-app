@@ -244,6 +244,8 @@ async def test_bound_hands_off_inside_a_pacer_step(
     assert done >= RELEASE_UNITS and paced.hand_offs == [(True, done, True)], paced.hand_offs
     assert paced.handed_cancelled
     assert paced.timeouts == [BOUND_SECONDS]  # round 7 (F2): _bounded() passes exactly 1.0 seconds
+    # Round 8 (B1): the release task finished and ended the one wait. The 30 s watchdog did not.
+    assert paced.endings == ["released"], paced.endings
     assert paced.cancelled_in_step == 1, paced.cancelled_in_step
     # Paced units ran in at least 2 loop turns, so the per-turn bound checked more than one turn.
     assert sum(1 for units in paced.per_turn.values() if units) >= 2, paced.per_turn
@@ -388,21 +390,30 @@ class RecordedWait:
 class ReleasedWait(RecordedWait):
     """Round 5: its wait() ends when the test sets `release` or the awaited task ends, not at the
     timeout of _bounded(). After 30 seconds it ends anyway, so a broken run fails instead of
-    hanging. Round 7: it records the timeout too."""
+    hanging. Round 7: it records the timeout too. Round 8 (B1): it records what ended each wait:
+    "released" (the release task finished), "task ended" or "watchdog" (the 30 seconds)."""
 
-    def __init__(self, release: asyncio.Event, timeouts: list[float | None]) -> None:
+    def __init__(
+        self, release: asyncio.Event, timeouts: list[float | None], endings: list[str]
+    ) -> None:
         super().__init__(timeouts)
         self._release = release
+        self._endings = endings
 
     async def wait(self, tasks: set[Any], timeout: float | None = None) -> Any:
         self._timeouts.append(timeout)
         released = asyncio.ensure_future(self._release.wait())
         try:
-            return await asyncio.wait(
+            done, pending = await asyncio.wait(
                 {*tasks, released}, timeout=30.0, return_when=asyncio.FIRST_COMPLETED
             )
         finally:
             released.cancel()
+        if released in done:
+            self._endings.append("released")
+        else:
+            self._endings.append("task ended" if done else "watchdog")
+        return done - {released}, pending - {released}
 
 
 class PacedRun:
@@ -458,7 +469,9 @@ class PacedRun:
         release = asyncio.Event()
         self.timeouts: list[float | None] = []  # round 7: the timeout of each wait of _bounded()
         if release_after is not None:
-            monkeypatch.setattr(access_module, "asyncio", ReleasedWait(release, self.timeouts))
+            self.endings: list[str] = []  # round 8: what ended each wait of _bounded()
+            waits = ReleasedWait(release, self.timeouts, self.endings)
+            monkeypatch.setattr(access_module, "asyncio", waits)
         else:
             monkeypatch.setattr(access_module, "asyncio", RecordedWait(self.timeouts))
         monkeypatch.setattr(Pacer, "step", step)
