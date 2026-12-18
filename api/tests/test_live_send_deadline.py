@@ -18,8 +18,9 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
-from access_support import World
+from access_support import World, value
 from live_support import (
     close_of,
     dial,
@@ -61,14 +62,10 @@ def record_writes(connection: LiveConnection) -> list[tuple[float, bytes]]:
 
 
 def stall_after_session_step(
-    monkeypatch: pytest.MonkeyPatch,
-    seconds: float,
-    during: Callable[[], Awaitable[None]] | None,
-    trace: list[str] | None = None,
+    monkeypatch: pytest.MonkeyPatch, seconds: float, during: Callable[[], Awaitable[None]] | None
 ) -> list[float]:
     """The first session step returns, then the writer stalls for `seconds`. Record when each
-    session step returned. Packet 058: `trace` gets the backstop of the hand-off transaction
-    before the stall and "resumed" after it."""
+    session step returned."""
     real = lock_session
     returned: list[float] = []
 
@@ -76,14 +73,10 @@ def stall_after_session_step(
         left = await real(*args)
         returned.append(time.monotonic())
         if len(returned) == 1:
-            if trace is not None:
-                trace.append(f"backstop {await args[0].scalar(text(SHOW_BACKSTOP))}")
             if during is None:
                 await asyncio.sleep(seconds)
             else:
                 await asyncio.gather(asyncio.sleep(seconds), during())
-            if trace is not None:
-                trace.append("resumed")
         return left
 
     monkeypatch.setattr(handoff_module, "lock_session", stalled)
@@ -143,30 +136,54 @@ async def test_stall_past_session_deadline(
         await context.__aexit__(None, None, None)
 
 
+BACKSTOP_LIMIT_SECONDS = 20.0  # far above the 2-second backstop: a missing backstop fails here
+ALIVE = "SELECT count(*) FROM pg_stat_activity WHERE pid = :pid"
+
+
+async def _backend_ended(engine: AsyncEngine, pids: list[int]) -> None:
+    """Wait until the hand-off backend is gone, from a separate connection."""
+    while not pids or await value(engine, ALIVE, pid=pids[0]):
+        await asyncio.sleep(0.05)
+
+
 # Finding 1, the case of the review: the stall outlasts the 2-second database backstop. PostgreSQL
 # ends the transaction and frees the locks, so a sign-out commits during the stall. After the
 # stall, no frame reaches the transport, and the failed commit closes the connection.
+# Packet 058 round 6 (Codex finding 3): an event holds the writer, not a fixed sleep. While it is
+# held, a separate connection sees PostgreSQL end the hand-off backend, then the sign-out
+# commits, and only then the writer resumes. No wall-clock limit decides the order.
 async def test_stall_past_backstop_then_sign_out(
     app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     trace: list[str] = []
+    pids: list[int] = []
+    release = asyncio.Event()
     context, connection, token, browser = await _open(app, world, url)
+    real = lock_session
 
-    async def sign_out() -> None:
-        await asyncio.sleep(2.3)
-        assert (await browser.logout(csrf_token(token))).status == 204
-        trace.append("signed out")
+    async def held(*args: Any) -> float | None:
+        left = await real(*args)
+        if not pids:  # the first session step: hold the writer inside its transaction
+            pids.append(int(await args[0].scalar(text("SELECT pg_backend_pid()"))))
+            trace.append(f"backstop {await args[0].scalar(text(SHOW_BACKSTOP))}")
+            await release.wait()
+            trace.append("resumed")
+        return left
 
-    stall_after_session_step(monkeypatch, 2.8, sign_out, trace)
+    monkeypatch.setattr(handoff_module, "lock_session", held)
     try:
         writes = record_writes(connection)
         connection.enqueue(frame("test.marker"))
+        try:
+            await asyncio.wait_for(_backend_ended(world.engine, pids), BACKSTOP_LIMIT_SECONDS)
+            trace.append("backend ended")
+            assert (await browser.logout(csrf_token(token))).status == 204
+            trace.append("signed out")
+        finally:
+            release.set()
         code, reason = await close_of(context.connection)
         assert (code, reason) == (4002, "unavailable")
-        # Packet 058 round 2 (Codex finding 4): no wall-clock limit. The hand-off transaction
-        # has the 2-second backstop, read inside it, and the sign-out committed before the
-        # writer resumed. A longer backstop (for example 4 s) fails at the first entry.
-        assert trace == ["backstop 2s", "signed out", "resumed"], trace
+        assert trace == ["backstop 2s", "backend ended", "signed out", "resumed"], trace
         assert _marked(writes) == []
     finally:
         await context.__aexit__(None, None, None)
