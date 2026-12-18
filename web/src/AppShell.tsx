@@ -34,11 +34,13 @@ export function TopBar({ navigate, visit, hidden = false, children }: TopBarProp
   const [open, setOpen] = useState(false);
   const [seenVisit, setSeenVisit] = useState(visit);
   const trigger = useRef<HTMLButtonElement>(null);
-  // Round 2: a navigation that closes the open narrow menu hides the focused link.
+  // Round 2: a navigation that closes the open narrow menu hides the focused link. Round 3: this
+  // render sees the new visit before the commit unmounts the old screen, so the focus is still
+  // where the user left it. Only focus inside the open menu moves to the Menu button.
   const [refocus, setRefocus] = useState(false);
   if (seenVisit !== visit) {
     setSeenVisit(visit);
-    setRefocus(narrow && open);
+    setRefocus(narrow && open && focusInMenu());
     setOpen(false);
   }
   useRefocusMenuButton(refocus, () => setRefocus(false), trigger);
@@ -91,8 +93,13 @@ export function TopBar({ navigate, visit, hidden = false, children }: TopBarProp
   );
 }
 
-// Round 2: after a navigation closed the open narrow menu, the focus goes to the Menu button when
-// it was in the menu or fell to the page body. Focus that the new page placed elsewhere stays.
+function focusInMenu(): boolean {
+  const active = document.activeElement;
+  return active !== null && document.getElementById(MENU_ID)?.contains(active) === true;
+}
+
+// Round 2: after a navigation from inside the open narrow menu closed it, the focus goes to the
+// Menu button. Round 3: no body fallback. A navigation that starts on the page keeps main's focus.
 function useRefocusMenuButton(
   refocus: boolean,
   done: () => void,
@@ -103,11 +110,7 @@ function useRefocusMenuButton(
       return;
     }
     done();
-    const active = document.activeElement;
-    const inMenu = active !== null && document.getElementById(MENU_ID)?.contains(active) === true;
-    if (active === null || active === document.body || inMenu) {
-      trigger.current?.focus();
-    }
+    trigger.current?.focus();
   }, [refocus, done, trigger]);
 }
 

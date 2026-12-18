@@ -187,6 +187,12 @@ function NavigatingBar() {
         </nav>
       </TopBar>
       <p>Page {visit}</p>
+      {/* Round 3: a screen link that unmounts with its screen, as a task link on the board. */}
+      {visit === 0 && (
+        <Link to="/tasks/1" navigate={navigate}>
+          Open task
+        </Link>
+      )}
       <button type="button" onClick={navigate}>
         Go
       </button>
@@ -227,4 +233,18 @@ test("a navigation from the page with the narrow menu closed keeps the focus", (
   pressEnter(go);
   expect(screen.getByText("Page 1")).toBeTruthy();
   expect(document.activeElement).toBe(go);
+});
+
+// AC6, round 3: with the narrow menu open, Enter on a page link navigates and unmounts the old
+// screen. The focus started outside the menu, so it does not go to the Menu button.
+test("a navigation from a page link with the narrow menu open does not focus the Menu button", () => {
+  stubViewport(true);
+  render(<NavigatingBar />);
+  fireEvent.click(menuButton());
+  expect(menuButton().getAttribute("aria-expanded")).toBe("true");
+  pressEnter(screen.getByRole("link", { name: "Open task" }));
+  expect(screen.getByText("Page 1")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Open task" })).toBeNull();
+  expect(menuButton().getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).not.toBe(menuButton());
 });
