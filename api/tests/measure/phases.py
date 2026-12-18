@@ -104,18 +104,22 @@ class Context:
     watch: watch_probe.WatchSamples | None = None  # packet 053: the access check timings
     pool: watch_probe.WatchSamples | None = None  # packet 055: the live connection pool waits
 
-    async def refetch(self, token: str, topic: str, column: str | None) -> None:
+    async def refetch(self, token: str, topic: str, column: str | None) -> bool:
         """The web client's reload: background, so no user marker. A board reloads one column,
-        or the whole board after `subscribed`. A task reloads the task and its activity."""
+        or the whole board after `subscribed`. A task reloads the task and its activity.
+        Packet 059: True when a request failed. That failure is already recorded."""
         paths = clients.reload_paths(topic, column)
         headers = {CSRF_HEADER: csrf_token(token)}
+        failed = False
         for path in paths:
             answer = await asgi_client.request(
                 self.app, "GET", path, headers=headers, cookies={SESSION_COOKIE: token}
             )
             if answer.status != 200:
                 self.reload_failures.append((time.monotonic(), answer.status))
+                failed = True
         self.reloads += len(paths)
+        return failed
 
 
 async def board_topics(ctx: Context, accounts: list[Account]) -> list[list[str]]:

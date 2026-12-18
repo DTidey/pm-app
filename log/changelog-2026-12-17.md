@@ -184,3 +184,85 @@
 
 ## Why a spoiled conflict attempt goes through step 7
 - With the live updates blocked, only a reload shows browser B the reset board. Step 7 checks the start position before each new attempt.
+
+# Packet 059
+
+## Why item 2 stops at the spec
+- The brief asks for a close at the absolute session expiry with no database read (Codex F1 of `e84d109`).
+- ARCHITECTURE.md 4.3, SES-01 (implementation) item 7, is C (DEC-09, selected by DEC-31.1). It says that the hub re-reads the session deadlines from the database before it closes a connection.
+- A close with no read contradicts that sentence. AGENTS.md and the brief require a question before a packet changes a C rule.
+- The work is finished and tested. It waits on the local branch `hermes/packet-059-absolute-expiry-proposal`, so this branch ships nothing against the C rule.
+
+## Why the proposal closes at the end of the admission window
+- The admission takes the loop clock before and after its query. The real absolute deadline lies between the two clocks plus the seconds left.
+- A close at the start of that window can come before the deadline. `test_live_deadlines.py::test_absolute_deadline` (AT-89) then failed by 2 ms.
+- A close at the end of the window is never early. It is late by at most the admission query time. Every hand-off still checks both deadlines with database time, so no frame leaves after the deadline.
+
+## Why `stream()` with `yield_per`
+- The async psycopg cursor of SQLAlchemy 2.1.10 calls `fetchall()` inside `execute()`, so every row is decoded before the first row reaches the caller.
+- `AsyncConnection.stream()` opens a psycopg named cursor (`DECLARE ... CURSOR`) in the current transaction. `yield_per` fixes each `FETCH` at 500 rows.
+- SQLAlchemy ignores `yield_per` for a `text()` statement (`DefaultExecutionContext._setup_result_proxy`, the `is_text` branch). The first helper test used `text()` and got one part of 2,000 rows. The examination uses Core selects, and the test now does too.
+
+## How the stream tests count
+- A counting psycopg loader, registered on one connection, counts each decoded value. An engine with `NullPool` keeps the loader away from other tests.
+- Another task samples the count at each loop turn. A sample between none and all of the values shows a turn while the result is only part decoded.
+- The membership test first passed on the old code: a later read decoded one more value. It now compares with the membership values alone.
+
+## Why a reload function reports its own failure
+- Only the reload function knows that it recorded a failed request. `_load()` therefore counts a late reload as `unfinished` only when the function reported no failure.
+- The child labels each failed GET with its HTTP status, as the in-process clients do. One name for one thing in both processes.
+
+# Packet 059, round 2
+
+## Why DEC-49 sits in the register and in ARCHITECTURE.md
+- David approved option A on 2026-12-17. The re-read of SES-01 (implementation) item 7 now applies to the idle deadline only.
+- The register records the decision in the format of DEC-48. ARCHITECTURE.md keeps the old sentence in a "Superseded by DEC-49" note.
+- The marker of item 7 stays C. An inline "C (DEC-49)" marker in the middle of the item also marks the sentences after it. So the new sentence names DEC-49 in brackets.
+- Two older document tests pinned the DEC range at DEC-48 and the old pool row wording. They now accept a later range and the idle deadline.
+
+## Why a cancelled reload counted twice
+- The cleanup counts a hung reload as `unfinished`, then cancels its task.
+- The cancel reaches the GET while its `finally` closes the socket. An `OSError` there replaces the `CancelledError`, and the `except OSError` of the reload counted it as `oserror`.
+- Now an error that comes while the task has a cancel request (`Task.cancelling()`) raises the cancel again. It does not count a second time.
+
+## Why the stream test states 500 as a literal
+- A test that reads the cap from `STREAM_ROWS` passes for any value of the constant. The literal 500 fails when the P value changes without a spec change.
+
+# Packet 059, round 3
+
+## Why each stream closes in `contextlib.aclosing()`
+- `streamed()` and `union_stream()` are async generators that own a server-side cursor.
+- A cancel in the pacer step of a consumer stops the `async for`, but not the generator. The generator stays open at its `yield`.
+- When its last reference goes, asyncio schedules `aclose()` as a new task. That task closes the cursor at a later loop turn. Then it can run during the snapshot rollback or after the connection went back to the pool.
+- `contextlib.aclosing()` closes the generator in the consuming task, inside the snapshot, before the transaction ends.
+
+## Why the test checks the task, not the order
+- The first form of the test asserted that the stream closed before the snapshot ended. It passed on the old code: the finalizer task ran during the await of the rollback.
+- The new form records the task that closes the stream. On the old code it is the finalizer task (`async_generator_athrow`), and the test fails.
+
+## Generalising check
+| Place | Generator | Result |
+|---|---|---|
+| `access.py`, `_Decision._frame_rows` | `union_stream()` | `aclosing()` |
+| `set_checks.py`, `union_stream` | inner `streamed()` | `aclosing()` |
+| `affected.py`, `_notified` | `streamed()` | `aclosing()` |
+| `affected.py`, `_starts` | `streamed()` | `aclosing()` |
+| `hub.py`, the listen loop | psycopg `notifies()` on the `LISTEN` connection | `aclosing()` |
+| `db/engine.py`, `policy/snapshot.py` | `read_snapshot()`, `actor_snapshot()`, `actors_snapshot()` | Context managers. `async with` already closes them in the task |
+| `auth/dependencies.py` | FastAPI dependencies with `yield` | FastAPI closes them. No cursor |
+| `set_checks.py`, `batched` and `_unions` | async generators of statements | No cursor. No change |
+
+# Packet 059, round 4
+
+## Why `aclosing()` alone left the cursor open
+- SQLAlchemy 2.1.10 `AsyncConnection.stream()` ends with `try: yield ar`, `except GeneratorExit: pass` and `else: await ar.close()`.
+- `aclose()` throws `GeneratorExit` into the generator, so `stream()` skips `ar.close()`. Another exception skips it too.
+- So round 3 closed the Python generator in the right task, but PostgreSQL kept the cursor until the rollback. The round 3 note above names a cursor close where only the generator closed.
+- `streamed()` now calls `await result.close()` in a `finally` block. psycopg `AsyncServerCursor.close()` then takes the connection lock and sends `CLOSE` for the cursor, while the transaction is still open.
+
+## Why the test asks `pg_cursors`
+- psycopg sends `CLOSE` through its own command path. SQLAlchemy `before_cursor_execute` events do not see it.
+- `SELECT count(*) FROM pg_cursors` on the same connection, before the rollback, shows the cursors of that session. It gave 1 on `eb0d6b5` and 0 after the fix.
+
+## Generalising check
+- `api/src` has one `stream()` call, in `streamed()`. Nothing uses `stream_scalars()` or keeps an `AsyncResult`. The consumers of round 3 keep their `aclosing()`.

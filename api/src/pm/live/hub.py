@@ -16,6 +16,7 @@ leaves this module (AC-27 rule 14, R-001).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
@@ -176,8 +177,11 @@ class LiveHub:
         loop = asyncio.get_running_loop()
         next_check = loop.time() + LIVENESS_INTERVAL_SECONDS
         while True:
-            async for notify in connection.notifies(timeout=READ_INTERVAL_SECONDS, stop_after=1):
-                self._signal(notify.channel, notify.payload)
+            # Packet 059, round 3: the generator holds the connection lock. Close it in this task
+            notifies = connection.notifies(timeout=READ_INTERVAL_SECONDS, stop_after=1)
+            async with contextlib.aclosing(notifies) as received:
+                async for notify in received:
+                    self._signal(notify.channel, notify.payload)
             await self._read()
             if loop.time() >= next_check:
                 await _check_alive(connection)

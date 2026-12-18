@@ -254,9 +254,9 @@ Round 4, record section 15.7:
 - One branch over the bind parameter limit fails the examination closed. This needs an actor in about 15,000 to 33,000 teams, by the database. The per-user path on `main` has the same limit.
 
 ## Follow-ups
-- The other Follow-ups of packet 055: the absolute expiry without a database read, the AC5 test and the labels of the burst tool.
+- The other Follow-ups of packet 055: the absolute expiry without a database read, the AC5 test and the labels of the burst tool. The AC5 test and the labels: done in packet 059. The absolute expiry: done in packet 059 (round 2, DEC-49).
 - Bind the team ID lists of the shared policy selectors as one typed array parameter. A separate packet must review the query plans of every REST read.
-- Codex R3 finding 1: stream the bulk reads of the examination in batches. Today each read loads all its rows before the decision uses them.
+- Codex R3 finding 1: stream the bulk reads of the examination in batches. Today each read loads all its rows before the decision uses them. Done in packet 059: the notification, membership and drain reads use a server-side cursor with 500 rows for each fetch.
 
 ## Decision log
 - 2026-12-16: option (a), one snapshot and set-based queries. Reason: the cost of an examination no longer grows with the users. Option (b) keeps the same database work and takes the connections of the other live checks.

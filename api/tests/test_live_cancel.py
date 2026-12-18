@@ -32,6 +32,7 @@ from live_support import (
     serve,
     session_id_of,
     set_absolute_deadline,
+    set_idle_deadline,
     until,
 )
 from lock_wait_support import backend_pid, wait_until_blocked_by
@@ -77,7 +78,7 @@ async def test_close_cancels_a_lock_wait(
 
     async def admitted_soon(connection: Any, *args: Any) -> Any:
         found = await check_session_time_left(connection, *args)
-        return None if found is None else (found[0], min(found[1], TIMER_REREAD_SECONDS))
+        return None if found is None else (found[0], min(found[1], TIMER_REREAD_SECONDS), found[2])
 
     monkeypatch.setattr(connection_module, "session_time_left", frequent_reads)
     monkeypatch.setattr(router_module, "check_session_time_left", admitted_soon)
@@ -133,10 +134,11 @@ async def test_close_cancels_a_pool_wait(
 
 # Generalising check: the deadline timer cannot read the session because the pool is held. At the
 # deadline it does not wait for the pool without a bound: the socket closes with unavailable.
+# Packet 059: an idle deadline, because the absolute expiry closes without a timer read.
 async def test_timer_read_is_bounded(app: FastAPI, world: World, small_pool: AsyncEngine) -> None:
     token = await _token(app, world)
     app.state.live_registry.connection_engine = small_pool  # packet 055: the live connection pool
-    await set_absolute_deadline(world.engine, token, 1.0)
+    await set_idle_deadline(world.engine, token, app.state.session_limits.idle_seconds, 1.0)
     async with serve(app) as url, live_client(url, token) as client:
         await only_connection(app)
         await asyncio.sleep(0.3)

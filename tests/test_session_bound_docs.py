@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from pm.common.problems import SESSION_CHANGED
@@ -20,6 +21,13 @@ def _crlf_text(path: Path) -> str:
 
 # AC12: DEC-48 is recorded with its question, answer, exemption, packet 029 consequence and
 # record fields, and the range of decisions names it
+def _range_end(text: str, prefix: str) -> int:
+    """The last DEC number of the range that follows `prefix`."""
+    found = re.search(re.escape(prefix) + r"(\d+)", text)
+    assert found is not None, prefix
+    return int(found.group(1))
+
+
 def test_register_records_dec48() -> None:
     text = _crlf_text(REGISTER)
     assert "### 5.27 Decision DEC-48 (2026-12-14, session-bound reads)" in text
@@ -29,8 +37,9 @@ def test_register_records_dec48() -> None:
     assert "Consequence for packet 029: (added 2026-12-14, DEC-48)" in text
     assert "| DEC-48 | Selected (C) | David Tidey, 2026-12-14 | David Tidey, 2026-12-14 |" in text
     assert "| Split set 0.6, DEC-48 · 14 Dec 2026 |" in text
-    assert "revised for decisions DEC-15–DEC-48" in text
-    assert "## 5 Decisions DEC-15–DEC-48 (" in text
+    # Packet 059: a later decision extends the range. DEC-48 stays inside it
+    assert _range_end(text, "revised for decisions DEC-15–DEC-") >= 48
+    assert _range_end(text, "## 5 Decisions DEC-15–DEC-") >= 48
     assert "PM-117" not in text
 
 

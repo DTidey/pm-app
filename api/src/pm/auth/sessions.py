@@ -105,17 +105,22 @@ async def check_session(
 
 async def check_session_time_left(
     connection: AsyncConnection, token_hash: bytes, limits: SessionLimits
-) -> tuple[ActiveSession, float] | None:
-    """check_session() with the seconds left until the earlier deadline, from the same read.
+) -> tuple[ActiveSession, float, float] | None:
+    """check_session() with the seconds left until the earlier deadline and until the absolute
+    deadline, from the same read.
 
-    Packet 055: the live handshake admission gives this value to the deadline timer, so the
-    timer makes no read of its own when the connection opens. The conditions are the same."""
-    query = _session_query(token_hash, limits).add_columns(_seconds_left(limits).label("left"))
+    Packet 055: the live handshake admission gives these values to the deadline timer, so the
+    timer makes no read of its own when the connection opens. Packet 059: the absolute deadline
+    never moves later, so the connection closes at it without a read. The conditions are the
+    same."""
+    query = _session_query(token_hash, limits).add_columns(
+        _seconds_left(limits).label("left"), _absolute_left().label("absolute_left")
+    )
     row = (await connection.execute(query)).one_or_none()
     if row is None:
         return None
     active = ActiveSession(row.id, row.user_id, row.name, row.email, Role(row.role))
-    return active, float(row.left)
+    return active, float(row.left), float(row.absolute_left)
 
 
 def _session_query(token_hash: bytes, limits: SessionLimits) -> Select[Any]:
@@ -136,6 +141,13 @@ def _seconds_left(limits: SessionLimits) -> ColumnElement[float]:
     )
     earlier = func.least(idle_deadline, session.c.absolute_expires_at)
     return func.date_part("epoch", earlier - func.clock_timestamp(), type_=Float())
+
+
+def _absolute_left() -> ColumnElement[float]:
+    """Seconds until the absolute deadline, measured now with `clock_timestamp()` (packet 059)."""
+    return func.date_part(
+        "epoch", session.c.absolute_expires_at - func.clock_timestamp(), type_=Float()
+    )
 
 
 async def _time_left(

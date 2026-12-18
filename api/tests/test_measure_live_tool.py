@@ -466,7 +466,7 @@ async def test_close_during_hello_is_a_failed_open(monkeypatch: pytest.MonkeyPat
 
     monkeypatch.setattr(clients, "connect", connect)
     client = clients.LiveClient("ws://x/api/v1/live", "o", "token", ["user:u"], clients.Frames())
-    assert await client.open(lambda *args: asyncio.sleep(0)) is None
+    assert await client.open(lambda *args: asyncio.sleep(0, False)) is None
     assert client.refused == 1
 
 
@@ -494,7 +494,7 @@ async def test_refused_handshake_is_not_open() -> None:
         viewer = clients.LiveClient(
             f"ws://127.0.0.1:{port}/api/v1/live", "o", "token", [], clients.Frames()
         )
-        assert await viewer.open(lambda *args: asyncio.sleep(0)) is None
+        assert await viewer.open(lambda *args: asyncio.sleep(0, False)) is None
     assert viewer.refused == 1 and not viewer.is_open()
 
 
@@ -596,7 +596,7 @@ def _client(topics: list[str] | None = None) -> clients.LiveClient:
 
 # AC8: a reload that raises is a failed reload, and `close_all()` gives it to the case record
 async def test_reload_exception_is_counted() -> None:
-    async def broken(token: str, topic: str, column: str | None) -> None:
+    async def broken(token: str, topic: str, column: str | None) -> bool:
         raise RuntimeError("reload broke")
 
     client = _client(["project-board:p"])
@@ -607,7 +607,7 @@ async def test_reload_exception_is_counted() -> None:
     # Adversarial: an OSError (a reset reload) is no longer silent either
     reset = _client()
 
-    async def refused(token: str, topic: str, column: str | None) -> None:
+    async def refused(token: str, topic: str, column: str | None) -> bool:
         raise ConnectionResetError
 
     await reset._load(refused, "user:u", None)
@@ -656,8 +656,9 @@ async def test_late_reload_counts(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(clients, "RELOAD_END_SECONDS", 0.1)
 
     def slow(seconds: float) -> clients.Refetch:
-        async def refetch(token: str, topic: str, column: str | None) -> None:
+        async def refetch(token: str, topic: str, column: str | None) -> bool:
             await asyncio.sleep(seconds)
+            return False
 
         return refetch
 
@@ -676,7 +677,7 @@ async def test_late_reload_counts(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_cancelled_reload_is_counted(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(clients, "RELOAD_END_SECONDS", 0.2)
 
-    async def cancelled(token: str, topic: str, column: str | None) -> None:
+    async def cancelled(token: str, topic: str, column: str | None) -> bool:
         raise asyncio.CancelledError  # for example a reload that a library cancelled
 
     async def never() -> None:
@@ -737,7 +738,7 @@ async def test_invalid_message_is_a_refused_client() -> None:
         client = clients.LiveClient(
             f"ws://127.0.0.1:{port}/api/v1/live", "o", "token", [], clients.Frames()
         )
-        assert await client.open(lambda *args: asyncio.sleep(0)) is None
+        assert await client.open(lambda *args: asyncio.sleep(0, False)) is None
     assert client.refused == 1 and not client.is_open()
 
 
@@ -812,3 +813,172 @@ async def test_burst_case_names_its_reload_path(monkeypatch: pytest.MonkeyPatch)
         assert notes["unavailable_sources"] == {}
     assert paths["burst"] == paths["burst_all_at_once"] == measure_main.IN_PROCESS_RELOAD
     assert paths["burst_all_at_once_process"] == measure_main.CHILD_RELOAD
+
+
+# ---- packet 059: the follow-ups of the burst tool (packet 055) ----
+
+
+def _scripted_gets(monkeypatch: pytest.MonkeyPatch, answers: list[int | None]) -> None:
+    """Each GET of the child reloads gives the next answer: a status, or None for an OSError."""
+    queue = list(answers)
+
+    async def get(self: burst_child.HttpReloads, path: str, token: str) -> int:
+        answer = queue.pop(0)
+        if answer is None:
+            raise ConnectionResetError
+        return answer
+
+    monkeypatch.setattr(burst_child.HttpReloads, "get", get)
+
+
+class _ReloadingChildClient(_ChildClient):
+    """A child client that runs one task reload (two GETs) when it opens."""
+
+    def __init__(self, *args: object) -> None:
+        self.failed_loads = []
+
+    async def open(self, refetch: Any) -> float:
+        await refetch("t", "task:x", None)
+        return 0.1
+
+
+# AC8 (Codex finding 3 of `49940e6`, F3 of `bbac238`): the child labels a refused or reset reload
+# `oserror` and an HTTP failure with its status. The label `status` is gone
+async def test_child_labels_oserror_apart_from_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    _scripted_gets(monkeypatch, [None, 500, 200, 503])
+    reloads = burst_child.HttpReloads("ws://127.0.0.1:9/api/v1/live")
+    assert await reloads.refetch("t", "task:x", None)  # an OSError, then a 500
+    assert not await reloads.refetch("t", "project-board:p", None)  # one GET, 200
+    assert reloads.count == 3
+    assert reloads.failures == {"oserror": 1, "500": 1}
+    monkeypatch.setattr(clients, "LiveClient", _ReloadingChildClient)
+    job = {
+        "url": "ws://127.0.0.1:9/api/v1/live",
+        "origin": "o",
+        "clients": [{"token": "t", "topics": ["task:x"]}],
+        "delays": None,
+        "hold_seconds": 0.0,
+    }
+    _scripted_gets(monkeypatch, [None, 503])
+    result = await burst_child.run(job)
+    assert result["reload_failures_by_kind"] == {"oserror": 1, "503": 1}
+    assert result["reload_failures"] == 2
+
+
+# AC9 (Codex finding 2 of `dee3e4b`): a late HTTP 500 reload counts once, under its status, in
+# both processes. A late reload that answered 200 still counts as `unfinished`
+async def test_late_failed_reload_counts_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(clients, "RELOAD_END_SECONDS", 0.05)
+
+    async def slow_answer(*args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(0.15)  # past the grace
+        return SimpleNamespace(status=500)
+
+    asgi = getattr(phases, "asgi_client")  # noqa: B009 - not re-exported
+    monkeypatch.setattr(asgi, "request", slow_answer)
+    ctx = SimpleNamespace(app=None, reload_failures=[], reloads=0)
+    in_process = _client()
+    in_process.socket_closed()
+    await in_process._load(partial_refetch(ctx), "project-board:p", None)
+    assert [status for _, status in ctx.reload_failures] == [500]
+    assert in_process.failed_loads == []
+    # The child process: the same rule through HttpReloads
+    child = _client()
+    reloads = burst_child.HttpReloads("ws://127.0.0.1:9/api/v1/live")
+
+    async def slow_get(self: Any, path: str, token: str) -> int:
+        await asyncio.sleep(0.15)
+        return 500
+
+    monkeypatch.setattr(burst_child.HttpReloads, "get", slow_get)
+    child.socket_closed()
+    await child._load(reloads.refetch, "project-board:p", None)
+    assert reloads.failures == {"500": 1}
+    assert child.failed_loads == []
+    # Adversarial: a late reload that answered 200 is still `unfinished`
+    _scripted_gets(monkeypatch, [200])
+    await child._load(reloads.refetch, "project-board:p", None)
+    assert [kind for _, kind in child.failed_loads] == ["unfinished"]
+
+
+def partial_refetch(ctx: Any) -> clients.Refetch:
+    async def refetch(token: str, topic: str, column: str | None) -> bool:
+        return await phases.Context.refetch(ctx, token, topic, column)
+
+    return refetch
+
+
+# AC9 (Codex finding 2 of `dee3e4b`): a load task with three column reloads that never end owes
+# three reloads. The cleanup counts each of them, not one for the task. A task that ends in
+# CancelledError after its first reload counts its two owed reloads as `cancelled`
+async def test_owed_column_reloads_count_each(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(clients, "RELOAD_END_SECONDS", 0.1)
+    monkeypatch.setattr(clients, "DEBOUNCE_SECONDS", 0.0)
+
+    async def never(token: str, topic: str, column: str | None) -> bool:
+        await asyncio.Event().wait()
+        return False
+
+    hung = _client()
+    windows = {"s0": Window(columns={"a", "b", "c"})}
+    hung.loads.append(asyncio.create_task(hung._flush(never, windows, "s0", "project-board:p")))
+    await asyncio.sleep(0.02)  # the window ended, the first reload waits
+    await hung.close()
+    assert [kind for _, kind in hung.failed_loads] == ["unfinished"] * 3
+
+    async def first_then_cancelled(token: str, topic: str, column: str | None) -> bool:
+        if column != "a":
+            raise asyncio.CancelledError
+        return False
+
+    cut = _client()
+    windows = {"s0": Window(columns={"a", "b", "c"})}
+    task = asyncio.create_task(cut._flush(first_then_cancelled, windows, "s0", "project-board:p"))
+    cut.loads.append(task)
+    await cut.close()
+    assert [kind for _, kind in cut.failed_loads] == ["cancelled"] * 2
+
+
+# Round 2 (Codex, `clients.py:263`): the cleanup counts a hung reload as `unfinished` and cancels
+# it. The cancel reaches the GET while it closes its socket, and that close raises an OSError. The
+# reload must not count a second time, as `oserror` in the child or as `exception` in the tool
+async def test_cancelled_reload_counts_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(clients, "RELOAD_END_SECONDS", 0.05)
+
+    async def hung_get(self: Any, path: str, token: str) -> int:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            raise ConnectionResetError  # the socket close fails during the cancel
+        return 200  # pragma: no cover
+
+    monkeypatch.setattr(burst_child.HttpReloads, "get", hung_get)
+    reloads = burst_child.HttpReloads("ws://127.0.0.1:9/api/v1/live")
+    child = _client()
+    task = asyncio.create_task(child._load(reloads.refetch, "project-board:p", None))
+    child.loads.append(task)
+    await asyncio.sleep(0.01)
+    await child.close()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    assert [kind for _, kind in child.failed_loads] == ["unfinished"]
+    assert reloads.failures == {}
+    assert task.cancelled()
+
+    # The tool process: a refetch that turns the cancel into an OSError counts once too
+    async def refetch(token: str, topic: str, column: str | None) -> bool:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            raise OSError("socket closed during the cancel")
+        return False  # pragma: no cover
+
+    tool = _client()
+    task = asyncio.create_task(tool._load(refetch, "project-board:p", None))
+    tool.loads.append(task)
+    await asyncio.sleep(0.01)
+    await tool.close()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    assert [kind for _, kind in tool.failed_loads] == ["unfinished"]
+    assert task.cancelled()
