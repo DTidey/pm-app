@@ -130,9 +130,14 @@ function useTopBarClearance() {
   return bar;
 }
 
+// Round 4 (packet 037): a search submitted from the Menu is no menu navigation. The Search
+// results heading takes the focus once, as on main, so the Menu button must not take it first.
 function focusInMenu(): boolean {
   const active = document.activeElement;
-  return active !== null && document.getElementById(MENU_ID)?.contains(active) === true;
+  if (active === null || active.closest('[role="search"]') !== null) {
+    return false;
+  }
+  return document.getElementById(MENU_ID)?.contains(active) === true;
 }
 
 // Round 2: after a navigation from inside the open narrow menu closed it, the focus goes to the

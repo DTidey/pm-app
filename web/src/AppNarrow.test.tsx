@@ -1,10 +1,10 @@
 // Packet 064, round 3 (NT-03, KX-09): on a narrow screen the inbox link with its unread count
 // stays in the top bar, outside the closed Menu, as on main. One inbox link exists, never two.
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
-import { PROJECT_ID, UNREAD_COUNT, board, card, json, stubApi, stubViewport } from "./testSupport";
+import { PROJECT_ID, UNREAD_COUNT, board, card, json, pressEnter, stubApi, stubViewport } from "./testSupport";
 
 const ME = {
   id: "0190-user",
@@ -26,8 +26,9 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-function signedIn() {
+function signedIn(extra: Record<string, () => Response> = {}) {
   return stubApi({
+    ...extra,
     "GET /api/v1/me": () => json(ME),
     [LIST]: () => json(PROJECTS),
     [`GET /api/v1/projects/${PROJECT_ID}/board?done=recent`]: () => json(board([card(1, "todo")])),
@@ -74,4 +75,27 @@ test("a resize from wide to narrow keeps one inbox link, outside the Menu", asyn
   const link = await screen.findByRole("link", { name: "Inbox (3 unread)" });
   expect(link.closest("#app-menu")).toBeNull();
   expect(document.querySelectorAll('a[href="/inbox"]')).toHaveLength(1);
+});
+
+// AC6, round 4 (packet 037): a search submitted from the open narrow Menu closes the Menu. The
+// Search results heading takes the focus once, as on main. The Menu button never gets it.
+test("a search from the open narrow Menu focuses the results heading, not the Menu button", async () => {
+  stubViewport(true);
+  signedIn({
+    "GET /api/v1/search?q=relaunch&limit=50": () => json({ items: [], total: 0, next_cursor: null }),
+  });
+  render(<App />);
+  const menu = await screen.findByRole("button", { name: "Menu" });
+  let menuFocus = 0;
+  menu.addEventListener("focus", () => {
+    menuFocus += 1;
+  });
+  fireEvent.click(menu);
+  const box = screen.getByRole("searchbox", { name: "Search projects and tasks" });
+  fireEvent.change(box, { target: { value: "relaunch" } });
+  pressEnter(screen.getByRole("button", { name: "Search" }));
+  const heading = await screen.findByRole("heading", { name: "Search results" });
+  await waitFor(() => expect(document.activeElement).toBe(heading));
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+  expect(menuFocus).toBe(0);
 });
