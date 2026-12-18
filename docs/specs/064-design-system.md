@@ -40,7 +40,7 @@ In scope:
 - Build: Tailwind CSS v4 with the Vite plugin. The `@/` import alias through `resolve.tsconfigPaths` of Vite and `paths` of `web/tsconfig.json`.
 - Tokens: `web/src/styles/theme.css` (the `@theme` rule) and `web/src/styles/index.css` (the entry stylesheet, base rules, custom variants and the component rules of the semantic class names).
 - Components: `web/src/components/ui/` from the shadcn/ui CLI. The CLI is version 4.24.1, base `base` (Base UI), preset `nova`, so style `base-nova`. The components are themed with the tokens. They are Button, Input, Textarea, NativeSelect, Label, Badge, Card and Collapsible. `web/src/lib/utils.ts` re-exports `cn` from the `cn` package. `web/components.json` holds the CLI settings.
-- App shell: a top bar with the logo mark and the wordmark, the main navigation, search, the inbox link with its count, the signed-in user and Sign out. On a narrow viewport a Menu button opens and closes the navigation.
+- App shell: a top bar with the logo mark, the wordmark and the main navigation. The bar also holds search, the inbox link with its count, the signed-in user and Sign out. On a narrow viewport a Menu button opens and closes the navigation.
 - Logo: `web/src/BrandMark.tsx` (the mark), `web/src/brand.ts` (the working name, in one place) and the favicon `web/src/assets/favicon.svg`.
 - Screens restyled:
   - project list and project form
@@ -164,6 +164,10 @@ Links in running text stay underlined, because primary on foreground is 2.64:1, 
 
 ### Components
 - Button: a native `<button>`. The Base UI Button adds `tabindex="0"` and its own key handlers to a native button. The board tests require plain native buttons, so the owned shadcn/ui Button does not use it. Variants: `default` (primary), `outline`, `ghost` and `destructive`. Sizes: `default`, `sm` and `xs`. `buttonVariants()` gives the same look to a link, for example Sign in.
+- Disabled look (round 2): a disabled or `aria-disabled` button uses the muted text, border and fill tokens. It never changes its opacity. An `aria-disabled` button keeps the focus, so its 3 px outline keeps full strength: 6.26:1 on card and 5.35:1 on muted. Its text has 5.68:1 on card and 4.85:1 on muted. Opacity 0.55 gave the outline only 2.47:1 on card.
+- The ghost card controls use the foreground colour when they act. The dimmed state uses the muted foreground colour, so the two states differ.
+- Lists (round 2): Tailwind Preflight removes the markers of every list. Safari with VoiceOver then drops the list role. The lists that main showed without markers keep that look and get `role="list"`: cards, My tasks, the inbox and the search results. The activity list also gets `role="list"`. Every other list gets its markers back from a base rule.
+- Tables (round 2): the project list and the three administration tables sit in a box that scrolls sideways on its own. The box is a region with `tabIndex=0`, so a keyboard user can scroll it. Its name is "Projects table", "Users table", "Teams table" or "Members table". The screen section is already a region named by its heading, so the box gets its own name.
 - Input: the Base UI Input. Textarea and Label: native elements, as the base-nova style generates them.
 - NativeSelect: a wrapper `<div>` with the native `<select>` and a Lucide chevron. The select keeps its label, keyboard and tap behaviour.
 - Badge: `useRender` and `mergeProps` of Base UI. One variant for each workflow state and one for a team.
@@ -175,9 +179,11 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 ### App shell
 - The `<main>` element stays the root. The `<h1>` keeps the text "pm-app" for assistive technology. The visible wordmark "pm·app" comes from CSS generated content on an `aria-hidden` element, so the heading text does not change. `brand.ts` holds the name and the wordmark parts.
 - The mark and wordmark are a link to the project list when the user is signed in. The signed-out shell shows them without a link and shows no other new text.
+- Round 2 (DEC-29.5): while the session loads, and while a resumed tab waits for `/me`, the wordmark is no link. On main the heading was plain text, and the Projects link sat in the hidden user bar. A click cannot leave the page and its draft before the session is confirmed.
 - The signed-in top bar holds, in this order: My tasks, Inbox, Projects, Administration (when shown), the search form, "Signed in as" and Sign out. The texts, names and conditions do not change.
 - On a narrow viewport (`NARROW_QUERY`), a Menu button comes after the heading. It is a Base UI Collapsible trigger with `aria-expanded` and `aria-controls`. The menu starts closed. The panel stays mounted (`keepMounted`), so a draft search term stays when the menu closes. Base UI hides the closed panel with the `hidden` attribute.
 - Escape on the Menu button or in the open menu closes the menu and moves focus to the Menu button. A navigation closes it.
+- Round 2: a navigation from a link in the open narrow menu closes the menu and hides the focused link. The focus then moves to the Menu button, never to the page body. On a wide screen, and for a navigation that starts on the page, the focus stays where it was.
 - A wide viewport has no Menu button. The navigation always shows.
 - The favicon is the mark. `web/index.html` links `/src/assets/favicon.svg`. Vite emits it as a file under `/assets/`, never as an inline `data:` address, because the CSP sets `img-src 'self'`.
 
@@ -201,20 +207,23 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 | Build | CSS | JS |
 |---|---|---|
 | Before, `8eb6ac7` | 2.32 kB (0.88 kB) | 342.22 kB (102.48 kB) |
-| After, this packet | 25.85 kB (6.28 kB) | 401.40 kB (125.59 kB) |
+| After, this packet (round 2) | 26.75 kB (6.40 kB) | 402.56 kB (125.82 kB) |
 
 ## Acceptance criteria
 - AC1: `web/package.json` holds exactly the approved packages of the dependency table, pinned exactly, and `package-lock.json` agrees. No Radix package, `clsx`, `tailwind-merge`, `class-variance-authority`, `shadcn`, `tw-animate-css` or font package is in either file. `package.json` has no `overrides`.
 - AC2: Tailwind CSS v4 builds the styles. `main.tsx` imports `./styles/index.css`, the only stylesheet import. `web/src/styles.css` does not exist. The source has no inline style and no `<style>` element.
 - AC3: `web/src/styles/theme.css` defines the tokens of the token table with `@theme`. Each pair of the contrast table meets its ratio, computed from the file.
 - AC4: `web/src/components/ui/` holds Button, Input, Textarea, NativeSelect, Label, Badge, Card and Collapsible from the shadcn/ui CLI, style `base-nova`. They use the tokens. They import no Radix package and use no `asChild`. `web/components.json` names the style `base-nova`.
-- AC5: The signed-in top bar shows the mark, the wordmark link to the project list, the navigation, search, inbox, the signed-in text and Sign out. The `<h1>` text stays "pm-app". `brand.ts` is the one place of the name. `index.html` links the favicon.
-- AC6: On a narrow viewport, a Menu button with `aria-expanded` controls the navigation. Escape on the Menu button or in the open menu closes the menu and returns focus to the button. A navigation closes the menu. A wide viewport has no Menu button.
+- AC5: The signed-in top bar shows the mark, the wordmark link to the project list, the navigation, search, inbox, the signed-in text and Sign out. The `<h1>` text stays "pm-app". `brand.ts` is the one place of the name. `index.html` links the favicon. While the session loads and while a resumed tab waits for `/me`, the top bar has no link to the project list.
+- AC6: On a narrow viewport, a Menu button with `aria-expanded` controls the navigation. Escape on the Menu button or in the open menu closes the menu and returns focus to the button. A navigation closes the menu. When the focus was in the menu, it moves to the Menu button. A wide viewport has no Menu button.
 - AC7: On a wide viewport with hover, the card controls show on `:hover` and `:focus-within` only. On a narrow viewport and with `(hover: none)`, they always show. The controls stay in the DOM and in the Tab order on every viewport.
-- AC8: Every existing Vitest test passes unchanged.
-- AC9: The focus indicator is a 3 px outline in the ring colour. Transitions change only opacity and colour. `prefers-reduced-motion: reduce` turns them off.
+- AC8: Every existing Vitest test passes. Round 2 adds assertions to the resume test of `App.test.tsx` and a test to `ProjectList.test.tsx`. It changes no other existing test.
+- AC9: The focus indicator is a 3 px outline in the ring colour. It keeps 3:1 or more, also on a disabled or `aria-disabled` button. Transitions change only opacity and colour. `prefers-reduced-motion: reduce` turns them off.
 - AC10: `make e2e-dev` passes with the unchanged E2E tests.
 - AC11: ARCHITECTURE.md records that packet 064 brought Tailwind CSS v4 and shadcn/ui. It names Base UI, not Radix, for the component primitives, with the reason. The old text stays in "Superseded by packet 064" notes. The file keeps CRLF line endings.
+- AC12: Each `ul` and `ol` keeps its list role: it has visible markers or `role="list"`.
+- AC13: No screen scrolls sideways at the page level at 320 px or 375 px. A wide table scrolls inside a named, focusable box.
+- AC14: The built app shows no CSP violation under the production policy of `security-headers.inc.template`. The built `index.html` has no inline style, and the favicon is a separate file.
 
 ## Security considerations
 - Auth/authz impact: none. No request, route or permission changes.
@@ -226,9 +235,10 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 - Dependency or supply-chain impact: five new direct packages with exact pins, and eight transitive runtime packages. The licenses are MIT and ISC. `make security` runs `npm audit`. The `check:no-eval` check of the bundle proves that the runtime packages hold no `eval`.
 - CSP-01: the Base UI documentation (CSP Provider) names the components that inject a `<style>` element: ScrollArea, Select with `alignItemWithTrigger`, and PasswordField. This packet uses none of them. The Collapsible Panel sets only CSS custom properties through the `style` property of the element. The CSP allows that, because it is not an inline style attribute in HTML.
 - Security notes for reviewers/testers: check that `dist/` has one CSS file, the favicon as a file, no `data:` favicon and no inline style element.
+- Round 2 CSP check: `make e2e-dev` uses `proxy-dev`, which sends no CSP. A temporary driver outside the repository served the built `web/dist` with the exact production header. It ran on a throwaway e2e stack and recorded every `securitypolicyviolation` event and CSP console error. The PR draft gives the result.
 
 ## Edge cases
-- Exactly 960 px (60rem): the top bar, the board and the card controls all use the narrow rule, because each one uses `(max-width: 60rem)` or its exact complement `(width > 60rem)`.
+- Exactly 960 px (60rem): the top bar, the board and the card controls all use the narrow rule. Each one uses `(max-width: 60rem)` or its exact complement `(width > 60rem)`.
 - A resize from narrow to wide while the menu is open: the navigation shows, and the Menu button goes. The search draft stays.
 - A touch screen wider than 60rem: `(hover: none)` keeps the card controls visible.
 - A card with the keyboard focus on its title link: `:focus-within` shows the controls before the user tabs to them.
@@ -241,13 +251,16 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 - AC2 -> `tests/test_web_config.py::test_web_source_renders_text_only`, `test_adversarial_web_source_problem_detected`, `tests/test_design_tokens.py::test_tailwind_builds_the_styles`, `test_stylesheets_load_nothing_remote`
 - AC3 -> `tests/test_design_tokens.py::test_tokens_match_the_studio_values`, `test_contrast_pairs_meet_wcag_aa`, `test_adversarial_low_contrast_detected`
 - AC4 -> `tests/test_design_tokens.py::test_ui_components_present_and_themed`, `test_components_json_names_base_ui`
-- AC5 -> `web/src/AppShell.test.tsx`, `tests/test_design_tokens.py::test_index_links_the_favicon`, `test_brand_name_in_one_place`
-- AC6 -> `web/src/AppShell.test.tsx`
+- AC5 -> `web/src/AppShell.test.tsx`, the resume tests of `web/src/App.test.tsx`, `tests/test_design_tokens.py::test_index_links_the_favicon`, `test_brand_name_in_one_place`
+- AC6 -> `web/src/AppShell.test.tsx`, including "a keyboard navigation from the open narrow menu moves the focus to the Menu button"
 - AC7 -> `tests/test_design_tokens.py::test_card_controls_show_on_hover_or_focus`, `test_breakpoints_follow_the_narrow_query`, the existing board keyboard tests in `web/src/BoardNarrow.test.tsx` and `web/src/BoardOrder.test.tsx`
 - AC8 -> the full Vitest suite
-- AC9 -> `tests/test_design_tokens.py::test_focus_outline_and_reduced_motion`
+- AC9 -> `tests/test_design_tokens.py::test_focus_outline_and_reduced_motion`, `test_disabled_buttons_keep_a_full_strength_focus_outline`, `test_adversarial_faded_outline_detected`
 - AC10 -> `make e2e-dev`
 - AC11 -> `tests/test_design_tokens.py::test_architecture_records_packet_064`
+- AC12 -> the list check of `web/src/testSetup.ts` (every list that a Vitest test renders), `tests/test_design_tokens.py::test_lists_keep_markers_or_role`
+- AC13 -> `web/src/ProjectList.test.tsx` ("the project table sits in a focusable scroll region named Projects table") and `tests/test_design_tokens.py::test_tables_scroll_in_their_own_box`. The CSP driver also checks the page width at 320 px and 375 px.
+- AC14 -> the static check of `web/dist` and the CSP driver (manual, recorded in the PR draft)
 
 ## Decision log
 - 2026-12-18: David chose the Studio direction, density comfortable, card controls on hover and focus on wide screens, and logo concept 2 with the wordmark "pm·app".
@@ -258,4 +271,7 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 - 2026-12-18: `class-variance-authority` is not kept, because of `clsx`. "Dependencies" gives the reason.
 - 2026-12-18: The favicon is in `web/src/assets/`, not `web/public/`. The images and the `web-dev` Compose service copy or mount only `web/src` and `web/index.html`. A `web/public/` folder needs changes to the Dockerfile, `.dockerignore` and Compose. Vite emits the file under `/assets/`, which the proxy already serves.
 - 2026-12-18: The first screenshot run showed that Escape did nothing while the focus was still on the Menu button. The Escape handler moved from the panel to the Collapsible root.
+- 2026-12-18, round 2: David accepted fewer packages than approved: no `class-variance-authority`, `tw-animate-css`, `shadcn` or font package. The plain variant maps stay, with no npm override.
+- 2026-12-18, round 2: the lock file keeps the resolutions of main for every package that the new dependencies do not need, for example `@babel/code-frame` 7.29.17.
+- 2026-12-18, round 2: the table boxes are named "<screen> table", not by the heading. The screen section is a region named by the heading already.
 - 2026-12-18: The task page keeps its DOM order. Only the CSS grid places the facts panel on the right, so the reading and Tab order do not change.

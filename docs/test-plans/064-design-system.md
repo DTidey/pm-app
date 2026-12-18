@@ -30,13 +30,18 @@ Path: `docs/test-plans/064-design-system.md`
 - AC2: `tests/test_web_config.py::test_web_source_renders_text_only` (the one stylesheet import is now `./styles/index.css`) and `test_adversarial_web_source_problem_detected`. `tests/test_design_tokens.py::test_tailwind_builds_the_styles` and `test_stylesheets_load_nothing_remote`.
 - AC3: `tests/test_design_tokens.py::test_tokens_match_the_studio_values` and `test_contrast_pairs_meet_wcag_aa` (19 pairs, computed from `theme.css`). `test_adversarial_low_contrast_detected` shows that the formula rejects the mock-up border `#cfc6b5` as a control boundary.
 - AC4: `tests/test_design_tokens.py::test_ui_components_present_and_themed` (8 components: no Radix, no `asChild`, only token colours) and `test_components_json_names_base_ui`.
-- AC5: `web/src/AppShell.test.tsx`: the heading text, the wordmark link, the decorative mark, and the signed-out bar. `tests/test_design_tokens.py::test_index_links_the_favicon` and `test_brand_name_in_one_place`.
-- AC6: `web/src/AppShell.test.tsx`: the Menu button with `aria-expanded` and `aria-controls`, Escape with the focus return, a navigation closes the menu, and a wide viewport has no Menu button.
-- AC7: `tests/test_design_tokens.py::test_card_controls_show_on_hover_or_focus` and `test_breakpoints_follow_the_narrow_query`. The unchanged `BoardNarrow.test.tsx` test "the narrow view keeps Create, filters, the task link, Move to and reorder by keyboard" checks that the controls have no `disabled` and no `tabindex` and take the focus. The screenshots `board-1280-hover.png` and `board-1280-focus.png` show the hover and focus rule in Chromium.
+- AC5: round 2 extends the resume tests of `web/src/App.test.tsx`. The top bar has no visible link to the project list while the first `/me` read runs. It has none while a resumed tab waits for `/me` either. The wordmark link comes back after `/me` answers. `web/src/AppShell.test.tsx`: the heading text, the wordmark link, the decorative mark, and the signed-out bar. `tests/test_design_tokens.py::test_index_links_the_favicon` and `test_brand_name_in_one_place`.
+- AC6: `web/src/AppShell.test.tsx` checks the Menu button with `aria-expanded` and `aria-controls`, and Escape with the focus return.
+  - A navigation closes the menu, and a wide viewport has no Menu button.
+  - Round 2: Enter on a real link in the open narrow menu moves the focus to the Menu button. On a wide screen the focus stays on the link.
+- AC7: `tests/test_design_tokens.py::test_card_controls_show_on_hover_or_focus` and `test_breakpoints_follow_the_narrow_query`. The unchanged `BoardNarrow.test.tsx` test "the narrow view keeps Create, filters, the task link, Move to and reorder by keyboard" checks the card controls. They have no `disabled` and no `tabindex`, and they take the focus. The screenshots `board-1280-hover.png` and `board-1280-focus.png` show the hover and focus rule in Chromium.
 - AC8: the full Vitest suite. No existing test file changed.
-- AC9: `tests/test_design_tokens.py::test_focus_outline_and_reduced_motion`.
+- AC9: `tests/test_design_tokens.py::test_focus_outline_and_reduced_motion`. Round 2: `test_disabled_buttons_keep_a_full_strength_focus_outline` forbids opacity on Button and checks the dimmed colours. `test_adversarial_faded_outline_detected` shows that the old fade gave the outline 2.47:1 on card.
 - AC10: `make e2e-dev` with the unchanged E2E tests.
 - AC11: `tests/test_design_tokens.py::test_architecture_records_packet_064`. It also checks CRLF.
+- AC12: `web/src/testSetup.ts` watches every `ul` and `ol` that a Vitest test renders, in all 42 test files. Each one needs `role="list"`, or no class, so the base rule gives it markers. A negative check without `role="list"` on the cards failed 22 board tests. `tests/test_design_tokens.py::test_lists_keep_markers_or_role` checks the rule and the source.
+- AC13: `web/src/ProjectList.test.tsx` checks the named, focusable scroll region. `tests/test_design_tokens.py::test_tables_scroll_in_their_own_box` checks every table. The CSP driver measures the page width at 320 px and 375 px on each screen.
+- AC14: a static check of the built `web/dist`, and the CSP driver. "CSP check" below gives the method.
 
 ## Adversarial cases
 - A Radix, `clsx` or `tailwind-merge` pin in package.json fails the dependency test (`test_adversarial_dependency_drift_detected`).
@@ -49,6 +54,12 @@ Path: `docs/test-plans/064-design-system.md`
 - A `display: none`, `visibility` or `pointer-events` rule on the card controls fails `test_card_controls_show_on_hover_or_focus`.
 - A keyframe, an `animate-` class or a transition of another property fails `test_focus_outline_and_reduced_motion`.
 
+## CSP check (AC14)
+- Static: in the built `web/dist`, the favicon is a separate SVG file. `index.html` has no `<style>` element, no `style` attribute and no `data:` address. The CSS has no `url()`, no `@font-face`, no `@import` and no `data:` address. The JS has no `createElement("style")`, no `insertRule`, no `data:image` and no `eval`.
+- Browser: `make e2e-dev` uses `proxy-dev`, which sends no CSP. A temporary driver outside the repository reuses `e2e/run_e2e.py` unchanged. In the runner container, Playwright serves the SPA document and `/assets/` from the built `web/dist` with the exact header of `deploy/nginx/templates/security-headers.inc.template`. `/api`, `/auth` and Dex go to the throwaway stack.
+- The driver opens My tasks, the project list and form, and the board with hover, focus and filters. It also opens a task and its edit form, search and the inbox. It also opens the narrow board and Menu, the narrow project list and task, and the administration screens.
+- The driver records every `securitypolicyviolation` event and every CSP console error. A positive control adds an inline `<style>` element at the end and expects one violation, so the header is live.
+
 ## Commands
 - `UV_NO_SYNC=1 make lint`
 - `UV_NO_SYNC=1 make test`
@@ -57,5 +68,9 @@ Path: `docs/test-plans/064-design-system.md`
 - `UV_NO_SYNC=1 make e2e-dev`, then `make e2e-clean`
 
 ## Manual checks
-- The screenshots under `.ai/screenshots/064/` come from a throwaway e2e stack: the board at 1280 px and 375 px, the card controls by hover and by focus, the task page, the project list and the narrow navigation menu.
+- The screenshots under `.ai/screenshots/064/` come from a throwaway e2e stack. Round 2 took them from the built app under the production CSP. They show these screens:
+  - the board at 1280 px and 375 px, with the card controls by hover and by focus
+  - the focus outline on an `aria-disabled` control
+  - the task page, the project list at 375 px and 320 px, and the narrow navigation menu
+  - the administration tables at 1280 px and 375 px.
 - With `prefers-reduced-motion: reduce`, the card controls appear with no fade.

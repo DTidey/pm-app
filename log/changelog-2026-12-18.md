@@ -87,3 +87,38 @@
 
 ## Screenshots
 - `e2e/` belongs to packet 063, so the screenshots came from a throwaway driver outside the repository. It imported `e2e/run_e2e.py` unchanged, replaced only `run_playwright`, and mounted its own config and spec into the runner container. The harness cleanup removed the stack.
+
+# Packet 064, round 2 (Codex review of 60049e5)
+
+## Why the wordmark is no link during a resume
+- On main the heading was plain text. The Projects link sat in the user bar, which a resumed tab hides until `/me` answers (DEC-29.5). The new wordmark link stayed active, so a click left the page and its draft before the check ended.
+- `TopBar` passes no `navigate` to the brand while the user bar is hidden. While the session loads, App passes none anyway.
+
+## Why the focus goes to the Menu button after a menu navigation
+- The visit change closes the menu, and Base UI hides the panel with `hidden`. The focused link is then hidden, and Chromium moves the focus to the body.
+- A layout effect runs after the commit and before the focus fixup. It moves the focus to the Menu button only when the focus is still in the menu or on the body. A screen that placed the focus elsewhere keeps it.
+
+## Why the disabled look uses colours
+- Opacity 0.55 on the element also fades its outline. The outline then measured 2.47:1 on the card colour. Muted text, border and fill tokens keep the outline at 6.26:1.
+- The ghost card controls had muted text when they acted, so a dimmed state needed a different colour. They now use the foreground colour, and the dimmed state uses the muted foreground (5.68:1).
+- Tailwind finds classes by scanning the source text. A first draft built the hover classes with template strings, and Tailwind generated none of them. The classes are literal now.
+
+## Why lists get role="list" and a marker rule
+- Preflight sets `list-style: none` on all lists. Safari with VoiceOver drops the list role of a list without markers.
+- The lists that main showed without markers keep that look and get `role="list"`. The other lists get their markers back from a base rule.
+- The check lives in the Vitest setup as a MutationObserver. Testing Library cleans up before a setup `afterEach` runs, so the observer records each list when it enters the DOM. The script tests run in Node, so the observer is optional there.
+
+## Why the table boxes have their own names
+- The box needs a name because it takes the focus. The section around it is already a region named by the heading. A second region with the same name made `getByRole("region", { name: "Projects" })` find two elements, and a screen reader lists both. The box is "Projects table" instead.
+
+## How the CSP check ran
+- `proxy-dev` sends no CSP, and `e2e/` belongs to packet 063. A driver outside the repository reused `e2e/run_e2e.py` and replaced only `run_playwright`.
+- In the runner, Playwright served the SPA document and `/assets/` from the built `web/dist` with the header of `security-headers.inc.template`. `/api`, `/auth` and Dex went to the throwaway stack.
+- A first run had one CSP console message without a place. The second run tagged each message with its phase. The message came from the positive control, the deliberate inline `<style>` element.
+
+## Lock file
+- The first install had moved two Babel packages to 7.29.20 and recorded the optional vitest peer `@opentelemetry/api`. main has neither. Round 2 restored both entries of main and ran `npm install` with npm 9.2 to confirm the lock.
+- `npm ci --dry-run` with npm 9.2 removed `node_modules`. A real `npm ci` restored it.
+
+## Commit order
+- The spec commit came after the implementation commits. A scripted `git rebase -i origin/main` with `GIT_SEQUENCE_EDITOR` moved it first. `git diff` between the old and the new tip was empty.

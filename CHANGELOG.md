@@ -350,6 +350,9 @@ Release policy:
   - every screen restyled. The card controls show on hover and on keyboard focus on a wide screen, and always on a narrow screen or a touch screen
   - the task page has a main panel and a facts side panel. The status shows as a coloured chip
   - no behaviour, text, route or accessible name changes. WCAG 2.2 AA contrast for each main colour pair.
+  - review round 2: no wordmark link while a resumed tab waits for `/me`. The focus goes to the Menu button after a navigation from the open narrow menu
+  - review round 2: disabled buttons dim by colour, not opacity. Lists keep their markers or get `role="list"`. Wide tables scroll in their own box
+  - review round 2: the lock file keeps the resolutions of main for unrelated packages. The built app shows no violation under the production CSP.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
