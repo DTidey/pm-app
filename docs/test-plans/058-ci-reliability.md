@@ -55,6 +55,7 @@ Path: `docs/test-plans/058-ci-reliability.md`
 - AC7: the four changed tests and the survey below.
 - AC8: the mutation tables below and the repeat runs in the PR draft.
 - AC9 (round 3): the tests sample `pg_locks` every 10 milliseconds while another session holds its locks until the command ends.
+  - Round 6: `test_index_holder_refuses_as_busy_without_waiting` failed 2 of 10 contention runs. All 5 tries failed, and the refusal was still busy with no wait. A probe showed an autovacuum worker on `activity` that held `SHARE UPDATE EXCLUSIVE` and waited for the index lock of the holder. The two tests that expect the path with the table lock now turn autovacuum off on `activity`, for that test only.
   - Round 4: the sampler counts client backends only. In 3 of 30 runs, `test_fallback_index_holder_refuses_as_busy_without_waiting` counted an `autovacuum worker`. A probe with a 1-second naptime showed it waiting for `AccessShareLock` on `ix_activity_task`, the index of the holder. The mutation without the lock check still fails all five holder tests.
   - `test_access_exclusive_holder_refuses_as_busy_without_waiting`: `ACCESS EXCLUSIVE` on `team`. "busy", no waiting sample.
   - `test_reindex_holder_refuses_as_busy_without_waiting`: `REINDEX TABLE activity` in an open transaction. The same checks.

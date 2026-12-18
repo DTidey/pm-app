@@ -986,6 +986,18 @@ def test_reindex_holder_refuses_as_busy_without_waiting(
     assert seconds < 30, seconds
 
 
+@pytest.fixture
+def no_autovacuum_on_activity(scale_env: Engine) -> Iterator[None]:
+    """Round 6: an autovacuum worker on activity holds SHARE UPDATE EXCLUSIVE on it and waits for
+    the index lock of the holder (a pg_locks probe showed both). Then every EXCLUSIVE try fails, and
+    a test of the path with the table lock takes the other path. Off for one test, then reset."""
+    execute(scale_env, "ALTER TABLE activity SET (autovacuum_enabled = false)")
+    try:
+        yield
+    finally:
+        execute(scale_env, "ALTER TABLE activity RESET (autovacuum_enabled)")
+
+
 # Round 3 (Codex finding 1): ALTER INDEX ... SET TABLESPACE holds ACCESS EXCLUSIVE on the index
 # only, so the EXCLUSIVE table lock succeeds. The planner of a read then locks that index. The
 # check of pg_locks before the reads refuses as busy, and no backend waits.
@@ -993,7 +1005,10 @@ INDEX_LOCK = "ALTER INDEX ix_activity_task SET TABLESPACE pg_default"
 
 
 def test_index_holder_refuses_as_busy_without_waiting(
-    scale_env: Engine, tries: list[bool], capsys: pytest.CaptureFixture[str]
+    scale_env: Engine,
+    no_autovacuum_on_activity: None,
+    tries: list[bool],
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     seconds, waits = _busy_without_waiting(scale_env, INDEX_LOCK)
     assert capsys.readouterr().err == BUSY
@@ -1071,6 +1086,7 @@ def test_late_index_lock_waits_without_the_revision_lock(
 # busy.
 def test_late_index_lock_with_the_table_lock_waits_briefly(
     scale_env: Engine,
+    no_autovacuum_on_activity: None,
     tries: list[bool],
     reads: list[tuple[str, bool, str | None]],
     monkeypatch: pytest.MonkeyPatch,
