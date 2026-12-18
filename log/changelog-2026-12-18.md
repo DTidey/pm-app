@@ -58,3 +58,25 @@
 - `test_registration_during_tick` gets its closure frame 0.009 s after the commit, and 0.019 s under contention. The 5-second limit stays.
 - The test plan credits `test_bound_fires_on_time_with_many_inboxes_and_changes` for AT-102 point 3.
 - Spec 058 and the CHANGELOG now say the same as "Open risks". The busy refusal is guaranteed for name-resolution and wrong-object errors after the identity check. Other rename or replace cases are best-effort.
+
+# Packet 062 (PM-157): pacing of the examination loops
+
+## Why one shared Pacer
+- Each loop had its own `Pacer` before. Short loops in a row with no await between them add their units in one loop turn. Three loops of 19,999 units each give about 60,000 units in one turn.
+- `examine()` now makes one `Pacer` and passes it to `permitted_many()`. The five loops over the subscriptions share its counter. So one turn holds at most 20,000 units of these loops.
+- `permitted_many()` makes its own `Pacer` when the caller gives none. The equivalence tests of packet 056 call it alone and stay unchanged.
+
+## Why the test counts list items, not Pacer steps
+- A count of `Pacer` steps cannot see a loop that has no step. Such a test passes with the pacing removed.
+- The test gives `examine()` counting lists: the entries, the pairs and the results. Each item that a loop takes counts in its loop turn.
+- Before the change: 300,000 items in 3 turns, at most 150,000 in one turn. After: 250,000 items in 13 turns, at most 20,000 in one turn. The old code took each list twice in two places, so it took more items.
+- With only the new `pacer.step()` lines removed: at most 150,000 items in one turn, and the test fails.
+
+## Why the hand-off test sets the deadline at the session step
+- The old test set the absolute deadline 0.5 s ahead before `hand_off()` started. The checkout, the backstop and the revision lock ran inside that window.
+- A wrapper of `lock_session()` now sets the deadline 2 s ahead and then runs the real session step. The database still measures the window.
+- The second frame waits on an event that nobody sets. Only the guard ends that wait, so no sleep decides the result. The test asserts exactly one sent frame.
+- No controlled loop clock. It also moves the timeouts of `asyncio` inside the hand-off.
+
+## What stays unpaced
+- The sort of the task and board IDs of one actor is one call. It took 0.055 s for 50,000 UUIDs on this host. A `Pacer` cannot split it. It is a Follow-up in spec 062, with `_entries()`, the `by_user` loop and `_apply()` of the watcher.

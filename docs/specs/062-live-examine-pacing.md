@@ -146,4 +146,4 @@ To fill in after the runs.
 - 2026-12-18: one shared `Pacer` for the loops of `examine()` and `permitted_many()`. Reason: with one `Pacer` for each loop, the units of short loops in a row add up in one loop turn. One shared counter gives the bound of AC1.
 - 2026-12-18: `permitted_many()` takes the `Pacer` as an optional argument. Reason: the equivalence tests call it alone. A new argument is the smallest change.
 - 2026-12-18: the test counts the items that the paced loops take from counting lists, not the `Pacer` steps. Reason: a count of `Pacer` steps cannot see a loop with no step. So the test fails when a step is removed.
-- 2026-12-18: the hand-off test sets the deadline at the session step, and an event holds the second frame. Reason: the setup is then outside the window, and no sleep decides the result. A controlled loop clock would also change the timeouts of `asyncio`.
+- 2026-12-18: the hand-off test sets the deadline at the session step, and an event holds the second frame. Reason: the setup is then outside the window, and no sleep decides the result. A controlled loop clock also changes the timeouts of `asyncio`.
