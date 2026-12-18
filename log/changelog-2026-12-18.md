@@ -132,3 +132,11 @@
 
 ## The actor map step
 - Round 3 said that no test can show this step. A `Pacer` two units short of its budget shows it: one pair takes one unit, so only the actor map step can yield.
+
+# Packet 062, round 5 (Codex review of 2ed68bb, PM-161 A)
+
+## Why the guard test turns the backstop off
+- The hand-off transaction set the production backstop of 2 seconds. A host that paused the test for 2 seconds ended the transaction with `FAILED`, also when the guard worked.
+- The test sets `SET_BACKSTOP` to `SET LOCAL idle_in_transaction_session_timeout = 0`. The hand-off runs the constant as its first statement, so the change is local to that transaction.
+- `test_stall_past_backstop_then_sign_out` reads `2s` inside the hand-off and sees PostgreSQL end the backend. `test_statement_order` checks the statement. Both still cover the production backstop.
+- PM-161 A: further host-speed cases of this test are Follow-ups, not fixes.

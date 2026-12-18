@@ -11,13 +11,14 @@ Path: `docs/test-plans/062-live-examine-pacing.md`
 ## Acceptance tests (06)
 - AT-102 point 3 (C / P): the fail-closed bound of the examination fires on time. The examination now yields to the event loop in every loop over the subscriptions. The unchanged AC10 and AC11 tests of `test_live_set_batches.py` cover the bound itself.
 - AT-88 (C / P): the equivalence cases of packet 056 pass unchanged (`test_live_set_examination.py`).
-- AT-89 (C): the delivery guard stops every frame at the absolute deadline. `test_guard_between_frames` shows it between two frames of one batch.
+- AT-89 (C): the delivery guard stops every frame at the absolute deadline. `test_live_deadlines.py::test_absolute_deadline` shows this stop. Round 5: `test_guard_between_frames` shows only that the guard stops the batch after its first frame.
 
 | AT or check | Part | Level | Test |
 |---|---|---|---|
 | AT-102 point 3 | The examination yields to the event loop, so the bound fires on time | API, examination | `test_examine_yields_every_budget`, `test_examine_yields_every_budget_when_all_close`, `test_old_scopes_are_paced`, the unchanged AC10 and AC11 tests |
 | AT-88 | Closures after an access change, with the same results | API, examination | `test_set_examination_matches_per_user` (unchanged), `test_examine_yields_every_budget` |
-| AT-89 | The guard stops the frames at the absolute deadline | API, hand-off | `test_guard_between_frames` |
+| AT-89 | The guard stops the frames at the absolute deadline | API, WebSocket | `test_live_deadlines.py::test_absolute_deadline` (unchanged) |
+| AT-89 | The guard stops the batch after its first frame | API, hand-off | `test_guard_between_frames` |
 
 ## Acceptance criteria coverage
 - AC1: `api/tests/test_live_examine_pacing.py::test_examine_yields_every_budget`.
@@ -46,6 +47,7 @@ Path: `docs/test-plans/062-live-examine-pacing.md`
   - Round 2 asserted that the send deadline did not pass and that the database measured between 50 and 60 seconds. Round 4 removes both clock margins.
   - Round 4: the test asserts only `0 < left <= 3,600` for the database time left. A slow setup makes `left` smaller, but never 0.
   - `test_live_deadlines.py::test_absolute_deadline` (AT-89) covers the real guard: no send after the absolute deadline.
+  - Round 5: the test turns the idle backstop off for its own hand-off transaction (`SET_BACKSTOP`). `test_live_send_deadline.py::test_stall_past_backstop_then_sign_out` and `test_statement_order` cover the production backstop.
   - Round 3: the send deadline is 120 seconds, after the guard. The test records the deadline of each `asyncio.timeout_at()` in the hand-off module. Both waits for the socket use the guard of the database. Round 4: 7,200 seconds.
   - Round 4: each call of `ready` asserts that it runs inside exactly one open `timeout_at()` context, with the database guard as its bound.
   - Repeat runs: refer to "Runs".
@@ -99,6 +101,7 @@ Path: `docs/test-plans/062-live-examine-pacing.md`
 - Round 2, after the change: 335,000 items in 19 turns, 300,000 in 16 turns and 125,000 in 9 turns. Each turn holds at most 20,000 items.
 - Round 3: refer to the table "Tests of each Pacer step (round 3)" in spec 062 for one scratch run for each step. After the change, with the round 3 tests: `test_examine_yields_every_budget` takes 375,000 items in 22 turns. The all-close test takes 300,000 items in 16 turns and 100,000 subscription reads. `test_old_scopes_are_paced` takes 125,000 items in 9 turns. Each turn holds at most 20,000 items and at most 20,000 reads.
 - Round 3 repeats of `test_guard_between_frames`, each run a separate pytest process: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
+- Round 5 repeats of `test_guard_between_frames` with the backstop off, each run a separate pytest process: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 - Round 4 repeats of `test_guard_between_frames`, each run a separate pytest process: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 - Round 2 repeats of `test_guard_between_frames`, each run a separate pytest process: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 

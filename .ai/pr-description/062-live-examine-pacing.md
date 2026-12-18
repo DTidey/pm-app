@@ -27,6 +27,10 @@
   - Finding 2: each call of `ready` asserts that it runs inside one open `timeout_at()` context, with the database guard as its bound.
   - Finding 3: `test_actor_map_step_yields` covers the step of the actor map in `_readable_old_scopes()`.
   - Finding 4: spec 062 names the production bound of the examination (2 seconds) and the bound of the AC10 and AC11 tests (1 second) separately.
+- Round 5 (Codex review of `2ed68bb`). The code and the round 4 tests stay:
+  - Finding 1: `test_guard_between_frames` turns the idle backstop off for its own hand-off transaction. A paused host cannot end it now. The other assertions do not change.
+  - `test_live_send_deadline.py::test_stall_past_backstop_then_sign_out` and `test_statement_order` cover the production backstop of 2 seconds.
+  - Finding 2: the test plan maps the stop at the absolute deadline to `test_live_deadlines.py::test_absolute_deadline`.
 
 ## Spec
 - Spec: `docs/specs/062-live-examine-pacing.md`
@@ -64,6 +68,11 @@
 - [x] `make test`
 - [x] `make security`
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree.
+- Round 5 `make lint`: passed. mypy found no issue in 364 source files. Import-linter kept 4 of 4 contracts.
+- Round 5 `make test`: passed. pytest 3880 passed. Vitest 956 passed in 41 files. The build and the no-eval check passed.
+- Round 5 `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
+- Round 5 `make precommit`: passed.
+- Round 5 repeats of `test_guard_between_frames` with the backstop off: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 - Round 4 `make lint`: passed. mypy found no issue in 364 source files. Import-linter kept 4 of 4 contracts.
 - Round 4 `make test`: passed. pytest 3880 passed. Vitest 956 passed in 41 files. The build and the no-eval check passed.
 - Round 4 `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.

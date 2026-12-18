@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/062-live-examine-pacing.md`  
 **Spec slug:** live-examine-pacing  
-**Status:** Done (round 4)  
+**Status:** Done (round 5)  
 **Owner:** Hermes (for David Tidey)  
 **Date:** 2026-12-18
 
@@ -37,6 +37,10 @@
   - Finding 2: the test also passes when the sender awaits `ready()` outside the timeout of the guard.
   - Finding 3: a test can show the step of the actor map in `_readable_old_scopes()`.
   - Finding 4: the spec called 1 second the bound of the examination. Production gives it 2 seconds.
+- Round 5 (Codex review of `2ed68bb`). The code and the tests of round 4 stay:
+  - Finding 1 (blocker): the hand-off test runs under the production backstop of 2 seconds. A host that pauses the test for 2 seconds ends the transaction, also when the guard works.
+  - Finding 2: the test plan credits `test_guard_between_frames` with the stop at the absolute deadline. `test_live_deadlines.py::test_absolute_deadline` shows that stop.
+  - Decision PM-161 A: host-speed independence of `test_guard_between_frames` is best-effort beyond the clock margins and the idle backstop.
 
 ## Requirements covered
 
@@ -96,7 +100,9 @@ Out of scope / non-goals:
 - The test replaces `Deadlines` of the hand-off module with a class that keeps the guard of the database and lets the test move it.
 - `ready` gives the first frame at once. When the second wait for the socket begins, it moves the guard to the loop clock and returns.
 - The sender checks both deadlines after the wait. It finds the guard passed and stops the batch with one frame sent.
-- No real time window remains. The transaction is idle for microseconds only, far under its 2-second backstop.
+- No real time window remains. The transaction is idle for microseconds only.
+- Round 5: the test sets `SET_BACKSTOP` of the hand-off module to `SET LOCAL idle_in_transaction_session_timeout = 0`. So a paused host cannot end the transaction. The other assertions do not change.
+- The production backstop of 2 seconds stays covered by `test_live_send_deadline.py::test_stall_past_backstop_then_sign_out` and `test_live_handoff.py::test_statement_order`.
 - The send deadline stays 10 seconds, so the guard ends the batch, not the send deadline. Round 4: 7,200 seconds, after the guard.
 - Round 2 asserted a database time left between 50 and 60 seconds. Round 4 removes this margin, because a slow setup failed it. The test asserts only `0 < left <= 3,600`.
 - `test_live_deadlines.py::test_absolute_deadline` (AT-89) covers the guard from the database time: no send comes after the absolute deadline.
@@ -224,6 +230,7 @@ Note on the map of the actors (round 4): the map has one item for each actor, so
 - Round 4. Scratch run without the step of the actor map: `test_actor_map_step_yields` fails, because no turn comes during the call.
 - Round 4. Scratch run with `ready()` awaited before the timeout in `handoff.py`: `test_guard_between_frames` fails. `ready()` finds no open timeout.
 - Round 4. `test_guard_between_frames` repeats: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
+- Round 5. `test_guard_between_frames` with the backstop off, repeats: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 
 ## Follow-ups closed in packet 062
 - The gap of `_Decision.examine()` from spec 058 ("Questions for David"): done in packet 062.
@@ -270,3 +277,5 @@ Note on the map of the actors (round 4): the map has one item for each actor, so
 - 2026-12-18, round 3: the step of the actor map stays, with no test of its own. Superseded in round 4: `test_actor_map_step_yields` shows the step.
 - 2026-12-18, round 4: the hand-off test asserts no margin on a real clock. Reason: a slow setup used up the margin. The session has 3,600 seconds left, so no setup can end it.
 - 2026-12-18, round 4: `ready` asserts the open timeout from inside the wait. Reason: the recorded bounds alone also pass when the sender awaits `ready()` before the timeout.
+- 2026-12-18, round 5: the guard test turns the idle backstop off with the module constant. Reason: this is the smallest change for one test, and production code does not change.
+- 2026-12-18, round 5 (PM-161 A): no further search for host-speed cases in the guard test. Another case found later goes to "Follow-ups".
