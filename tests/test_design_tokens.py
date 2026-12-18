@@ -351,3 +351,11 @@ def test_tables_scroll_in_their_own_box() -> None:
         if path.name.endswith(".test.tsx") or "<table>" not in text:
             continue
         assert text.count("<table>") == text.count("<TableScroll label="), path.name
+
+
+# Round 3: the build writes the licence notices of every bundled package (Vite 8
+# build.license) into web/dist, which the proxy image copies whole.
+def test_build_emits_the_licence_notices() -> None:
+    config = (WEB / "vite.config.ts").read_text("utf-8")
+    assert 'build: { license: { fileName: "third-party-licenses.md" } },' in config
+    assert "COPY --from=web-build /web/dist/ /srv/pm-web/" in Path("Dockerfile").read_text("utf-8")

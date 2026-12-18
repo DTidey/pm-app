@@ -10,6 +10,9 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   // Packet 064: the "@/" import alias of shadcn/ui comes from the paths of tsconfig.json.
   resolve: { tsconfigPaths: true },
+  // Packet 064, round 3: the build writes the licence notices of every bundled package (Vite 8
+  // build.license) to dist/third-party-licenses.md, so the proxy image carries them.
+  build: { license: { fileName: "third-party-licenses.md" } },
   test: {
     environment: "jsdom",
     setupFiles: ["./src/testSetup.ts"],
