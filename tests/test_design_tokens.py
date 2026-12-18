@@ -291,3 +291,32 @@ def test_architecture_records_packet_064() -> None:
     for line in text.splitlines():
         if "Radix" in line:
             assert re.search(r'Superseded by packet 064: "[^"]*Radix', line), line[:80]
+
+
+# AC9, round 2: a disabled or aria-disabled button changes colours, never opacity. An
+# aria-disabled button keeps the focus, so its outline keeps full strength (3:1 or more) and its
+# text keeps 4.5:1 on the card and on the muted fill.
+def test_disabled_buttons_keep_a_full_strength_focus_outline() -> None:
+    text = (UI / "button.tsx").read_text("utf-8")
+    assert not re.search(r"\b(?:disabled|aria-disabled):opacity-", text)
+    assert not re.search(r"(?<![\w-])opacity-\d", text)
+    for state in ("disabled", "aria-disabled"):
+        assert f"{state}:text-muted-foreground" in text
+    theme = _theme()
+    for background in ("card", "muted"):
+        bg = theme[f"--color-{background}"]
+        assert contrast(theme["--color-ring"], bg) >= 3.0
+        assert contrast(theme["--color-muted-foreground"], bg) >= 4.5
+
+
+# AC9, round 2 adversarial: the old look (opacity 0.55 on the whole button) put the outline
+# below 3:1 on the card colour.
+def test_adversarial_faded_outline_detected() -> None:
+    theme = _theme()
+    card = theme["--color-card"]
+    ring = theme["--color-ring"]
+    faded = "#" + "".join(
+        f"{round(0.55 * int(ring[i : i + 2], 16) + 0.45 * int(card[i : i + 2], 16)):02x}"
+        for i in (1, 3, 5)
+    )
+    assert contrast(faded, card) < 3.0
