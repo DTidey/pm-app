@@ -28,6 +28,12 @@
   - a navigation from a page link no longer moves the focus to the Menu button
   - a dragged card keeps full opacity and gets a dashed accent border
   - the lock keeps the `libc` fields of main.
+- Round 4 (Codex review of `3f19e23`):
+  - the card controls also show on any device with a coarse pointer, for example a touch laptop with a mouse
+  - a search from the open narrow Menu focuses only the Search results heading, as on main
+  - a keyboard focus on the inbox link stays on it when the viewport crosses the breakpoint
+  - 200-character unbroken user text wraps, so no screen scrolls sideways at 320 px or 375 px
+  - `make e2e-clean` no longer runs. Each run removes only its own resources.
 
 ## Spec
 - Spec: `docs/specs/064-design-system.md`
@@ -45,17 +51,17 @@
 - [x] AC3: `web/src/styles/theme.css` defines the tokens of the token table with `@theme`. Each pair of the contrast table meets its ratio, computed from the file.
 - [x] AC4: `web/src/components/ui/` holds Button, Input, Textarea, NativeSelect, Label, Badge, Card and Collapsible from the shadcn/ui CLI, style `base-nova`. They use the tokens. They import no Radix package and use no `asChild`. `web/components.json` names the style `base-nova`.
 - [x] AC5: The signed-in top bar shows the mark, the wordmark link to the project list, the navigation, search, inbox, the signed-in text and Sign out. The `<h1>` text stays "pm-app". `brand.ts` is the one place of the name. `index.html` links the favicon. While the session loads and while a resumed tab waits for `/me`, the top bar has no link to the project list.
-- [x] AC6: On a narrow viewport, a Menu button with `aria-expanded` controls the navigation. Escape on the Menu button or in the open menu closes the menu and returns focus to the button. A navigation closes the menu. When the focus was in the menu at the navigation, it moves to the Menu button. Otherwise it does not. A wide viewport has no Menu button.
-- [x] AC7: On a wide viewport with hover, the card controls show on `:hover` and `:focus-within` only. On a narrow viewport and with `(hover: none)`, they always show. The controls stay in the DOM and in the Tab order on every viewport.
+- [x] AC6: On a narrow viewport, a Menu button with `aria-expanded` controls the navigation. Escape on the Menu button or in the open menu closes the menu and returns focus to the button. A navigation closes the menu. When the focus was in the menu at the navigation, it moves to the Menu button. Otherwise it does not. A wide viewport has no Menu button. Exception (round 4, packet 037): a search submitted from the open narrow menu closes the menu but does not focus the Menu button. The Search results heading takes the focus once, as on main.
+- [x] AC7: On a wide viewport with hover and no coarse pointer, the card controls show on `:hover` and `:focus-within` only. The query is `(hover: hover) and (not (any-pointer: coarse)) and (width > 60rem)`. On every other device, for example a narrow viewport, `(hover: none)` or a touch laptop with a mouse, they always show. The controls stay in the DOM and in the Tab order on every viewport.
 - [x] AC8: Every existing Vitest test passes. Two existing test files gain checks: `App.test.tsx` and `ProjectList.test.tsx`. No existing assertion is removed or relaxed.
 - [x] AC9: The focus indicator is a 3 px outline in the ring colour. It keeps 3:1 or more, also on a disabled or `aria-disabled` button. Transitions change only opacity and colour. `prefers-reduced-motion: reduce` turns them off.
 - [x] AC10: `make e2e-dev` passes with the unchanged E2E tests.
 - [x] AC11: ARCHITECTURE.md records that packet 064 brought Tailwind CSS v4 and shadcn/ui. It names Base UI, not Radix, for the component primitives, with the reason. The old text stays in "Superseded by packet 064" notes. The file keeps CRLF line endings.
 - [x] AC12: Each `ul` and `ol` keeps its list role: it has visible markers or `role="list"`.
-- [x] AC13: No screen scrolls sideways at the page level at 320 px or 375 px. A wide table scrolls inside a named, focusable box.
+- [x] AC13: No screen scrolls sideways at the page level at 320 px or 375 px. This holds with 200-character unbroken user text, for example a project name, a task title or a description. A wide table scrolls inside a named, focusable box.
 - [x] AC14: The built app shows no CSP violation under the production policy of `security-headers.inc.template`. The built `index.html` has no inline style, and the favicon is a separate file.
 - [x] AC15: `npm run build` writes `web/dist/third-party-licenses.md` with the licence text of every bundled package.
-- [x] AC16: On a narrow viewport the inbox link with its unread count shows outside the closed Menu and takes the focus by Tab. One inbox link exists.
+- [x] AC16: On a narrow viewport the inbox link with its unread count shows outside the closed Menu and takes the focus by Tab. One inbox link exists. When the viewport crosses the breakpoint, a focus on the inbox link moves to the new inbox link.
 - [x] AC17: A focused control is never hidden under the top bar. The top bar is sticky on a wide viewport only, and the page keeps a focused control below it.
 - [x] AC18: A dragged card keeps full opacity. Its drag border has 3:1 or more against the column.
 
@@ -78,7 +84,7 @@
 - Changed metadata, from the new packages only:
   - `@babel/runtime` 7.29.17 loses `dev`, because `@base-ui/react` needs it at run time.
   - `@types/react` and `csstype` become `devOptional`, because `@types/react` is an optional peer of `@base-ui/react`.
-- Round 3 restored the `libc` fields (`glibc`, `musl`) of the six `@rolldown/binding-linux-*` entries exactly as on main. An npm version difference had dropped them. Round 2 called the changed list "none" without checking these fields.
+- Round 3 restored the `libc` fields (`glibc`, `musl`) of the six `@rolldown/binding-linux-*` entries exactly as on main. An npm version difference dropped them. Round 2 called the changed list "none" without checking these fields.
 - Removed: none.
 - Added, from `@base-ui/react`: `@base-ui/react` 1.10.0, `@base-ui/utils` 0.6.0, `@floating-ui/react-dom` 2.1.10, `@floating-ui/dom` 1.8.1, `@floating-ui/core` 1.8.1, `@floating-ui/utils` 0.2.13, `reselect` 5.3.0, `use-sync-external-store` 1.7.0.
 - Added, from `cn` and `lucide-react`: `cn` 0.5.2, `lucide-react` 1.94.0.
@@ -110,7 +116,7 @@
 | Build | CSS | JS |
 |---|---|---|
 | Before, `8eb6ac7` | 2.32 kB (0.88 kB) | 342.22 kB (102.48 kB) |
-| After, this packet (round 3) | 27.07 kB (6.48 kB) | 403.25 kB (126.01 kB) |
+| After, this packet (round 4) | 27.28 kB (6.55 kB) | 403.58 kB (126.15 kB) |
 
 The build also writes `third-party-licenses.md` (11.09 kB).
 
@@ -152,13 +158,26 @@ The runner image has no Segoe UI, so the screenshots show the `system-ui` fallba
 - [x] `make test`
 - [x] `make security`
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree and left the shared `.venv` unchanged.
-- Round 3 `make lint`: passed. Ruff, mypy (no issue in 363 source files), import-linter (4 of 4 contracts kept), tsc and ESLint.
-- Round 3 `make test`: passed. pytest 3922 passed in 21.2 minutes. Vitest 974 passed in 43 files. The build, with the licence file, and the no-eval check passed.
-- Round 3 `make security`: passed. Bandit found no issue. pip-audit and `npm audit` in `web/` and in `e2e/` found no vulnerability.
-- Round 3 `make precommit`: passed.
-- Round 3 `make e2e-dev`: 46 passed in 4.7 minutes, with the unchanged E2E tests. The harness cleanup of the run (`b5f68962e6ab`) left nothing.
-- Round 3 `make e2e-clean`: it ran after the smoke test and found nothing left. Another job had an active e2e run (`46af70f15ebe`) on the host at that time. The check before the command counted its 6 containers but did not stop. `make e2e-clean` removed that run too. Its owner must run it again.
+- Round 4 `make lint`: passed. Ruff, mypy (no issue in 363 source files), import-linter (4 of 4 contracts kept), tsc and ESLint.
+- Round 4 `make test`: passed. pytest 3923 passed in 18.6 minutes. Vitest 977 passed in 43 files. The build, with the licence file, and the no-eval check passed.
+  - In two separate Vitest runs during a driver run, `scripts/eslint-config.test.mjs` hit its 5-second limit at a host load of about 10. It is the known flake under load. The full `make test` run passed.
+- Round 4 `make security`: passed. Bandit found no issue. pip-audit and `npm audit` in `web/` and in `e2e/` found no vulnerability.
+- Round 4 `make precommit`: passed.
+- Round 4 `make e2e-dev`: 46 passed in 3.7 minutes, with the unchanged E2E tests. Run id `a9526fb581a6`.
 - `.github/scripts/validate_pr.py` passes on this draft as the PR body.
+
+### E2E cleanup (round 3 incident, round 4 method)
+- Round 3: `make e2e-clean` ran after the smoke test. Another job had an active e2e run (`46af70f15ebe`) on the host at that time. The check before the command counted its 6 containers but did not stop. `make e2e-clean` removed that run too, its Playwright container included. Its owner must run it again.
+- The cause: `make e2e-clean` (`run_e2e.py --clean`) removes every e2e run on the machine, not only the run of the caller.
+- Round 4 method: no `make e2e-clean` at all. `make e2e-dev` and the temporary driver remove their own run at the end. After each run the containers, networks, volumes and image tags that carry the run id were listed. Only a resource with that run id was a candidate for removal by exact name.
+- Round 4 runs: `a9526fb581a6` (`make e2e-dev`), and `40a5fee94fda`, `b1956261438d` and `7c0d4b6d4e7c` (the temporary driver). For each id, no container, network, volume or image tag was left, so nothing needed removal. `b1956261438d` stopped at the image list step of the harness and cleaned up after itself.
+
+### Reflow (round 4, AC13)
+- The temporary driver ran the built app under the production CSP on a throwaway stack. It created a project with a 200-character unbroken name and description, and a task with a 200-character unbroken title and description.
+- A second browser page, signed in as the service administrator, assigned the task to the contributor, so the inbox has an item.
+- On the project list, the board, the task page, My tasks, search and the inbox, at 320 px and 375 px, `document.documentElement.scrollWidth` equals `innerWidth`.
+- Negative control: the round 3 build overflows. The board measured 2452 px, the task page 2190 px and My tasks 1618 px.
+- The reports are `.ai/screenshots/064/reflow-report.json` and `reflow-negative-control.json`.
 
 ### Focus clearance (round 3, AC17)
 - The temporary driver of round 2 ran the built app under the production CSP on a throwaway stack. It opened the board of "Website relaunch" at a height of 600 px.
@@ -183,20 +202,23 @@ The runner image has no Segoe UI, so the screenshots show the `system-ui` fallba
 - The same run measured the page width: at 320 px and 375 px, no screen of the 13 scrolls sideways (overflow 0 px). `.ai/screenshots/064/csp-report.json` holds the numbers.
 - In Chromium, Enter on Projects in the open narrow menu left the focus on the Menu button.
 
-### Generalising check (round 3)
-Focus outline numbers are the ring colour against the background behind the control. Hover and disabled states change only the fill of a control, never the outline. A dragged card keeps full opacity.
+### Generalising check (round 4)
+Controls that CSS or the narrow layout hides or moves. "Hybrid" is a wide touch laptop or a tablet with a mouse. "Phone" is a narrow touch screen.
 
-| Element | Visible and reachable, narrow and wide, as on main | Focus never under the top bar | Outline 3:1 in every state |
-|---|---|---|---|
-| Wordmark link | In the top bar on both. No link while the session loads or a resumed tab waits for `/me` | It is in the top bar | 6.26:1 on card |
-| Menu button | New, narrow only. Hidden during a resume | It is in the top bar | 6.26:1 on card, 5.35:1 on the muted hover fill |
-| Inbox link with count | Wide: main navigation. Narrow: top bar beside the Menu, outside the closed Menu (as visible as on main) | It is in the top bar | 6.26:1 on card |
-| Navigation, search, Sign out | Wide: as on main. Narrow: in the Menu panel, out of the Tab order while closed | Walk with the Menu open: 0 problems | 6.26:1 on card, 5.35:1 on muted hover |
-| Card controls | In the DOM and the Tab order on every viewport, as on main | Walks: 0 problems | 6.26:1 on card, 5.35:1 on muted hover, also when `aria-disabled` and on a dragged card |
-| Disabled controls | `aria-disabled` keeps the focus, `disabled` does not, as on main | Walks: 0 problems | 6.26:1 on card, 5.35:1 on muted. Text 5.68:1 and 4.85:1 |
-| Tables | As on main, in a focusable scroll box (one new Tab stop each) | Box below the bar, page not sticky on narrow | 5.84:1 on the page background |
-| Lists | Markers where main had them, `role="list"` where main had none | Not focusable | No focus |
-| Form fields and selects | As on main | Walks: 0 problems | 5.84:1 on background, 6.26:1 on card |
+| Control | Mouse | Keyboard | Touch, hybrid | Touch, phone | Focus after use |
+|---|---|---|---|---|---|
+| Card controls (Move to, Top, Up, Down, Bottom) | Wide: shown on hover of the card, so visible when the pointer can press them | Shown on focus within the card | Always shown (coarse pointer) | Always shown (narrow) | As on main |
+| Inbox link | Wide: in the main navigation. Narrow: in the top bar | Same, in the Tab order. A resize keeps its focus | Wide layout, always visible | Top bar, outside the Menu | Inbox heading, as on main |
+| Menu items (navigation links, Administration) | Wide: always visible. Narrow: inside the Menu, which `hidden` removes while closed | Same. Reachable only with the Menu open | Wide layout, always visible | Only with the Menu open | Narrow: Menu button. Wide: as on main |
+| Search form | Wide: in the top bar. Narrow: in the Menu | Same | Wide layout, always visible | Only with the Menu open | Search results heading, once, as on main |
+| Sign out | Wide: in the top bar. Narrow: in the Menu | Same | Wide layout, always visible | Only with the Menu open | The signed-out page, as on main |
+
+No control can take a pointer, a tap or a key while it is invisible. A hidden Menu panel has `hidden`, so it takes no input and no focus. Card controls with opacity 0 exist only on a device with no coarse pointer. A hover or a focus shows them.
+
+Text that shows user data, at 320 px:
+- Wraps: the board heading (project name), card titles, team chips, assignee names, the task title, the facts, the description and the activity.
+- Wraps: My tasks, the search term and results, the inbox items, filter labels, and the user name in the top bar.
+- Tables (project list and administration): the cells keep their width, and the table scrolls in its own box. The page does not scroll sideways.
 
 ### Round 2 commit order
 - Before: `e5fd865` build, `de71c37` feat, `b669c5e` docs (spec), `fe68c8e` test, `6beb233` fix, `60049e5` docs (PR draft).
@@ -210,9 +232,6 @@ Focus outline numbers are the ring colour against the background behind the cont
 - The task page leaves a gap under the main panel when the facts panel is taller, because Activity is outside the grid. A DOM move fixes it, but changes the reading order.
 - The CSP check is a manual driver outside the repository. It is not part of `make e2e-dev` or CI, because `proxy-dev` sends no CSP and `e2e/` belongs to packet 063.
 - Each table box is a new focusable region, so it adds one Tab stop on the project list and the administration screens.
-
-## Follow-ups
-- Long unbroken board names, task titles and descriptions can make the page scroll sideways at 320 px. Main has the same gap, because its KX-09 wrap rules cover only the cards, the inbox and search. A later packet handles it.
 
 ## GitHub Checks
 - Required checks for `main`:

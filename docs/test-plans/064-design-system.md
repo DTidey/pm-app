@@ -35,6 +35,7 @@ Path: `docs/test-plans/064-design-system.md`
   - A navigation closes the menu, and a wide viewport has no Menu button.
   - Round 2: Enter on a real link in the open narrow menu moves the focus to the Menu button. On a wide screen the focus stays on the link.
 - AC7: `tests/test_design_tokens.py::test_card_controls_show_on_hover_or_focus` and `test_breakpoints_follow_the_narrow_query`. The unchanged `BoardNarrow.test.tsx` test "the narrow view keeps Create, filters, the task link, Move to and reorder by keyboard" checks the card controls. They have no `disabled` and no `tabindex`, and they take the focus. The screenshots `board-1280-hover.png` and `board-1280-focus.png` show the hover and focus rule in Chromium.
+- AC7, round 4: the same test checks the media query `(hover: hover) and (not (any-pointer: coarse)) and (width > 60rem)`. Only one rule hides the controls.
 - AC8: the full Vitest suite. Two existing test files changed, and each change only adds checks:
   - `web/src/App.test.tsx` (round 2): the resume helper and the first resume test check the wordmark link. They also check the visible links to the project list. The change adds 25 lines and removes none.
   - `web/src/ProjectList.test.tsx` (round 2): one new test for the scroll region of the table. The change adds 12 lines and removes none.
@@ -45,6 +46,7 @@ Path: `docs/test-plans/064-design-system.md`
 - AC11: `tests/test_design_tokens.py::test_architecture_records_packet_064`. It also checks CRLF.
 - AC12: `web/src/testSetup.ts` watches every `ul` and `ol` that a Vitest test renders, in all 42 test files. Each one needs `role="list"`, or no class, so the base rule gives it markers. A negative check without `role="list"` on the cards failed 22 board tests. `tests/test_design_tokens.py::test_lists_keep_markers_or_role` checks the rule and the source.
 - AC13: `web/src/ProjectList.test.tsx` checks the named, focusable scroll region. `tests/test_design_tokens.py::test_tables_scroll_in_their_own_box` checks every table. The CSP driver measures the page width at 320 px and 375 px on each screen.
+- AC13, round 4: `tests/test_design_tokens.py::test_long_user_text_wraps` checks the wrap rule and the `min-width: 0` rule. "Reflow" below gives the browser check.
 - AC14: a static check of the built `web/dist`, and the CSP driver. "CSP check" below gives the method.
 
 ## Adversarial cases
@@ -60,7 +62,9 @@ Path: `docs/test-plans/064-design-system.md`
 
 - AC15: `tests/test_design_tokens.py::test_build_emits_the_licence_notices` checks the Vite option and the Dockerfile copy. After `npm run build`, `web/dist/third-party-licenses.md` lists `@base-ui/react`, `@base-ui/utils`, `@floating-ui/utils`, `cn`, `lucide-react` with the Feather notice, `react`, `react-dom` and `scheduler`, each with its licence text.
 - AC16: `web/src/AppNarrow.test.tsx` renders the App on a narrow viewport. With the Menu closed, the inbox link with its count is visible and outside the Menu. It takes the focus and has no negative `tabindex`. One inbox link exists. A wide viewport keeps it in the main navigation, and a resize keeps one link.
+- AC16, round 4: the test "a resize across the breakpoint keeps the focus on the inbox link" crosses the breakpoint both ways. The focus stays on the inbox link. "a resize does not move a focus that is not on the inbox link" is the adversarial case.
 - AC6, round 3: `AppShell.test.tsx` "a navigation from a page link with the narrow menu open does not focus the Menu button". The page link unmounts with its screen.
+- AC6, round 4 (packet 037): `web/src/AppNarrow.test.tsx` "a search from the open narrow Menu focuses the results heading, not the Menu button". It submits a search from the open Menu through `App`. The focus ends on the Search results heading, and the Menu button gets no focus event.
 - AC17: `tests/test_design_tokens.py::test_sticky_top_bar_never_covers_the_focus` checks the CSS and the top bar. "Focus clearance" below gives the browser check.
 - AC18: `tests/test_design_tokens.py::test_dragged_card_keeps_full_opacity`, and the pair primary on muted (5.35:1) in `test_contrast_pairs_meet_wcag_aa`.
 
@@ -72,6 +76,16 @@ Path: `docs/test-plans/064-design-system.md`
 - Result: 0 problems in 270 steps. A focused control was never under the top bar.
 - Negative control: the same backward walk at 1280x600, with `scroll-padding-top` set to 0 through the CSSOM. It found 3 focused controls under the top bar, for example Refresh at 17 px under a bar that ends at 52 px. So the check detects a covered focus.
 - `.ai/screenshots/064/focus-report.json` holds the steps. `focus-1280-menu-none.png`, `focus-375-menu-closed.png` and `focus-375-menu-open.png` show the end of each walk.
+
+## Reflow (AC13, round 4)
+- Method: the temporary driver outside the repository ran the built app under the production CSP on a throwaway e2e stack.
+- As the contributor it created a project with a 200-character name and a 200-character description, both without spaces. It created a task with a 200-character title and description in that project.
+- As the service administrator, in a second browser page, it assigned the task to the contributor, so the inbox has an item.
+- It opened the project list, the board, the task page, My tasks, search and the inbox at 320 px and 375 px.
+- On each screen it compared `document.documentElement.scrollWidth` with `innerWidth`.
+- Result: on all 12 measurements `scrollWidth` equals `innerWidth`, so no screen scrolls sideways. No CSP message came up.
+- Negative control: the same walk with the round 3 build failed. The board measured 2452 px, the task page 2190 px and My tasks 1618 px.
+- `.ai/screenshots/064/reflow-report.json` and `reflow-negative-control.json` hold the numbers. `reflow-<screen>-<width>.png` shows each screen.
 
 ## CSP check (AC14)
 - Static: in the built `web/dist`, the favicon is a separate SVG file. `index.html` has no `<style>` element, no `style` attribute and no `data:` address. The CSS has no `url()`, no `@font-face`, no `@import` and no `data:` address. The JS has no `createElement("style")`, no `insertRule`, no `data:image` and no `eval`.

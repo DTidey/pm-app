@@ -1,0 +1,105 @@
+{
+  "results": [
+    {
+      "screen": "project-list",
+      "width": 320,
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "wide": []
+    },
+    {
+      "screen": "project-list",
+      "width": 375,
+      "scrollWidth": 375,
+      "innerWidth": 375,
+      "wide": []
+    },
+    {
+      "screen": "board",
+      "width": 320,
+      "scrollWidth": 2452,
+      "innerWidth": 320,
+      "wide": []
+    },
+    {
+      "screen": "board",
+      "width": 375,
+      "scrollWidth": 2452,
+      "innerWidth": 375,
+      "wide": []
+    },
+    {
+      "screen": "task",
+      "width": 320,
+      "scrollWidth": 2190,
+      "innerWidth": 320,
+      "wide": [
+        "DIV.panel task-side",
+        "DL.task-facts",
+        "DD."
+      ]
+    },
+    {
+      "screen": "task",
+      "width": 375,
+      "scrollWidth": 2190,
+      "innerWidth": 375,
+      "wide": [
+        "DIV.panel task-side",
+        "DL.task-facts",
+        "DD."
+      ]
+    },
+    {
+      "screen": "my-tasks",
+      "width": 320,
+      "scrollWidth": 1618,
+      "innerWidth": 320,
+      "wide": [
+        "LABEL.",
+        "LI.card",
+        "P.card-id"
+      ]
+    },
+    {
+      "screen": "my-tasks",
+      "width": 375,
+      "scrollWidth": 1618,
+      "innerWidth": 375,
+      "wide": [
+        "LABEL.",
+        "LI.card",
+        "P.card-id"
+      ]
+    },
+    {
+      "screen": "search",
+      "width": 320,
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "wide": []
+    },
+    {
+      "screen": "search",
+      "width": 375,
+      "scrollWidth": 375,
+      "innerWidth": 375,
+      "wide": []
+    },
+    {
+      "screen": "inbox",
+      "width": 320,
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "wide": []
+    },
+    {
+      "screen": "inbox",
+      "width": 375,
+      "scrollWidth": 375,
+      "innerWidth": 375,
+      "wide": []
+    }
+  ],
+  "cspConsole": []
+}

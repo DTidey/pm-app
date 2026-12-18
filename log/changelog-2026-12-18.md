@@ -144,3 +144,22 @@
 
 ## Lock metadata
 - A per-field comparison against main showed the six `libc` fields and three metadata changes. The `libc` fields came from an npm version difference and are back. The three others come from `@base-ui/react`: a run-time dependency and an optional peer.
+
+# Packet 064, round 4 (Codex review of 3f19e23)
+
+## Card controls on touch devices
+- `(hover: hover)` is true when the primary pointer can hover. A touch laptop with a mouse, or a tablet with a mouse, matches it, and a tap then hit an invisible control. `(not (any-pointer: coarse))` asks whether any pointer is coarse. The controls now hide only when none is.
+
+## Search from the open narrow Menu
+- The round 3 rule moved the focus to the Menu button after any navigation that started in the Menu. A search starts in the Menu too, and the Search screen then focuses its heading. The Menu button took the focus first, so a screen reader announced it before the heading.
+- A focus inside `role="search"` is no menu navigation now.
+
+## Inbox link across the breakpoint
+- The inbox node moves between the main navigation and the top bar, so React mounts it again. The pattern of the Menu refocus works here too. The render that sees the new layout still has the old DOM, so it can read the focus.
+
+## Reflow
+- `overflow-wrap: anywhere` lowers the min-content width of a text box. A grid or flex item still has `min-width: auto` and keeps the width of its content, so the item also needs `min-width: 0`.
+- Table cells are left out of the wrap rule. A table in its scroll box keeps its natural width, so the names stay readable, and the box scrolls.
+
+## E2E cleanup
+- `run_e2e.py --clean` lists every `pm-app-e2e-*` project on the machine. In round 3 it removed the active run of another job. Round 4 does not use it. Each run cleans up after itself, and a check by run id confirms that nothing of that run is left.
