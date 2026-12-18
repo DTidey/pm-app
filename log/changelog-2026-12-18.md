@@ -169,3 +169,10 @@
 ## Licence of axe-core
 - `@axe-core/playwright` 4.14.1 and `axe-core` 4.14.1 are MPL-2.0, a weak file-level copyleft licence. ADR-0000, must-have 10, accepts copyleft for unmodified internal use, with a confirmation by legal.
 - The files are unmodified and live only in the runner image of `make e2e-dev`. They are not in the application images, the web bundle or a release.
+
+## Why the tests wait for the reload after an own live frame
+- An own write of the board comes back as a live frame. 300 ms later the board reloads in the background, and its controls ignore an action. `waitIdle()` alone can pass in the 300 ms gap.
+- The repeat runs showed it twice: a dropped "Top" key press in M3, and a dropped click of user A in M4. `settleAfterWrite()` waits for a frame after the write, then for a board read after that frame, then for an idle board.
+
+## A repeat run killed by a parallel cleanup
+- One 5-run repeat ended with exit 137 and no failed test. The cleanup of a parallel `make e2e-dev` in the packet 064 worktree removed every `pm-app-e2e-*` project, also this run. The rerun passed. This packet ran `make e2e-clean` only when no other run was active.

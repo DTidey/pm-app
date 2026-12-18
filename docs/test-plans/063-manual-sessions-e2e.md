@@ -94,4 +94,12 @@ UV_NO_SYNC=1 make e2e-clean
 ```
 
 ## Results
-To record after the final runs.
+- `UV_NO_SYNC=1 make lint`: pass. Ruff, ruff format (669 files), mypy (363 files), import-linter (4 contracts kept), tsc and ESLint.
+- `UV_NO_SYNC=1 make test`: pass. Pytest 3876 passed. Vitest 956 passed in 41 files. The web build and the no-eval check pass.
+- `UV_NO_SYNC=1 make security`: pass. Bandit reports no issue, pip-audit no known vulnerability, and `npm audit` 0 vulnerabilities in `web/` and `e2e/`.
+- `UV_NO_SYNC=1 make precommit`: pass.
+- `UV_NO_SYNC=1 make e2e-dev`, final run: 79 passed, 1 skipped (the `test.fixme` case). Playwright 7.3 minutes, the whole run 8 min 23 s.
+- Before the packet: 46 passed, Playwright 3.6 minutes, the whole run 6 min 13 s. The new specs add 3.7 minutes of Playwright time.
+- 5 runs in a row of the projects `manual-sessions` and `axe`: 169 passed, 5 skipped, 0 failed, 0 flaky. Retries are 0.
+- axe-core: 0 violations on each of the eight screens, in the final run and in each of the 40 scans of the repeat run.
+- `UV_NO_SYNC=1 make e2e-clean`: nothing remains.
