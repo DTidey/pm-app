@@ -22,7 +22,7 @@ interface TopBarProps {
   navigate: Navigate | null;
   // Each navigation adds 1 (useRoute). A change closes the narrow menu.
   visit: number;
-  // The resumed tab hides the user bar until /me answers (DEC-29.5).
+  // The resumed tab hides the user bar until /me answers (DEC-29.5). The wordmark is no link then.
   hidden?: boolean;
   children?: ReactNode;
 }
@@ -56,7 +56,8 @@ export function TopBar({ navigate, visit, hidden = false, children }: TopBarProp
         className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-5 gap-y-2 px-5 py-2 narrow:px-3"
       >
         <h1 className="text-base font-bold tracking-[0.01em]">
-          <Brand navigate={navigate} />
+          {/* Packet 064, round 2 (DEC-29.5): no link while a resumed tab waits for /me. */}
+          <Brand navigate={hidden ? null : navigate} />
         </h1>
         {userBar && narrow && !hidden && (
           <CollapsibleTrigger

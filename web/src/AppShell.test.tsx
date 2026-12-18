@@ -163,4 +163,7 @@ test("a hidden user bar shows no Menu button and no navigation", () => {
   expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
   act(() => undefined);
   expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+  // Round 2 (DEC-29.5): the wordmark is no link until /me answers.
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(PRODUCT_NAME);
 });
