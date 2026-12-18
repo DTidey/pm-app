@@ -207,10 +207,16 @@ async def test_bound_fires_on_time_with_many_inboxes_and_changes(
 ) -> None:
     entries, base, positions = await _many_inbox_entries(world)
     try:
-        elapsed, result = await PacedRun(app, base, monkeypatch).run(entries)
+        paced = PacedRun(app, base, monkeypatch)
+        elapsed, result = await paced.run(entries)
     finally:
         await run(world.engine, "DELETE FROM outbox WHERE pos = ANY(:p)", p=positions)
     assert result is None  # the bound ended it: the tick does not confirm and fails closed
+    # Round 6 (Codex finding 2): a database error ends the examination at once and also gives
+    # None. So the cleanup must get exactly one pending examination from _bounded() and cancel it.
+    # No check of the phase in which the timer expired.
+    assert [pending for pending, _units, _in_step in paced.hand_offs] == [True], paced.hand_offs
+    assert paced.handed_cancelled
     assert elapsed < BOUND_SECONDS + 0.5, elapsed
 
 
