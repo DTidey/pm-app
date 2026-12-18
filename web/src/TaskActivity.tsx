@@ -66,7 +66,7 @@ export function TaskActivity({ activity, onMore }: TaskActivityProps) {
       )}
       {activity?.kind === "ok" && (
         <>
-          <ol className="activity">
+          <ol className="activity" role="list">
             {activity.data.items.map((entry) => (
               <li key={entry.id}>
                 <time dateTime={entry.occurred_at}>{serverTime(entry.occurred_at)}</time>{" "}

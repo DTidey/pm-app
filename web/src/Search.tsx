@@ -109,7 +109,7 @@ function ResultList(props: ResultListProps) {
       <p>
         {items.length} of {total} shown
       </p>
-      <ul className="search-results">
+      <ul className="search-results" role="list">
         {items.map((item) => (
           <ResultRow key={`${item.type}:${item.id}`} item={item} boards={boards} navigate={navigate} />
         ))}

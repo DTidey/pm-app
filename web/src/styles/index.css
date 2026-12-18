@@ -70,6 +70,19 @@
     font-weight: 600;
   }
 
+  /* Round 2: Preflight removes the markers of every list, and Safari with VoiceOver then drops
+     the list role. A list that main showed with markers keeps them. A list without markers on
+     purpose (cards, My tasks, the inbox, search results, activity) has role="list". */
+  ul:not([role="list"]) {
+    list-style: disc;
+    padding-inline-start: 1.25rem;
+  }
+
+  ol:not([role="list"]) {
+    list-style: decimal;
+    padding-inline-start: 1.25rem;
+  }
+
   input[type="checkbox"] {
     width: 1rem;
     height: 1rem;

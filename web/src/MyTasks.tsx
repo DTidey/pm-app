@@ -191,7 +191,7 @@ function MyTaskList({ result, filtered, loadingMore, onMore, navigate }: MyTaskL
       <p>
         {items.length} of {total} shown
       </p>
-      <ul className="my-tasks">
+      <ul className="my-tasks" role="list">
         {items.map((task) => (
           <MyTaskRow key={task.id} task={task} navigate={navigate} />
         ))}

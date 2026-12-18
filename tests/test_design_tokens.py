@@ -320,3 +320,24 @@ def test_adversarial_faded_outline_detected() -> None:
         for i in (1, 3, 5)
     )
     assert contrast(faded, card) < 3.0
+
+
+# AC12, round 2: Preflight removes list markers, and Safari with VoiceOver then drops the list
+# role. Each ul and ol in the source has role="list" or no class, and the stylesheet gives a list
+# without role="list" its markers. web/src/testSetup.ts checks every list that a test renders.
+def test_lists_keep_markers_or_role() -> None:
+    css = _index()
+    assert re.search(r'ul:not\(\[role="list"\]\) \{\s*list-style: disc;', css)
+    assert re.search(r'ol:not\(\[role="list"\]\) \{\s*list-style: decimal;', css)
+    assert "list-style: none" not in css
+    unmarked = {"cards", "inbox", "my-tasks", "search-results", "activity"}
+    found = set()
+    for path in (WEB / "src").glob("*.tsx"):
+        if path.name.endswith(".test.tsx"):
+            continue
+        for tag in re.findall(r"<(?:ul|ol)\b[^>]*>", path.read_text("utf-8")):
+            name = re.search(r'className="([^"]*)"', tag)
+            if name:
+                assert 'role="list"' in tag, f"{path.name}: {tag}"
+                found.add(name.group(1))
+    assert found == unmarked

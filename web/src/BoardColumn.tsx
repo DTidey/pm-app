@@ -66,7 +66,7 @@ export function BoardColumn(props: BoardColumnProps) {
       {column.items.length === 0 ? (
         <p>{filtered ? "No tasks match the filters." : "No tasks."}</p>
       ) : (
-        <ul className="cards">
+        <ul className="cards" role="list">
           {column.items.map((card, index) => (
             <li
               key={card.id}

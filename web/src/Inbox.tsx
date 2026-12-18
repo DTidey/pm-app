@@ -106,7 +106,7 @@ function InboxList(props: InboxListProps) {
       <p>
         {items.length} of {total} shown
       </p>
-      <ul className="inbox">
+      <ul className="inbox" role="list">
         {items.map((item) => (
           <InboxRow
             key={item.id}
