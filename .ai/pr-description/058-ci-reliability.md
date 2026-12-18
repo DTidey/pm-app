@@ -7,6 +7,8 @@
 - The fix in `api/src/pm/operator/scale/load.py`:
   - The `NOWAIT` table lock is tried 5 times in savepoints, with waits of 0.1, 0.2, 0.4 and 0.8 seconds.
   - The list of checked tables comes after the revision row lock, as in packet 046.
+  - After the table lock, each listed name must still name its listed table.
+  - The read locks on the indexes stay until the commit, as in packet 046.
   - Without the table lock, a rollback to a savepoint ends the revision row lock before any read.
   - A `pg_locks` check refuses as busy when another session holds `ACCESS EXCLUSIVE` on a checked table, a partition or an index.
   - The reads run with a 100 ms `lock_timeout`, for a lock that arrives after the check.
@@ -37,6 +39,13 @@
   - Finding 4: `test_fixed_cadence` checks that each deadline is its loop clock reading plus exactly 1 second.
   - Spec 058 records that the bounded read wait relies on `deadlock_timeout` being longer than the 100 ms read `lock_timeout` (PM-151 A).
   - The repeat runs found a flaky sampler. In 3 of 30 runs it counted an autovacuum worker that waited for the index lock of the holder. The sampler now counts client backends only.
+- Round 5 (Codex review of `f4e2ffb`):
+  - Finding 1: the read savepoint is released on success, so the index locks of the reads stay until the commit. `set_config()` restores the earlier `lock_timeout`.
+  - Finding 2: a listed table renamed between two tries, with an empty table under its name, gives the busy refusal.
+  - Finding 3: the AC11 hand-off test ends the bound itself, after 200,000 paced units. The integration test keeps only the fail-closed result and the 1.5 s limit.
+  - Finding 4: `test_fixed_cadence` checks that each query dispatch comes in the same loop turn as the end of its wait.
+  - Findings 5 to 7: the late index lock tests read the `lock_timeout` and the SQLSTATE in the load session. The survey adds `test_live_timer_admission.py:96`. Spec 056 AC11 states all three limits.
+  - Spec 058 records PM-153 A: other concurrent DDL during a load is best-effort.
 
 ## Spec
 - Spec: `docs/specs/058-ci-reliability.md`
@@ -59,12 +68,15 @@
   - The refusal messages do not change. `test_command_refuses_busy_database` passes unchanged.
   - Round 3: the reads without the table lock run after the end of the revision row lock.
   - Round 4: the list of checked tables comes after the revision row lock. A table that a holder of that lock creates and fills gives the "not empty" refusal.
+  - Round 5: a listed table renamed between two tries, with an empty table under its old name, gives the busy refusal. No fixture row is written.
+  - Round 5: after `prepare_load()` returns, the load session holds a lock on every index of the loaded tables. Its `lock_timeout` is the value from before the check.
 - [x] AC4: `test_command_refuses_non_empty` gives the same result with and without autovacuum. It passes 30 separate runs in a row.
 - [x] AC5: The AC11 tests.
-  - The integration test counts the units of every `Pacer` step in each loop turn of a ticker task. A turn holds at most two budgets of 20,000 units and one step.
+  - Round 5: the integration test checks only the fail-closed result and the 1.5-second limit of AC11. It makes no assertion on the phase in which the real timer expires.
+  - Round 5: a hand-off test ends the bound by a deadline that it controls, after 200,000 real paced units. No real timer decides the phase.
+  - The hand-off test counts the units of every `Pacer` step in each loop turn of a ticker task. A turn holds at most two budgets of 20,000 units plus one step.
   - It proves that the bound ended the examination. `_bounded()` hands the pending examination to the cleanup exactly once.
-  - At the hand-off, the task is suspended inside a `Pacer` step, and the cancel arrives there. Paced units ran in at least 2 loop turns before it.
-  - No unit runs after the hand-off. The 1.5-second check of AC11 stays.
+  - At the hand-off, the task is suspended inside a `Pacer` step, and the cancel arrives there. Paced units ran in at least 2 loop turns before it. No unit runs after the hand-off.
   - The test pins the budget of spec 056 AC11 (20,000 units). It does not take the limit from `pm.live`.
   - Round 3: the test takes the change positions from `INSERT ... RETURNING pos`. It checks that the inboxes start at 4,000 distinct changes.
   - Round 3: a deterministic test counts the inbox scan of `_refetches()` without `Pacer.step`. No loop turn scans more than 20,000 inboxes.
@@ -83,6 +95,7 @@
 - [x] AC9: Round 3. While the command holds the revision row lock, it waits for no lock. The exceptions are in "Lock waits of each step".
   - Another session with `ACCESS EXCLUSIVE` on a table, an index, a partition index or a `REINDEX` gives "busy" at once. No client backend waits, by `pg_locks`. Round 4: an autovacuum worker can wait for the index lock of the holder, and the sampler ignores it.
   - A lock that arrives after the check makes a read wait at most 100 milliseconds. Then the command refuses as busy.
+  - Round 5: the tests read the `lock_timeout` of each read (100 milliseconds) and its SQLSTATE (55P03) inside the load session. They do not depend on sampler timing.
   - Without the table lock, no sample finds a waiting backend of the command that holds a lock on `disclosure_revision`.
 
 ## Security Review
@@ -101,20 +114,20 @@
 - [x] `UV_NO_SYNC=1 make test`
 - [x] `UV_NO_SYNC=1 make security`
 - [x] `UV_NO_SYNC=1 make precommit`
-- Results (round 4):
+- Results (round 5):
   - `make lint`: ruff, ruff format (655 files), mypy (361 files), import-linter (4 contracts kept), tsc and ESLint pass.
-  - `make test`: pytest 3839 passed. Vitest 956 passed in 41 files. The web build and the no-eval check pass.
+  - `make test`: pytest 3842 passed. Vitest 956 passed in 41 files. The web build and the no-eval check pass.
   - `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
   - `make precommit`: ruff and ruff-format pass.
   - Repeat runs, each in a new process. Contention: the test process runs pinned to CPU 0, next to a busy loop on CPU 0. The script stops the loop by its own PID.
-    - The 13 changed scale load tests: 30 of 30 without load, 10 of 10 under contention. A first set failed 3 of 30 runs because of the sampler. It ran again after the sampler fix.
-    - The change scan, inbox scan, AC11 integration and cadence tests: 20 of 20 without load, 10 of 10 under contention.
-  - Margins:
-    - The new table test took 0.09 to 0.11 s, and 0.14 to 0.15 s under contention. It has no time limit.
-    - The change scan test reads exactly 20,000 changes in a turn. It took 0.04 to 0.09 s.
-    - The cadence offsets equal 1 s to within 1 microsecond. The test took 2.6 to 2.8 s.
-    - Rounds 2 and 3 record the AC11 margins. The AC11 integration test did not change in round 4.
-  - Mutations, not committed: the test plan lists each one with the assertion that rejects it. Round 4 adds the change scan, the round 3 list order and a 0.5-second cadence.
+    - The 15 changed scale load tests: 30 of 30 without load, 10 of 10 under contention.
+    - The two AC11 bound tests, the two scan tests and the cadence test: 20 of 20 without load, 10 of 10 under contention.
+  - Durations, without load and under contention:
+    - `test_read_locks_stay_until_the_commit`: 0.03 to 0.05 s and 0.08 to 0.13 s. `test_renamed_table_refuses_as_busy`: 0.16 to 0.18 s and 0.21 to 0.24 s.
+    - `test_bound_hands_off_inside_a_pacer_step`: 0.74 to 0.97 s and 1.41 to 1.47 s. It has no time limit.
+    - `test_fixed_cadence`: 2.62 to 2.66 s. Its checks use loop clock readings, events and loop turns.
+    - The admission comparison of `test_live_timer_admission.py:96`: 0.505 s and 0.510 s against 5 s.
+  - Mutations, not committed: the test plan lists each one with the assertion that rejects it. Round 5 adds seven.
   - `.github/scripts/validate_pr.py` passes on this draft.
 
 ## Questions for David
@@ -128,6 +141,7 @@
 - A lock taken after the `pg_locks` check can make a read wait at most 100 ms. With the table lock, the command holds the revision row lock during that wait.
 - The bounded read wait relies on `deadlock_timeout` (default 1 s) being longer than the 100 ms read `lock_timeout`.
 - The list of checked tables is a catalogue read under the revision row lock, as in packet 046.
+- PM-153 A: other concurrent DDL on the checked tables or their indexes during a load is best-effort. The real control is a new, empty, throwaway target database, and the refusal of `pm_app_dev`.
 - A session with `ACCESS EXCLUSIVE` on a system catalogue makes every statement wait, also the catalogue reads of the command.
 - The AC10 test keeps its 1.5-second limit. Its measured overrun is 0.06 to 0.17 s.
 - The live fail-closed and closure limits stay. Their slack is 1 second or more against a variable part of milliseconds.

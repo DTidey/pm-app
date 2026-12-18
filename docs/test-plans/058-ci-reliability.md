@@ -64,7 +64,7 @@ Path: `docs/test-plans/058-ci-reliability.md`
   - `test_table_created_while_load_waits_is_checked` (round 4): another session takes the revision row lock, creates `public.p058_late`, inserts one row and commits while the load waits. The load refuses with "not empty: public.p058_late". No fixture row is written.
   - `test_renamed_table_refuses_as_busy` (round 5): after the first refused try, another session renames `public.p058_swap` (one row) and creates an empty table with its name. The command refuses as busy. The old table keeps its row.
   - `test_read_locks_stay_until_the_commit` (round 5): after `prepare_load()` returns, a second session finds a granted lock of the load session on every index of the loaded tables. `SHOW lock_timeout` gives `7s`, the value from before the check.
-  - Round 5: both `test_late_index_lock_*` tests read the `lock_timeout` and the revision row lock of the session when each read starts, and the SQLSTATE that ends it. They expect `100ms` and `55P03`.
+  - Round 5: both `test_late_index_lock_*` tests read the `lock_timeout` and the revision row lock of the session when each read starts. They also read the SQLSTATE that ends the read. They expect `100ms` and `55P03`.
   - `test_late_index_lock_with_the_table_lock_waits_briefly`: the same, with the table lock. The waiting samples are at most 30, that is about 3 times the 100-millisecond wait.
 
 ## Survey of wall-clock checks

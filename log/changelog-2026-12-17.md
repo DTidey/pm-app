@@ -205,3 +205,27 @@
 ## Round 4 runs
 - The 13 changed scale load tests passed 30 of 30 without load and 10 of 10 under contention, after the sampler fix.
 - The change scan, inbox scan, AC11 integration and cadence tests passed 20 of 20 and 10 of 10.
+
+# Packet 058, round 5 (Codex review of f4e2ffb)
+
+## Why the read savepoint is released on success
+- Round 3 rolled the read savepoint back in all cases, to end its `lock_timeout`. The rollback also ended the `ACCESS SHARE` locks of the reads on the indexes.
+- Packet 046 kept those locks until the commit. Without them, another session can lock an index between the check and `COPY`, and `COPY` waits under the revision row lock.
+- On success the savepoint is now released, and `set_config('lock_timeout', previous, true)` restores the earlier value. Only the busy path rolls back.
+
+## Why the names are checked against their oids
+- `LOCK TABLE` and the reads use names. Between two tries another session can rename a listed table with rows and create an empty table under its name.
+- After the table lock, a join of the listed schemas, names and oids on `pg_class` must find every listed table. Otherwise the command refuses as busy. The table lock then keeps the names stable until the commit.
+
+## Why the AC11 hand-off test controls its deadline
+- The real 1-second timer can expire before the second paced turn or during a database await on a slow runner. A correct run then failed the phase checks.
+- The hand-off test replaces `asyncio.wait` in the access module. The wait ends after 200,000 real paced units, deep in the change scan of about 8 million units. So the next yield is a `Pacer` step.
+- The integration test keeps only the fail-closed result and the 1.5-second limit.
+
+## Why the cadence test records the dispatch
+- A query start comes after the database connect of `_valid()`. So a turn count up to the query start cannot tell a connect from a sleep. The first probe showed 1,397 turns.
+- `reconcile()` dispatches the query with `asyncio.create_task()` before any await. The test records that call through the `asyncio` proxy. A correct run dispatches in the same loop turn as the end of the wait. Even `asyncio.sleep(0)` moves it to the next turn.
+
+## Round 5 runs
+- The 15 changed scale load tests passed 30 of 30 without load and 10 of 10 under contention.
+- The two AC11 bound tests, the two scan tests and the cadence test passed 20 of 20 and 10 of 10.
