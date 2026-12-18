@@ -57,8 +57,11 @@ export function TopBar({ navigate, visit, hidden = false, inbox, children }: Top
     }
   };
   const userBar = children !== undefined && navigate !== null;
+  const bar = useTopBarClearance();
   return (
-    <div className="sticky top-0 z-10 border-b border-border bg-card">
+    // Round 3 (WCAG 2.4.11): sticky on a wide screen only, so a tall open Menu on a narrow screen
+    // scrolls away with the page and never covers it.
+    <div ref={bar} className="z-10 border-b border-border bg-card wide:sticky wide:top-0">
       <Collapsible
         open={!narrow || open}
         onOpenChange={setOpen}
@@ -101,6 +104,30 @@ export function TopBar({ navigate, visit, hidden = false, inbox, children }: Top
       </Collapsible>
     </div>
   );
+}
+
+// Round 3 (WCAG 2.4.11 Focus Not Obscured): the height of the sticky top bar, as the CSS variable
+// --top-bar-height on <html>. index.css uses it as scroll-padding-top on a wide screen, so the
+// browser scrolls a focused control clear of the bar. It follows the bar when it wraps. The
+// variable is set through the CSSOM, which the CSP allows (no style attribute in the markup).
+function useTopBarClearance() {
+  const bar = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = bar.current;
+    if (element === null || typeof ResizeObserver === "undefined") {
+      return undefined;
+    }
+    const root = document.documentElement;
+    const update = () => root.style.setProperty("--top-bar-height", `${element.offsetHeight}px`);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--top-bar-height");
+    };
+  }, []);
+  return bar;
 }
 
 function focusInMenu(): boolean {

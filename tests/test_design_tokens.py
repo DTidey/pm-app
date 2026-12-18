@@ -371,3 +371,18 @@ def test_dragged_card_keeps_full_opacity() -> None:
     assert rule, "no drag rule"
     assert "opacity" not in rule.group(1)
     assert "border: 2px dashed var(--color-primary);" in rule.group(1)
+
+
+# Round 3 (WCAG 2.4.11): the top bar is sticky on a wide screen only, and the page keeps a
+# focused control below it with scroll-padding-top from the measured bar height.
+def test_sticky_top_bar_never_covers_the_focus() -> None:
+    css = _index()
+    assert re.search(
+        r"@media \(width > 60rem\) \{\s*html \{\s*"
+        r"scroll-padding-top: calc\(var\(--top-bar-height, 64px\) \+ 8px\);",
+        css,
+    )
+    shell = (WEB / "src/AppShell.tsx").read_text("utf-8")
+    assert "wide:sticky wide:top-0" in shell
+    assert not re.search(r'className="[^"]*(?<![\w:-])sticky\b', shell)
+    assert 'root.style.setProperty("--top-bar-height"' in shell

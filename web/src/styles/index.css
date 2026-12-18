@@ -10,6 +10,15 @@
 @custom-variant wide (@media (width > 60rem));
 
 @layer base {
+  /* Round 3 (WCAG 2.4.11): on a wide screen the top bar is sticky. The browser keeps a focused
+     control below it. AppShell.tsx measures the bar into --top-bar-height. A narrow screen has no
+     sticky bar, so it needs no clearance. */
+  @media (width > 60rem) {
+    html {
+      scroll-padding-top: calc(var(--top-bar-height, 64px) + 8px);
+    }
+  }
+
   html {
     font-family: var(--font-sans);
     background-color: var(--color-background);
