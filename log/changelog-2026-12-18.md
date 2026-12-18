@@ -80,3 +80,21 @@
 
 ## What stays unpaced
 - The sort of the task and board IDs of one actor is one call. It took 0.055 s for 50,000 UUIDs on this host. A `Pacer` cannot split it. It is a Follow-up in spec 062, with `_entries()`, the `by_user` loop and `_apply()` of the watcher.
+
+# Packet 062, round 2 (Codex review of 87eebae)
+
+## Why one Pacer for the drain and refetch loops too
+- `examine()` built the drain input in one more pass, and `_frame_rows()` built its drain map in a comprehension. With all 50,000 subscriptions closed, one turn held 60,251 items.
+- The sort loop of `examine()` now builds the drain input. `_frame_rows()` and `_refetches()` take the `Pacer` of `examine()` as an optional argument.
+- A direct caller with no `Pacer` gets a new one. So `test_live_set_batches.py` and `test_live_set_stream.py` call them as before.
+- `_frame_rows()` now builds the list of subscriptions with frame events in its paced loop. The branch generator then yields a branch for each item, and `batched()` yields every 250 branches.
+
+## Why the old-scope test counts the sorted list
+- The argument build and the result loop iterate the sorted old scopes. The test replaces `sorted` in `set_checks` with a sort that returns a counting list.
+- `readable_tasks()` also calls `sorted`, but `_batches()` slices that list. Slices do not count.
+
+## Why the hand-off test moves a controlled guard
+- Round 1 still set a 2-second window before the first frame. The guard also ended within milliseconds of the 2-second idle backstop.
+- The guard check after the wait for the socket reads `Deadlines.guard`. The test replaces `Deadlines` with a class that lets it move the guard.
+- The armed timeout of the wait uses the guard of the database: 60 seconds. So the test cannot end the wait through that timeout. It ends the wait itself, and the check after the wait stops the frame.
+- The measured database time left is between 50 and 60 seconds in the test. `test_absolute_deadline` covers the real guard timer.

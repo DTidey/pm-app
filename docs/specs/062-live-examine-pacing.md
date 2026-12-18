@@ -2,12 +2,12 @@
 
 **Spec file:** `docs/specs/062-live-examine-pacing.md`  
 **Spec slug:** live-examine-pacing  
-**Status:** Done  
+**Status:** Done (round 2)  
 **Owner:** Hermes (for David Tidey)  
 **Date:** 2026-12-18
 
 ## Problem statement
-- David chose this packet on 2026-12-18 (decision PM-157). Packet 061 is reserved for the Increment 2 acceptance decisions (DEC-50).
+- David chose this packet on 2026-12-18 (decision PM-157). David reserved packet 061 for the Increment 2 acceptance decisions (DEC-50).
 - Packet 058 found an event loop gap of 0.32 seconds with 50,000 subscriptions on pvectaidev. Refer to spec 058, "Cause" and "Questions for David".
   - The gap is in `_Decision.examine()` (`api/src/pm/live/access.py`).
   - The synchronous work of `examine()` has no pacing. These loops run over every subscription with no await:
@@ -19,6 +19,10 @@
   - The test set the absolute deadline to 0.5 seconds before `hand_off()` started.
   - The connection checkout, the backstop and the revision lock ran inside that window. On a slow host they used up the window before the first frame.
 - Goal: every loop of `examine()` whose cost grows with the subscriptions yields to the event loop at least every `YIELD_UNITS` units. The hand-off test does not depend on the host speed.
+- Round 2 (Codex review of `87eebae`):
+  - Finding 1: `examine()` built the drain input of `_frame_rows()` in one more unpaced pass over the closing subscriptions.
+  - Finding 2: `_readable_old_scopes()` built every argument of `scopes_readable()` in one unpaced pass.
+  - Finding 3: the hand-off test still had a real window of 2 seconds before the first frame. Its guard also ended within milliseconds of the 2-second idle backstop of the hand-off transaction.
 
 ## Requirements covered
 
@@ -36,10 +40,10 @@ This packet changes no requirement, no ADR and no DEC.
 
 ## Scope
 In scope:
-- `api/src/pm/live/access.py`: `_Decision.examine()` paces its loops with one `Pacer`. It passes the same `Pacer` to `permitted_many()`.
+- `api/src/pm/live/access.py`: `_Decision.examine()` paces its loops with one `Pacer`. It passes the same `Pacer` to `permitted_many()`, `_frame_rows()` and `_refetches()` (round 2).
 - `api/src/pm/live/set_checks.py`: `permitted_many()` and `_readable_old_scopes()` pace their loops with the `Pacer` of the caller. A caller without a `Pacer` gets a new one.
 - `api/tests/test_live_examine_pacing.py` (new): the pacing tests.
-- `api/tests/test_live_handoff.py::test_guard_between_frames`: the deadline starts at the session step, and an event holds the second frame.
+- `api/tests/test_live_handoff.py::test_guard_between_frames`: a controlled `Deadlines` moves the guard when the second wait for the socket begins (round 2).
 - Spec 058: the "Questions for David" line on the gap of `examine()`, marked as done in packet 062.
 - This spec, the test plan, the PR draft, a `CHANGELOG.md` entry and a log entry.
 
@@ -58,28 +62,35 @@ Out of scope / non-goals:
 ### Public interface
 - `_Decision.examine()` makes one `Pacer`. Each loop below takes one `Pacer` step for each subscription:
   - the loop that pairs each subscription with the actor of its user and its `topic_check()`
-  - the loop that sorts each result into a closure or an inbox.
-- `permitted_many(connection, pairs, pacer=None)`: a new optional argument. Each loop below takes one step of that `Pacer` for each pair:
+  - the loop that sorts each result into a closure or an inbox. Round 2: this loop also builds the drain input of `_frame_rows()`.
+- `permitted_many(connection, pairs, pacer=None)`: a new optional argument. Each loop below takes one step of that `Pacer` for each item:
   - the loop that groups the task and board IDs of each actor
-  - the loop of `_readable_old_scopes()` that collects the old scopes, and its loop over the scope results
+  - the loops of `_readable_old_scopes()`: the old scopes of each pair, the map of the actors, the arguments of `scopes_readable()` (round 2) and the scope results
   - the loop that builds the result of each pair.
+- Round 2: `_frame_rows(subscriptions, pacer=None)` and `_refetches(inboxes, result, pacer=None)` take the `Pacer` of `examine()`. Each loop below takes one step for each item:
+  - `_frame_rows()`: the drain map and the list of the subscriptions with frame events, in one loop. The drain rows and their sort keep their steps.
+  - `_refetches()`: the lowest examined position, the first change of each inbox and the refetch list.
 - The examination shares one `Pacer` across these loops. So the units of two loops in a row count together, and one loop turn holds at most `YIELD_UNITS` units of these loops.
-- `_refetches()`, `_frame_rows()`, `readable_tasks()` and `_readable_boards()` keep their own `Pacer`, as in packets 056 and 059.
+- A direct caller of `_frame_rows()` or `_refetches()` without a `Pacer` gets a new one, as before. `readable_tasks()` and `_readable_boards()` keep their own `Pacer`, as in packets 056 and 059.
 
 ### Inputs / outputs
 - No change. `permitted_many()` gives the same list of results, in the same order. The examination gives the same closures, refetches, drains and inbox positions.
 - Error handling: no change. A cancel during a `Pacer` step raises `CancelledError` in the examination task. These loops hold no cursor and no other resource. `actors_snapshot()` then ends the snapshot, as before.
 
-### The hand-off guard test
-- The test wraps `lock_session()` of the hand-off module. The wrapper sets the absolute deadline 2 seconds ahead, then runs the real session step. So the window starts at the session step, after the checkout, the backstop and the revision lock.
-- `ready` gives the first frame at once. For the second frame it waits on an event that nobody sets. So the guard, not a sleep, ends the wait.
+### The hand-off guard test (round 2)
+- The session has 60 seconds left. The real session step measures this time with the database.
+- The test replaces `Deadlines` of the hand-off module with a class that keeps the guard of the database and lets the test move it.
+- `ready` gives the first frame at once. When the second wait for the socket begins, it moves the guard to the loop clock and returns.
+- The sender checks both deadlines after the wait. It finds the guard passed and stops the batch with one frame sent.
+- No real time window remains. The transaction is idle for microseconds only, far under its 2-second backstop.
 - The send deadline stays 10 seconds, so the guard ends the batch, not the send deadline.
+- The test asserts the time left that the database measured, between 50 and 60 seconds. `test_live_deadlines.py::test_absolute_deadline` (AT-89) also covers the guard from the database time: no send comes after the absolute deadline.
 
 ### Examples
 ```text
-50,000 subscriptions, one examination (test count of the paced loop units in each loop turn)
-before: 1 loop turn holds the 250,000 units of the five loops
-after:  each loop turn holds at most 20,000 units of these loops
+50,000 subscriptions, one examination (test count of the paced loop items in each loop turn)
+before: 1 loop turn holds up to 150,000 items
+after:  each loop turn holds at most 20,000 items of these loops
 hand-off test: before, sent 0 to 2 frames, depending on the host. After, sent exactly 1 frame
 ```
 
@@ -90,25 +101,29 @@ hand-off test: before, sent 0 to 2 frames, depending on the host. After, sent ex
 - AC4: `permitted_many()` paces its loops with the `Pacer` of the caller. A `Pacer` that is one unit short of its budget yields during the first pair.
 - AC5: `test_guard_between_frames` does not depend on the host speed. The guard stops the batch between two frames, after exactly one frame is sent. The test passes 20 separate runs and 10 runs under CPU contention.
 - AC6: Spec 058 marks the question on the gap of `examine()` as done in packet 062. This spec records the hand-off test in "Follow-ups closed in packet 062".
+- AC7: Round 2. When all 50,000 subscriptions close, `examine()` still yields at least every `YIELD_UNITS` units. The drain input and the drain map come from paced loops. The test counts turns, with no wall-clock limit.
+- AC8: Round 2. With 25,000 distinct old scopes of one actor, `_readable_old_scopes()` yields at least every `YIELD_UNITS` units. The results equal `permitted()` for that actor. The scope reads keep their order, their parts of 100 and their bind limit.
+- AC9: Round 2. Every remaining one-pass build in `examine()`, `permitted_many()` and their helpers in scope either takes `Pacer` steps or is a single call. "Open risks" names each single call with its cost at 50,000 items.
 
 ## Security considerations
 - Auth/authz impact: none. The access rules, the snapshot and the results do not change. The pacing makes the fail-closed bound fire on time on a slow host (AC-27 rule 18).
 - The check before send (AC-27 rule 5) stays the primary control.
-- A cancel in a `Pacer` step ends the examination as any other cancel does. The snapshot rolls back. No partial result is applied, because the result applies only after the examination ends.
+- A cancel in a `Pacer` step ends the examination as any other cancel does. The snapshot rolls back. No partial result applies, because the result applies only after the examination ends.
 - Input handling or injection risk: none. No new SQL.
 - Secrets or credential handling: none.
 - Data exposure or privacy impact: none. No new frame and no new field.
 - File system access impact: none.
 - Network or external service impact: none.
 - Dependency or supply-chain impact: none. No new dependency and no migration.
-- Security notes for reviewers/testers: the delivery guard test now proves that the guard stops a frame that waits for the socket after the session deadline.
+- Security notes for reviewers/testers: the delivery guard test now covers the check after the wait for the socket. That check stops a frame when the guard passes during the wait.
 
 ## Edge cases
 - No subscription: the loops take no step, and `examine()` returns as before.
 - A user of an entry is missing or suspended in the snapshot: the loop skips the user, as before. It takes no step for the entries of that user.
 - A pair with no actor, a disabled actor or no check: the grouping loop takes its step before it skips the pair.
 - An examination with fewer than 20,000 units: no new yield.
-- The guard window ends before the first frame on a host that stalls for 2 seconds after the session step: the test then fails with `sent=0`. Refer to "Open risks".
+- All subscriptions close: the drain input has 50,000 items, and it comes from the paced sort loop (AC7).
+- An inbox list of one item: the loop of the lowest position takes one step.
 
 ## Test guidance
 - AC1 -> `api/tests/test_live_examine_pacing.py::test_examine_yields_every_budget`
@@ -117,14 +132,44 @@ hand-off test: before, sent 0 to 2 frames, depending on the host. After, sent ex
 - AC4 -> `api/tests/test_live_examine_pacing.py`: `test_permitted_many_uses_the_caller_pacer`, `test_skipped_pairs_are_paced`
 - AC5 -> `api/tests/test_live_handoff.py::test_guard_between_frames`, 20 runs and 10 runs under contention
 - AC6 -> review of spec 058 and of this spec
+- AC7 -> `api/tests/test_live_examine_pacing.py::test_examine_yields_every_budget_when_all_close`
+- AC8 -> `api/tests/test_live_examine_pacing.py::test_old_scopes_are_paced`
+- AC9 -> review of "The generalising check (round 2)" below
+
+## The generalising check (round 2)
+Each one-pass build in `examine()`, `permitted_many()`, `_readable_old_scopes()`, `_frame_rows()` and `_refetches()`:
+
+| Build | Grows with | Disposition |
+|---|---|---|
+| Pairs of each subscription, sort into closures and inboxes (`examine()`) | subscriptions | paced (round 1) |
+| Drain input of `_frame_rows()` (`examine()`) | closures | paced in the sort loop (round 2, finding 1) |
+| Grouping loop and result loop (`permitted_many()`) | subscriptions | paced (round 1) |
+| Old scopes of each pair, scope results (`_readable_old_scopes()`) | subscriptions | paced (round 1) |
+| Map of the actors, arguments of `scopes_readable()` (`_readable_old_scopes()`) | actors, old scopes | paced (round 2, finding 2) |
+| Drain map and list of subscriptions with frame events (`_frame_rows()`) | closures | paced (round 2) |
+| Lowest examined position, refetch list (`_refetches()`) | inboxes | paced (round 2) |
+| `sorted()` of the old scopes (`_readable_old_scopes()`) | old scopes | single call: 0.078 s at 50,000. Refer to "Open risks" |
+| `sorted(ids)` of one actor (`readable_tasks()`, `_readable_boards()`) | task and board IDs | single call: 0.051 s at 50,000. Refer to "Open risks" |
+| `result.closures.extend()` and `result.drains.update()` (`examine()`) | closures | single calls: 0.0002 s and 0.001 s at 50,000 |
+| `_batches()` slices of the IDs of one actor | task and board IDs | single comprehension of 100 slices: 0.0004 s at 50,000 IDs |
+| Branch and condition generators | subscriptions | `batched()` yields before each part of 250 branches or 100 conditions |
+| `found` maps of `readable_tasks()` and `_readable_boards()` | actors | one item for each actor, at most 1,000 connections |
+| `positions` and `payloads` of `_refetches()` | access changes | not subscriptions. Refer to "Follow-ups" |
 
 ## Results (2026-12-18)
-- `test_examine_yields_every_budget` counted the loop items of each loop turn:
+- Round 1. `test_examine_yields_every_budget` counted the loop items of each loop turn:
   - before the change: 300,000 items in 3 turns, at most 150,000 in one turn. The test failed.
   - with only the new `pacer.step()` lines removed: 250,000 items in 2 turns, at most 150,000 in one turn. The test failed.
   - after the change: 250,000 items in 13 turns, at most 20,000 in one turn.
-- The new tests and `test_guard_between_frames` passed 20 separate runs. They passed 10 more runs pinned to CPU 0 next to a busy loop on CPU 0.
-- With the guard removed from the wait bound of the sender, `test_guard_between_frames` failed with `Result(Outcome.FAILED, 0)`.
+- Round 1. The new tests and `test_guard_between_frames` passed 20 separate runs. They passed 10 more runs pinned to CPU 0 next to a busy loop on CPU 0.
+- Round 2. The tests now count the drain input and the inboxes too. On the code of `87eebae`, all three scale tests failed:
+  - `test_examine_yields_every_budget`: 340,000 items in 35 turns, at most 40,000 in one turn.
+  - `test_examine_yields_every_budget_when_all_close`: 350,000 items in 212 turns, at most 60,251 in one turn.
+  - `test_old_scopes_are_paced`: 125,000 items in 7 turns, at most 35,000 in one turn.
+- Round 2. With only the round 2 steps removed, the same three tests failed with at most 40,000, 60,000 and 35,000 items in one turn.
+- Round 2. After the change: 335,000 items in 19 turns, 300,000 in 16 turns and 125,000 in 9 turns. Each turn holds at most 20,000 items.
+- Round 2. Without the check after the wait in the sender, `test_guard_between_frames` failed with `Result(Outcome.GUARD, 2)`: the second frame went out.
+- Round 2. `test_guard_between_frames` repeats: 20 of 20 runs passed. 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 
 ## Follow-ups closed in packet 062
 - The gap of `_Decision.examine()` from spec 058 ("Questions for David"): done in packet 062.
@@ -132,23 +177,29 @@ hand-off test: before, sent 0 to 2 frames, depending on the host. After, sent ex
 
 | Test | Check | Fixed timers | Slack | Change |
 |---|---|---|---|---|
-| `test_live_handoff.py::test_guard_between_frames` | `0 < sent < 10` with an absolute deadline 0.5 s after the test setup | 0.2 s sleep in each send | 0.5 s less the setup and the session step | the deadline is set 2 s ahead at the session step. An event holds the second frame. The test asserts exactly one sent frame |
+| `test_live_handoff.py::test_guard_between_frames` | `0 < sent < 10` with an absolute deadline 0.5 s after the test setup | 0.2 s sleep in each send | 0.5 s less the setup and the session step | round 2: no time window. The session has 60 s left. The second wait for the socket moves a controlled guard to the loop clock. The test asserts exactly one sent frame |
 
 ## Questions for David
 - None.
 
 ## Open risks
-- The hand-off test still has one real window: 2 seconds from the session step to the first frame. Only a stall of 2 seconds in one query and one loop turn fails it.
-- The sort of the task and board IDs of one actor in `readable_tasks()` and `_readable_boards()` is one call with no loop. With 50,000 distinct IDs for one actor it takes about 0.055 seconds. A `Pacer` cannot split it.
+- Some single calls in the examination cannot be split by a `Pacer`. The costs at 50,000 items on this host are:
+  - the sort of the task and board IDs of one actor in `readable_tasks()` and `_readable_boards()`: about 0.051 seconds
+  - the sort of the old scopes in `_readable_old_scopes()`, with its key function: about 0.078 seconds.
+- The hand-off test moves a controlled guard. It does not show the loop timer of the real guard. `test_live_deadlines.py::test_absolute_deadline` covers the real deadline.
 
 ## Follow-ups
 - Event loop work outside `_Decision.examine()` and `permitted_many()` that still grows with the subscriptions and has no pacing:
   - `AccessWatcher._entries()` and the `by_user` loop of `AccessWatcher._examine()`
   - `AccessWatcher._apply()`, which closes, drains and refetches every result in one loop turn
-  - the sort of the IDs of one actor in `readable_tasks()` and `_readable_boards()`.
+  - the sort of the IDs of one actor in `readable_tasks()` and `_readable_boards()`, and the sort of the old scopes.
+- The `positions` and `payloads` lists of `_refetches()` grow with the access changes after the lowest inbox position, not with the subscriptions.
 
 ## Decision log
 - 2026-12-18: one shared `Pacer` for the loops of `examine()` and `permitted_many()`. Reason: with one `Pacer` for each loop, the units of short loops in a row add up in one loop turn. One shared counter gives the bound of AC1.
 - 2026-12-18: `permitted_many()` takes the `Pacer` as an optional argument. Reason: the equivalence tests call it alone. A new argument is the smallest change.
-- 2026-12-18: the test counts the items that the paced loops take from counting lists, not the `Pacer` steps. Reason: a count of `Pacer` steps cannot see a loop with no step. So the test fails when a step is removed.
-- 2026-12-18: the hand-off test sets the deadline at the session step, and an event holds the second frame. Reason: the setup is then outside the window, and no sleep decides the result. A controlled loop clock also changes the timeouts of `asyncio`.
+- 2026-12-18: the test counts the items that the paced loops take from counting lists, not the `Pacer` steps. Reason: a count of `Pacer` steps cannot see a loop with no step. So the test fails when a loop has no step.
+- 2026-12-18: the hand-off test sets the deadline at the session step, and an event holds the second frame. Superseded in round 2.
+- 2026-12-18, round 2: the examination also passes its `Pacer` to `_frame_rows()` and `_refetches()`. Reason: their loops follow the sort loop with no await between. Two counters can add up to two budgets in one turn.
+- 2026-12-18, round 2: `_frame_rows()` builds the drain map and the list of subscriptions with frame events in one paced loop. Reason: the branch generator then yields a branch for each item, so `batched()` yields every 250 branches.
+- 2026-12-18, round 2: the hand-off test moves a controlled guard when the second wait begins. Reason: no real time window remains, and the idle time stays far under the 2-second backstop. A controlled loop clock also moves the timers of `asyncio`.
