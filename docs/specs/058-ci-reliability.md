@@ -141,7 +141,7 @@ Out of scope / non-goals:
 - Round 7: `_try_lock()` and `_rows_or_busy()` catch `UndefinedTable`, `InvalidSchemaName`, `UndefinedObject` and `WrongObjectType`. They then run the identity check of step 8.
 - A changed identity gives the busy refusal. When every listed name still names its listed oid, the error is not a change of a listed table, and the command raises it.
 - Round 7: without the table lock, the identity check also runs before a "not empty" refusal. A sequence under the old name has a row, so it read as a table with rows.
-- Round 8: so the busy refusal is guaranteed for these four error classes on a listed table, after the identity check. Other rename or replace cases are best-effort. Refer to "Open risks". Both refusals write no row.
+- Round 8: so these four error classes on a listed table give the busy refusal when the identity check finds a changed table. Otherwise the command raises the error. Other rename or replace cases are best-effort. Refer to "Open risks". Both refusals write no row.
 
 ### Savepoints and the locks that stay
 | Savepoint | On success | Locks that stay until the commit | On failure |
@@ -256,7 +256,7 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 - The bounded read wait relies on `deadlock_timeout` (default 1 second) being longer than the 100-millisecond read `lock_timeout`.
 - Round 7: other rename or replace cases are best-effort. An example is an object that replaces a listed table between two tries and raises an error outside the four classes of "Errors when a listed table changes". The real controls are the identity check, the `NOWAIT` locks and the busy refusal.
 - PM-155 A: the threshold survey is complete for elapsed-time checks only. The frame-receive windows are one grouped row in the test plan.
-- PM-153 A: concurrent DDL on the checked tables or their indexes during a load is best-effort. The exceptions are the read locks kept to the commit and a renamed or replaced table. The real control is that `fixture-scale` runs only on a new, empty, throwaway database and refuses `pm_app_dev`.
+- PM-153 A: concurrent DDL on the checked tables or their indexes during a load is best-effort. The exceptions are the read locks kept to the commit and the error classes of "Errors when a listed table changes". These give busy when the identity check finds a changed table. The real control is that `fixture-scale` runs only on a new, empty, throwaway database and refuses `pm_app_dev`.
 
 ## Decision log
 - 2026-12-17: retry plus a refusal without the lock, not only one of them. Reason: the retry covers a short autovacuum on an empty database. The rows decide a non-empty database, also during a long vacuum.
