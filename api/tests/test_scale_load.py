@@ -1195,3 +1195,58 @@ def test_table_created_while_load_waits_is_checked(
         "fixture-scale: refused: the database is not empty: public.p058_late\n"
     )
     assert _counts(scale_env) == dict.fromkeys(TABLES, 0)
+
+
+# Round 6 (Codex finding 1): a rename of a listed table with a row, and no new table under the
+# old name. "try": the rename comes after the first refused try, and the holder then ends. The
+# next LOCK TABLE resolves the old name first and raises UndefinedTable. "read": the holder keeps
+# its lock, all 5 tries fail, and the rename comes just before the reads of the path without the
+# table lock. A read then raises UndefinedTable. Both end as the busy refusal, never as
+# "failed (UndefinedTable)".
+@pytest.mark.parametrize("where", ["try", "read"])
+def test_renamed_table_with_no_new_table_refuses_as_busy(
+    scale_env: Engine,
+    tries: list[bool],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    where: str,
+) -> None:
+    execute(scale_env, "CREATE TABLE public.p058_swap (x int)")
+    execute(scale_env, "INSERT INTO public.p058_swap VALUES (1)")
+    renamed, ended = threading.Event(), threading.Event()
+
+    def rename() -> None:
+        with scale_env.begin() as connection:
+            connection.execute(text("ALTER TABLE public.p058_swap RENAME TO p058_swap_old"))
+        renamed.set()
+
+    def until() -> bool:
+        if where == "try" and False in tries and not renamed.is_set():
+            rename()
+            return True
+        return ended.is_set()
+
+    real = load._rows_or_busy
+
+    async def renamed_first(connection: AsyncConnection, tables: Any) -> Any:
+        await asyncio.to_thread(rename)  # the revision row lock has ended: no wait
+        return await real(connection, tables)
+
+    if where == "read":
+        monkeypatch.setattr(load, "_rows_or_busy", renamed_first)
+    held = threading.Event()
+    statement = "LOCK TABLE team IN SHARE UPDATE EXCLUSIVE MODE"
+    try:
+        with ThreadPoolExecutor(1) as pool:
+            holding = pool.submit(_hold, scale_env, statement, held, until)
+            assert held.wait(30)
+            assert _run() == 1
+            ended.set()
+            holding.result(timeout=90)
+        assert scalar(scale_env, "SELECT count(*) FROM public.p058_swap_old") == 1
+    finally:
+        execute(scale_env, "DROP TABLE IF EXISTS public.p058_swap, public.p058_swap_old")
+    assert capsys.readouterr().err == BUSY
+    assert renamed.is_set()
+    assert tries == ([False] if where == "try" else [False] * 5), tries
+    assert _counts(scale_env) == dict.fromkeys(TABLES, 0)

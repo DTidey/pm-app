@@ -65,6 +65,9 @@ _HELD_BY_OTHERS = text(
     " AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database()))"
 )
 BUSY = "the database is busy: another transaction writes to it"
+# Round 6: the errors of a statement that names a listed table after another session renamed or
+# dropped it, or dropped its schema (SQLSTATE 42P01 and 3F000).
+_NAME_GONE = (psycopg.errors.UndefinedTable, psycopg.errors.InvalidSchemaName)
 _MIGRATIONS = Path(pm.db.__file__).parent / "migrations"
 
 
@@ -117,12 +120,15 @@ async def _driver(connection: AsyncConnection, statement: sql.Composable) -> Any
 
 
 async def _try_lock(connection: AsyncConnection, lock: sql.Composable) -> bool:
-    """One NOWAIT try in a savepoint, so a refused lock leaves the transaction usable."""
+    """One NOWAIT try in a savepoint, so a refused lock leaves the transaction usable. Round 6:
+    a listed name that no longer resolves (renamed or dropped) is a busy refusal."""
     try:
         async with connection.begin_nested():
             await _driver(connection, lock)
     except psycopg.errors.LockNotAvailable:
         return False
+    except _NAME_GONE as error:
+        raise Refused(BUSY) from error
     return True
 
 
@@ -233,7 +239,7 @@ async def _rows_or_busy(connection: AsyncConnection, tables: list[Table]) -> lis
     try:
         await connection.execute(text(_READ_WAIT))
         found = await _tables_with_rows(connection, tables)
-    except psycopg.errors.LockNotAvailable:
+    except (psycopg.errors.LockNotAvailable, *_NAME_GONE):  # round 6: a name gone is busy too
         await savepoint.rollback()
         return None
     await connection.execute(_RESTORE_WAIT, {"previous": previous})
