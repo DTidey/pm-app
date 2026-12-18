@@ -163,3 +163,23 @@
 
 ## E2E cleanup
 - `run_e2e.py --clean` lists every `pm-app-e2e-*` project on the machine. In round 3 it removed the active run of another job. Round 4 does not use it. Each run cleans up after itself, and a check by run id confirms that nothing of that run is left.
+
+# Packet 064, round 5 (Codex review of 7c66328)
+
+## One focus invariant for the narrow Menu
+- Rounds 2 to 4 fixed single cases. Round 5 states one rule and checks every way the Menu or the layout can change. The rule: no change of route, layout or Menu state hides the focused element. When the Menu closes with the focus in it, the Menu button gets the focus. A search submission is the one exception, because the Search screen focuses its heading.
+
+## Why a submit capture marks the search
+- Round 4 treated any focus in the search form as "not a menu navigation". Back or Forward with the focus in the search box then closed the Menu and left the focus on a hidden box.
+- A submit capture on the Menu panel sees the search form submit before the form handler runs. It marks a non-empty search for the visit that follows and closes the Menu itself. A timer clears the mark after React has rendered the event, so a later Back is a normal visit again.
+- A second search on the search screen starts no new visit, because `startSearch` navigates only from another route. The capture closes the Menu, so this case needs no visit.
+- An empty search shows the prompt and focuses nothing, so it keeps the normal rule.
+
+## Why the Menu opens on a change to the narrow layout
+- On a wide screen the user bar is always open. A zoom into the narrow layout closed it and hid a focused link, search box or Sign out button. The render that sees the new layout still has the old DOM, so it reads the focus and opens the Menu.
+
+## Escape
+- The Escape handler sat on the Collapsible root, which also holds the wordmark and the narrow inbox link. It is now on the Menu button and the Menu panel only.
+
+## e2e cleanup instructions
+- The test plan still said "then `make e2e-clean`". Reviewers now remove only the resources of their own run id.

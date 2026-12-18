@@ -357,6 +357,7 @@ Release policy:
   - review round 3: the top bar is sticky on a wide screen only, and the focus stays clear of it. A dragged card keeps full opacity. The lock keeps the `libc` fields of main.
   - review round 4: the card controls always show on a device with a coarse pointer. A search from the narrow Menu focuses only the results heading. The inbox link keeps the focus across the breakpoint
   - review round 4: long unbroken user text wraps, so no screen scrolls sideways at 320 px.
+  - review round 5: one focus rule for the narrow Menu. No change of route, layout or Menu state hides the focused element. Escape works on the Menu button and in the Menu only.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

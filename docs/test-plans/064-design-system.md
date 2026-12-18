@@ -77,6 +77,29 @@ Path: `docs/test-plans/064-design-system.md`
 - Negative control: the same backward walk at 1280x600, with `scroll-padding-top` set to 0 through the CSSOM. It found 3 focused controls under the top bar, for example Refresh at 17 px under a bar that ends at 52 px. So the check detects a covered focus.
 - `.ai/screenshots/064/focus-report.json` holds the steps. `focus-1280-menu-none.png`, `focus-375-menu-closed.png` and `focus-375-menu-open.png` show the end of each walk.
 
+## Focus in the narrow Menu (AC6, round 5)
+The invariant: no change of route, layout or Menu state hides the element that has the focus. If the Menu closes while it holds the focus, the focus goes to the Menu button. A search submission is the one exception: there the Search results heading takes the focus.
+
+| Change | Where the focus ends | Visible | Test |
+|---|---|---|---|
+| Enter on a link in the open Menu | Menu button | Yes | `AppShell.test.tsx` "a keyboard navigation from the open narrow menu moves the focus to the Menu button" |
+| Enter on a page link with the Menu open | Where the new screen puts it, as on main. Not the Menu button | Yes | `AppShell.test.tsx` "a navigation from a page link with the narrow menu open does not focus the Menu button" |
+| Non-empty search from the open Menu | Search results heading, once | Yes | `AppNarrow.test.tsx` "a search from the open narrow Menu focuses the results heading, not the Menu button" |
+| Second search on the search screen | Search results heading, the Menu closes | Yes | `AppNarrow.test.tsx` "a second search from the open Menu on the search screen closes it and focuses the heading" |
+| Empty search from the open Menu | Menu button | Yes | `AppNarrow.test.tsx` "an empty search from the open Menu focuses the Menu button" |
+| Back or Forward with the focus in the Menu search box | Menu button | Yes | `AppNarrow.test.tsx` "Back with the focus in the Menu search box closes the Menu and focuses the Menu button" |
+| Escape on the Menu button | Menu button | Yes | `AppShell.test.tsx` "Escape on the Menu button closes the open menu" |
+| Escape in the panel | Menu button | Yes | `AppShell.test.tsx` "Escape in the open menu closes it and focuses the Menu button" |
+| Escape outside the panel, for example on the inbox link | Stays there. The Menu stays open | Yes | `AppNarrow.test.tsx` "Escape on the narrow inbox link keeps the focus there" |
+| Menu button click or Enter | Menu button | Yes | `AppNarrow.test.tsx` "the Menu button keeps the focus when it opens and closes the Menu" |
+| Resize wide to narrow, focus in the user bar | The same control. The Menu opens | Yes | `AppNarrow.test.tsx` "a resize to narrow with the focus on ... opens the Menu and keeps the focus" (Projects link and search box) |
+| Resize wide to narrow, focus on the page | The same control. The Menu stays closed | Yes | `AppNarrow.test.tsx` "a resize to narrow with the focus on the page keeps the Menu closed" |
+| Resize narrow to wide | The same control | Yes | the resize tests above, back to wide |
+| Resize with the focus on the inbox link | The new inbox link | Yes | `AppNarrow.test.tsx` "a resize across the breakpoint keeps the focus on the inbox link" |
+| Sign out succeeds | The signed-out page of the API, as on main | Yes | `App.test.tsx` sign-out tests (unchanged) |
+| Sign out fails | Sign out button. The Menu stays open | Yes | `AppNarrow.test.tsx` "a failed sign-out from the open Menu keeps the Menu open and the focus on Sign out" |
+| Resumed tab waits for `/me` | As on main: the user bar and the Menu button are hidden until `/me` answers. Then they come back | As on main | `App.test.tsx` resume tests, `AppShell.test.tsx` "a hidden user bar shows no Menu button and no navigation" |
+
 ## Reflow (AC13, round 4)
 - Method: the temporary driver outside the repository ran the built app under the production CSP on a throwaway e2e stack.
 - As the contributor it created a project with a 200-character name and a 200-character description, both without spaces. It created a task with a 200-character title and description in that project.
@@ -98,7 +121,7 @@ Path: `docs/test-plans/064-design-system.md`
 - `UV_NO_SYNC=1 make test`
 - `UV_NO_SYNC=1 make security`
 - `UV_NO_SYNC=1 make precommit`
-- `UV_NO_SYNC=1 make e2e-dev`, then `make e2e-clean`
+- `UV_NO_SYNC=1 make e2e-dev`. Do not run `make e2e-clean`, because it removes every e2e run on the machine, also the runs of other jobs. After the run, remove only the resources that carry the run id of this run, if any are left.
 
 ## Manual checks
 - The screenshots under `.ai/screenshots/064/` come from a throwaway e2e stack. Round 2 took them from the built app under the production CSP. They show these screens:
