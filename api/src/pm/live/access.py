@@ -43,7 +43,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.live.affected import inboxes_affected
-from pm.live.checks import topic_check
+from pm.live.checks import Check, topic_check
 from pm.live.connection import LiveConnection
 from pm.live.enums import Channel, EventType
 from pm.live.fanout import safe_event_frames
@@ -299,26 +299,29 @@ class _Decision:
     async def examine(self, by_user: Mapping[uuid.UUID, list[Entry]], result: Examination) -> None:
         """Close the unreadable subscriptions, and refetch the affected inboxes. Round 4
         (finding 1): the access changes come from this snapshot, after the position up to which
-        each inbox was examined. A change at or before it was already decided."""
-        checked = [
-            (entry, self.actors[user_id])
-            for user_id, entries in by_user.items()
-            if user_id in self.actors
-            for entry in entries
-        ]
-        allowed = await permitted_many(
-            self.connection, [(actor, topic_check(entry[1].topic)) for entry, actor in checked]
-        )
-        closing = [
-            entry for (entry, _a), readable in zip(checked, allowed, strict=True) if not readable
-        ]
+        each inbox was examined. A change at or before it was already decided. Packet 062: each
+        loop over the subscriptions, also in `permitted_many()`, takes a step of one Pacer."""
+        pacer = Pacer()
+        checked: list[tuple[Entry, Actor]] = []
+        pairs: list[tuple[Actor | None, Check | None]] = []
+        for user_id, entries in by_user.items():
+            if (actor := self.actors.get(user_id)) is None:
+                continue
+            for entry in entries:
+                await pacer.step()
+                checked.append((entry, actor))
+                pairs.append((actor, topic_check(entry[1].topic)))
+        allowed = await permitted_many(self.connection, pairs, pacer)
+        closing: list[Entry] = []
+        inboxes: list[tuple[Entry, Actor]] = []
+        for (entry, actor), readable in zip(checked, allowed, strict=True):
+            await pacer.step()
+            if not readable:
+                closing.append(entry)
+            elif entry[1].topic.kind is TopicKind.USER:
+                inboxes.append((entry, actor))
         result.closures.extend(closing)
         result.drains.update(await self._frame_rows([entry[1] for entry in closing]))
-        inboxes = [
-            (entry, actor)
-            for (entry, actor), readable in zip(checked, allowed, strict=True)
-            if readable and entry[1].topic.kind is TopicKind.USER
-        ]
         if inboxes:
             await self._refetches(inboxes, result)
 
