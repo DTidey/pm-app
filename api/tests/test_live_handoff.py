@@ -233,34 +233,45 @@ async def test_failed_commit_closes(
         assert await close_of(client) == (4002, "unavailable")
 
 
-GUARD_WINDOW_SECONDS = 2.0  # from the session step to the absolute deadline
+SESSION_LEFT_SECONDS = 60.0  # the absolute deadline: far after the whole test
+
+
+class MovableGuard:
+    """Packet 062, round 2: the deadlines of one hand-off, with a guard that the test moves. The
+    hand-off makes it from the database time left, as it makes `Deadlines`."""
+
+    made: list[MovableGuard] = []
+    passed = handoff_module.Deadlines.passed
+
+    def __init__(self, send: float, guard: float) -> None:
+        self.send = send
+        self.guard = guard
+        self.database_guard = guard
+        MovableGuard.made.append(self)
 
 
 # AC4 and AC7: the delivery guard stops the frames of one batch when the deadline passes between
-# them. The rest stays unsent. A direct hand-off. Packet 062: the deadline is set at the session
-# step, so the checkout and the locks before it use none of the window. The first frame goes at
-# once. The wait for the socket before the second frame ends only at the guard.
+# them. The rest stays unsent. A direct hand-off. Packet 062, round 2: no real time window. The
+# session has 60 seconds left. The second wait for the socket moves the guard to the loop clock
+# and ends, so the check after the wait finds the guard passed. The send deadline is 10 seconds,
+# and the transaction is idle for microseconds only, far under its 2-second backstop.
 async def test_guard_between_frames(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(handoff_module, "SEND_DEADLINE_SECONDS", 10.0)
+    monkeypatch.setattr(MovableGuard, "made", [])
+    monkeypatch.setattr(handoff_module, "Deadlines", MovableGuard)
     token = await _token(app, world)
     session_id: uuid.UUID = await session_id_of(world.engine, token)
-    left: list[float | None] = []
-
-    async def deadline_now(connection: AsyncConnection, *args: Any) -> float | None:
-        await set_absolute_deadline(world.engine, token, GUARD_WINDOW_SECONDS)
-        left.append(await lock_session(connection, *args))  # the database measures the window
-        return left[-1]
-
-    monkeypatch.setattr(handoff_module, "lock_session", deadline_now)
+    await set_absolute_deadline(world.engine, token, SESSION_LEFT_SECONDS)
+    loop = asyncio.get_running_loop()
     sent: list[str] = []
     waits = [0]
 
     async def ready() -> None:
         waits[0] += 1
-        if waits[0] > 1:
-            await asyncio.Event().wait()  # only the guard ends this wait
+        if waits[0] == 2:
+            MovableGuard.made[0].guard = loop.time()  # the guard passes as this wait begins
 
     async def send(text_frame: str) -> None:
         sent.append(text_frame)
@@ -270,10 +281,15 @@ async def test_guard_between_frames(
     result = await hand_off(
         app.state.engine, session_id, limits, frames, send, lambda: False, ready=ready
     )
-    assert len(left) == 1 and left[0] is not None and 0 < left[0] <= GUARD_WINDOW_SECONDS, left
-    assert result == Result(Outcome.GUARD, 1)
+    ended = loop.time()
+    assert result == Result(Outcome.GUARD, 1)  # a backstop end gives FAILED, not GUARD
     assert sent == frames[:1]  # the guard stopped the batch between the first and second frame
-    assert waits[0] == 2  # the second frame waited for the socket, and the guard ended the wait
+    assert waits[0] == 2  # the second frame waited for the socket, and the guard ended it there
+    (deadlines,) = MovableGuard.made
+    assert ended < deadlines.send  # the send deadline did not pass
+    # The database measured the session time left in the session step: about 60 seconds
+    left = deadlines.database_guard - (deadlines.send - 10.0)
+    assert SESSION_LEFT_SECONDS - 10.0 < left <= SESSION_LEFT_SECONDS, left
     assert await _waiting_on_lock(world) == 0
 
 
