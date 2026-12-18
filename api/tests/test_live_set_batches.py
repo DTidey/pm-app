@@ -12,7 +12,7 @@ import bisect
 import time
 import uuid
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -326,11 +326,33 @@ class EmptyResult(list[Any]):
         return []
 
 
+class EmptyStream:
+    """The streamed result of EmptyConnection (packet 059): no part."""
+
+    async def __aenter__(self) -> EmptyStream:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+    async def partitions(self) -> AsyncIterator[list[Any]]:
+        empty: list[list[Any]] = []
+        for part in empty:
+            yield part
+
+    async def close(self) -> None:
+        return None
+
+
 class EmptyConnection:
-    """Returns no row and never yields."""
+    """Returns no row and never yields. Packet 059 streams the bulk reads, so stream() returns
+    no part too."""
 
     async def execute(self, statement: Any) -> EmptyResult:
         return EmptyResult()
+
+    def stream(self, statement: Any, execution_options: Any = None) -> EmptyStream:
+        return EmptyStream()
 
 
 SCAN_CASES = 5  # inbox cases of the change scan test
