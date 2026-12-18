@@ -1,0 +1,593 @@
+/* Packet 064: the one packaged stylesheet (CSP-01, style-src 'self'). Tailwind CSS v4 builds it
+   from the utility classes in the source, the tokens in theme.css and the rules below. It replaces
+   the plain styles.css of packet 013. */
+@import "tailwindcss";
+@import "./theme.css";
+
+/* One breakpoint for the whole application: NARROW_QUERY in useNarrowView.ts (packet 047, KX-09).
+   `wide` is its exact complement, so no width gets both rules. */
+@custom-variant narrow (@media (max-width: 60rem));
+@custom-variant wide (@media (width > 60rem));
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+  }
+
+  body {
+    font-size: 0.875rem;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-heading);
+    font-weight: 650;
+    letter-spacing: -0.005em;
+    line-height: 1.25;
+  }
+
+  h2 {
+    font-size: 1.375rem;
+  }
+
+  h3 {
+    font-size: 0.9375rem;
+  }
+
+  h4 {
+    font-size: 0.875rem;
+  }
+
+  /* Links stay underlined: the accent on the text colour is below 3:1 (WCAG 1.4.1). */
+  a {
+    color: var(--color-primary);
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 2px;
+  }
+
+  a:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  /* A clear focus indicator on every control: a 3 px outline in the accent colour. */
+  :focus-visible {
+    outline: 3px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  [role="alert"] {
+    color: var(--color-destructive);
+  }
+
+  legend {
+    font-weight: 600;
+  }
+
+  input[type="checkbox"] {
+    width: 1rem;
+    height: 1rem;
+    accent-color: var(--color-primary);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  /* Packet 064: the semantic class names of packets 013 to 047 stay as hooks for tests and for
+     the layout. Each one gets its Studio look here, from the tokens in theme.css. */
+
+  /* Page structure */
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  /* Vertical rhythm of a page, a form and a panel (density comfortable). :where() keeps the
+     specificity at zero, so a utility class can change it. */
+  :where(section:not(.board-column), form:not(.filter-text, .search-form), .panel) > * + * {
+    margin-top: 0.875rem;
+  }
+
+  /* A label that wraps its select, for example Show in the inbox, stays on one line. */
+  .actions > label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    color: var(--color-muted-foreground);
+  }
+
+  .panel {
+    max-width: 40rem;
+    padding: 1.25rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background-color: var(--color-card);
+    box-shadow: var(--shadow-card);
+  }
+
+  .panel .panel {
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+
+  .field > label,
+  .field > legend {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-muted-foreground);
+  }
+
+  .field-error {
+    font-size: 0.8125rem;
+  }
+
+  .saved-link {
+    font-weight: 600;
+  }
+
+  /* Tables: the project list and the administration screens */
+  table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background-color: var(--color-card);
+    box-shadow: var(--shadow-card);
+  }
+
+  th {
+    padding: 0.625rem 0.875rem;
+    border-bottom: 1px solid var(--color-border);
+    font-size: 0.71875rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-align: left;
+    text-transform: uppercase;
+    color: var(--color-muted-foreground);
+  }
+
+  td {
+    padding: 0.75rem 0.875rem;
+    border-bottom: 1px solid var(--color-border);
+    vertical-align: middle;
+  }
+
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  tbody tr:hover td {
+    background-color: color-mix(in srgb, var(--color-primary) 4%, var(--color-card));
+  }
+
+  /* Board: the toolbar, Sort by and the filters (KX-03, KX-11) */
+  .sort-control {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    color: var(--color-muted-foreground);
+  }
+
+  .sort-control label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .sort-notice {
+    font-weight: 600;
+    color: var(--color-foreground);
+  }
+
+  .board-filters {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .filter-summary {
+    font-weight: 600;
+  }
+
+  .filter-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 1rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background-color: var(--color-card);
+  }
+
+  .filter-text {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem;
+  }
+
+  .filter-controls > label,
+  .filter-text label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-muted-foreground);
+  }
+
+  .filter-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem 0.875rem;
+    min-width: 0;
+  }
+
+  .filter-choices legend {
+    margin-bottom: 0.375rem;
+    font-size: 0.8125rem;
+    color: var(--color-muted-foreground);
+  }
+
+  .filter-choices label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .column-selector {
+    max-width: 20rem;
+  }
+
+  .live-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-done);
+  }
+
+  .live-indicator::before {
+    content: "";
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background-color: currentColor;
+  }
+
+  /* KX-01: four columns side by side on a wide screen. Packet 047 (KX-09): the narrow board shows
+     only the column that the column selector chooses, at the full width. */
+  .board {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(14rem, 1fr));
+    gap: var(--spacing-board);
+    align-items: start;
+  }
+
+  .board.board-narrow {
+    grid-template-columns: 1fr;
+  }
+
+  .board-column {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    min-height: 15rem;
+    padding: 0.625rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-card);
+    background-color: var(--color-muted);
+  }
+
+  .board-column > h3 {
+    padding: 0.125rem 0.25rem 0;
+    font-size: 0.8125rem;
+  }
+
+  .board-column > p {
+    padding: 0 0.25rem;
+    font-size: 0.78125rem;
+    color: var(--color-muted-foreground);
+  }
+
+  .done-window {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.375rem;
+    padding: 0 0.25rem;
+    font-size: 0.75rem;
+    color: var(--color-muted-foreground);
+  }
+
+  .cards {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  /* KX-02: one task card */
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: var(--spacing-card-y) var(--spacing-card-x);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background-color: var(--color-card);
+    box-shadow: var(--shadow-card);
+    transition:
+      border-color 120ms ease-out,
+      opacity 120ms ease-out;
+  }
+
+  .card:hover {
+    border-color: var(--color-border-strong);
+  }
+
+  .card[draggable="true"] {
+    cursor: grab;
+  }
+
+  .card.dragging {
+    opacity: 0.45;
+  }
+
+  .card-id {
+    font-size: 0.71875rem;
+    font-weight: 600;
+    color: var(--color-muted-foreground);
+  }
+
+  .card-title {
+    font-weight: 550;
+    overflow-wrap: anywhere;
+  }
+
+  .card-title a {
+    color: var(--color-foreground);
+  }
+
+  .card-title a:hover {
+    color: var(--color-primary);
+  }
+
+  .card-team {
+    width: fit-content;
+    padding: 0.0625rem 0.5rem;
+    border-radius: 9999px;
+    background-color: var(--color-muted);
+    font-size: 0.71875rem;
+    font-weight: 600;
+    color: var(--color-muted-foreground);
+  }
+
+  .card-assignees {
+    font-size: 0.75rem;
+    color: var(--color-muted-foreground);
+  }
+
+  .card-tools {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin-top: 0.375rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--color-border);
+    transition: opacity 120ms ease-out;
+  }
+
+  .move-to,
+  .reorder {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.125rem;
+    font-size: 0.71875rem;
+    font-weight: 600;
+    color: var(--color-muted-foreground);
+  }
+
+  .move-to > span,
+  .reorder > span {
+    margin-right: 0.25rem;
+  }
+
+  /* KX-08, KX-10 (David, 2026-12-18): on a wide screen with hover, the card controls show on
+     hover and on keyboard focus within the card. Opacity changes only the look: the buttons stay
+     in the accessibility tree and the Tab order. A narrow screen and a device without hover always
+     show them. */
+  @media (hover: hover) and (width > 60rem) {
+    .card .card-tools {
+      opacity: 0;
+    }
+
+    .card:hover .card-tools,
+    .card:focus-within .card-tools {
+      opacity: 1;
+    }
+  }
+
+  .load-more {
+    align-self: flex-start;
+  }
+
+  /* KX-07: the task page, with the facts side panel on the right of a wide screen. Only the grid
+     places the panels. The DOM order, and so the reading and Tab order, does not change. */
+  .task-layout {
+    display: grid;
+    gap: 1.25rem;
+    align-items: start;
+  }
+
+  @media (width > 60rem) {
+    .task-layout {
+      grid-template-columns: minmax(0, 1fr) 20rem;
+    }
+
+    .task-side {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    .task-main {
+      grid-column: 1;
+      grid-row: 1;
+    }
+  }
+
+  .task-layout > .panel,
+  .task-activity {
+    max-width: none;
+  }
+
+  /* The activity panel sits under the main panel, clear of the facts column. */
+  @media (width > 60rem) {
+    .task-activity {
+      margin-right: 21.25rem;
+    }
+  }
+
+  .activity time {
+    font-variant-numeric: tabular-nums;
+    color: var(--color-muted-foreground);
+  }
+
+  .task-facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    align-items: center;
+    gap: 0.625rem 0.875rem;
+    font-size: 0.8125rem;
+  }
+
+  .task-facts dt {
+    color: var(--color-muted-foreground);
+  }
+
+  .task-facts dd {
+    overflow-wrap: anywhere;
+  }
+
+  .task-description {
+    max-width: 68ch;
+    white-space: pre-wrap;
+  }
+
+  .activity {
+    display: grid;
+    gap: 0.75rem;
+    font-size: 0.8125rem;
+  }
+
+  /* MY-01, NT-03, FND-01: the lists of My tasks, the inbox and the search results */
+  .my-tasks,
+  .inbox,
+  .search-results {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .my-tasks .card,
+  .inbox .card,
+  .search-results .card {
+    max-width: 48rem;
+  }
+
+  /* Packet 031 (NT-03, KX-09): an unread row has a thicker accent border as well as its "Unread"
+     text. Task titles wrap, so a phone never scrolls sideways. */
+  .inbox .inbox-unread {
+    border-left: 0.25rem solid var(--color-primary);
+  }
+
+  .inbox p {
+    overflow-wrap: anywhere;
+  }
+
+  .inbox-state {
+    font-size: 0.71875rem;
+    font-weight: 600;
+    color: var(--color-muted-foreground);
+  }
+
+  /* Packet 037, round 3 (KX-09): the term, names and titles on the search page have no length
+     limit below 200 characters and can hold no space. They wrap, so a phone never scrolls
+     sideways. */
+  .search-term,
+  .search-results p {
+    overflow-wrap: anywhere;
+  }
+
+  /* Packet 037 (FND-01, KX-09): the search form in the top bar. On a narrow screen the input
+     takes the full width. */
+  .search-form {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .search-form label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    white-space: nowrap;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-muted-foreground);
+  }
+
+  .search-form input {
+    width: 14rem;
+    max-width: 100%;
+  }
+
+  @media (max-width: 60rem) {
+    .search-form,
+    .search-form label,
+    .search-form input {
+      width: 100%;
+    }
+
+    .search-form label {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .search-form {
+      align-items: flex-end;
+    }
+  }
+}
+
+/* Only short opacity and colour transitions exist. A user who asks for less motion gets none. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
