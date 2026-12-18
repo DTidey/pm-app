@@ -53,6 +53,21 @@
     font-size: 0.875rem;
   }
 
+  /* Round 4 (KX-09, WCAG 1.4.10): user text such as a project name, a task title or a
+     description can be 200 characters with no space. It wraps, so no screen scrolls sideways at
+     320 px. Tables are left out: they scroll in their own box. */
+  h1,
+  h2,
+  h3,
+  h4,
+  p,
+  dd,
+  li,
+  label,
+  legend {
+    overflow-wrap: anywhere;
+  }
+
   /* Links stay underlined: the accent on the text colour is below 3:1 (WCAG 1.4.1). */
   a {
     color: var(--color-primary);
@@ -204,6 +219,20 @@
   }
 
   /* Round 2 (KX-09): a wide table scrolls inside its own box, never the page. */
+  /* Round 4: grid and flex children may shrink below the width of their longest word, so the
+     wrap rule above can take effect. */
+  .board > *,
+  .board-column > *,
+  .cards > *,
+  .card > *,
+  .task-layout > *,
+  .panel > *,
+  .actions > *,
+  .user-bar > *,
+  .filter-controls > * {
+    min-width: 0;
+  }
+
   .table-scroll {
     max-width: 100%;
     overflow-x: auto;

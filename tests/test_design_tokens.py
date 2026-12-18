@@ -389,3 +389,15 @@ def test_sticky_top_bar_never_covers_the_focus() -> None:
     assert "wide:sticky wide:top-0" in shell
     assert not re.search(r'className="[^"]*(?<![\w:-])sticky\b', shell)
     assert 'root.style.setProperty("--top-bar-height"' in shell
+
+
+# AC13, round 4 (KX-09, WCAG 1.4.10): user text without spaces wraps, and the grid and flex
+# children of the board and the task page can shrink, so no screen scrolls sideways at 320 px.
+def test_long_user_text_wraps() -> None:
+    css = _index()
+    wrap = re.search(r"h1,\s*h2,\s*h3,\s*h4,\s*p,\s*dd,\s*li,\s*label,\s*legend \{([^}]*)\}", css)
+    assert wrap and "overflow-wrap: anywhere;" in wrap.group(1)
+    shrink = re.search(r"(\.board > \*,[^{]*)\{\s*min-width: 0;\s*\}", css)
+    assert shrink, "no min-width rule"
+    for selector in (".board > *", ".card > *", ".task-layout > *", ".panel > *", ".user-bar > *"):
+        assert selector in shrink.group(1)
