@@ -205,13 +205,18 @@ async def scopes_readable(
 
 
 async def permitted_many(
-    connection: AsyncConnection, pairs: Sequence[tuple[Actor | None, Check | None]]
+    connection: AsyncConnection,
+    pairs: Sequence[tuple[Actor | None, Check | None]],
+    pacer: Pacer | None = None,
 ) -> list[bool]:
-    """`permitted()` for many pairs of an actor and a check: one result for each pair."""
+    """`permitted()` for many pairs of an actor and a check: one result for each pair.
+    Packet 062: each loop over the pairs takes a step of `pacer`, the Pacer of the caller."""
+    pacer = pacer if pacer is not None else Pacer()
     keys: dict[Actor, int] = {}
     tasks: dict[int, tuple[Actor | None, set[uuid.UUID]]] = {}
     boards: dict[int, tuple[Actor | None, set[uuid.UUID]]] = {}
     for actor, check in pairs:
+        await pacer.step()
         if check is None or actor is None or not actor.enabled:
             continue
         n = keys.setdefault(actor, len(keys))
@@ -221,22 +226,25 @@ async def permitted_many(
             boards.setdefault(n, (actor, set()))[1].add(check.board)
     readable = await readable_tasks(connection, tasks)
     viewable = await _readable_boards(connection, boards)
-    scoped = await _readable_old_scopes(connection, pairs, keys, readable)
-    return [
-        check is None
-        or (
-            actor is not None
-            and actor.enabled
-            and _passes(
-                check,
-                actor,
-                readable.get(keys[actor], set()),
-                viewable.get(keys[actor], set()),
-                scoped.get(keys[actor], set()),
+    scoped = await _readable_old_scopes(connection, pairs, keys, readable, pacer)
+    results: list[bool] = []
+    for actor, check in pairs:
+        await pacer.step()
+        results.append(
+            check is None
+            or (
+                actor is not None
+                and actor.enabled
+                and _passes(
+                    check,
+                    actor,
+                    readable.get(keys[actor], set()),
+                    viewable.get(keys[actor], set()),
+                    scoped.get(keys[actor], set()),
+                )
             )
         )
-        for actor, check in pairs
-    ]
+    return results
 
 
 async def _readable_old_scopes(
@@ -244,24 +252,36 @@ async def _readable_old_scopes(
     pairs: Sequence[tuple[Actor | None, Check | None]],
     keys: Mapping[Actor, int],
     readable: Mapping[int, set[uuid.UUID]],
+    pacer: Pacer,
 ) -> dict[int, set[Scope]]:
     """The old scopes that each actor can read, for the tasks that it cannot read now."""
-    wanted = sorted(
-        {
-            (keys[actor], check.old_scope)
-            for actor, check in pairs
-            if actor is not None
+    unique: set[tuple[int, Scope]] = set()
+    for actor, check in pairs:
+        await pacer.step()
+        if (
+            actor is not None
             and actor in keys
             and check is not None
             and check.old_scope is not None
             and check.task not in readable.get(keys[actor], set())
-        },
-        key=lambda item: (item[0], str(item[1].project_id), str(item[1].team_id)),
+        ):
+            unique.add((keys[actor], check.old_scope))
+    # One call: a Pacer cannot split the sort (spec 062, "Open risks")
+    wanted = sorted(
+        unique, key=lambda item: (item[0], str(item[1].project_id), str(item[1].team_id))
     )
-    actors = {n: actor for actor, n in keys.items()}
+    actors: dict[int, Actor] = {}
+    for actor, n in keys.items():
+        await pacer.step()
+        actors[n] = actor
+    arguments: list[tuple[Actor, Scope]] = []
+    for n, scope in wanted:
+        await pacer.step()
+        arguments.append((actors[n], scope))
     found: dict[int, set[Scope]] = {}
-    results = await scopes_readable(connection, [(actors[n], scope) for n, scope in wanted])
+    results = await scopes_readable(connection, arguments)
     for (n, scope), ok in zip(wanted, results, strict=True):
+        await pacer.step()
         if ok:
             found.setdefault(n, set()).add(scope)
     return found
