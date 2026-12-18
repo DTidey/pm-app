@@ -53,6 +53,13 @@
   - Finding 3: an event holds the writer of the backstop test. A separate connection sees PostgreSQL end the hand-off backend before the logout and the release.
   - Finding 4: the survey lists the frame-receive windows as one group. The smallest window that requires a frame (0.5 s) gets its frame in under 0.1 ms.
   - The contention runs showed an autovacuum worker that made the table lock fail in an index holder test. The two tests that expect the path with the table lock turn autovacuum off on `activity`.
+- Round 7 (Codex review of `4fbbfc9`, PM-156 A):
+  - F1: `UndefinedTable`, `InvalidSchemaName`, `UndefinedObject` and `WrongObjectType` on a listed table lead to the identity check. A changed identity gives the busy refusal. A new case covers a sequence under the old name.
+  - F2: both AC11 bound tests expect exactly 1.0 seconds in the wait of `_bounded()`. A scratch run with `timeout=0` fails both. The round 6 versions passed it.
+  - NB3: the swap tests use an event, not the 100 ms wait between two tries.
+  - NB4: the survey adds `test_live_access_engine.py:84`. It ran after 0.85 to 0.91 s against 5 s, so it stays.
+  - NB5: the test plan lists the assertions of each AC11 test where they now are.
+  - Spec 058 states plainly that other rename or replace cases are best-effort.
 
 ## Spec
 - Spec: `docs/specs/058-ci-reliability.md`
@@ -77,11 +84,13 @@
   - Round 4: the list of checked tables comes after the revision row lock. A table that a holder of that lock creates and fills gives the "not empty" refusal.
   - Round 5: a listed table renamed between two tries, with an empty table under its old name, gives the busy refusal. No fixture row is written.
   - Round 6: a listed table renamed with no new table under its old name gives the busy refusal. This holds after a refused try and before the reads.
+  - Round 7: a sequence under the old name of a renamed listed table gives the busy refusal, after a refused try and before the reads.
   - Round 5: after `prepare_load()` returns, the load session holds a lock on every index of the loaded tables. Its `lock_timeout` is the value from before the check.
 - [x] AC4: `test_command_refuses_non_empty` gives the same result with and without autovacuum. It passes 30 separate runs in a row.
 - [x] AC5: The AC11 tests.
   - Round 5: the integration test checks only the fail-closed result and the 1.5-second limit of AC11. It makes no assertion on the phase in which the real timer expires.
   - Round 6: the integration test also checks that the cleanup gets exactly one pending examination and cancels it. A database error at once gives no hand-off.
+  - Round 7: both bound tests check that `_bounded()` passes exactly 1.0 seconds to `asyncio.wait()`.
   - Round 5: a hand-off test ends the bound by a deadline that it controls, after 200,000 real paced units. No real timer decides the phase.
   - The hand-off test counts the units of every `Pacer` step in each loop turn of a ticker task. A turn holds at most two budgets of 20,000 units plus one step.
   - It proves that the bound ended the examination. `_bounded()` hands the pending examination to the cleanup exactly once.
@@ -123,19 +132,15 @@
 - [x] `UV_NO_SYNC=1 make test`
 - [x] `UV_NO_SYNC=1 make security`
 - [x] `UV_NO_SYNC=1 make precommit`
-- Results (round 6):
-  - `make lint`: ruff, ruff format (656 files, with the new log file), mypy (361 files), import-linter (4 contracts kept), tsc and ESLint pass.
-  - `make test`: pytest 3844 passed. Vitest 956 passed in 41 files. The web build and the no-eval check pass.
+- Results (round 7):
+  - `make lint`: ruff, ruff format (656 files), mypy (361 files), import-linter (4 contracts kept), tsc and ESLint pass.
+  - `make test`: pytest 3846 passed. Vitest 956 passed in 41 files. The web build and the no-eval check pass.
   - `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
   - `make precommit`: ruff and ruff-format pass.
-  - Repeat runs, each in a new process. Contention: the test process runs pinned to CPU 0, next to a busy loop on CPU 0. The script stops the loop by its own PID.
-    - The 17 changed scale load tests: 30 of 30 without load, 10 of 10 under contention. A first contention set failed 2 of 10 runs, because of autovacuum. It ran again after the fixture fix.
-    - The two AC11 bound tests and the backstop test: 20 of 20 without load, 10 of 10 under contention.
-  - Durations, without load and under contention:
-    - `test_renamed_table_with_no_new_table_refuses_as_busy`: "try" 0.15 to 0.21 s, "read" 1.57 to 1.66 s (after 5 refused tries).
-    - `test_index_holder_refuses_as_busy_without_waiting`: 0.04 s and 0.07 s.
-    - The backstop test takes about 2.3 s. The backstop is 2 s, and the test limit is 20 s.
-  - Mutations, not committed: the test plan lists each one with the assertion that rejects it. Round 6 adds five.
+  - Repeat runs of the 5 swap cases and the two AC11 bound tests, each in a new process. They passed 20 of 20 without load and 10 of 10 under contention. The swap cases took 0.15 to 0.22 s after a try and 1.56 to 1.80 s before the reads. The hand-off test took 0.94 to 3.41 s and has no time limit.
+  - Contention: the test process runs pinned to CPU 0, next to a busy loop on CPU 0. The script stops the loop by its own PID.
+  - Mutations, not committed: the test plan lists each one with the assertion that rejects it. Round 7 adds four, the `timeout=0` run included.
+  - The STE check of each changed Markdown file finds 0 errors.
   - `.github/scripts/validate_pr.py` passes on this draft.
 
 ## Questions for David
@@ -149,6 +154,7 @@
 - A lock taken after the `pg_locks` check can make a read wait at most 100 ms. With the table lock, the command holds the revision row lock during that wait.
 - The bounded read wait relies on `deadlock_timeout` (default 1 s) being longer than the 100 ms read `lock_timeout`.
 - The list of checked tables is a catalogue read under the revision row lock, as in packet 046.
+- Other rename or replace cases are best-effort. An example is an object that replaces a listed table between two tries and raises an error outside the four classes of spec 058. The real controls are the identity check, the `NOWAIT` locks and the busy refusal.
 - PM-155 A: the threshold survey is complete for elapsed-time checks only. The frame-receive windows are one grouped row.
 - PM-153 A: other concurrent DDL on the checked tables or their indexes during a load is best-effort. The real control is a new, empty, throwaway target database, and the refusal of `pm_app_dev`.
 - A session with `ACCESS EXCLUSIVE` on a system catalogue makes every statement wait, also the catalogue reads of the command.

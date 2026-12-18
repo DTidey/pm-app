@@ -27,3 +27,22 @@
 ## Round 6 runs
 - The 17 changed scale load tests passed 30 of 30 without load and 10 of 10 under contention, after the autovacuum fixture.
 - The two AC11 bound tests and the backstop test passed 20 of 20 and 10 of 10.
+
+# Packet 058, round 7 (Codex review of 4fbbfc9, PM-156 A)
+
+## Why name errors lead to the identity check
+- A sequence under the old name of a renamed listed table makes `LOCK TABLE` raise `WrongObjectType`. Round 6 caught only `UndefinedTable` and `InvalidSchemaName`.
+- The command now catches four classes: `UndefinedTable`, `InvalidSchemaName`, `UndefinedObject` and `WrongObjectType`. Then it checks that each listed name still names its listed oid.
+- A changed identity gives the busy refusal. Unchanged tables re-raise the error, so a fault with another cause still shows as "failed (...)".
+- A sequence can be read, and it has a row. So without the table lock the identity check also runs before a "not empty" refusal.
+
+## Why the bound tests record the timeout
+- With `timeout=0` in `_bounded()`, both AC11 bound tests passed. The integration test still found one pending hand-off, and the hand-off test ends the wait itself.
+- Both tests now record the timeout of each `asyncio.wait()` in the access module and expect exactly 1.0 seconds.
+
+## Why the swap tests use an event
+- The holder swapped the table after the first refused try. The next try came 100 ms later. So a slow swap possibly came after that try.
+- Now the load waits after a refused try until the holder has swapped the table and ended its lock.
+
+## The 5-second check of the access engine
+- `test_live_access_engine.py:84` waits up to 5 s for the access check to examine a new revision. The check ran after 0.85 to 0.91 s, also under contention. The margin is about 5.5 times, so the check stays.
