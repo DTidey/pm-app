@@ -1,4 +1,4 @@
-"""The pacing of the examination loops -- packet 062, AC1 to AC4.
+"""The pacing of the examination loops -- packet 062, AC1 to AC4, AC7 and AC8.
 
 Packet 058 found a gap of 0.32 seconds in `_Decision.examine()` with 50,000 subscriptions: the
 loops over every subscription in `examine()` and `permitted_many()` had no await. Each of them now
@@ -10,6 +10,7 @@ limit.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import sys
 import uuid
 from collections import Counter
@@ -21,10 +22,13 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
-from access_support import World, value
+from access_support import World, run, value
+from admin_support import PLATFORM
+from inbox_support import add_notification
 from pm.auth.models import Role
 from pm.db.engine import read_snapshot
 from pm.live import access as access_module
+from pm.live import affected as affected_module
 from pm.live import set_checks as set_checks_module
 from pm.live.access import Entry, Examination, _Decision
 from pm.live.checks import SCOPE_BATCH, Check, Scope, permitted
@@ -34,6 +38,7 @@ from pm.live.topics import Subscription, Topic, TopicKind
 from pm.policy.actor import Actor
 from pm.policy.snapshot import actors_snapshot
 from subscription_support import INTRANET, PRIVATE
+from task_support import insert_task
 
 SPEC_YIELD_UNITS = 20_000  # spec 056 AC11 and spec 062 AC1: the budget of one loop turn
 INBOXES = 40_000  # readable inboxes of the contributor
@@ -41,8 +46,17 @@ CLOSINGS = 5_000  # Private budget boards of the contributor: each one closes
 KEPT = 5_000  # Private budget boards of the owner: each one stays open
 SUBSCRIPTIONS = INBOXES + CLOSINGS + KEPT  # 50,000, as in the measurement of packet 058
 # Pairs, groups, old scopes, results and the sort into closures and inboxes: one item for each
-# subscription. Round 2: the drain input of each closure, and two loops over each inbox
-PACED_ITEMS = 5 * SUBSCRIPTIONS + CLOSINGS + 2 * INBOXES
+# subscription. Round 2: the drain input of each closure, and two loops over each inbox. Round 3:
+# the access change affects every inbox, so the refetch loop reads one result for each inbox
+PACED_ITEMS = 5 * SUBSCRIPTIONS + CLOSINGS + 3 * INBOXES
+# Round 3: a role change of the contributor. Before it, the contributor had no profile, so the
+# inbox read nothing. Now it reads its notification of an Intranet refresh task: every inbox changes
+ROLE_CHANGE = (
+    "INSERT INTO outbox (id, pos, event_type, payload)"
+    " VALUES (gen_random_uuid(), nextval('outbox_pos'), 'access.changed',"
+    " jsonb_build_object('kind', 'user.role_changed', 'user_id', CAST(:user AS text),"
+    " 'from_role', NULL, 'to_role', 'contributor')) RETURNING pos"
+)
 OLD_SCOPES = 25_000  # round 2: distinct old scopes of one actor, more than one budget
 
 
@@ -55,11 +69,15 @@ async def one_connection(identity_urls: tuple[str, str]) -> AsyncIterator[AsyncE
 
 
 class Turns:
-    """A ticker task numbers the loop turns. `counts` holds the items taken in each turn."""
+    """A ticker task numbers the loop turns. `counts` holds the items taken in each turn, and
+    `reads` the subscriptions read from counting entries (round 3). Both count only while the
+    ticker runs, so the reads of the test after the examination do not count."""
 
     def __init__(self) -> None:
         self.turn = 0
+        self.active = False
         self.counts: Counter[int] = Counter()
+        self.reads: Counter[int] = Counter()
         self._stop = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
 
@@ -69,12 +87,18 @@ class Turns:
             await asyncio.sleep(0)
 
     def start(self) -> None:
+        self.active = True
         self._task = asyncio.create_task(self._tick())
 
     async def stop(self) -> None:
+        self.active = False
         self._stop.set()
         assert self._task is not None
         await self._task
+
+    def count(self) -> None:
+        if self.active:
+            self.counts[self.turn] += 1
 
 
 class Counting[T](list[T]):
@@ -86,8 +110,38 @@ class Counting[T](list[T]):
 
     def __iter__(self) -> Iterator[T]:
         for item in super().__iter__():
-            self._turns.counts[self._turns.turn] += 1
+            self._turns.count()
             yield item
+
+
+class Reads(list[bool]):
+    """Round 3: the results of `inboxes_affected()`. Each index read counts: the refetch loop of
+    `_refetches()` reads one result for each pending inbox."""
+
+    def __init__(self, items: Iterable[bool], turns: Turns) -> None:
+        super().__init__(items)
+        self._turns = turns
+
+    def __getitem__(self, index: Any) -> Any:
+        self._turns.count()
+        return super().__getitem__(index)
+
+
+class CountingEntry(tuple[Any, ...]):
+    """Round 3: an entry that counts each read of its subscription (`entry[1]`) in `reads`. A
+    pass over the closing entries that builds the drain input then shows in the turn counts."""
+
+    turns: Turns
+
+    def __new__(cls, connection: Any, subscription: Subscription, turns: Turns) -> CountingEntry:
+        entry = super().__new__(cls, (connection, subscription))
+        entry.turns = turns
+        return entry
+
+    def __getitem__(self, index: Any) -> Any:
+        if index == 1 and self.turns.active:
+            self.turns.reads[self.turns.turn] += 1
+        return super().__getitem__(index)
 
 
 def count_decision_inputs(monkeypatch: pytest.MonkeyPatch, turns: Turns) -> None:
@@ -107,14 +161,32 @@ def count_decision_inputs(monkeypatch: pytest.MonkeyPatch, turns: Turns) -> None
     async def refetches(decision: _Decision, inboxes: Any, *args: Any) -> Any:
         return await real_refetches(decision, Counting(inboxes, turns), *args)
 
+    real_affected = affected_module.inboxes_affected  # the function that access.py imports
+
+    async def affected(connection: AsyncConnection, *args: Any) -> Any:
+        return Reads(await real_affected(connection, *args), turns)
+
+    monkeypatch.setattr(access_module, "inboxes_affected", affected)
     monkeypatch.setattr(access_module, "permitted_many", counted)
     monkeypatch.setattr(_Decision, "_frame_rows", frames)
     monkeypatch.setattr(_Decision, "_refetches", refetches)
 
 
-def _entries(user_id: uuid.UUID, topic: Topic, count: int, prefix: str, cutoff: int) -> list[Entry]:
+def _entries(
+    user_id: uuid.UUID,
+    topic: Topic,
+    count: int,
+    prefix: str,
+    cutoff: int,
+    turns: Turns | None = None,
+) -> list[Entry]:
+    """The entries of one user. With `turns`, counting entries (round 3)."""
     connection = cast(Any, SimpleNamespace(user_id=user_id, closing=False))
-    return [(connection, Subscription(f"{prefix}{n}", topic, 0, cutoff)) for n in range(count)]
+    subscriptions = (Subscription(f"{prefix}{n}", topic, 0, cutoff) for n in range(count))
+    if turns is None:
+        return [(connection, subscription) for subscription in subscriptions]
+    entries = [CountingEntry(connection, subscription, turns) for subscription in subscriptions]
+    return cast(list[Entry], entries)
 
 
 def subscriptions(world: World, cutoff: int) -> dict[uuid.UUID, list[Entry]]:
@@ -171,21 +243,41 @@ async def _cutoff(world: World) -> int:
     return int(await value(world.engine, "SELECT coalesce(max(pos), 0) FROM outbox"))
 
 
+@pytest.fixture
+async def inbox_change(world: World) -> AsyncIterator[int]:
+    """Round 3: the cutoff of the inboxes, and one access change after it that affects the inbox
+    of the contributor. The change is deleted after the test."""
+    contributor, owner = world.users["contributor"], world.users["owner"]
+    task_id = await insert_task(world.engine, PLATFORM, INTRANET, created_by=owner)
+    await add_notification(
+        world.engine, recipient=contributor, task_id=task_id, actor=owner, project=INTRANET
+    )
+    cutoff = await _cutoff(world)
+    async with world.engine.begin() as connection:
+        position = (await connection.execute(text(ROLE_CHANGE), {"user": str(contributor)})).one()
+    try:
+        yield cutoff
+    finally:
+        await run(world.engine, "DELETE FROM outbox WHERE pos = :p", p=position.pos)
+
+
 # AC1 and AC2: 50,000 subscriptions. Each loop turn holds at most 20,000 items of the five paced
 # loops, and the results stay as before
 async def test_examine_yields_every_budget(
-    world: World, one_connection: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+    world: World, one_connection: AsyncEngine, monkeypatch: pytest.MonkeyPatch, inbox_change: int
 ) -> None:
-    cutoff = await _cutoff(world)
+    cutoff = inbox_change
     turns = Turns()
     plain = subscriptions(world, cutoff)
     contributor = world.users["contributor"]
     closing = [entry for entry in plain[contributor] if entry[1].topic.kind is not TopicKind.USER]
+    inboxes = [entry for entry in plain[contributor] if entry[1].topic.kind is TopicKind.USER]
     count_decision_inputs(monkeypatch, turns)
     result = await examine_counted(one_connection, plain, cutoff, turns)
     assert [id(entry[1]) for entry in result.closures] == [id(entry[1]) for entry in closing]
     assert set(result.drains) == {id(entry[1]) for entry in closing}
-    assert result.refetches == []  # no access change after the cutoff
+    # Round 3: the role change after the cutoff affects every inbox, in the order of the entries
+    assert [id(entry[1]) for entry in result.refetches] == [id(entry[1]) for entry in inboxes]
     assert len(result.seen) == INBOXES
     assert result.ended_users == set()
     assert_paced(turns, PACED_ITEMS)
@@ -200,35 +292,51 @@ async def test_examine_yields_every_budget_when_all_close(
     turns = Turns()
     contributor = world.users["contributor"]
     board = Topic(TopicKind.PROJECT_BOARD, PRIVATE)
-    plain = {contributor: _entries(contributor, board, SUBSCRIPTIONS, "c", cutoff)}
+    plain = {contributor: _entries(contributor, board, SUBSCRIPTIONS, "c", cutoff, turns)}
     count_decision_inputs(monkeypatch, turns)
     result = await examine_counted(one_connection, plain, cutoff, turns)
     assert [id(entry[1]) for entry in result.closures] == [id(e[1]) for e in plain[contributor]]
     assert result.drains == {id(entry[1]): [] for entry in plain[contributor]}  # no frame event
     assert result.refetches == [] and result.seen == []
-    assert_paced(turns, 6 * SUBSCRIPTIONS)  # the five loops and the drain input
+    assert_paced(turns, 6 * SUBSCRIPTIONS)  # the five loops and the drain map
+    # Round 3: the pair loop and the sort loop each read the subscription of each entry once. The
+    # sort loop gives it to the drain input. A separate pass for the drain input shows here
+    assert sum(turns.reads.values()) == 2 * SUBSCRIPTIONS, sum(turns.reads.values())
+    assert max(turns.reads.values()) <= SPEC_YIELD_UNITS, sorted(turns.reads.values())[-5:]
 
 
 # Units at which the stalling pacer stops, and the function that runs that step. The five loops
 # run 50,000 units each, in this order. Round 2: then 5,000 drain inputs, and two loops over the
 # 40,000 inboxes
+# Round 3: with the access change, the refetch loop of the 40,000 affected inboxes comes last. The
+# second value says whether inboxes_affected() ran before the step
 STALLS = [
-    (25_000, "examine"),  # the pairs of each subscription
-    (75_000, "permitted_many"),  # the task and board IDs of each actor
-    (125_000, "_readable_old_scopes"),  # the old scopes
-    (175_000, "permitted_many"),  # the result of each pair
-    (225_000, "examine"),  # the sort into closures and inboxes
-    (252_500, "_frame_rows"),  # the drain input of each closure
-    (275_000, "_refetches"),  # the lowest examined position of the inboxes
-    (315_000, "_refetches"),  # the first change of each inbox
+    (25_000, ("examine", False)),  # the pairs of each subscription
+    (75_000, ("permitted_many", False)),  # the task and board IDs of each actor
+    (125_000, ("_readable_old_scopes", False)),  # the old scopes
+    (175_000, ("permitted_many", False)),  # the result of each pair
+    (225_000, ("examine", False)),  # the sort into closures and inboxes
+    (252_500, ("_frame_rows", False)),  # the drain input of each closure
+    (275_000, ("_refetches", False)),  # the lowest examined position of the inboxes
+    (315_000, ("_refetches", False)),  # the first change of each inbox
+    (355_000, ("_refetches", True)),  # round 3: the refetch list of the affected inboxes
 ]
 
 
-def stall_in_the_pacer(monkeypatch: pytest.MonkeyPatch, at: int) -> tuple[asyncio.Event, list[str]]:
+def stall_in_the_pacer(
+    monkeypatch: pytest.MonkeyPatch, at: int
+) -> tuple[asyncio.Event, list[tuple[str, bool]]]:
     """The pacer of `examine()` waits for ever at unit `at`. Return the event that tells the test
-    that the examination is there, and the name of the function that took that step."""
+    that the examination is there, the name of the function that took that step, and whether
+    `inboxes_affected()` ran before it (round 3)."""
     reached = asyncio.Event()
-    where: list[str] = []
+    where: list[tuple[str, bool]] = []
+    decided: list[bool] = []
+    real_affected = affected_module.inboxes_affected  # the function that access.py imports
+
+    async def affected(connection: AsyncConnection, *args: Any) -> Any:
+        decided.append(True)
+        return await real_affected(connection, *args)
 
     class StallingPacer(Pacer):
         units = 0
@@ -236,12 +344,13 @@ def stall_in_the_pacer(monkeypatch: pytest.MonkeyPatch, at: int) -> tuple[asynci
         async def step(self, units: int = 1) -> None:
             StallingPacer.units += units
             if StallingPacer.units == at:
-                where.append(sys._getframe(1).f_code.co_name)
+                where.append((sys._getframe(1).f_code.co_name, bool(decided)))
                 reached.set()
                 await asyncio.Event().wait()
             await super().step(units)
 
     monkeypatch.setattr(access_module, "Pacer", StallingPacer)
+    monkeypatch.setattr(access_module, "inboxes_affected", affected)
     return reached, where
 
 
@@ -252,20 +361,25 @@ async def test_cancel_in_a_new_pacer_step_leaves_nothing_open(
     world: World,
     one_connection: AsyncEngine,
     monkeypatch: pytest.MonkeyPatch,
+    inbox_change: int,
     at: int,
-    function: str,
+    function: tuple[str, bool],
 ) -> None:
-    cutoff = await _cutoff(world)
+    cutoff = inbox_change
     reached, where = stall_in_the_pacer(monkeypatch, at)
     pids: list[int] = []
     running = asyncio.create_task(
         examine(one_connection, subscriptions(world, cutoff), cutoff, pids)
     )
-    await asyncio.wait_for(reached.wait(), 60)
-    assert where == [function]
-    running.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await running
+    try:
+        await asyncio.wait_for(reached.wait(), 60)
+        assert where == [function]
+    finally:
+        # Round 3: a failed assertion cannot leave the snapshot open
+        running.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await running
+    assert running.cancelled()
     assert one_connection.pool.checkedout() == 0  # type: ignore[attr-defined]
     # Round 2: before the next checkout, another connection finds the examined backend out of
     # its transaction. The next checkout then runs on that same backend
