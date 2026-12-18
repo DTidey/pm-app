@@ -51,7 +51,7 @@ from pm.live.hub import HubEvent, HubMessage, HubSignal
 from pm.live.models import outbox
 from pm.live.protocol import CloseReason
 from pm.live.registry import LiveRegistry
-from pm.live.set_checks import Pacer, permitted_many, union_rows
+from pm.live.set_checks import Pacer, permitted_many, union_stream
 from pm.live.topics import Subscription, TopicKind
 from pm.policy.actor import Actor
 from pm.policy.models import disclosure_revision
@@ -362,7 +362,8 @@ class _Decision:
 
     async def _frame_rows(self, subscriptions: list[Subscription]) -> dict[int, list[Row]]:
         """For each closing subscription, the frame events of its topic after the hub cursor and
-        its cutoff, at most 200. A UNION ALL reads them for up to 250 subscriptions at a time."""
+        its cutoff, at most 200. A UNION ALL reads them for up to 250 subscriptions at a time.
+        Packet 059: the rows stream in parts."""
         drains: dict[int, list[Row]] = {id(subscription): [] for subscription in subscriptions}
         branches = (  # built one part at a time (round 2, Codex finding 1)
             self._frame_statement(n, subscription)
@@ -370,9 +371,13 @@ class _Decision:
             if subscription.topic.kind is not TopicKind.USER
         )
         pacer = Pacer()
-        for row in await union_rows(self.connection, branches):
-            await pacer.step()
-            drains[id(subscriptions[row.n])].append((int(row.pos), row.event_type, row.payload))
+        # Round 3: the cursor closes in this task, also after a cancel in the pacer step
+        async with contextlib.aclosing(union_stream(self.connection, branches)) as parts:
+            async for part in parts:
+                for row in part:
+                    await pacer.step()
+                    found = (int(row.pos), row.event_type, row.payload)
+                    drains[id(subscriptions[row.n])].append(found)
         for rows in drains.values():
             await pacer.step(len(rows) + 1)
             rows.sort(key=lambda row: row[0])

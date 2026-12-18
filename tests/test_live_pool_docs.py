@@ -39,8 +39,8 @@ def test_architecture_names_the_rule_and_the_pools() -> None:
     assert f"the live connection pool {engine.LIVE_CONNECTION_POOL_SIZE}" in connections
     assert f"the live check pool {engine.LIVE_CHECK_POOL_SIZE}" in connections
     assert "(added 2026-12-16, packets 053 and 055)" in connections
-    # Round 2: the timer uses the pool only at a deadline
-    assert "the deadline timer at each deadline" in connections
+    # Round 2: the timer uses the pool only at a deadline. Packet 059 (DEC-49): only at an idle one
+    assert "the deadline timer at each idle deadline" in connections
     assert "the timer reads nothing when a connection opens" in connections
 
 

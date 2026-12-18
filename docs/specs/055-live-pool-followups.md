@@ -79,7 +79,7 @@ The callers of the live connection pool. Each live connection runs at most three
 
 | Caller | Task of the connection | Bound and fail-closed result |
 |---|---|---|
-| Deadline timer, `session_time_left()`, at each deadline only | The timer task | 1 second, then `unavailable` |
+| Deadline timer, `session_time_left()`, at each idle deadline only. At the absolute deadline the connection closes without a read (DEC-49). (revised 2026-12-17, DEC-49) Superseded by DEC-49: "at each deadline only" | The timer task | 1 second, then `unavailable` |
 | Subscribe check, `subscribe_allowed()` | The reader task | A database error gives `unavailable` |
 | Hand-off, with the check before send | The writer task | A database error gives `unavailable`. A closure that misses its 2-second delivery deadline gives `unavailable` |
 | Queue screen, `screen_queue()` | The writer task, never at the same time as a hand-off | 1 second, then `unavailable` |
@@ -267,12 +267,12 @@ Round 4, record section 14.8:
 - A network return for a whole site can send `online` to many browsers at once. They reconnect with no delay (spec 025).
 
 ## Follow-ups
-- Codex F1 of `e84d109`: enforce the absolute expiry without a database read, and test a live pool with all 15 connections taken.
-- Codex F2 of `e84d109`: make the AC5 test wait for the timer reads before it cancels them.
-- Codex finding 3 of `49940e6`: the child process gives an `OSError` reload the status 0. A later tool packet labels it.
-- Codex finding 2 of `dee3e4b`: a late HTTP 500 reload counts twice. The cleanup counts a pending task with several column reloads as one failure.
-- Codex finding 3 of `dee3e4b`: the exhausted-pool test (AC2) does not trigger the queue screen.
-- Codex F3 of `bbac238` (`burst_child.py:52`): the child process still counts an `OSError` reload under the label `status`.
+- Codex F1 of `e84d109`: enforce the absolute expiry without a database read, and test a live pool with all 15 connections taken. Done in packet 059 (round 2), after DEC-49 limited the re-read of SES-01 (implementation) item 7 to the idle deadline. The connection closes at the absolute deadline without a read.
+- Codex F2 of `e84d109`: make the AC5 test wait for the timer reads before it cancels them. Done in packet 059.
+- Codex finding 3 of `49940e6`: the child process gives an `OSError` reload the status 0. A later tool packet labels it. Done in packet 059: the label `oserror`.
+- Codex finding 2 of `dee3e4b`: a late HTTP 500 reload counts twice. The cleanup counts a pending task with several column reloads as one failure. Done in packet 059.
+- Codex finding 3 of `dee3e4b`: the exhausted-pool test (AC2) does not trigger the queue screen. Done in packet 059.
+- Codex F3 of `bbac238` (`burst_child.py:52`): the child process still counts an `OSError` reload under the label `status`. Done in packet 059.
 - A set-based examination across users, if the number of users with subscriptions grows. Done in packet 056 (`docs/specs/056-set-access-examination.md`).
 - Jitter on the immediate reconnect after `online`, if the site-wide risk shows in production.
 - Packet 053 round 3: the steady count, the slow-client closures and the stall waits of the tool. None of them gives a verdict.

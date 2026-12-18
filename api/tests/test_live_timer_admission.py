@@ -26,6 +26,7 @@ from live_support import (
     live_client,
     only_connection,
     set_absolute_deadline,
+    set_idle_deadline,
     until,
 )
 from pm.auth.sessions import check_session_time_left
@@ -53,7 +54,7 @@ def record_timer_reads(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     reads: list[float] = []
     real = LiveConnection._time_left
 
-    async def time_left(self: LiveConnection) -> tuple[float, float | None]:
+    async def time_left(self: LiveConnection) -> tuple[float, float | None, float]:
         reads.append(time.time())
         return await real(self)
 
@@ -97,8 +98,7 @@ async def test_timer_starts_from_admission_without_pool_checkout(
 
 
 # AC15: the timer closes the connection at the deadline that the admission gave, and the close
-# is not early. Round 4: a read can run early by at most the admission query time, so the test
-# checks for reads before the deadline, not for a read count
+# is not early. Packet 059 (AC1): this deadline is the absolute expiry, so no read takes place
 async def test_timer_closes_at_the_admission_deadline(
     app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -110,7 +110,7 @@ async def test_timer_closes_at_the_admission_deadline(
         assert await close_of(client) == (4001, "session_ended")
         closed_at = time.time()
     assert deadline - 0.1 <= closed_at < deadline + CLOSE_TOLERANCE_SECONDS
-    assert reads and all(at >= deadline - EARLY_MARGIN_SECONDS for at in reads), (reads, deadline)
+    assert reads == []  # packet 059: the absolute expiry closes without a read
 
 
 # AC16: a session that ends earlier than the admission value said still closes on time. The
@@ -171,16 +171,16 @@ async def test_admission_checkout_wait_does_not_make_the_timer_early(
         async with live_client(url, token) as client:
             assert await close_of(client) == (4001, "session_ended")
             closed_at = time.time()
-    # No read before the deadline. A read a few milliseconds before it can find the session still
-    # valid and re-arm: the clock comes before the query, so the timer is early by at most the
-    # query time, never late
-    assert reads and all(at >= deadline - EARLY_MARGIN_SECONDS for at in reads), (reads, deadline)
+    # Packet 059: no read at all. The absolute expiry closes at the end of the admission query
+    # window, so the checkout wait does not make the close early
+    assert reads == [], (reads, deadline)
     assert deadline - EARLY_MARGIN_SECONDS <= closed_at < deadline + CLOSE_TOLERANCE_SECONDS
 
 
 # Round 3, generalising check: the timer read at a deadline waits about 0.7 seconds for a live
 # connection pool connection. The next deadline still comes from the time of the query, so the
-# timer makes no early read before the real deadline
+# timer makes no early read before the real deadline. Packet 059: the deadline is an idle
+# deadline, because the absolute expiry closes without a read
 async def test_timer_checkout_wait_does_not_make_the_next_read_early(
     app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -188,11 +188,11 @@ async def test_timer_checkout_wait_does_not_make_the_next_read_early(
 
     async def admitted_soon(connection: Any, *args: Any) -> Any:  # the first deadline at once
         found = await check_session_time_left(connection, *args)
-        return None if found is None else (found[0], min(found[1], 0.1))
+        return None if found is None else (found[0], min(found[1], 0.1), found[2])
 
     monkeypatch.setattr(router_module, "check_session_time_left", admitted_soon)
     token = await token_of(world, app, "contributor")
-    await set_absolute_deadline(world.engine, token, 3.0)
+    await set_idle_deadline(world.engine, token, app.state.session_limits.idle_seconds, 3.0)
     deadline = await deadline_epoch(world.engine, token, app.state.session_limits.idle_seconds)
     engine: AsyncEngine = app.state.live_connection_engine
     async with checkout_delayed(engine, LIVE_CONNECTION_POOL_SIZE, 0.7):
@@ -207,7 +207,8 @@ async def test_timer_checkout_wait_does_not_make_the_next_read_early(
 
 # Round 4 (Codex F1, AC15): the admission query takes 0.5 seconds. The router takes its clock
 # before the query, so the timer reads about 0.5 seconds early. That read finds the session still
-# valid and re-arms the timer. The connection still closes with `session_ended` at the deadline
+# valid and re-arms the timer. The connection still closes with `session_ended` at the deadline.
+# Packet 059: the deadline is an idle deadline, because the absolute expiry closes without a read
 async def test_slow_admission_query_rearms_and_closes_at_the_deadline(
     app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -220,7 +221,7 @@ async def test_slow_admission_query_rearms_and_closes_at_the_deadline(
 
     monkeypatch.setattr(router_module, "check_session_time_left", slow_query)
     token = await token_of(world, app, "contributor")
-    await set_absolute_deadline(world.engine, token, 2.5)
+    await set_idle_deadline(world.engine, token, app.state.session_limits.idle_seconds, 2.5)
     deadline = await deadline_epoch(world.engine, token, app.state.session_limits.idle_seconds)
     async with live_client(url, token) as client:
         assert await close_of(client) == (4001, "session_ended")
