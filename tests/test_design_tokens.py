@@ -67,6 +67,8 @@ CONTRAST_PAIRS = [
     ("input", "background", 3.0),
     ("ring", "muted", 3.0),
     ("ring", "card", 3.0),
+    # Round 3: the dashed border of a dragged card against the column.
+    ("primary", "muted", 3.0),
 ]
 
 UI_COMPONENTS = [
@@ -359,3 +361,13 @@ def test_build_emits_the_licence_notices() -> None:
     config = (WEB / "vite.config.ts").read_text("utf-8")
     assert 'build: { license: { fileName: "third-party-licenses.md" } },' in config
     assert "COPY --from=web-build /web/dist/ /srv/pm-web/" in Path("Dockerfile").read_text("utf-8")
+
+
+# Round 3: the dragged card keeps full opacity, so its text and focus outline keep their
+# contrast. A dashed accent border marks the drag state.
+def test_dragged_card_keeps_full_opacity() -> None:
+    css = _index()
+    rule = re.search(r"\.card\.dragging \{([^}]*)\}", css)
+    assert rule, "no drag rule"
+    assert "opacity" not in rule.group(1)
+    assert "border: 2px dashed var(--color-primary);" in rule.group(1)

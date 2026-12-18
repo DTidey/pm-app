@@ -378,8 +378,12 @@
     cursor: grab;
   }
 
+  /* Round 3: the dragged card keeps its text and focus outline at full strength. A dashed border
+     in the accent colour marks it (5.35:1 against the muted column). Padding shrinks by the extra
+     border width, so the card does not move. */
   .card.dragging {
-    opacity: 0.45;
+    border: 2px dashed var(--color-primary);
+    padding: calc(var(--spacing-card-y) - 1px) calc(var(--spacing-card-x) - 1px);
   }
 
   .card-id {
