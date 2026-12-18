@@ -13,7 +13,7 @@ import asyncio
 import sys
 import uuid
 from collections import Counter
-from collections.abc import AsyncIterator, Iterable, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 from access_support import World, value
 from pm.auth.models import Role
 from pm.live import access as access_module
+from pm.live import set_checks as set_checks_module
 from pm.live.access import Entry, Examination, _Decision
 from pm.live.checks import Check
 from pm.live.models import outbox
@@ -87,7 +88,7 @@ class Counting[T](list[T]):
 
 def count_permitted_many(monkeypatch: pytest.MonkeyPatch, turns: Turns) -> None:
     """The pairs that `examine()` passes and the results that it gets back count their items."""
-    real = access_module.permitted_many
+    real = set_checks_module.permitted_many  # the function that access.py imports
 
     async def counted(connection: AsyncConnection, pairs: Any, *args: Any, **kwargs: Any) -> Any:
         allowed = await real(connection, Counting(pairs, turns), *args, **kwargs)
@@ -114,7 +115,7 @@ def subscriptions(world: World, cutoff: int) -> dict[uuid.UUID, list[Entry]]:
 
 
 async def examine(
-    engine: AsyncEngine, by_user: dict[uuid.UUID, list[Entry]], cutoff: int
+    engine: AsyncEngine, by_user: Mapping[uuid.UUID, list[Entry]], cutoff: int
 ) -> Examination:
     """`AccessWatcher._examine()` with the given entry lists, and the hub at `cutoff`."""
     result = Examination(0)
