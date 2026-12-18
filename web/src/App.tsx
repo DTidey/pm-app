@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import {
@@ -101,6 +101,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const [resuming, setResuming] = useState(false);
   // Packet 064, round 3: the inbox link sits outside the Menu on a narrow screen.
   const narrow = useNarrowView();
+  useInboxFocusAcrossLayouts(narrow);
   // Round 7 (DEC-29.5): the session epoch adds 1 when the user changes or the session ends. A
   // screen and a sign-out keep the epoch of their session. A late 401 or a late sign-out
   // failure of an older session then changes nothing on the screen of the current session.
@@ -789,4 +790,24 @@ function NotFound({ navigate }: { navigate: Navigate }) {
       </p>
     </section>
   );
+}
+
+// Packet 064, round 4 (AC16): a change across the breakpoint mounts the inbox link again in its
+// other place. The render that sees the new layout runs before the commit removes the old link,
+// so it can tell whether that link had the focus. Then the new link gets the focus.
+function useInboxFocusAcrossLayouts(narrow: boolean) {
+  const [seen, setSeen] = useState(narrow);
+  const [refocus, setRefocus] = useState(false);
+  if (seen !== narrow) {
+    setSeen(narrow);
+    const active = document.activeElement;
+    setRefocus(active instanceof HTMLAnchorElement && active.getAttribute("href") === INBOX_PATH);
+  }
+  useLayoutEffect(() => {
+    if (!refocus) {
+      return;
+    }
+    setRefocus(false);
+    document.querySelector<HTMLAnchorElement>(`a[href="${INBOX_PATH}"]`)?.focus();
+  }, [refocus]);
 }

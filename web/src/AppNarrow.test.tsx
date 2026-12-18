@@ -77,6 +77,37 @@ test("a resize from wide to narrow keeps one inbox link, outside the Menu", asyn
   expect(document.querySelectorAll('a[href="/inbox"]')).toHaveLength(1);
 });
 
+// AC16, round 4: a resize across the breakpoint (for example 200% zoom) mounts the inbox link
+// again. When the old link had the focus, the new link gets it, both ways.
+test("a resize across the breakpoint keeps the focus on the inbox link", async () => {
+  const viewport = stubViewport(false);
+  signedIn();
+  render(<App />);
+  (await screen.findByRole("link", { name: "Inbox (3 unread)" })).focus();
+  viewport.resize(true);
+  const narrowLink = await screen.findByRole("link", { name: /^Inbox/ });
+  expect(narrowLink.closest("#app-menu")).toBeNull();
+  expect(document.activeElement).toBe(narrowLink);
+  viewport.resize(false);
+  const wideLink = await screen.findByRole("link", { name: /^Inbox/ });
+  expect(wideLink.closest("#app-menu")).not.toBeNull();
+  expect(document.activeElement).toBe(wideLink);
+});
+
+// AC16, round 4 adversarial: focus elsewhere stays where it is after a resize.
+test("a resize does not move a focus that is not on the inbox link", async () => {
+  const viewport = stubViewport(false);
+  signedIn();
+  render(<App />);
+  await screen.findByRole("link", { name: "Inbox (3 unread)" });
+  const projects = screen.getByRole("link", { name: "Projects" });
+  projects.focus();
+  viewport.resize(true);
+  await screen.findByRole("link", { name: /^Inbox/ });
+  expect(document.activeElement).not.toBe(screen.getByRole("link", { name: /^Inbox/ }));
+});
+
+
 // AC6, round 4 (packet 037): a search submitted from the open narrow Menu closes the Menu. The
 // Search results heading takes the focus once, as on main. The Menu button never gets it.
 test("a search from the open narrow Menu focuses the results heading, not the Menu button", async () => {
