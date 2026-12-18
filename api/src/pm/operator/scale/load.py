@@ -12,8 +12,9 @@ transactional".
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import psycopg
 from alembic.script import ScriptDirectory
@@ -44,6 +45,35 @@ _REQUIRED = (
 )  # fmt: skip
 # The same row lock as lock_disclosure_revision(exclusive=True). No identifier is interpolated.
 _LOCK_REVISION = "SELECT value FROM disclosure_revision FOR UPDATE"
+# Packet 058: the waits between the five NOWAIT tries of the table lock, 1.5 seconds in total.
+LOCK_RETRY_DELAYS = (0.1, 0.2, 0.4, 0.8)
+# Packet 058 round 3: the longest lock wait of a read of the emptiness check. A read waits only
+# for a lock that another session takes after the check _HELD_BY_OTHERS, and the whole check ends
+# far under the default deadlock_timeout of 1 second. A wait ends as the busy refusal.
+_READ_WAIT = "SET LOCAL lock_timeout = '100ms'"
+# Round 3: ACCESS EXCLUSIVE, the only mode that conflicts with the ACCESS SHARE lock of a read,
+# held by another session on a checked table, a partition of it or an index of either. The
+# planner of a read locks every index of the table, and LOCK TABLE cannot lock an index.
+_HELD_BY_OTHERS = text(
+    "WITH RECURSIVE tree(relid) AS (SELECT unnest(CAST(:tables AS oid[]))"
+    " UNION ALL SELECT i.inhrelid FROM pg_inherits i JOIN tree ON i.inhparent = tree.relid),"
+    " objects AS (SELECT relid FROM tree"
+    " UNION ALL SELECT i.indexrelid FROM pg_index i JOIN tree ON i.indrelid = tree.relid)"
+    " SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN objects o ON o.relid = l.relation"
+    " WHERE l.granted AND l.mode = 'AccessExclusiveLock'"
+    " AND l.pid IS DISTINCT FROM pg_backend_pid()"
+    " AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database()))"
+)
+BUSY = "the database is busy: another transaction writes to it"
+# Round 7: the name-resolution and wrong-object errors of a statement that names a listed table
+# after another session renamed, dropped or replaced it: no table (42P01), no schema (3F000), no
+# object (42704), or another kind of object under the name, for example a sequence (42809).
+_NAME_ERRORS = (
+    psycopg.errors.UndefinedTable,
+    psycopg.errors.InvalidSchemaName,
+    psycopg.errors.UndefinedObject,
+    psycopg.errors.WrongObjectType,
+)
 _MIGRATIONS = Path(pm.db.__file__).parent / "migrations"
 
 
@@ -72,7 +102,8 @@ def code_head() -> str:
 # Every ordinary and partitioned table in every schema that is not a system schema. A partition
 # is part of its parent. The internal tables of the current schema are not checked.
 _CHECKED_TABLES = text(
-    "SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+    "SELECT n.nspname, c.relname, c.oid FROM pg_class c"
+    " JOIN pg_namespace n ON n.oid = c.relnamespace"
     " WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition"
     " AND n.nspname NOT IN ('pg_catalog', 'information_schema')"
     " AND n.nspname NOT LIKE 'pg\\_toast%' AND n.nspname NOT LIKE 'pg\\_temp\\_%'"
@@ -94,27 +125,38 @@ async def _driver(connection: AsyncConnection, statement: sql.Composable) -> Any
     return None if row is None else row[0]
 
 
-async def _non_empty_tables(connection: AsyncConnection) -> list[str]:
-    """Lock every checked table IN EXCLUSIVE MODE, then return the ones with rows, as
-    `schema.table`. The lock blocks every insert and row lock of another transaction until the
-    commit, and still allows reads (PostgreSQL 17, "Table-Level Locks"). So no row can arrive
-    between the check and the commit."""
-    rows = await connection.execute(_CHECKED_TABLES, {"internal": sorted(INTERNAL_TABLES)})
-    # The names come from the catalogue, never from input.
-    tables = [(f"{schema}.{name}", sql.Identifier(schema, name)) for schema, name in rows]
-    if not tables:
-        return []
-    names = sql.SQL(", ").join(identifier for _label, identifier in tables)
+async def _try_lock(connection: AsyncConnection, lock: sql.Composable, tables: list[Table]) -> bool:
+    """One NOWAIT try in a savepoint, so a refused lock leaves the transaction usable. Round 7:
+    a name error after a change of a listed table (renamed, dropped or replaced) is a busy
+    refusal. The identity check decides: the same tables re-raise the error."""
     try:
-        # NOWAIT (round 3): a writer that already holds a lock on one of these tables, for
-        # example a sign-in between its "user" and session inserts, makes the load refuse at
-        # once. A wait here can deadlock with it, because the lock order is the name order.
-        lock = sql.SQL("LOCK TABLE {} IN EXCLUSIVE MODE NOWAIT").format(names)
-        await _driver(connection, lock)
-    except psycopg.errors.LockNotAvailable as error:
-        raise Refused("the database is busy: another transaction writes to it") from error
+        async with connection.begin_nested():
+            await _driver(connection, lock)
+    except psycopg.errors.LockNotAvailable:
+        return False
+    except _NAME_ERRORS as error:
+        if await _same_tables(connection, tables):
+            raise
+        raise Refused(BUSY) from error
+    return True
+
+
+async def _lock_with_retries(
+    connection: AsyncConnection, lock: sql.Composable, tables: list[Table]
+) -> bool:
+    """Packet 058: try the NOWAIT lock again after each delay. Autovacuum and autoanalyze hold
+    SHARE UPDATE EXCLUSIVE on freshly written tables for a moment, and NOWAIT tries do not
+    interrupt them (test_scale_load.py). Each try is still NOWAIT: no plain wait in name order."""
+    for delay in LOCK_RETRY_DELAYS:
+        if await _try_lock(connection, lock, tables):
+            return True
+        await asyncio.sleep(delay)
+    return await _try_lock(connection, lock, tables)
+
+
+async def _tables_with_rows(connection: AsyncConnection, tables: list[Table]) -> list[str]:
     found = []
-    for label, identifier in tables:
+    for label, identifier, *_rest in tables:
         exists = sql.SQL("SELECT EXISTS (SELECT 1 FROM {})").format(identifier)
         if await _driver(connection, exists):
             found.append(label)
@@ -157,16 +199,106 @@ async def _lock_revision_row(connection: AsyncConnection) -> None:
         )
 
 
+class Table(NamedTuple):
+    label: str  # `schema.table`
+    identifier: sql.Identifier
+    oid: int
+    schema: str
+    name: str
+
+
+# Round 5: every listed name still resolves to its listed oid. A table renamed between two tries,
+# with a new table under its old name, gives false. The names come from the catalogue.
+_SAME_TABLES = text(
+    "SELECT count(*) = cardinality(CAST(:oids AS oid[])) FROM pg_class c"
+    " JOIN pg_namespace n ON n.oid = c.relnamespace"
+    " JOIN unnest(CAST(:schemas AS text[]), CAST(:names AS text[]), CAST(:oids AS oid[]))"
+    " AS t(nspname, relname, oid) ON (t.nspname, t.relname, t.oid) = (n.nspname, c.relname, c.oid)"
+)
+# Round 5: the reads restore the lock_timeout that the transaction had before them.
+_RESTORE_WAIT = text("SELECT set_config('lock_timeout', :previous, true)")
+
+
+async def _checked_tables(connection: AsyncConnection) -> list[Table]:
+    rows = await connection.execute(_CHECKED_TABLES, {"internal": sorted(INTERNAL_TABLES)})
+    # The names come from the catalogue, never from input.
+    return [
+        Table(f"{schema}.{name}", sql.Identifier(schema, name), oid, schema, name)
+        for schema, name, oid in rows
+    ]
+
+
+async def _same_tables(connection: AsyncConnection, tables: list[Table]) -> bool:
+    values = {
+        "schemas": [table.schema for table in tables],
+        "names": [table.name for table in tables],
+        "oids": [table.oid for table in tables],
+    }
+    return bool(await connection.scalar(_SAME_TABLES, values))
+
+
+async def _rows_or_busy(connection: AsyncConnection, tables: list[Table]) -> list[str] | None:
+    """The tables with rows, or None (busy) when another session holds ACCESS EXCLUSIVE on one
+    of them or on an index, or takes it during the reads. The reads run in a savepoint with
+    _READ_WAIT. Round 5: on success the savepoint is released, so the ACCESS SHARE locks of the
+    reads on the indexes stay until the commit, as in packet 046, and the earlier lock_timeout
+    comes back. Only the busy path rolls the savepoint back."""
+    if await connection.scalar(_HELD_BY_OTHERS, {"tables": [table.oid for table in tables]}):
+        return None
+    previous = await connection.scalar(text("SELECT current_setting('lock_timeout')"))
+    savepoint = await connection.begin_nested()
+    try:
+        await connection.execute(text(_READ_WAIT))
+        found = await _tables_with_rows(connection, tables)
+    except psycopg.errors.LockNotAvailable:
+        await savepoint.rollback()
+        return None
+    except _NAME_ERRORS:  # round 7: after a change of a listed table, busy as well
+        await savepoint.rollback()
+        if await _same_tables(connection, tables):
+            raise
+        return None
+    await connection.execute(_RESTORE_WAIT, {"previous": previous})
+    await savepoint.commit()
+    return found
+
+
 async def prepare_load(connection: AsyncConnection) -> str:
     """Check the target, then take the first lock (DEC-29.4 step 1) and lock every checked
-    table. Return the schema revision.
+    table IN EXCLUSIVE MODE. Return the schema revision. The table lock blocks every insert and
+    row lock of another transaction until the commit, and still allows reads (PostgreSQL 17,
+    "Table-Level Locks"). So no row can arrive between the check and the commit.
 
-    The checks before the first lock read only the catalogue and `alembic_version`."""
+    The checks before the first lock read only the catalogue and `alembic_version`. Packet 058:
+    without the table lock, the command releases the revision row lock and then refuses, as
+    "not empty" or as busy. It loads only with both locks."""
     head = await _check_schema(connection)
+    held = await connection.begin_nested()  # the revision row lock and the table lock
     await _lock_revision_row(connection)
-    tables = await _non_empty_tables(connection)
-    if tables:
-        raise Refused(f"the database is not empty: {', '.join(tables)}")
+    # Round 4: the list comes after the revision row lock, as in packet 046. A table that a
+    # holder of that lock creates and fills before its commit is in the list, so it is checked.
+    tables = await _checked_tables(connection)
+    if not tables:
+        await held.commit()
+        return head
+    names = sql.SQL(", ").join(table.identifier for table in tables)
+    # NOWAIT (round 3): a writer that already holds a lock on one of these tables, for example a
+    # sign-in between its "user" and session inserts, makes the load refuse. A wait here can
+    # deadlock with it, because the lock order is the name order.
+    lock = sql.SQL("LOCK TABLE {} IN EXCLUSIVE MODE NOWAIT").format(names)
+    locked = await _lock_with_retries(connection, lock, tables)
+    if not locked:
+        await held.rollback()  # round 3: the refusal reads hold no revision row lock
+    elif not await _same_tables(connection, tables):
+        raise Refused(BUSY)  # round 5: a listed name now names another table
+    found = await _rows_or_busy(connection, tables)
+    if found and not locked and not await _same_tables(connection, tables):
+        found = None  # round 7: a listed name now names another object, for example a sequence
+    if found:
+        raise Refused(f"the database is not empty: {', '.join(found)}")
+    if found is None or not locked:
+        raise Refused(BUSY)
+    await held.commit()
     return head
 
 

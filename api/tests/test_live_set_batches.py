@@ -8,15 +8,17 @@ still fires on time.
 from __future__ import annotations
 
 import asyncio
+import bisect
 import time
+import uuid
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import Select, literal, select
+from sqlalchemy import Select, literal, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from access_support import World, run, value
@@ -29,7 +31,14 @@ from pm.live.access import AccessWatcher, Entry
 from pm.live.affected import inboxes_affected
 from pm.live.cleanup import Cleanup
 from pm.live.registry import LiveRegistry
-from pm.live.set_checks import BRANCH_BATCH, PARAM_BATCH, bind_count, union_rows
+from pm.live.set_checks import (
+    BRANCH_BATCH,
+    PARAM_BATCH,
+    YIELD_UNITS,
+    Pacer,
+    bind_count,
+    union_rows,
+)
 from pm.live.topics import Subscription, Topic, TopicKind
 from subscription_support import PRIVATE
 from task_support import insert_task
@@ -37,6 +46,7 @@ from task_support import insert_task
 CLOSURES = 20_000  # a large closure set: 80 parts of 250 drain branches
 BUILD_SECONDS = 0.0005  # a slow statement build: 10 seconds for every branch at once
 BOUND_SECONDS = 1.0
+SPEC_YIELD_UNITS = 20_000  # spec 056 AC11: the paced work yields after 20,000 units
 UNDO_CHANGES = 100_000  # the changes of one inbox case (round 4)
 
 
@@ -161,12 +171,9 @@ ADD_CHANGES = (
 )
 
 
-# Round 3 (Codex finding 1): 50,000 inboxes with 4,000 different positions and 4,000 changes.
-# One scan of the changes for each inbox took 6 seconds with no await. The bound must still end
-# the examination on time, and the loop must stay responsive
-async def test_bound_fires_on_time_with_many_inboxes_and_changes(
-    app: FastAPI, world: World
-) -> None:
+async def _many_inbox_entries(world: World) -> tuple[list[Entry], int, list[int]]:
+    """50,000 inbox subscriptions at 4,000 positions and 4,000 changes. Return the entries, the
+    hub cursor and the change positions, which the caller deletes."""
     contributor = world.users["contributor"]
     task_id = await insert_task(world.engine, PLATFORM, None, created_by=world.users["owner"])
     await add_notification(
@@ -177,52 +184,347 @@ async def test_bound_fires_on_time_with_many_inboxes_and_changes(
         project=None,
     )
     base = int(await value(world.engine, "SELECT coalesce(max(pos), 0) FROM outbox"))
-    await run(world.engine, ADD_CHANGES, team=str(DATA), count=CHANGES)
+    positions = await _add_changes(world)
+    # Round 3 (Codex finding 3): each inbox starts just before one of the positions that
+    # PostgreSQL gave the changes, so a gap in the sequence cannot merge the change cases.
+    examined = [positions[n % CHANGES] - 1 for n in range(INBOXES)]
+    starts = {bisect.bisect_right(positions, up_to) for up_to in examined}
+    assert len(starts) == CHANGES, len(starts)  # 4,000 distinct first changes
+    connection = cast(Any, SimpleNamespace(user_id=contributor, closing=False))
+    topic = Topic(TopicKind.USER, contributor)
+    entries: list[Entry] = [
+        (connection, Subscription(f"u{n}", topic, 0, examined[n])) for n in range(INBOXES)
+    ]
+    return entries, base, positions
+
+
+# Round 3 (Codex finding 1): 50,000 inboxes with 4,000 different positions and 4,000 changes.
+# One scan of the changes for each inbox took 6 seconds with no await. The real 1-second bound
+# must still end the examination on time and fail closed. Round 5 (Codex finding 3): this test
+# makes no assertion on the phase in which the real timer expires.
+async def test_bound_fires_on_time_with_many_inboxes_and_changes(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entries, base, positions = await _many_inbox_entries(world)
     try:
-        connection = cast(Any, SimpleNamespace(user_id=contributor, closing=False))
-        topic = Topic(TopicKind.USER, contributor)
-        entries: list[Entry] = [
-            (connection, Subscription(f"u{n}", topic, 0, base + n % CHANGES))
-            for n in range(INBOXES)
-        ]
-        gaps, elapsed, result = await _bounded_run(app, entries, base)
+        paced = PacedRun(app, base, monkeypatch)
+        elapsed, result = await paced.run(entries)
     finally:
-        await run(world.engine, "DELETE FROM outbox WHERE pos > :base", base=base)
+        await run(world.engine, "DELETE FROM outbox WHERE pos = ANY(:p)", p=positions)
     assert result is None  # the bound ended it: the tick does not confirm and fails closed
+    # Round 6 (Codex finding 2): a database error ends the examination at once and also gives
+    # None. So the cleanup must get exactly one pending examination from _bounded() and cancel it.
+    # No check of the phase in which the timer expired.
+    assert [pending for pending, _units, _in_step in paced.hand_offs] == [True], paced.hand_offs
+    assert paced.handed_cancelled
+    assert paced.timeouts == [BOUND_SECONDS]  # round 7 (F2): the wait gets exactly 1.0 seconds
     assert elapsed < BOUND_SECONDS + 0.5, elapsed
-    assert max(gaps) < 0.5, max(gaps)
 
 
-async def _bounded_run(
-    app: FastAPI, entries: list[Entry], cursor: int
-) -> tuple[list[float], float, Any]:
-    """Run one examination under the 1-second bound. Return the loop gaps, the time and the
-    result."""
-    cleanup = Cleanup()
-    registry = SimpleNamespace(
-        topics=SimpleNamespace(on_subscribed=None),
-        engine=app.state.live_check_engine,
-        position=lambda: cursor,
-        cleanup=cleanup,
-    )
-    watcher = AccessWatcher(cast(LiveRegistry, registry), app.state.live_check_engine)
-    gaps: list[float] = []
+RELEASE_UNITS = 200_000  # paced units before the test ends the bound: deep in the change scan
+
+
+# Round 5 (Codex finding 3), AC11: the hand-off with a deadline that the test controls. Real
+# pacing runs first. After RELEASE_UNITS paced units, in more than 2 loop turns, the test ends
+# the wait of _bounded(). The change scan runs about 8 million units, so the next yield of the
+# examination is a Pacer step. No real timer decides the phase.
+async def test_bound_hands_off_inside_a_pacer_step(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entries, base, positions = await _many_inbox_entries(world)
+    try:
+        paced = PacedRun(app, base, monkeypatch, release_after=RELEASE_UNITS)
+        _elapsed, result = await paced.run(entries)
+    finally:
+        await run(world.engine, "DELETE FROM outbox WHERE pos = ANY(:p)", p=positions)
+    assert result is None  # the bound ended it: the tick does not confirm and fails closed
+    # The bound ended the examination: _bounded() handed it to the cleanup once, while it was
+    # pending and suspended in a Pacer step, and the cancel stopped it there. No unit ran after.
+    done = sum(paced.per_turn.values())
+    assert done >= RELEASE_UNITS and paced.hand_offs == [(True, done, True)], paced.hand_offs
+    assert paced.handed_cancelled
+    assert paced.timeouts == [BOUND_SECONDS]  # round 7 (F2): _bounded() passes exactly 1.0 seconds
+    # Round 8 (B1): the release task finished and ended the one wait. The 30 s watchdog did not.
+    assert paced.endings == ["released"], paced.endings
+    assert paced.cancelled_in_step == 1, paced.cancelled_in_step
+    # Paced units ran in at least 2 loop turns, so the per-turn bound checked more than one turn.
+    assert sum(1 for units in paced.per_turn.values() if units) >= 2, paced.per_turn
+    # Round 2 (Codex finding 3): the budget of spec 056 AC11 is pinned here, so a larger budget
+    # in pm.live fails this test instead of raising its limit.
+    assert YIELD_UNITS == SPEC_YIELD_UNITS
+    # The loop gets a turn after at most one budget of each pacer. The decision runs two pacers
+    # one after the other with no await between, so one turn holds at most two budgets.
+    assert max(paced.per_turn.values()) <= 2 * SPEC_YIELD_UNITS + paced.largest_step, paced.per_turn
+
+
+async def _add_changes(world: World) -> list[int]:
+    """Insert the CHANGES access changes. Return their positions, from PostgreSQL."""
+    async with world.engine.begin() as connection:
+        statement = text(ADD_CHANGES + " RETURNING pos")
+        rows = await connection.execute(statement, {"team": str(DATA), "count": CHANGES})
+        return sorted(int(pos) for pos in rows.scalars())
+
+
+class ChangesConnection:
+    """Returns the access changes for _changes_after() and never yields."""
+
+    def __init__(self, positions: list[int]) -> None:
+        self.rows = [SimpleNamespace(pos=pos, payload={}) for pos in positions]
+
+    async def execute(self, statement: Any) -> list[Any]:
+        return self.rows
+
+
+# Round 3 (Codex finding 2), AC11: the inbox scan of _refetches() yields after at most 20,000
+# inboxes. The count does not come from Pacer.step: the scan calls bisect_right once for each
+# inbox, and a ticker task numbers the loop turns. No database and no timer.
+async def test_inbox_scan_yields_every_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    turns = [0]
+    scanned: Counter[int] = Counter()  # the inboxes that each ticker turn scans
+
+    class CountingBisect:
+        def __getattr__(self, name: str) -> Any:
+            return getattr(bisect, name)
+
+        def bisect_right(self, positions: list[int], position: int) -> int:
+            scanned[turns[0]] += 1
+            return bisect.bisect_right(positions, position)
+
+    async def decided(_connection: Any, _changes: Any, cases: list[Any]) -> list[bool]:
+        return [False] * len(cases)
+
+    monkeypatch.setattr(access_module, "bisect", CountingBisect())
+    monkeypatch.setattr(access_module, "inboxes_affected", decided)
+    positions = list(range(1, CHANGES + 1))
+    connection = cast(AsyncConnection, ChangesConnection(positions))
+    decision = access_module._Decision(connection, {}, positions[-1], 0)
+    user = cast(Any, SimpleNamespace(user_id=uuid.uuid4(), closing=False))
+    topic = Topic(TopicKind.USER, user.user_id)
+    inboxes: list[tuple[Entry, Any]] = [
+        ((user, Subscription(f"u{n}", topic, 0, n % CHANGES)), user) for n in range(INBOXES)
+    ]
     stop = asyncio.Event()
 
-    async def lag() -> None:
+    async def ticker() -> None:
         while not stop.is_set():
-            started = time.monotonic()
-            await asyncio.sleep(0.01)
-            gaps.append(time.monotonic() - started)
+            turns[0] += 1
+            await asyncio.sleep(0)
 
-    sampler = asyncio.create_task(lag())
-    started = time.monotonic()
-    result = await watcher._bounded(watcher._examine(entries, 0), BOUND_SECONDS)
-    elapsed = time.monotonic() - started
+    running = asyncio.create_task(ticker())
+    await decision._refetches(inboxes, access_module.Examination(0))
     stop.set()
-    await sampler
-    await cleanup.drain(10.0)
-    return gaps, elapsed, result
+    await running
+    assert sum(scanned.values()) == INBOXES
+    assert max(scanned.values()) <= SPEC_YIELD_UNITS, scanned
+    assert len(scanned) >= INBOXES // SPEC_YIELD_UNITS, scanned  # the scan spans several turns
+
+
+class EmptyResult(list[Any]):
+    """No row, for both iteration and scalars()."""
+
+    def scalars(self) -> list[Any]:
+        return []
+
+
+class EmptyStream:
+    """The streamed result of EmptyConnection (packet 059): no part."""
+
+    async def __aenter__(self) -> EmptyStream:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+    async def partitions(self) -> AsyncIterator[list[Any]]:
+        empty: list[list[Any]] = []
+        for part in empty:
+            yield part
+
+    async def close(self) -> None:
+        return None
+
+
+class EmptyConnection:
+    """Returns no row and never yields. Packet 059 streams the bulk reads, so stream() returns
+    no part too."""
+
+    async def execute(self, statement: Any) -> EmptyResult:
+        return EmptyResult()
+
+    def stream(self, statement: Any, execution_options: Any = None) -> EmptyStream:
+        return EmptyStream()
+
+
+SCAN_CASES = 5  # inbox cases of the change scan test
+SCAN_CHANGES = 20_000  # changes after the first change of each case: 100,000 units in total
+
+
+# Round 4 (Codex finding 2), AC11: the change scan of _starts() yields after at most 20,000
+# changes. The count does not come from Pacer.step: the scan calls get() once on each change it
+# reads, and a ticker task numbers the loop turns. No database and no timer. The 1.5-second
+# integration test can end before the change scan on a slow runner, so this test covers it.
+async def test_change_scan_yields_every_budget() -> None:
+    turns = [0]
+    read: Counter[int] = Counter()  # the changes that each ticker turn reads
+
+    class CountedChange(dict[str, Any]):
+        def get(self, key: str, default: Any = None) -> Any:
+            read[turns[0]] += 1
+            return super().get(key, default)
+
+    changes = [CountedChange(kind="team.retired") for _ in range(SCAN_CHANGES)]
+    cases = [
+        (cast(Any, SimpleNamespace(user_id=uuid.uuid4(), role=None)), 0) for _ in range(SCAN_CASES)
+    ]
+    stop = asyncio.Event()
+
+    async def ticker() -> None:
+        while not stop.is_set():
+            turns[0] += 1
+            await asyncio.sleep(0)
+
+    running = asyncio.create_task(ticker())
+    connection = cast(AsyncConnection, EmptyConnection())
+    await affected_module._starts(connection, cast(Any, changes), cases)
+    stop.set()
+    await running
+    assert sum(read.values()) == SCAN_CASES * SCAN_CHANGES
+    assert max(read.values()) <= SPEC_YIELD_UNITS, read
+    assert len(read) >= SCAN_CASES * SCAN_CHANGES // SPEC_YIELD_UNITS, read
+
+
+class RecordedWait:
+    """Round 7 (F2): the `asyncio` of the access module. It records the timeout of each wait()
+    (only _bounded() calls it there) and then waits as asyncio does. Every other name is the real
+    one."""
+
+    def __init__(self, timeouts: list[float | None]) -> None:
+        self._timeouts = timeouts
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(asyncio, name)
+
+    async def wait(self, tasks: set[Any], timeout: float | None = None) -> Any:
+        self._timeouts.append(timeout)
+        return await asyncio.wait(tasks, timeout=timeout)
+
+
+class ReleasedWait(RecordedWait):
+    """Round 5: its wait() ends when the test sets `release` or the awaited task ends, not at the
+    timeout of _bounded(). After 30 seconds it ends anyway, so a broken run fails instead of
+    hanging. Round 7: it records the timeout too. Round 8 (B1): it records what ended each wait:
+    "released" (the release task finished), "task ended" or "watchdog" (the 30 seconds). Round 9:
+    the watchdog is a separate task, and it wins when both end in the same loop turn."""
+
+    def __init__(
+        self, release: asyncio.Event, timeouts: list[float | None], endings: list[str]
+    ) -> None:
+        super().__init__(timeouts)
+        self._release = release
+        self._endings = endings
+
+    async def wait(self, tasks: set[Any], timeout: float | None = None) -> Any:
+        self._timeouts.append(timeout)
+        released = asyncio.ensure_future(self._release.wait())
+        # Round 9 (B1): the watchdog is its own task, so the test sees it fire even when the
+        # release finishes in the same loop turn. A fired watchdog always counts as "watchdog".
+        watchdog = asyncio.ensure_future(asyncio.sleep(30.0))
+        try:
+            done, pending = await asyncio.wait(
+                {*tasks, released, watchdog}, return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            released.cancel()
+            watchdog.cancel()
+        if watchdog in done:
+            self._endings.append("watchdog")
+        elif released in done:
+            self._endings.append("released")
+        else:
+            self._endings.append("task ended")
+        own = {released, watchdog}
+        return done - own, pending - own
+
+
+class PacedRun:
+    """Packet 058: one examination under the 1-second bound. It counts the work units of every
+    Pacer step in each turn that the event loop gives a ticker task, and each hand-off of
+    _bounded() to the cleanup."""
+
+    def __init__(
+        self,
+        app: FastAPI,
+        cursor: int,
+        monkeypatch: pytest.MonkeyPatch,
+        release_after: int | None = None,
+    ) -> None:
+        self.turns = 0
+        self.per_turn: Counter[int] = Counter()
+        self.largest_step = 0
+        # At each hand-off: was the task pending, the units done, and was it suspended in a step
+        self.hand_offs: list[tuple[bool, int, bool]] = []
+        self.in_step = False  # the examination is suspended inside the real Pacer.step
+        self.cancelled_in_step = 0  # CancelledError raised inside the real Pacer.step
+        self.handed_cancelled = False
+        self._cleanup = Cleanup()
+        registry = SimpleNamespace(
+            topics=SimpleNamespace(on_subscribed=None),
+            engine=app.state.live_check_engine,
+            position=lambda: cursor,
+            cleanup=self._cleanup,
+        )
+        self._watcher = AccessWatcher(cast(LiveRegistry, registry), app.state.live_check_engine)
+        self._handed: list[asyncio.Task[Any]] = []
+        real_step = Pacer.step
+
+        async def step(pacer: Pacer, units: int = 1) -> None:
+            self.per_turn[self.turns] += units
+            self.largest_step = max(self.largest_step, units)
+            if release_after is not None and sum(self.per_turn.values()) >= release_after:
+                release.set()  # round 5: the test, not a timer, ends the bound
+            self.in_step = True
+            try:
+                await real_step(pacer, units)
+            except asyncio.CancelledError:
+                self.cancelled_in_step += 1
+                raise
+            finally:
+                self.in_step = False
+
+        def adopt(task: asyncio.Task[Any]) -> None:
+            self.hand_offs.append((not task.done(), sum(self.per_turn.values()), self.in_step))
+            self._handed.append(task)
+            Cleanup.adopt(self._cleanup, task)
+
+        release = asyncio.Event()
+        self.timeouts: list[float | None] = []  # round 7: the timeout of each wait of _bounded()
+        if release_after is not None:
+            self.endings: list[str] = []  # round 8: what ended each wait of _bounded()
+            waits = ReleasedWait(release, self.timeouts, self.endings)
+            monkeypatch.setattr(access_module, "asyncio", waits)
+        else:
+            monkeypatch.setattr(access_module, "asyncio", RecordedWait(self.timeouts))
+        monkeypatch.setattr(Pacer, "step", step)
+        monkeypatch.setattr(self._cleanup, "adopt", adopt)
+
+    async def run(self, entries: list[Entry]) -> tuple[float, Any]:
+        """Return the time to the end of _bounded() and its result."""
+        stop = asyncio.Event()
+
+        async def ticker() -> None:
+            while not stop.is_set():
+                self.turns += 1
+                await asyncio.sleep(0)
+
+        sampler = asyncio.create_task(ticker())
+        started = time.monotonic()
+        result = await self._watcher._bounded(self._watcher._examine(entries, 0), BOUND_SECONDS)
+        elapsed = time.monotonic() - started
+        stop.set()
+        await sampler
+        await self._cleanup.drain(10.0)
+        self.handed_cancelled = len(self._handed) == 1 and self._handed[0].cancelled()
+        return elapsed, result
 
 
 class RecordingConnection:

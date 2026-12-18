@@ -1,0 +1,60 @@
+# Packet 058, round 6 (Codex review of db77b25)
+
+## Why a gone name is a busy refusal
+- `LOCK TABLE` resolves each listed name before it waits. A listed table renamed with no new table under its name makes it raise `UndefinedTable` at once.
+- The command printed "failed (UndefinedTable)". `_try_lock()` now turns `UndefinedTable` and `InvalidSchemaName` into the busy refusal. `_rows_or_busy()` treats them like a lock timeout.
+- The first draft of the test renamed the table while the holder kept its lock. The next try already failed in `LOCK TABLE`, so the read path was not reached. The "read" case now renames just before the reads.
+
+## Why the integration test checks the hand-off
+- `_bounded()` returns `None` also after a database error at once. So `result is None` alone passed that path.
+- The test now expects one pending examination handed to the cleanup and cancelled. It has no phase check, so the real timer can expire in any phase.
+
+## Why the backstop test holds the writer with an event
+- With `gather()` the logout always ended before "resumed", by the setup of the test. It did not show that the backstop ended the hand-off.
+- Now an event holds the writer. A separate connection waits until PostgreSQL ends the hand-off backend. Then the logout must succeed, and then the event releases the writer.
+- Without the backstop, the test fails at its 20 s `wait_for` limit, after 20.3 s, and does not hang.
+
+## Frame-receive windows
+- About 160 sites wait for frames with windows from 0.2 s to 10 s. The windows of 0.2 s and 0.3 s expect no frame.
+- The smallest window that requires a frame is 0.5 s, in `test_live_queue_rules.py:147`. The frame arrives under 0.1 ms after the frame before it, also under contention. So no window changes.
+- The survey lists these windows as one group (PM-155 A).
+
+## Why two holder tests turn autovacuum off on activity
+- The first contention set failed `test_index_holder_refuses_as_busy_without_waiting` in 2 of 10 runs. The refusal was busy with no wait, but all 5 tries failed, not only the path with the table lock.
+- A probe with a 1-second naptime showed the cause 3 times out of 3. An autovacuum worker held `SHARE UPDATE EXCLUSIVE` on `activity` and waited for `AccessShareLock` on `ix_activity_task`, the index of the holder.
+- The command behaved correctly. The test expected one path. The fixture `no_autovacuum_on_activity` sets `autovacuum_enabled = false` on `activity` for the two tests that expect the path with the table lock, and resets it. With the fixture, the forced probe passed 3 of 3.
+
+## Round 6 runs
+- The 17 changed scale load tests passed 30 of 30 without load and 10 of 10 under contention, after the autovacuum fixture.
+- The two AC11 bound tests and the backstop test passed 20 of 20 and 10 of 10.
+
+# Packet 058, round 7 (Codex review of 4fbbfc9, PM-156 A)
+
+## Why name errors lead to the identity check
+- A sequence under the old name of a renamed listed table makes `LOCK TABLE` raise `WrongObjectType`. Round 6 caught only `UndefinedTable` and `InvalidSchemaName`.
+- The command now catches four classes: `UndefinedTable`, `InvalidSchemaName`, `UndefinedObject` and `WrongObjectType`. Then it checks that each listed name still names its listed oid.
+- A changed identity gives the busy refusal. Unchanged tables re-raise the error, so a fault with another cause still shows as "failed (...)".
+- A sequence can be read, and it has a row. So without the table lock the identity check also runs before a "not empty" refusal.
+
+## Why the bound tests record the timeout
+- With `timeout=0` in `_bounded()`, both AC11 bound tests passed. The integration test still found one pending hand-off, and the hand-off test ends the wait itself.
+- Both tests now record the timeout of each `asyncio.wait()` in the access module and expect exactly 1.0 seconds.
+
+## Why the swap tests use an event
+- The holder swapped the table after the first refused try. The next try came 100 ms later. So a slow swap possibly came after that try.
+- Now the load waits after a refused try until the holder has swapped the table and ended its lock.
+
+## The 5-second check of the access engine
+- `test_live_access_engine.py:84` waits up to 5 s for the access check to examine a new revision. The check ran after 0.85 to 0.91 s, also under contention. The margin is about 5.5 times, so the check stays.
+
+# Packet 058, round 8 (Codex review of 8e1a9dc, PM-158 A)
+
+## Why the hand-off test records what ended the wait
+- The controlled wait ends at the release, at the end of the task, or after a 30-second watchdog. The test did not check which one.
+- A scratch run with a release event that nobody sets passed every other assertion. The new check fails it with `['watchdog']` after 30.3 s.
+
+## Other points
+- The 5 swap cases passed 10 more runs, so 30 of 30 in total.
+- `test_registration_during_tick` gets its closure frame 0.009 s after the commit, and 0.019 s under contention. The 5-second limit stays.
+- The test plan credits `test_bound_fires_on_time_with_many_inboxes_and_changes` for AT-102 point 3.
+- Spec 058 and the CHANGELOG now say the same as "Open risks". The busy refusal is guaranteed for name-resolution and wrong-object errors after the identity check. Other rename or replace cases are best-effort.

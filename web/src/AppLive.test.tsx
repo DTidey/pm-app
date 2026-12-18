@@ -815,5 +815,5 @@ test("after a close before the first valid frame, no socket opens until /me answ
   expect(server.sockets).toHaveLength(1);
   await act(async () => held.resolve(json(ME)));
   await waitFor(() => expect(server.sockets).toHaveLength(2), { timeout: 3_000 });
-});
+}, 20000); // packet 058: about 3 seconds of real waits, far under its own limit
 

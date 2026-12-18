@@ -10,13 +10,15 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import threading
 import time
 import uuid
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -751,3 +753,559 @@ def test_command_checks_names_with_colons(
         "fixture-scale: refused: the database is not empty: public.p046\\:odd\n"
     )
     assert _counts(scale_env)["user"] == 0
+
+
+# ---- Packet 058: the lock of autovacuum on freshly loaded tables ----
+
+# Every autovacuum worker lock on a table of the current database, with its mode.
+AUTOVACUUM_LOCKS = (
+    "SELECT c.relname, l.mode FROM pg_locks l"
+    " JOIN pg_stat_activity a ON a.pid = l.pid JOIN pg_class c ON c.oid = l.relation"
+    " WHERE a.backend_type = 'autovacuum worker' AND l.granted AND c.relkind = 'r'"
+    " AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+)
+# A vacuum of activity that starts at once after a load and then holds its lock for seconds:
+# the cost limit makes it sleep 100 ms after nearly every page.
+SLOW_VACUUM = (
+    "ALTER TABLE activity SET (autovacuum_vacuum_insert_threshold = 1,"
+    " autovacuum_vacuum_insert_scale_factor = 0, autovacuum_vacuum_cost_delay = 100,"
+    " autovacuum_vacuum_cost_limit = 1)"
+)
+# Round 3 (Codex finding 5): the whole message, every loaded table in name order.
+NOT_EMPTY = (
+    "fixture-scale: refused: the database is not empty: public.activity, public.project,"
+    " public.project_access_grant, public.task, public.task_assignment, public.team,"
+    " public.team_membership, public.user\n"
+)
+BUSY = "fixture-scale: refused: the database is busy: another transaction writes to it\n"
+
+
+@pytest.fixture
+def fast_autovacuum(owner_url: str) -> Iterator[None]:
+    """The autovacuum launcher of the test container visits each database every second, for
+    this test only. The setting is reset after it."""
+    admin = create_engine(owner_url, isolation_level="AUTOCOMMIT")
+    try:
+        with admin.connect() as connection:
+            connection.exec_driver_sql("ALTER SYSTEM SET autovacuum_naptime = '1s'")
+            connection.exec_driver_sql("SELECT pg_reload_conf()")
+        yield
+    finally:
+        with admin.connect() as connection:
+            connection.exec_driver_sql("ALTER SYSTEM RESET autovacuum_naptime")
+            connection.exec_driver_sql("SELECT pg_reload_conf()")
+        admin.dispose()
+
+
+def _autovacuum_on(engine: Engine, table: str) -> set[str]:
+    with engine.connect() as connection:
+        rows = connection.execute(text(AUTOVACUUM_LOCKS)).all()
+    return {mode for relname, mode in rows if relname == table}
+
+
+def _wait_for_autovacuum(engine: Engine, table: str) -> set[str]:
+    deadline = time.monotonic() + 60
+    while not (modes := _autovacuum_on(engine, table)):
+        assert time.monotonic() < deadline, f"no autovacuum worker locked {table}"
+        time.sleep(0.05)
+    return modes
+
+
+@pytest.fixture
+def tries(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """The result of each NOWAIT try of the table lock. Round 2: `load.py` of `main` has no
+    _try_lock. Then nothing is recorded, so the AC1 test runs on it and fails at its message."""
+    seen: list[bool] = []
+    real = getattr(load, "_try_lock", None)
+    if real is None:
+        return seen
+
+    async def recorded(connection: AsyncConnection, *args: Any) -> bool:
+        seen.append(await real(connection, *args))
+        return seen[-1]
+
+    monkeypatch.setattr(load, "_try_lock", recorded)
+    return seen
+
+
+# AC1 (the cause of the CI failure on 8c734e0): an autovacuum worker on a freshly loaded table
+# holds SHARE UPDATE EXCLUSIVE, so a single NOWAIT EXCLUSIVE lock fails, as in the old command.
+# The command now refuses with the tables that have rows, not as busy.
+def test_autovacuum_lock_refuses_as_not_empty(
+    fresh_database: tuple[str, Engine],
+    fast_autovacuum: None,
+    tries: list[bool],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _name, engine = fresh_database
+    _upgrade("head")
+    execute(engine, SLOW_VACUUM)
+    assert _run() == 0
+    assert "ShareUpdateExclusiveLock" in _wait_for_autovacuum(engine, "activity")
+    with pytest.raises(OperationalError, match="could not obtain lock"):
+        with engine.begin() as connection:
+            connection.execute(text("LOCK TABLE activity IN EXCLUSIVE MODE NOWAIT"))
+    before = _table_digests(engine)
+    capsys.readouterr()
+    tries.clear()  # only the tries of the second run
+    assert _run("--seed", "47") == 1
+    assert capsys.readouterr().err == NOT_EMPTY
+    assert tries == [False] * 5  # the worker held its lock through every try
+    assert _autovacuum_on(engine, "activity")  # and still holds it: the race was real
+    assert _table_digests(engine) == before
+
+
+def _hold(
+    engine: Engine,
+    statement: str | tuple[str, ...],
+    held: threading.Event,
+    until: Callable[[], bool],
+) -> None:
+    """Hold the locks of `statement` (one or more) until `until()` is true, at most 60 s."""
+    deadline = time.monotonic() + 60
+    with engine.connect() as holder:
+        transaction = holder.begin()
+        for one in (statement,) if isinstance(statement, str) else statement:
+            holder.execute(text(one))
+        held.set()
+        while not until() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        transaction.rollback()
+
+
+# AC1 (adversarial): a lock that autovacuum would take, released within the retry window, delays
+# the load and does not refuse it.
+def test_lock_released_within_retries_loads(scale_env: Engine, tries: list[bool]) -> None:
+    held = threading.Event()
+    statement = "LOCK TABLE activity IN SHARE UPDATE EXCLUSIVE MODE"
+    with ThreadPoolExecutor(1) as pool:
+        holding = pool.submit(_hold, scale_env, statement, held, lambda: False in tries)
+        assert held.wait(30)
+        assert _run() == 0  # the holder ends its lock after the first refused try
+        holding.result(timeout=90)
+    assert tries[0] is False and tries[-1] is True and len(tries) <= 5, tries
+    assert _counts(scale_env)["task"] == 5_000
+
+
+# AC1 (adversarial): the same lock, held past the retry window on a database with rows. The rows
+# decide the refusal. A real writer on an empty database is still busy
+# (test_command_refuses_busy_database).
+def test_lock_held_on_non_empty_refuses_as_not_empty(
+    scale_env: Engine, tries: list[bool], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run() == 0
+    capsys.readouterr()
+    tries.clear()  # only the tries of the second run
+    held = threading.Event()
+    statement = "LOCK TABLE activity IN SHARE UPDATE EXCLUSIVE MODE"
+    with ThreadPoolExecutor(1) as pool:
+        ended = threading.Event()
+        holding = pool.submit(_hold, scale_env, statement, held, ended.is_set)
+        assert held.wait(30)
+        assert _run("--seed", "47") == 1
+        ended.set()
+        holding.result(timeout=90)
+    assert capsys.readouterr().err == NOT_EMPTY
+    assert tries == [False] * 5
+
+
+# Every lock in this database that a backend waits for.
+# Round 3: in each sample, the backends that wait for a lock, and the ones of them that also
+# hold a lock on disclosure_revision (the FOR UPDATE of the load holds ROW SHARE on it). Round 4:
+# client backends only. An autovacuum worker on activity waits for the index lock of the holder
+# when the load holds no table lock (a pg_locks probe found it), and the load is not that worker.
+UNGRANTED = (
+    "SELECT count(*), count(*) FILTER (WHERE EXISTS (SELECT 1 FROM pg_locks h"
+    " WHERE h.pid = w.pid AND h.granted AND h.relation = 'disclosure_revision'::regclass))"
+    " FROM pg_locks w JOIN pg_stat_activity a ON a.pid = w.pid"
+    " WHERE NOT w.granted AND a.backend_type = 'client backend'"
+    " AND w.database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+)
+
+
+def _busy_without_waiting(
+    engine: Engine, statement: str | tuple[str, ...], revision_waits: list[int] | None = None
+) -> tuple[float, int]:
+    """Run the command while another session holds the locks of `statement`, until the command
+    ends. Return the run time and the number of samples, every 10 ms, that found a backend
+    waiting for a lock. The holder waits for nothing, so only the command can wait. Round 3:
+    `revision_waits` gets the samples of a waiting backend that holds disclosure_revision."""
+    held, ended = threading.Event(), threading.Event()
+    waits = [0]
+    revision = revision_waits if revision_waits is not None else []
+    revision.append(0)
+
+    def sample() -> None:
+        with engine.connect() as connection:
+            while not ended.is_set():
+                waiting, holding = connection.execute(text(UNGRANTED)).one()
+                waits[0] += int(waiting)
+                revision[0] += int(holding)
+                connection.rollback()
+                time.sleep(0.01)
+
+    with ThreadPoolExecutor(2) as pool:
+        holding = pool.submit(_hold, engine, statement, held, ended.is_set)
+        assert held.wait(30)
+        sampling = pool.submit(sample)
+        started = time.monotonic()
+        try:
+            assert _run() == 1
+        finally:
+            seconds = time.monotonic() - started
+            ended.set()
+        holding.result(timeout=90)
+        sampling.result(timeout=90)
+    return seconds, waits[0]
+
+
+# AC3 (round 2, Codex finding 1): an ACCESS EXCLUSIVE holder blocks every read. The command
+# refuses as busy and never waits for a lock: the reads take their own table lock NOWAIT. A
+# waiting read can close a deadlock cycle with a holder that then waits for disclosure_revision.
+def test_access_exclusive_holder_refuses_as_busy_without_waiting(
+    scale_env: Engine, tries: list[bool], capsys: pytest.CaptureFixture[str]
+) -> None:
+    seconds, waits = _busy_without_waiting(scale_env, "LOCK TABLE team IN ACCESS EXCLUSIVE MODE")
+    assert capsys.readouterr().err == BUSY
+    assert tries == [False] * 5
+    assert waits == 0  # no backend waited for a lock
+    assert seconds < 30, seconds  # about 1.5 s of retries. A wait lasts the 60 s of the holder
+    assert _counts(scale_env) == dict.fromkeys(TABLES, 0)
+
+
+# AC3 (round 2, adversarial): a REINDEX in an open transaction holds SHARE on the table and
+# ACCESS EXCLUSIVE on its indexes. The planner of a read locks the indexes, so the read lock of
+# the command must conflict with SHARE too.
+def test_reindex_holder_refuses_as_busy_without_waiting(
+    scale_env: Engine, tries: list[bool], capsys: pytest.CaptureFixture[str]
+) -> None:
+    seconds, waits = _busy_without_waiting(scale_env, "REINDEX TABLE activity")
+    assert capsys.readouterr().err == BUSY
+    assert tries == [False] * 5
+    assert waits == 0
+    assert seconds < 30, seconds
+
+
+@pytest.fixture
+def no_autovacuum_on_activity(scale_env: Engine) -> Iterator[None]:
+    """Round 6: an autovacuum worker on activity holds SHARE UPDATE EXCLUSIVE on it and waits for
+    the index lock of the holder (a pg_locks probe showed both). Then every EXCLUSIVE try fails, and
+    a test of the path with the table lock takes the other path. Off for one test, then reset."""
+    execute(scale_env, "ALTER TABLE activity SET (autovacuum_enabled = false)")
+    try:
+        yield
+    finally:
+        execute(scale_env, "ALTER TABLE activity RESET (autovacuum_enabled)")
+
+
+# Round 3 (Codex finding 1): ALTER INDEX ... SET TABLESPACE holds ACCESS EXCLUSIVE on the index
+# only, so the EXCLUSIVE table lock succeeds. The planner of a read then locks that index. The
+# check of pg_locks before the reads refuses as busy, and no backend waits.
+INDEX_LOCK = "ALTER INDEX ix_activity_task SET TABLESPACE pg_default"
+
+
+def test_index_holder_refuses_as_busy_without_waiting(
+    scale_env: Engine,
+    no_autovacuum_on_activity: None,
+    tries: list[bool],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seconds, waits = _busy_without_waiting(scale_env, INDEX_LOCK)
+    assert capsys.readouterr().err == BUSY
+    assert tries == [True]  # the table lock: the index lock does not conflict with it
+    assert waits == 0
+    assert seconds < 30, seconds
+
+
+# Round 3: the same index lock, and a table lock that refuses EXCLUSIVE, so the path without the
+# table lock checks the index too.
+def test_fallback_index_holder_refuses_as_busy_without_waiting(
+    scale_env: Engine, tries: list[bool], capsys: pytest.CaptureFixture[str]
+) -> None:
+    statements = ("LOCK TABLE team IN SHARE UPDATE EXCLUSIVE MODE", INDEX_LOCK)
+    seconds, waits = _busy_without_waiting(scale_env, statements)
+    assert capsys.readouterr().err == BUSY
+    assert tries == [False] * 5
+    assert waits == 0
+    assert seconds < 30, seconds
+
+
+# Round 5 (Codex finding 5): the facts of each emptiness read, taken inside the load session
+# when the read starts: its lock_timeout and whether the session holds disclosure_revision. Then
+# the SQLSTATE of the error that ended the read, if any. No sampler timing is involved.
+READ_FACTS = text(
+    "SELECT current_setting('lock_timeout'), EXISTS (SELECT 1 FROM pg_locks"
+    " WHERE pid = pg_backend_pid() AND relation = 'disclosure_revision'::regclass)"
+)
+
+
+@pytest.fixture
+def reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, bool, str | None]]:
+    seen: list[tuple[str, bool, str | None]] = []
+    real = load._tables_with_rows
+
+    async def recorded(connection: AsyncConnection, tables: Any) -> list[str]:
+        timeout, revision = (await connection.execute(READ_FACTS)).one()
+        try:
+            found = await real(connection, tables)
+        except psycopg.errors.Error as error:
+            seen.append((timeout, revision, error.sqlstate))
+            raise
+        seen.append((timeout, revision, None))
+        return found
+
+    monkeypatch.setattr(load, "_tables_with_rows", recorded)
+    return seen
+
+
+# Round 3: an index lock that another session takes after the check. Here the check sees
+# nothing. The read reaches its 100 ms lock timeout, and the command refuses as busy. Without the
+# table lock it released disclosure_revision before the read started.
+def test_late_index_lock_waits_without_the_revision_lock(
+    scale_env: Engine,
+    tries: list[bool],
+    reads: list[tuple[str, bool, str | None]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(load, "_HELD_BY_OTHERS", text("SELECT CAST(:tables AS oid[]) IS NULL"))
+    statements = ("LOCK TABLE team IN SHARE UPDATE EXCLUSIVE MODE", INDEX_LOCK)
+    revision_waits: list[int] = []
+    seconds, _waits = _busy_without_waiting(scale_env, statements, revision_waits)
+    assert capsys.readouterr().err == BUSY
+    assert tries == [False] * 5
+    # Round 5: the real lock timeout (55P03) of PostgreSQL ended the read, with the 100 ms of
+    # _READ_WAIT, and the session held no revision row lock when the read started.
+    assert reads == [("100ms", False, "55P03")], reads
+    assert revision_waits == [0]
+    assert seconds < 30, seconds
+
+
+# Round 3: the same late index lock with the table lock held. The read waits at most the 100 ms
+# of its lock timeout while the command holds disclosure_revision, then the command refuses as
+# busy.
+def test_late_index_lock_with_the_table_lock_waits_briefly(
+    scale_env: Engine,
+    no_autovacuum_on_activity: None,
+    tries: list[bool],
+    reads: list[tuple[str, bool, str | None]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(load, "_HELD_BY_OTHERS", text("SELECT CAST(:tables AS oid[]) IS NULL"))
+    seconds, _waits = _busy_without_waiting(scale_env, INDEX_LOCK)
+    assert capsys.readouterr().err == BUSY
+    assert tries == [True]
+    assert reads == [("100ms", True, "55P03")], reads  # round 5: no sampler timing
+    assert seconds < 30, seconds
+
+
+# Round 5 (Codex finding 1): after prepare_load() returns, at the boundary before COPY, the load
+# session still holds the ACCESS SHARE locks that the reads took on the indexes, as in packet 046,
+# and its lock_timeout is the value from before the check.
+async def test_read_locks_stay_until_the_commit(
+    scale_env: Engine, owner_async_engine: AsyncEngine
+) -> None:
+    async with owner_async_engine.connect() as connection:
+        transaction = await connection.begin()
+        try:
+            await connection.execute(text("SET LOCAL lock_timeout = '7s'"))
+            pid = await connection.scalar(text("SELECT pg_backend_pid()"))
+            await prepare_load(connection)
+            timeout = await connection.scalar(text("SHOW lock_timeout"))
+            missing = await asyncio.to_thread(
+                scalar, scale_env, MISSING_INDEX_LOCKS, pid=pid, tables=list(TABLES)
+            )
+        finally:
+            await transaction.rollback()
+    assert timeout == "7s"
+    assert missing == 0  # every index of every loaded table, seen from another session
+
+
+# The indexes of the loaded tables on which the load session holds no granted lock.
+MISSING_INDEX_LOCKS = (
+    "SELECT count(*) FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid"
+    " WHERE t.relnamespace = 'public'::regnamespace AND t.relname = ANY(CAST(:tables AS text[]))"
+    " AND NOT EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = :pid AND l.granted"
+    " AND l.relation = i.indexrelid)"
+)
+
+
+# Round 3: the planner of a read of a partitioned table also locks the indexes of each partition.
+# The check walks pg_inherits, so an index lock on a partition is busy too, with no wait.
+def test_partition_index_holder_refuses_as_busy_without_waiting(
+    scale_env: Engine, tries: list[bool], capsys: pytest.CaptureFixture[str]
+) -> None:
+    execute(scale_env, "CREATE SCHEMA p058_extra")
+    try:
+        execute(scale_env, "CREATE TABLE p058_extra.parts (x int) PARTITION BY RANGE (x)")
+        execute(
+            scale_env,
+            "CREATE TABLE p058_extra.part1 PARTITION OF p058_extra.parts"
+            " FOR VALUES FROM (0) TO (10)",
+        )
+        execute(scale_env, "CREATE INDEX part1_x ON p058_extra.part1 (x)")
+        statement = "ALTER INDEX p058_extra.part1_x SET TABLESPACE pg_default"
+        seconds, waits = _busy_without_waiting(scale_env, statement)
+    finally:
+        execute(scale_env, "DROP SCHEMA p058_extra CASCADE")
+    assert capsys.readouterr().err == BUSY
+    assert tries == [True]
+    assert waits == 0
+    assert seconds < 30, seconds
+
+
+# Round 4 (Codex finding 1, AC9 of packet 046): a holder of the revision row lock creates and
+# fills a new table in public, then commits while the load waits for that row. The load reads
+# its list of checked tables after the wait, so it checks the new table and refuses.
+def test_table_created_while_load_waits_is_checked(
+    scale_env: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    try:
+        with ThreadPoolExecutor(1) as pool, scale_env.connect() as holder:
+            transaction = holder.begin()
+            holder.execute(text("SELECT value FROM disclosure_revision FOR UPDATE"))
+            holder.execute(text("CREATE TABLE public.p058_late (x int)"))
+            holder.execute(text("INSERT INTO public.p058_late VALUES (1)"))
+            loading = pool.submit(_run)
+            _wait_for(scale_env, LOAD_WAITS)
+            transaction.commit()
+            assert loading.result(timeout=120) == 1
+    finally:
+        execute(scale_env, "DROP TABLE IF EXISTS public.p058_late")
+    assert capsys.readouterr().err == (
+        "fixture-scale: refused: the database is not empty: public.p058_late\n"
+    )
+    assert _counts(scale_env) == dict.fromkeys(TABLES, 0)
+
+
+RENAME = "ALTER TABLE public.p058_swap RENAME TO p058_swap_old"
+# The object that takes the old name of the renamed table, if any.
+SWAPS = {
+    "nothing": (RENAME,),  # LOCK TABLE and the reads raise UndefinedTable
+    "empty table": (RENAME, "CREATE TABLE public.p058_swap (x int)"),  # another oid
+    "sequence": (RENAME, "CREATE SEQUENCE public.p058_swap"),  # WrongObjectType in LOCK TABLE
+}
+
+
+def _swap(engine: Engine, kind: str) -> None:
+    with engine.begin() as connection:
+        for statement in SWAPS[kind]:
+            connection.execute(text(statement))
+
+
+def _run_with_swap_after_first_try(
+    engine: Engine, tries: list[bool], monkeypatch: pytest.MonkeyPatch, kind: str
+) -> int:
+    """Hold team, so the first try fails. The holder then swaps public.p058_swap in its own
+    session and ends its lock, and only then the load tries again. Round 7 (NB3): events order
+    these steps, not the 100 ms wait between two tries."""
+    swapped, released = threading.Event(), threading.Event()
+
+    def until() -> bool:
+        if False in tries and not swapped.is_set():
+            _swap(engine, kind)
+            swapped.set()
+        return swapped.is_set()
+
+    def hold() -> None:
+        try:
+            _hold(engine, "LOCK TABLE team IN SHARE UPDATE EXCLUSIVE MODE", held, until)
+        finally:
+            released.set()
+
+    recorded = load._try_lock
+
+    async def after_release(connection: AsyncConnection, *args: Any) -> bool:
+        locked = await recorded(connection, *args)
+        if not locked:
+            await asyncio.to_thread(released.wait, 60)  # the swap and the end of the holder
+        return locked
+
+    monkeypatch.setattr(load, "_try_lock", after_release)
+    held = threading.Event()
+    with ThreadPoolExecutor(1) as pool:
+        holding = pool.submit(hold)
+        assert held.wait(30)
+        status = _run()
+        holding.result(timeout=90)
+    assert swapped.is_set()
+    return status
+
+
+@pytest.fixture
+def swap_table(scale_env: Engine) -> Iterator[None]:
+    """public.p058_swap with one row. Dropped after the test, with what took its name."""
+    execute(scale_env, "CREATE TABLE public.p058_swap (x int)")
+    execute(scale_env, "INSERT INTO public.p058_swap VALUES (1)")
+    try:
+        yield
+    finally:
+        execute(scale_env, "DROP TABLE IF EXISTS public.p058_swap_old")
+        kind = scalar(
+            scale_env, "SELECT relkind FROM pg_class WHERE oid = to_regclass('p058_swap')"
+        )
+        if kind == "S":
+            execute(scale_env, "DROP SEQUENCE public.p058_swap")
+        elif kind is not None:
+            execute(scale_env, "DROP TABLE public.p058_swap")
+
+
+# Round 5 (Codex finding 2), round 6 and round 7 (F1): after the first refused try another session
+# renames a listed table that has a row. Nothing, an empty table or a sequence takes its old name.
+# The next LOCK TABLE raises UndefinedTable, locks another oid, or raises WrongObjectType. The
+# identity check of the listed tables then gives the busy refusal, never "failed (...)".
+@pytest.mark.parametrize(
+    ("kind", "expected_tries"),
+    [("nothing", [False]), ("empty table", [False, True]), ("sequence", [False])],
+)
+def test_swapped_table_after_a_try_refuses_as_busy(
+    scale_env: Engine,
+    swap_table: None,
+    tries: list[bool],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    kind: str,
+    expected_tries: list[bool],
+) -> None:
+    assert _run_with_swap_after_first_try(scale_env, tries, monkeypatch, kind) == 1
+    assert capsys.readouterr().err == BUSY
+    assert tries == expected_tries, tries
+    assert scalar(scale_env, "SELECT count(*) FROM public.p058_swap_old") == 1
+    assert _counts(scale_env) == dict.fromkeys(TABLES, 0)
+
+
+# Round 6 and round 7 (F1): the holder keeps its lock, all 5 tries fail, and the swap comes just
+# before the reads of the path without the table lock. With nothing under the old name a read
+# raises UndefinedTable. A sequence under the old name can be read, and it has a row, so only the
+# identity check keeps the command from "not empty: public.p058_swap". Both are busy.
+@pytest.mark.parametrize("kind", ["nothing", "sequence"])
+def test_swapped_table_before_the_reads_refuses_as_busy(
+    scale_env: Engine,
+    swap_table: None,
+    tries: list[bool],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    kind: str,
+) -> None:
+    real = load._rows_or_busy
+
+    async def swapped_first(connection: AsyncConnection, tables: Any) -> Any:
+        await asyncio.to_thread(_swap, scale_env, kind)  # the revision row lock has ended
+        return await real(connection, tables)
+
+    monkeypatch.setattr(load, "_rows_or_busy", swapped_first)
+    held, ended = threading.Event(), threading.Event()
+    statement = "LOCK TABLE team IN SHARE UPDATE EXCLUSIVE MODE"
+    with ThreadPoolExecutor(1) as pool:
+        holding = pool.submit(_hold, scale_env, statement, held, ended.is_set)
+        assert held.wait(30)
+        try:
+            assert _run() == 1
+        finally:
+            ended.set()
+        holding.result(timeout=90)
+    assert capsys.readouterr().err == BUSY
+    assert tries == [False] * 5, tries
+    assert scalar(scale_env, "SELECT count(*) FROM public.p058_swap_old") == 1
+    assert _counts(scale_env) == dict.fromkeys(TABLES, 0)

@@ -177,7 +177,7 @@ async with actors_snapshot(engine, [alice, bob]) as (connection, actors):
 - AC8: ARCHITECTURE.md 6.4 (CRLF kept), spec 028, spec 039, spec 053 and spec 055 name the set-based examination. The Follow-ups and Open risks of specs 053 and 055 name it as done.
 - AC9: Each set query of the examination has at most 30,000 bind parameters, counted with the team IDs of each actor. The exception is one branch over this limit. It goes alone, and a refused statement fails the examination closed, as on the per-user path. Actors in 300 teams with 50 restored teams give the same results as `permitted()` on the real database.
 - AC10: The examination builds each part only when it runs, and it yields to the event loop before each part. With 20,000 closing subscriptions and a slow statement build, a 1-second bound ends the examination within 1.5 seconds.
-- AC11: The inbox decision finds the first change of each inbox with a binary search. It yields to the event loop as it works, also inside the undo loop of one case. Every case shares one change list. With 50,000 inbox subscriptions at 4,000 positions and 4,000 changes, a 1-second bound ends the examination within 1.5 seconds. The loop never waits 0.5 seconds.
+- AC11: The inbox decision finds the first change of each inbox with a binary search. It yields to the event loop as it works, also inside the undo loop of one case. Every case shares one change list. With 50,000 inbox subscriptions at 4,000 positions and 4,000 changes, a 1-second bound ends the examination within 1.5 seconds. Amended 2026-12-17 (packet 058): the bound expires inside a step of the paced inbox work. The watcher hands the pending examination to the cleanup once. The cancel ends it there. No work unit runs after the hand-off. Between two turns of the event loop, the paced work does at most two budgets of 20,000 units plus one step. The inbox scan reads at most 20,000 inboxes in a turn. The change scan reads at most 20,000 changes in a turn.
 
 ## Security considerations
 - Auth/authz impact: no rule changes. Each branch of a set query is the policy selector of one actor (POL-01). The equivalence test (AC1) and the batch check test (AC4) compare the results with the per-user path.
@@ -250,7 +250,7 @@ Round 4, record section 15.7:
 - The burst write times are not part of this packet. In round 10 the spread write response p95 was 1,704.0 ms, and the stress cases were 1,301.2 and 1,904.3 ms. The host load was about 4 on 4 CPUs.
   - Round 2: the spread write response p95 was 3,278.6 ms. The examination took at most 155.2 ms, so the access check is not the cause.
 - Many closures at the same moment make more drain queries, one for each part of 250. A very large set can still pass the 2-second bound. The examination then fails closed on time, as AC-27 rule 18 requires.
-- One part holds the event loop while its branches are built: about 0.13 seconds for 250 branches in the AC10 test, with a slow build.
+- One part holds the event loop while its branches are built. In the AC10 test, with a slow build, one part of 250 branches took 0.21 to 0.29 seconds. This value comes from pvectaidev in the CI fix round (corrected in packet 058). The time depends on the machine speed.
 - One branch over the bind parameter limit fails the examination closed. This needs an actor in about 15,000 to 33,000 teams, by the database. The per-user path on `main` has the same limit.
 
 ## Follow-ups
@@ -271,3 +271,4 @@ Round 4, record section 15.7:
 - 2026-12-17, round 3: the one branch over the parameter limit stays. Reason: array parameters change the shared selectors of every REST read. Refer to "Follow-ups".
 - 2026-12-17, round 4: the event-loop pacing is best-effort. Reason: the check before send and the fail-closed timer are the controls. Pacing only shortens each wait.
 - 2026-12-17, round 4: an inbox case holds the index of its first change, not a copy. Reason: one list serves every case, and the undo loop can yield inside.
+- 2026-12-17, packet 058: AC11 counts the work units between two loop turns and checks the hand-off to the cleanup. The old text was "The loop never waits 0.5 seconds". Reason: the longest gap reached 0.44 seconds under CPU contention. So the check depended on the machine speed.

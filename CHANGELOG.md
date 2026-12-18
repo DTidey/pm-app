@@ -378,3 +378,19 @@ Release policy:
 - The application image runs Python 3.14.11 (was 3.14.10), and the web build runs Node 22.24.0 (was 22.23.5). The `Dockerfile` takes the images of Dependabot PRs #94 and #95, and `.python-version`, `web/.nvmrc`, `README.md` and `CLAUDE.md` name the new releases. The Dockerfile pin test checks every Python stage and the states of the two PRs. A local uv before 0.13.15 cannot install Python 3.14.11 (packet `054-runtime-pins`, DEC-11).
 - Three account switch tests of the web client now prove what they claim. The old-session 401 test gives each Cache Storage step its own promise, so it proves that the 401 starts no second purge. The stale `/me` test counts exactly 2 board reads. The pending switch test ends the purge while the newer `/me` is still pending, and a new test keeps the old order. No app code changes (packet `057-app-test-hardening`, DEC-29.5, AC-29, DEC-48, AT-108).
 - `.gitattributes` normalises text files to LF. The requirement documents, the architecture, the ADRs, the reviews, the STE checklist and `history/` stay unchanged (packet `001-adopt-spec-first-workflow`).
+
+### Fixed
+- `fixture-scale` no longer refuses a loaded database as busy while autovacuum works on it (packet `058-ci-reliability`, FIX-03):
+  - A refused `NOWAIT` table lock is tried 5 times in 1.5 seconds.
+  - When the lock stays unavailable, committed rows give the "not empty" refusal. An empty database stays busy.
+  - Without the table lock, the command ends its revision row lock before it reads the tables.
+  - Before the reads, a `pg_locks` check refuses as busy when another session holds `ACCESS EXCLUSIVE` on a checked table or an index. A lock that arrives later makes a read wait at most 100 ms.
+  - The command reads the list of checked tables after the revision row lock, as in packet 046.
+  - The read locks on the indexes stay until the commit, as in packet 046. After the table lock, each listed name must still name its listed table.
+  - A name-resolution or wrong-object error on a listed table gives the busy refusal, not "failed (...)", when the identity check finds a changed table. Otherwise the command raises the error. Other rename or replace cases are best-effort.
+  - The command loads only after it holds both locks. The refusal messages do not change.
+- Tests that failed at random on slow runners now check counts, loop-clock order or fake timers (packet `058-ci-reliability`, AC-27, DEC-45.8, RT-01):
+  - the AC11 bound test of packet 056
+  - the reconciliation cadence test and the backstop sign-out test
+  - the task debounce test of the web client.
+- One live test of the web client with about 3 seconds of real waits has its own time limit of 20 seconds (packet `058-ci-reliability`).
