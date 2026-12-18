@@ -238,6 +238,8 @@ async def test_failed_commit_closes(
 SESSION_LEFT_SECONDS = 3600.0
 # Round 3: the send deadline comes after the guard, so each wait for the socket must use the guard
 TEST_SEND_DEADLINE_SECONDS = 7200.0
+# Round 5: 0 turns the idle-in-transaction timeout off for the hand-off transaction of one test
+BACKSTOP_OFF = "SET LOCAL idle_in_transaction_session_timeout = 0"
 
 
 class RecordedTimeouts:
@@ -281,14 +283,17 @@ class MovableGuard:
 # AC4 and AC7: the delivery guard stops the frames of one batch when the deadline passes between
 # them. The rest stays unsent. A direct hand-off. Packet 062, round 2: no real time window. The
 # second wait for the socket moves the guard to the loop clock and ends, so the check after the
-# wait finds the guard passed. The transaction is idle for microseconds only, far under its
-# 2-second backstop. Round 4: no assertion compares a real clock with a margin. Each wait checks
+# wait finds the guard passed. The transaction is idle for microseconds only. Round 4: no
+# assertion compares a real clock with a margin. Each wait checks
 # that it runs inside the timeout of the guard. `test_live_deadlines.py::test_absolute_deadline`
-# covers the guard from the database time.
+# covers the guard from the database time. Round 5: the idle backstop is off here, so a paused host
+# cannot end the transaction. `test_live_send_deadline.py::test_stall_past_backstop_then_sign_out`
+# and `test_statement_order` cover the production backstop of 2 seconds.
 async def test_guard_between_frames(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(handoff_module, "SEND_DEADLINE_SECONDS", TEST_SEND_DEADLINE_SECONDS)
+    monkeypatch.setattr(handoff_module, "SET_BACKSTOP", BACKSTOP_OFF)
     monkeypatch.setattr(MovableGuard, "made", [])
     monkeypatch.setattr(handoff_module, "Deadlines", MovableGuard)
     bounds: list[float | None] = []
