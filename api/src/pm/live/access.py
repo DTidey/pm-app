@@ -313,30 +313,38 @@ class _Decision:
                 pairs.append((actor, topic_check(entry[1].topic)))
         allowed = await permitted_many(self.connection, pairs, pacer)
         closing: list[Entry] = []
+        drained: list[Subscription] = []  # round 2: the drain input, built in this paced loop
         inboxes: list[tuple[Entry, Actor]] = []
         for (entry, actor), readable in zip(checked, allowed, strict=True):
             await pacer.step()
             if not readable:
                 closing.append(entry)
+                drained.append(entry[1])
             elif entry[1].topic.kind is TopicKind.USER:
                 inboxes.append((entry, actor))
         result.closures.extend(closing)
-        result.drains.update(await self._frame_rows([entry[1] for entry in closing]))
+        result.drains.update(await self._frame_rows(drained, pacer))
         if inboxes:
-            await self._refetches(inboxes, result)
+            await self._refetches(inboxes, result, pacer)
 
-    async def _refetches(self, inboxes: list[tuple[Entry, Actor]], result: Examination) -> None:
+    async def _refetches(
+        self, inboxes: list[tuple[Entry, Actor]], result: Examination, pacer: Pacer | None = None
+    ) -> None:
         """One read of the changes for every inbox. Each inbox counts only the changes after its
         own position, and each pair of a user and a change list is decided once. Round 3 (Codex
         finding 1): `changes` is in position order, so a binary search finds the first change of
-        each inbox, and the user and that index name the case. The loop yields as it goes."""
-        low = min(entry[1].examined_up_to for entry, _actor in inboxes)
+        each inbox, and the user and that index name the case. The loop yields as it goes.
+        Packet 062: every loop over the inboxes takes a step of `pacer`, the Pacer of examine()."""
+        pacer = pacer if pacer is not None else Pacer()
+        low = inboxes[0][0][1].examined_up_to
+        for entry, _actor in inboxes:
+            await pacer.step()
+            low = min(low, entry[1].examined_up_to)
         changes = await self._changes_after(low)
         positions = [pos for pos, _payload in changes]
         cases: dict[tuple[uuid.UUID, int], int] = {}
         listed: list[tuple[Actor, int]] = []
         pending: list[tuple[Entry, int]] = []
-        pacer = Pacer()
         for entry, actor in inboxes:
             await pacer.step()
             result.seen.append((entry[1], self.highest))
@@ -352,7 +360,10 @@ class _Decision:
             return
         payloads = [payload for _pos, payload in changes]
         affected = await inboxes_affected(self.connection, payloads, listed)
-        result.refetches.extend(entry for entry, n in pending if affected[n])
+        for entry, n in pending:
+            await pacer.step()
+            if affected[n]:
+                result.refetches.append(entry)
 
     async def _changes_after(self, low: int) -> list[Change]:
         statement = (
@@ -363,17 +374,24 @@ class _Decision:
         rows = await self.connection.execute(statement)
         return [(int(row.pos), row.payload) for row in rows]
 
-    async def _frame_rows(self, subscriptions: list[Subscription]) -> dict[int, list[Row]]:
+    async def _frame_rows(
+        self, subscriptions: list[Subscription], pacer: Pacer | None = None
+    ) -> dict[int, list[Row]]:
         """For each closing subscription, the frame events of its topic after the hub cursor and
         its cutoff, at most 200. A UNION ALL reads them for up to 250 subscriptions at a time.
-        Packet 059: the rows stream in parts."""
-        drains: dict[int, list[Row]] = {id(subscription): [] for subscription in subscriptions}
+        Packet 059: the rows stream in parts. Packet 062: the loop over the subscriptions takes
+        a step of `pacer`, the Pacer of examine(), for each one."""
+        pacer = pacer if pacer is not None else Pacer()
+        drains: dict[int, list[Row]] = {}
+        framed: list[tuple[int, Subscription]] = []  # the subscriptions of a topic with frames
+        for n, subscription in enumerate(subscriptions):
+            await pacer.step()
+            drains[id(subscription)] = []
+            if subscription.topic.kind is not TopicKind.USER:
+                framed.append((n, subscription))
         branches = (  # built one part at a time (round 2, Codex finding 1)
-            self._frame_statement(n, subscription)
-            for n, subscription in enumerate(subscriptions)
-            if subscription.topic.kind is not TopicKind.USER
+            self._frame_statement(n, subscription) for n, subscription in framed
         )
-        pacer = Pacer()
         # Round 3: the cursor closes in this task, also after a cancel in the pacer step
         async with contextlib.aclosing(union_stream(self.connection, branches)) as parts:
             async for part in parts:

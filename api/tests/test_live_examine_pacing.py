@@ -23,23 +23,27 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 
 from access_support import World, value
 from pm.auth.models import Role
+from pm.db.engine import read_snapshot
 from pm.live import access as access_module
 from pm.live import set_checks as set_checks_module
 from pm.live.access import Entry, Examination, _Decision
-from pm.live.checks import Check
+from pm.live.checks import SCOPE_BATCH, Check, Scope, permitted
 from pm.live.models import outbox
-from pm.live.set_checks import YIELD_UNITS, Pacer, permitted_many
+from pm.live.set_checks import PARAM_BATCH, YIELD_UNITS, Pacer, bind_count, permitted_many
 from pm.live.topics import Subscription, Topic, TopicKind
 from pm.policy.actor import Actor
 from pm.policy.snapshot import actors_snapshot
-from subscription_support import PRIVATE
+from subscription_support import INTRANET, PRIVATE
 
 SPEC_YIELD_UNITS = 20_000  # spec 056 AC11 and spec 062 AC1: the budget of one loop turn
 INBOXES = 40_000  # readable inboxes of the contributor
 CLOSINGS = 5_000  # Private budget boards of the contributor: each one closes
 KEPT = 5_000  # Private budget boards of the owner: each one stays open
 SUBSCRIPTIONS = INBOXES + CLOSINGS + KEPT  # 50,000, as in the measurement of packet 058
-PACED_LOOPS = 5  # pairs, groups, old scopes, results and the sort into closures and inboxes
+# Pairs, groups, old scopes, results and the sort into closures and inboxes: one item for each
+# subscription. Round 2: the drain input of each closure, and two loops over each inbox
+PACED_ITEMS = 5 * SUBSCRIPTIONS + CLOSINGS + 2 * INBOXES
+OLD_SCOPES = 25_000  # round 2: distinct old scopes of one actor, more than one budget
 
 
 @pytest.fixture
@@ -86,15 +90,26 @@ class Counting[T](list[T]):
             yield item
 
 
-def count_permitted_many(monkeypatch: pytest.MonkeyPatch, turns: Turns) -> None:
-    """The pairs that `examine()` passes and the results that it gets back count their items."""
+def count_decision_inputs(monkeypatch: pytest.MonkeyPatch, turns: Turns) -> None:
+    """The pairs that `examine()` passes and the results that it gets back count their items.
+    Round 2: so do the drain input of `_frame_rows()` and the inboxes of `_refetches()`."""
     real = set_checks_module.permitted_many  # the function that access.py imports
+    real_frames = _Decision._frame_rows
+    real_refetches = _Decision._refetches
 
     async def counted(connection: AsyncConnection, pairs: Any, *args: Any, **kwargs: Any) -> Any:
         allowed = await real(connection, Counting(pairs, turns), *args, **kwargs)
         return Counting(allowed, turns)
 
+    async def frames(decision: _Decision, subscriptions: Any, *args: Any) -> Any:
+        return await real_frames(decision, Counting(subscriptions, turns), *args)
+
+    async def refetches(decision: _Decision, inboxes: Any, *args: Any) -> Any:
+        return await real_refetches(decision, Counting(inboxes, turns), *args)
+
     monkeypatch.setattr(access_module, "permitted_many", counted)
+    monkeypatch.setattr(_Decision, "_frame_rows", frames)
+    monkeypatch.setattr(_Decision, "_refetches", refetches)
 
 
 def _entries(user_id: uuid.UUID, topic: Topic, count: int, prefix: str, cutoff: int) -> list[Entry]:
@@ -115,13 +130,41 @@ def subscriptions(world: World, cutoff: int) -> dict[uuid.UUID, list[Entry]]:
 
 
 async def examine(
-    engine: AsyncEngine, by_user: Mapping[uuid.UUID, list[Entry]], cutoff: int
+    engine: AsyncEngine,
+    by_user: Mapping[uuid.UUID, list[Entry]],
+    cutoff: int,
+    pids: list[int] | None = None,
 ) -> Examination:
-    """`AccessWatcher._examine()` with the given entry lists, and the hub at `cutoff`."""
+    """`AccessWatcher._examine()` with the given entry lists, and the hub at `cutoff`. `pids`
+    gets the backend PID of the snapshot connection."""
     result = Examination(0)
     async with actors_snapshot(engine, list(by_user)) as (connection, actors):
+        if pids is not None:
+            pids.append(int(await connection.scalar(text("SELECT pg_backend_pid()")) or 0))
         await _Decision(connection, actors, cutoff, cutoff).examine(by_user, result)
     return result
+
+
+async def examine_counted(
+    engine: AsyncEngine, plain: dict[uuid.UUID, list[Entry]], cutoff: int, turns: Turns
+) -> Examination:
+    """`examine()` with counting entry lists, while the ticker numbers the loop turns."""
+    by_user = {user: Counting(entries, turns) for user, entries in plain.items()}
+    turns.start()
+    try:
+        return await examine(engine, by_user, cutoff)
+    finally:
+        await turns.stop()
+
+
+def assert_paced(turns: Turns, items: int) -> None:
+    """At least `items` items, and at most one budget of them in each loop turn."""
+    taken = sum(turns.counts.values())
+    assert taken >= items, taken
+    # The budget of spec 056 AC11 is pinned here, so a larger budget fails this test
+    assert YIELD_UNITS == SPEC_YIELD_UNITS
+    assert max(turns.counts.values()) <= SPEC_YIELD_UNITS, sorted(turns.counts.values())[-5:]
+    assert len(turns.counts) >= taken // SPEC_YIELD_UNITS, len(turns.counts)
 
 
 async def _cutoff(world: World) -> int:
@@ -138,33 +181,46 @@ async def test_examine_yields_every_budget(
     plain = subscriptions(world, cutoff)
     contributor = world.users["contributor"]
     closing = [entry for entry in plain[contributor] if entry[1].topic.kind is not TopicKind.USER]
-    by_user = {user: Counting(entries, turns) for user, entries in plain.items()}
-    count_permitted_many(monkeypatch, turns)
-    turns.start()
-    try:
-        result = await examine(one_connection, by_user, cutoff)
-    finally:
-        await turns.stop()
+    count_decision_inputs(monkeypatch, turns)
+    result = await examine_counted(one_connection, plain, cutoff, turns)
     assert [id(entry[1]) for entry in result.closures] == [id(entry[1]) for entry in closing]
+    assert set(result.drains) == {id(entry[1]) for entry in closing}
     assert result.refetches == []  # no access change after the cutoff
     assert len(result.seen) == INBOXES
     assert result.ended_users == set()
-    taken = sum(turns.counts.values())
-    assert taken >= PACED_LOOPS * SUBSCRIPTIONS, taken
-    # The budget of spec 056 AC11 is pinned here, so a larger budget fails this test
-    assert YIELD_UNITS == SPEC_YIELD_UNITS
-    assert max(turns.counts.values()) <= SPEC_YIELD_UNITS, sorted(turns.counts.values())[-5:]
-    assert len(turns.counts) >= taken // SPEC_YIELD_UNITS, len(turns.counts)
+    assert_paced(turns, PACED_ITEMS)
+
+
+# Round 2 (Codex finding 1), AC1: all 50,000 subscriptions close. The drain input and the drain
+# map of each closure come from paced loops, so each loop turn still holds at most one budget
+async def test_examine_yields_every_budget_when_all_close(
+    world: World, one_connection: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cutoff = await _cutoff(world)
+    turns = Turns()
+    contributor = world.users["contributor"]
+    board = Topic(TopicKind.PROJECT_BOARD, PRIVATE)
+    plain = {contributor: _entries(contributor, board, SUBSCRIPTIONS, "c", cutoff)}
+    count_decision_inputs(monkeypatch, turns)
+    result = await examine_counted(one_connection, plain, cutoff, turns)
+    assert [id(entry[1]) for entry in result.closures] == [id(e[1]) for e in plain[contributor]]
+    assert result.drains == {id(entry[1]): [] for entry in plain[contributor]}  # no frame event
+    assert result.refetches == [] and result.seen == []
+    assert_paced(turns, 6 * SUBSCRIPTIONS)  # the five loops and the drain input
 
 
 # Units at which the stalling pacer stops, and the function that runs that step. The five loops
-# run 50,000 units each, in this order
+# run 50,000 units each, in this order. Round 2: then 5,000 drain inputs, and two loops over the
+# 40,000 inboxes
 STALLS = [
     (25_000, "examine"),  # the pairs of each subscription
     (75_000, "permitted_many"),  # the task and board IDs of each actor
     (125_000, "_readable_old_scopes"),  # the old scopes
     (175_000, "permitted_many"),  # the result of each pair
     (225_000, "examine"),  # the sort into closures and inboxes
+    (252_500, "_frame_rows"),  # the drain input of each closure
+    (275_000, "_refetches"),  # the lowest examined position of the inboxes
+    (315_000, "_refetches"),  # the first change of each inbox
 ]
 
 
@@ -201,14 +257,22 @@ async def test_cancel_in_a_new_pacer_step_leaves_nothing_open(
 ) -> None:
     cutoff = await _cutoff(world)
     reached, where = stall_in_the_pacer(monkeypatch, at)
-    running = asyncio.create_task(examine(one_connection, subscriptions(world, cutoff), cutoff))
+    pids: list[int] = []
+    running = asyncio.create_task(
+        examine(one_connection, subscriptions(world, cutoff), cutoff, pids)
+    )
     await asyncio.wait_for(reached.wait(), 60)
     assert where == [function]
     running.cancel()
     with pytest.raises(asyncio.CancelledError):
         await running
     assert one_connection.pool.checkedout() == 0  # type: ignore[attr-defined]
+    # Round 2: before the next checkout, another connection finds the examined backend out of
+    # its transaction. The next checkout then runs on that same backend
+    state = "SELECT state FROM pg_stat_activity WHERE pid = :pid"
+    assert await value(world.engine, state, pid=pids[0]) == "idle"
     async with asyncio.timeout(10), one_connection.connect() as connection:
+        assert await connection.scalar(text("SELECT pg_backend_pid()")) == pids[0]
         assert await connection.scalar(select(func.count()).select_from(outbox)) is not None
         idle = "SELECT count(*) FROM pg_stat_activity WHERE state LIKE 'idle in transaction%'"
         assert await connection.scalar(text(idle)) == 0
@@ -251,3 +315,69 @@ async def test_skipped_pairs_are_paced() -> None:
     assert found == [False] * len(pairs)
     assert max(turns.counts.values()) <= SPEC_YIELD_UNITS, sorted(turns.counts.values())[-5:]
     assert len(turns.counts) >= sum(turns.counts.values()) // SPEC_YIELD_UNITS
+
+
+def record_scope_reads(
+    monkeypatch: pytest.MonkeyPatch, turns: Turns
+) -> tuple[list[tuple[Actor, Scope]], list[tuple[int, int]]]:
+    """Round 2: record the arguments of `scopes_readable()` in their order, and the size and
+    bind parameters of each of its parts. The sorted old scopes count their items."""
+    arguments: list[tuple[Actor, Scope]] = []
+    parts: list[tuple[int, int]] = []
+    real_read = set_checks_module.scopes_readable
+    real_batched = set_checks_module.batched
+
+    async def read(connection: AsyncConnection, items: Any) -> Any:
+        arguments.extend(items)
+        return await real_read(connection, items)
+
+    async def batched(items: Any, limit: int) -> AsyncIterator[Any]:
+        async for part in real_batched(items, limit):
+            if limit == SCOPE_BATCH:
+                parts.append((len(part), sum(bind_count(item) for item in part)))
+            yield part
+
+    def counted_sort(items: Any, **kwargs: Any) -> list[Any]:
+        return Counting(sorted(items, **kwargs), turns)
+
+    monkeypatch.setattr(set_checks_module, "scopes_readable", read)
+    monkeypatch.setattr(set_checks_module, "batched", batched)
+    monkeypatch.setattr(set_checks_module, "sorted", counted_sort, raising=False)
+    return arguments, parts
+
+
+# Round 2 (Codex finding 2), AC2 and AC4: 25,000 distinct old scopes of tasks that the actor
+# cannot read now. The old-scope loop, the argument build and the result loop run at scale. Each
+# loop turn holds at most one budget. The results equal permitted() for the actor, and the scope
+# reads keep their order, their parts of 100 and their bind limit
+async def test_old_scopes_are_paced(
+    world: World, one_connection: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actor = await world.actor("contributor")
+    projects = [INTRANET, PRIVATE, None]  # readable, not readable, no project and no member team
+    checks = [
+        Check(task=uuid.uuid4(), old_scope=Scope(projects[n % 3], uuid.uuid4()))
+        for n in range(OLD_SCOPES)
+    ]
+    turns = Turns()
+    arguments, parts = record_scope_reads(monkeypatch, turns)
+    pairs = Counting([(actor, check) for check in checks], turns)
+    async with read_snapshot(one_connection) as connection:
+        turns.start()
+        try:
+            found = await permitted_many(connection, pairs)
+        finally:
+            await turns.stop()
+        monkeypatch.undo()
+        expected = await permitted(connection, actor, checks)
+    assert found == expected
+    assert found == [check.old_scope.project_id == INTRANET for check in checks if check.old_scope]
+    scopes = sorted(
+        (check.old_scope for check in checks if check.old_scope),
+        key=lambda scope: (str(scope.project_id), str(scope.team_id)),
+    )
+    assert arguments == [(actor, scope) for scope in scopes]  # the order of the scope reads
+    assert [size for size, _binds in parts] == [SCOPE_BATCH] * (OLD_SCOPES // SCOPE_BATCH)
+    assert max(binds for _size, binds in parts) <= PARAM_BATCH
+    # Three loops over the pairs and two over the sorted old scopes
+    assert_paced(turns, 3 * OLD_SCOPES + 2 * OLD_SCOPES)

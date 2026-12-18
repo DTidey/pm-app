@@ -266,12 +266,20 @@ async def _readable_old_scopes(
             and check.task not in readable.get(keys[actor], set())
         ):
             unique.add((keys[actor], check.old_scope))
+    # One call: a Pacer cannot split the sort (spec 062, "Open risks")
     wanted = sorted(
         unique, key=lambda item: (item[0], str(item[1].project_id), str(item[1].team_id))
     )
-    actors = {n: actor for actor, n in keys.items()}
+    actors: dict[int, Actor] = {}
+    for actor, n in keys.items():
+        await pacer.step()
+        actors[n] = actor
+    arguments: list[tuple[Actor, Scope]] = []
+    for n, scope in wanted:
+        await pacer.step()
+        arguments.append((actors[n], scope))
     found: dict[int, set[Scope]] = {}
-    results = await scopes_readable(connection, [(actors[n], scope) for n, scope in wanted])
+    results = await scopes_readable(connection, arguments)
     for (n, scope), ok in zip(wanted, results, strict=True):
         await pacer.step()
         if ok:
