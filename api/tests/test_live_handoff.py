@@ -9,6 +9,7 @@ One that comes later waits for the hand-off. AT-89 (C), the concurrent sign-out 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -233,24 +234,34 @@ async def test_failed_commit_closes(
         assert await close_of(client) == (4002, "unavailable")
 
 
-SESSION_LEFT_SECONDS = 60.0  # the absolute deadline: far after the whole test
+# Round 4: far after the whole test, so no setup time can use it up. The test asserts no margin
+SESSION_LEFT_SECONDS = 3600.0
 # Round 3: the send deadline comes after the guard, so each wait for the socket must use the guard
-TEST_SEND_DEADLINE_SECONDS = 120.0
+TEST_SEND_DEADLINE_SECONDS = 7200.0
 
 
 class RecordedTimeouts:
     """Round 3: the `asyncio` of the hand-off module. It records the deadline of each
-    `timeout_at()`, the bound of each wait for the socket. Every other name is the real one."""
+    `timeout_at()`, the bound of each wait for the socket. Round 4: `open` holds the deadline of
+    each `timeout_at()` context while the hand-off is inside it. Every other name is the real
+    one."""
 
     def __init__(self, deadlines: list[float | None]) -> None:
         self._deadlines = deadlines
+        self.open: list[float | None] = []
 
     def __getattr__(self, name: str) -> Any:
         return getattr(asyncio, name)
 
-    def timeout_at(self, when: float | None) -> asyncio.Timeout:
+    @contextlib.asynccontextmanager
+    async def timeout_at(self, when: float | None) -> AsyncIterator[asyncio.Timeout]:
         self._deadlines.append(when)
-        return asyncio.timeout_at(when)
+        async with asyncio.timeout_at(when) as timeout:
+            self.open.append(when)
+            try:
+                yield timeout
+            finally:
+                self.open.pop()
 
 
 class MovableGuard:
@@ -269,9 +280,11 @@ class MovableGuard:
 
 # AC4 and AC7: the delivery guard stops the frames of one batch when the deadline passes between
 # them. The rest stays unsent. A direct hand-off. Packet 062, round 2: no real time window. The
-# session has 60 seconds left. The second wait for the socket moves the guard to the loop clock
-# and ends, so the check after the wait finds the guard passed. The send deadline is 10 seconds,
-# and the transaction is idle for microseconds only, far under its 2-second backstop.
+# second wait for the socket moves the guard to the loop clock and ends, so the check after the
+# wait finds the guard passed. The transaction is idle for microseconds only, far under its
+# 2-second backstop. Round 4: no assertion compares a real clock with a margin. Each wait checks
+# that it runs inside the timeout of the guard. `test_live_deadlines.py::test_absolute_deadline`
+# covers the guard from the database time.
 async def test_guard_between_frames(
     app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -279,7 +292,8 @@ async def test_guard_between_frames(
     monkeypatch.setattr(MovableGuard, "made", [])
     monkeypatch.setattr(handoff_module, "Deadlines", MovableGuard)
     bounds: list[float | None] = []
-    monkeypatch.setattr(handoff_module, "asyncio", RecordedTimeouts(bounds))
+    timeouts = RecordedTimeouts(bounds)
+    monkeypatch.setattr(handoff_module, "asyncio", timeouts)
     token = await _token(app, world)
     session_id: uuid.UUID = await session_id_of(world.engine, token)
     await set_absolute_deadline(world.engine, token, SESSION_LEFT_SECONDS)
@@ -289,6 +303,8 @@ async def test_guard_between_frames(
 
     async def ready() -> None:
         waits[0] += 1
+        # Round 4: this wait runs inside one open timeout, and its bound is the database guard
+        assert timeouts.open == [MovableGuard.made[0].database_guard], timeouts.open
         if waits[0] == 2:
             MovableGuard.made[0].guard = loop.time()  # the guard passes as this wait begins
 
@@ -300,19 +316,19 @@ async def test_guard_between_frames(
     result = await hand_off(
         app.state.engine, session_id, limits, frames, send, lambda: False, ready=ready
     )
-    ended = loop.time()
     assert result == Result(Outcome.GUARD, 1)  # a backstop end gives FAILED, not GUARD
     assert sent == frames[:1]  # the guard stopped the batch between the first and second frame
     assert waits[0] == 2  # the second frame waited for the socket, and the guard ended it there
     (deadlines,) = MovableGuard.made
-    assert ended < deadlines.send  # the send deadline did not pass
-    # The database measured the session time left in the session step: about 60 seconds
+    # The database measured some time left in the session step, at most the time that the test
+    # set. An order, not a margin: a slow setup only makes it smaller
     left = deadlines.database_guard - (deadlines.send - TEST_SEND_DEADLINE_SECONDS)
-    assert SESSION_LEFT_SECONDS - 10.0 < left <= SESSION_LEFT_SECONDS, left
+    assert 0 < left <= SESSION_LEFT_SECONDS, left
     # Round 3: the guard comes before the send deadline, so both waits for the socket end at the
     # guard of the database. No screen runs, so no other timeout_at() bound is set
     assert deadlines.database_guard < deadlines.send
     assert bounds == [deadlines.database_guard] * 2, (bounds, deadlines.database_guard)
+    assert timeouts.open == []
     assert await _waiting_on_lock(world) == 0
 
 
