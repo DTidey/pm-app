@@ -33,7 +33,7 @@ function checkLists(records: MutationRecord[]) {
       const lists = [...(node.matches("ul, ol") ? [node] : []), ...node.querySelectorAll("ul, ol")];
       for (const list of lists) {
         if (list.getAttribute("role") !== "list" && list.getAttribute("class") !== null) {
-          unmarkedLists.push(list.outerHTML.slice(0, 80));
+          unmarkedLists.push(`${list.tagName.toLowerCase()} class="${list.getAttribute("class") ?? ""}"`);
         }
       }
     }
