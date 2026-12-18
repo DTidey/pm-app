@@ -42,6 +42,7 @@ Path: `docs/test-plans/064-design-system.md`
 - A Radix, `clsx` or `tailwind-merge` pin in package.json fails the dependency test (`test_adversarial_dependency_drift_detected`).
 - A `clsx` copy in the lock under any path fails `test_removed_packages_are_absent`. An npm `overrides` entry fails it too, because npm 9.2 rejects it.
 - The closed narrow menu keeps its search draft (`AppShell.test.tsx::closing the narrow menu keeps the draft search term`).
+- Escape with the focus still on the Menu button closes the open menu (`AppShell.test.tsx::Escape on the Menu button closes the open menu`). The first screenshot run found this defect.
 - A resize from narrow to wide removes the Menu button and shows the navigation (`AppShell.test.tsx::a resize to wide shows the navigation without the Menu button`).
 - A resumed tab shows no Menu button and no navigation (`AppShell.test.tsx::a hidden user bar shows no Menu button and no navigation`).
 - A breakpoint other than 60rem in the stylesheet fails `test_breakpoints_follow_the_narrow_query`.

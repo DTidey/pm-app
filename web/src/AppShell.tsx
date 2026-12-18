@@ -51,6 +51,8 @@ export function TopBar({ navigate, visit, hidden = false, children }: TopBarProp
       <Collapsible
         open={!narrow || open}
         onOpenChange={setOpen}
+        // Escape on the Menu button or anywhere in the open menu closes it.
+        onKeyDown={closeOnEscape}
         className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-5 gap-y-2 px-5 py-2 narrow:px-3"
       >
         <h1 className="text-base font-bold tracking-[0.01em]">
@@ -69,7 +71,6 @@ export function TopBar({ navigate, visit, hidden = false, children }: TopBarProp
           <CollapsibleContent
             keepMounted
             id={MENU_ID}
-            onKeyDown={closeOnEscape}
             className="min-w-0 flex-1 narrow:basis-full"
           >
             <div

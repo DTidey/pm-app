@@ -177,7 +177,7 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 - The mark and wordmark are a link to the project list when the user is signed in. The signed-out shell shows them without a link and shows no other new text.
 - The signed-in top bar holds, in this order: My tasks, Inbox, Projects, Administration (when shown), the search form, "Signed in as" and Sign out. The texts, names and conditions do not change.
 - On a narrow viewport (`NARROW_QUERY`), a Menu button comes after the heading. It is a Base UI Collapsible trigger with `aria-expanded` and `aria-controls`. The menu starts closed. The panel stays mounted (`keepMounted`), so a draft search term stays when the menu closes. Base UI hides the closed panel with the `hidden` attribute.
-- Escape in the open menu closes it and moves focus to the Menu button. A navigation closes it.
+- Escape on the Menu button or in the open menu closes the menu and moves focus to the Menu button. A navigation closes it.
 - A wide viewport has no Menu button. The navigation always shows.
 - The favicon is the mark. `web/index.html` links `/src/assets/favicon.svg`. Vite emits it as a file under `/assets/`, never as an inline `data:` address, because the CSP sets `img-src 'self'`.
 
@@ -211,7 +211,7 @@ The PR draft records the final numbers.
 - AC3: `web/src/styles/theme.css` defines the tokens of the token table with `@theme`. Each pair of the contrast table meets its ratio, computed from the file.
 - AC4: `web/src/components/ui/` holds Button, Input, Textarea, NativeSelect, Label, Badge, Card and Collapsible from the shadcn/ui CLI, style `base-nova`. They use the tokens. They import no Radix package and use no `asChild`. `web/components.json` names the style `base-nova`.
 - AC5: The signed-in top bar shows the mark, the wordmark link to the project list, the navigation, search, inbox, the signed-in text and Sign out. The `<h1>` text stays "pm-app". `brand.ts` is the one place of the name. `index.html` links the favicon.
-- AC6: On a narrow viewport, a Menu button with `aria-expanded` controls the navigation. Escape closes the menu and returns focus to the button. A navigation closes the menu. A wide viewport has no Menu button.
+- AC6: On a narrow viewport, a Menu button with `aria-expanded` controls the navigation. Escape on the Menu button or in the open menu closes the menu and returns focus to the button. A navigation closes the menu. A wide viewport has no Menu button.
 - AC7: On a wide viewport with hover, the card controls show on `:hover` and `:focus-within` only. On a narrow viewport and with `(hover: none)`, they always show. The controls stay in the DOM and in the Tab order on every viewport.
 - AC8: Every existing Vitest test passes unchanged.
 - AC9: The focus indicator is a 3 px outline in the ring colour. Transitions change only opacity and colour. `prefers-reduced-motion: reduce` turns them off.
@@ -259,4 +259,5 @@ The PR draft records the final numbers.
 - 2026-12-18: Button renders a native `<button>`, not the Base UI Button. "Components" gives the reason.
 - 2026-12-18: `class-variance-authority` is not kept, because of `clsx`. "Dependencies" gives the reason.
 - 2026-12-18: The favicon is in `web/src/assets/`, not `web/public/`. The images and the `web-dev` Compose service copy or mount only `web/src` and `web/index.html`. A `web/public/` folder needs changes to the Dockerfile, `.dockerignore` and Compose. Vite emits the file under `/assets/`, which the proxy already serves.
+- 2026-12-18: The first screenshot run showed that Escape did nothing while the focus was still on the Menu button. The Escape handler moved from the panel to the Collapsible root.
 - 2026-12-18: The task page keeps its DOM order. Only the CSS grid places the facts panel on the right, so the reading and Tab order do not change.

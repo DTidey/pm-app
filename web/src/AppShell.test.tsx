@@ -95,6 +95,21 @@ test("Escape in the open menu closes it and focuses the Menu button", () => {
   expect(document.activeElement).toBe(menuButton());
 });
 
+// AC6 adversarial: right after the Menu button opens the menu, the focus is still on the button.
+// Escape there closes the menu too.
+test("Escape on the Menu button closes the open menu", () => {
+  stubViewport(true);
+  renderBar();
+  const button = menuButton();
+  button.focus();
+  fireEvent.click(button);
+  expect(button.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.keyDown(button, { key: "Escape" });
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(button);
+  expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+});
+
 // AC6: a navigation closes the menu.
 test("a navigation closes the narrow menu", () => {
   stubViewport(true);
