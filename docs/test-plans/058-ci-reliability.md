@@ -47,6 +47,7 @@ Path: `docs/test-plans/058-ci-reliability.md`
   - Round 2: the hand-off finds the task suspended inside a `Pacer` step. The `CancelledError` arrives inside that step, exactly once. Paced units ran in at least 2 loop turns.
   - Round 2: `SPEC_YIELD_UNITS = 20_000` in the test pins the AC11 budget. The test checks `YIELD_UNITS == SPEC_YIELD_UNITS`. Each turn holds at most `2 * SPEC_YIELD_UNITS` units plus the largest step.
   - Round 3: the test inserts the 4,000 changes with `RETURNING pos`. Each inbox starts just before one returned position. The test checks 4,000 distinct first changes.
+  - Round 6: the integration test also expects one pending examination handed to the cleanup and cancelled there. It has no phase check.
   - Round 5: the integration test keeps only `result is None` and the 1.5 s limit. `test_bound_hands_off_inside_a_pacer_step` replaces `asyncio.wait` of the access module. The wait ends after 200,000 paced units, not at the 1 s timer.
   - Round 4: `test_change_scan_yields_every_budget` runs `_starts()` over 5 cases of 20,000 changes with a connection that never yields. A `dict` subclass counts each `get()` on a change in each ticker turn. No turn reads more than 20,000 changes.
   - Round 3: `test_inbox_scan_yields_every_budget` runs `_refetches()` over 50,000 inboxes with a connection that never yields. A proxy of `bisect` counts one call for each inbox in each ticker turn. No turn holds more than 20,000 inboxes.
@@ -65,6 +66,7 @@ Path: `docs/test-plans/058-ci-reliability.md`
   - `test_renamed_table_refuses_as_busy` (round 5): after the first refused try, another session renames `public.p058_swap` (one row) and creates an empty table with its name. The command refuses as busy. The old table keeps its row.
   - `test_read_locks_stay_until_the_commit` (round 5): after `prepare_load()` returns, a second session finds a granted lock of the load session on every index of the loaded tables. `SHOW lock_timeout` gives `7s`, the value from before the check.
   - Round 5: both `test_late_index_lock_*` tests read the `lock_timeout` and the revision row lock of the session when each read starts. They also read the SQLSTATE that ends the read. They expect `100ms` and `55P03`.
+  - `test_renamed_table_with_no_new_table_refuses_as_busy` (round 6), two cases. Another session renames `public.p058_swap` (one row) and creates nothing under the old name. "try": after the first refused try, so `LOCK TABLE` raises `UndefinedTable`. "read": after all 5 tries, just before the reads, so a read raises it. Both give the busy message and no fixture row.
   - `test_late_index_lock_with_the_table_lock_waits_briefly`: the same, with the table lock. The waiting samples are at most 30, that is about 3 times the 100-millisecond wait.
 
 ## Survey of wall-clock checks
@@ -131,6 +133,14 @@ Each check is on its own row. The measured values come from 5 runs without load 
 | `live.test.ts:227`, `:239` | retry delays of at least 1 s and above 4,990 ms | none: arithmetic of `retryDelay()` | not measured | not a wall-clock check |
 
 No lower bound is under 2 times, so none changes. The row of `test_live_timer_admission.py:96` is a two-sided check. Round 5 adds it here.
+
+### Frame-receive windows, one group (round 6)
+| Helpers | Windows | Smallest window that requires a frame | Measured delivery on pvectaidev | Margin |
+|---|---|---|---|---|
+| `frames_for(client, t)` and `next_frame(client, t)` in `subscription_support.py`, `asyncio.wait_for()` on `recv()`, `frames_until_close()` and `close_of()` in `live_support.py` | 0.2 s to 10 s. About 160 sites | 0.5 s, `test_live_queue_rules.py:147` | under 0.1 ms after the frame before it, also under contention (5 runs each) | more than 1,000 times. No change |
+
+- The windows of 0.2 s and 0.3 s expect no frame (`== []`). A slow runner can only make them pass.
+- The survey covers elapsed-time checks site by site and frame-receive windows as one group. Beyond that it is best-effort (PM-155 A).
 
 Not thresholds: the poll deadlines (`test_dex_sign_in.py:82`, `test_live_access_engine.py:164`, `test_scale_load.py` `_wait_for` and `_wait_for_autovacuum`) and every `lock_timeout` that a test expects to fire.
 
@@ -218,17 +228,40 @@ None of the mutations is committed.
 | query dispatch after each wait | `asyncio.sleep(0.4)` after each wait of the reconciliation | `test_fixed_cadence` | `('sleep', 92742)` before the dispatch, `('wait ended', 3)` expected |
 | query dispatch after each wait | `asyncio.sleep(0)` after each wait | `test_fixed_cadence` | the dispatch in turn 4, the wait ended in turn 3 |
 
+## Mutations of round 6
+None of the mutations is committed.
+
+| Rule | Mutation | Test that rejects it | Assertion |
+|---|---|---|---|
+| a gone name in `LOCK TABLE` | `load.py` of round 5 | `test_renamed_table_with_no_new_table_refuses_as_busy[try]` | "failed (UndefinedTable)", the busy message expected |
+| a gone name in a read without the table lock | no `UndefinedTable` catch in `_rows_or_busy()` | `test_renamed_table_with_no_new_table_refuses_as_busy[read]` | "failed (UndefinedTable)", the busy message expected |
+| the bound hands off a pending examination | a database error at once in the inbox decision | `test_bound_fires_on_time_with_many_inboxes_and_changes` | no hand-off: `[] == [True]` |
+| the backstop ends the paused hand-off | no `SET LOCAL idle_in_transaction_session_timeout` | `test_stall_past_backstop_then_sign_out` | `TimeoutError` at the 20 s limit after 20.3 s, no hang |
+| the backstop is 2 s | a 4 s backstop | `test_stall_past_backstop_then_sign_out` | the trace starts with "backstop 4s" |
+
+## A fast unrelated failure cannot pass the AC5 and AC7 tests (round 6)
+| Test | Fast failure | Assertion that rejects it |
+|---|---|---|
+| `test_bound_fires_on_time_with_many_inboxes_and_changes` | a database error or an early return of the examination | one pending hand-off, cancelled by the cleanup |
+| `test_bound_hands_off_inside_a_pacer_step` | the same | at least 200,000 paced units and one hand-off inside a step |
+| `test_inbox_scan_yields_every_budget` | an early return of the scan | exactly 50,000 counted inboxes |
+| `test_change_scan_yields_every_budget` | an early return of the scan | exactly 100,000 counted changes |
+| `test_fixed_cadence` | a reconciliation that stops | at least 3 dispatches and the close in run 3 |
+| `test_stall_past_backstop_then_sign_out` | a hand-off that ends before the session step | the trace must start with the backstop read inside the session step |
+| task debounce test | no reload at all | 3 task reads at 300 ms |
+| `AppLive` retry test | no reconnect | 2 sockets within the 3 s wait |
+
 ## Real timers and the phase of their expiry (round 5)
 No assertion of the AC11 and AC7 tests that this packet changed depends on the phase in which a real timer expires.
 
 | Test | Real timer | Phase assertion | Mutation that it rejects |
 |---|---|---|---|
-| `test_bound_fires_on_time_with_many_inboxes_and_changes` | the 1 s bound | none: `result is None` and the 1.5 s limit only | a bound that does not fail closed |
+| `test_bound_fires_on_time_with_many_inboxes_and_changes` | the 1 s bound | none: `result is None`, one pending hand-off that the cleanup cancels, and the 1.5 s limit | a bound that does not fail closed. Round 6: a database error at once |
 | `test_bound_hands_off_inside_a_pacer_step` | none: the test ends the wait after 200,000 paced units | the hand-off inside a step | 3 paced turns, then a stalled query |
 | `test_inbox_scan_yields_every_budget` | none | none | no `pacer.step()` in the inbox scan |
 | `test_change_scan_yields_every_budget` | none | none | no `pacer.step()` in the change scan |
 | `test_fixed_cadence` | the 1 s cadence | none: loop clock readings, event order and loop turns | a 0.5 s cadence, a drifting cadence, a sleep after each wait, a closure one run late |
-| `test_stall_past_backstop_then_sign_out` | the stall sleeps | none: the backstop value and the event order | a 4 s backstop |
+| `test_stall_past_backstop_then_sign_out` | none: an event holds the writer. The 20 s `wait_for` limit only stops a broken run | none: the backstop value and the event order | a 4 s backstop, and no backstop (fails at the 20 s limit) |
 | task debounce test | none: fake timers | none | a window that restarts, a 400 ms window |
 | `AppLive` retry test | the 1 s retry | none: it waits up to 3 s for the second socket | a 4 s minimum retry |
 

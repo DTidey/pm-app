@@ -129,6 +129,20 @@ Out of scope / non-goals:
 
 - Round 5: after the table lock, step 8 checks that each listed schema and name still resolves to its listed oid. A table renamed between two tries, with a new table under its old name, gives the busy refusal.
 
+### Errors when a listed table changes (round 6)
+| Statement | Table renamed | Table dropped | Table replaced under the same name | Refusal |
+|---|---|---|---|---|
+| `LOCK TABLE ... NOWAIT` (step 4) | `UndefinedTable` | `UndefinedTable` | locks the new table, then step 8 finds another oid | busy |
+| `LOCK TABLE` with a dropped schema | `InvalidSchemaName` | not applicable | not applicable | busy |
+| Reads with the table lock (step 7) | not possible: the lock and step 8 keep every name | not possible | not possible | none |
+| Reads without the table lock (step 7) | `UndefinedTable` | `UndefinedTable` | reads the new table | busy, or "not empty" for rows in the new table |
+| Check of other locks (step 6) | none: it uses oids | none: no row for a dropped oid | none | not applicable |
+| Name check (step 8) | none: it gives false | none: it gives false | none: it gives false | busy |
+
+- `_try_lock()` turns `UndefinedTable` and `InvalidSchemaName` into the busy refusal after the rollback of its savepoint.
+- `_rows_or_busy()` treats them like a lock timeout: it rolls its savepoint back and returns busy.
+- So no change of a listed table ends as "failed (...)". Both refusals write no row.
+
 ### Savepoints and the locks that stay
 | Savepoint | On success | Locks that stay until the commit | On failure |
 |---|---|---|---|
@@ -163,10 +177,12 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
   - Round 3: the reads without the table lock run after the end of the revision row lock.
   - Round 4: the list of checked tables comes after the revision row lock. A table that a holder of that lock creates and fills gives the "not empty" refusal.
   - Round 5: a listed table renamed between two tries, with an empty table under its old name, gives the busy refusal. No fixture row is written.
+  - Round 6: a listed table renamed with no new table under its old name gives the busy refusal. This holds after a refused try and before the reads.
   - Round 5: after `prepare_load()` returns, the load session holds a lock on every index of the loaded tables. Its `lock_timeout` is the value from before the check.
 - AC4: `test_command_refuses_non_empty` gives the same result with and without autovacuum. It passes 30 separate runs in a row.
 - AC5: The AC11 tests.
   - Round 5: the integration test checks only the fail-closed result and the 1.5-second limit of AC11. It makes no assertion on the phase in which the real timer expires.
+  - Round 6: the integration test also checks that the cleanup gets exactly one pending examination and cancels it. A database error at once gives no hand-off.
   - Round 5: a hand-off test ends the bound by a deadline that it controls, after 200,000 real paced units. No real timer decides the phase.
   - The hand-off test counts the units of every `Pacer` step in each loop turn of a ticker task. A turn holds at most two budgets of 20,000 units plus one step.
   - It proves that the bound ended the examination. `_bounded()` hands the pending examination to the cleanup exactly once.
@@ -179,7 +195,7 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 - AC6: Spec 056 states the measured duration of one part, 0.21 to 0.29 seconds on pvectaidev, and that it depends on the machine speed.
 - AC7: The test plan lists each wall-clock check in `api/tests` and `web/src` with its margin. Each check under 2 times changes to counts, loop-clock order, fake timers or a limit far above the typical time:
   - `test_fixed_cadence`
-  - `test_stall_past_backstop_then_sign_out`. It also reads the backstop of the hand-off transaction (2 seconds) and checks the order "backstop", "signed out", "resumed".
+  - `test_stall_past_backstop_then_sign_out`. It also reads the backstop of the hand-off transaction (2 seconds). Round 6: an event holds the writer. A separate connection sees PostgreSQL end the hand-off backend, then the sign-out succeeds, then the writer resumes.
   - "the debounce window starts at the first frame and does not restart"
   - "after a close before the first valid frame, no socket opens until /me answers".
 - AC8: A named mutation makes each changed check fail. The test plan lists each mutation and the assertion that rejects it.
@@ -216,7 +232,7 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 ## Test guidance
 - AC1 -> `api/tests/test_scale_load.py::test_autovacuum_lock_refuses_as_not_empty`
 - AC2 -> `api/tests/test_scale_load.py::test_lock_released_within_retries_loads`
-- AC3 -> `api/tests/test_scale_load.py::test_lock_held_on_non_empty_refuses_as_not_empty`, `test_command_refuses_busy_database`, `test_late_index_lock_waits_without_the_revision_lock`, `test_table_created_while_load_waits_is_checked`, `test_renamed_table_refuses_as_busy`, `test_read_locks_stay_until_the_commit`
+- AC3 -> `api/tests/test_scale_load.py::test_lock_held_on_non_empty_refuses_as_not_empty`, `test_renamed_table_with_no_new_table_refuses_as_busy` (2 cases), `test_command_refuses_busy_database`, `test_late_index_lock_waits_without_the_revision_lock`, `test_table_created_while_load_waits_is_checked`, `test_renamed_table_refuses_as_busy`, `test_read_locks_stay_until_the_commit`
 - AC4 -> `api/tests/test_scale_load.py::test_command_refuses_non_empty`, 30 runs
 - AC5 -> `api/tests/test_live_set_batches.py`: `test_bound_fires_on_time_with_many_inboxes_and_changes`, `test_bound_hands_off_inside_a_pacer_step`, `test_inbox_scan_yields_every_budget`, `test_change_scan_yields_every_budget`
 - AC6 -> review of spec 056, "Open risks"
@@ -236,6 +252,7 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 - Steps 1, 3 and 6 read system catalogues. Steps 3 and 6 can run while the command holds the revision row lock. A session with `ACCESS EXCLUSIVE` on a catalogue, for example `VACUUM FULL pg_class`, makes every statement of every session wait. This packet does not cover that case.
 - A lock taken after the check of other locks can make a read wait at most 100 milliseconds. With the table lock, the command holds the revision row lock during that wait.
 - The bounded read wait relies on `deadlock_timeout` (default 1 second) being longer than the 100-millisecond read `lock_timeout`.
+- PM-155 A: the threshold survey is complete for elapsed-time checks only. The frame-receive windows are one grouped row in the test plan.
 - PM-153 A: concurrent DDL on the checked tables or their indexes during a load is best-effort. The exceptions are the read locks kept to the commit and a renamed or replaced table. The real control is that `fixture-scale` runs only on a new, empty, throwaway database and refuses `pm_app_dev`.
 
 ## Decision log
@@ -257,5 +274,7 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 - 2026-12-17, round 5: a check of the listed names against their oids after the table lock. Reason: `LOCK TABLE` and the reads use names, and a rename between two tries changes what a name means.
 - 2026-12-17, round 5: the AC11 hand-off test ends the bound itself, after 200,000 paced units. Reason: a real timer can expire before the second paced turn on a slow runner.
 - 2026-12-17, round 5: `test_fixed_cadence` checks that each query dispatch is in the same loop turn as the end of its wait. Reason: the deadline checks alone passed a sleep after each wait.
+- 2026-12-18, round 6: `UndefinedTable` and `InvalidSchemaName` end as the busy refusal. Reason: a renamed or dropped listed table must not end as "failed (UndefinedTable)".
+- 2026-12-18, round 6: the backstop test holds the writer with an event and watches the hand-off backend end. Reason: the order of `gather()` came from the test setup.
 - 2026-12-17: the AC11 test keeps its 1.5-second limit. Reason: the bound fires during paced work, so it is late by one turn of about 0.1 seconds.
 - 2026-12-17: the fail-closed and closure limits of the live tests stay. Reason: a requirement states them, and their slack is at least 2 times the part that depends on the machine speed.
