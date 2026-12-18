@@ -237,12 +237,15 @@ def test_brand_name_in_one_place() -> None:
 def test_card_controls_show_on_hover_or_focus() -> None:
     css = _index()
     rule = re.search(
-        r"@media \(hover: hover\) and \(width > 60rem\) \{\s*"
+        r"@media \(hover: hover\) and \(not \(any-pointer: coarse\)\) and \(width > 60rem\) \{\s*"
         r"\.card \.card-tools \{\s*opacity: 0;\s*\}\s*"
         r"\.card:hover \.card-tools,\s*\.card:focus-within \.card-tools \{\s*opacity: 1;\s*\}",
         css,
     )
     assert rule, "no hover and focus rule for the card controls"
+    # Round 4: a wide touch device that also has a mouse matches (hover: hover). Without the
+    # coarse-pointer condition a tap can hit an invisible control.
+    assert css.count("card-tools {\n      opacity: 0;") == 1
     tools = re.findall(r"\.card-tools[^{]*\{([^}]*)\}", css)
     for body in tools:
         assert not re.search(r"display:\s*none|visibility|pointer-events", body)

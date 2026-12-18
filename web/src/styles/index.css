@@ -458,8 +458,9 @@
   /* KX-08, KX-10 (David, 2026-12-18): on a wide screen with hover, the card controls show on
      hover and on keyboard focus within the card. Opacity changes only the look: the buttons stay
      in the accessibility tree and the Tab order. A narrow screen and a device without hover always
-     show them. */
-  @media (hover: hover) and (width > 60rem) {
+     show them. Round 4: a device with any coarse pointer (a touch laptop or a tablet with a mouse)
+     always shows them too, so a tap never hits an invisible control. */
+  @media (hover: hover) and (not (any-pointer: coarse)) and (width > 60rem) {
     .card .card-tools {
       opacity: 0;
     }
