@@ -10,6 +10,7 @@ import { ProjectForm } from "./ProjectForm";
 import { type Project, type ProjectPage, listProjects } from "./projectsApi";
 import { type Navigate, projectPath } from "./route";
 import { useApiData } from "./useApiData";
+import { TableScroll } from "./TableScroll";
 
 interface ProjectListProps {
   me: Me;
@@ -89,42 +90,44 @@ function ProjectTable({ result, linked, navigate }: ProjectTableProps) {
   }
   return (
     <>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">ID</th>
-            <th scope="col">Name</th>
-            <th scope="col">Status</th>
-            {WORKFLOW_STATES.map((state) => (
-              <th scope="col" key={state}>
-                {WORKFLOW_LABELS[state]}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((project) => (
-            <tr key={project.id}>
-              <td className="text-muted-foreground">{project.display_id}</td>
-              <td className="font-semibold">
-                {linked ? (
-                  <Link to={projectPath(project.id)} navigate={navigate}>
-                    {project.name}
-                  </Link>
-                ) : (
-                  project.name
-                )}
-              </td>
-              <td>{LIFECYCLE_LABELS[project.lifecycle_status] ?? project.lifecycle_status}</td>
+      <TableScroll label="Projects table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">ID</th>
+              <th scope="col">Name</th>
+              <th scope="col">Status</th>
               {WORKFLOW_STATES.map((state) => (
-                <td key={state} className="tabular-nums">
-                  {project.task_counts[state]}
-                </td>
+                <th scope="col" key={state}>
+                  {WORKFLOW_LABELS[state]}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {items.map((project) => (
+              <tr key={project.id}>
+                <td className="text-muted-foreground">{project.display_id}</td>
+                <td className="font-semibold">
+                  {linked ? (
+                    <Link to={projectPath(project.id)} navigate={navigate}>
+                      {project.name}
+                    </Link>
+                  ) : (
+                    project.name
+                  )}
+                </td>
+                <td>{LIFECYCLE_LABELS[project.lifecycle_status] ?? project.lifecycle_status}</td>
+                {WORKFLOW_STATES.map((state) => (
+                  <td key={state} className="tabular-nums">
+                    {project.task_counts[state]}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
       {total > items.length && (
         <p>
           {items.length} of {total} shown.

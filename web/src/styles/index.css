@@ -194,6 +194,13 @@
     background-color: color-mix(in srgb, var(--color-primary) 4%, var(--color-card));
   }
 
+  /* Round 2 (KX-09): a wide table scrolls inside its own box, never the page. */
+  .table-scroll {
+    max-width: 100%;
+    overflow-x: auto;
+    border-radius: var(--radius-card);
+  }
+
   /* Board: the toolbar, Sort by and the filters (KX-03, KX-11) */
   .sort-control {
     display: flex;

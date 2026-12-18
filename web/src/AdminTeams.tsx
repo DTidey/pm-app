@@ -12,6 +12,7 @@ import { type Navigate, adminTeamPath } from "./route";
 import { TeamForm } from "./TeamForm";
 import { type AdminWrite, useAdminWrite } from "./useAdminWrite";
 import { useApiData } from "./useApiData";
+import { TableScroll } from "./TableScroll";
 
 // The open form or confirmation: one at a time. Round 2: each panel has its own number, so a
 // completion closes only the panel that started the write.
@@ -94,55 +95,57 @@ export function AdminTeams({ me, navigate, onSignedOut, onSessionChanged }: Admi
         <p role="alert">The teams could not be loaded. Reload the page.</p>
       )}
       {result?.kind === "ok" && (
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Description</th>
-              <th scope="col">Status</th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {result.data.map((team) => (
-              <tr key={team.id}>
-                <td>
-                  <Link to={adminTeamPath(team.id)} navigate={navigate}>
-                    {team.name}
-                  </Link>
-                </td>
-                <td>{team.description ?? ""}</td>
-                <td>{team.retired ? "Retired" : "Active"}</td>
-                <td>
-                  {!team.retired && (
-                    <div className="actions">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        type="button"
-                        aria-label={`Edit ${team.name}`}
-                        disabled={busy}
-                        onClick={() => open({ kind: "edit", team })}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        type="button"
-                        aria-label={`Retire ${team.name}`}
-                        disabled={busy}
-                        onClick={() => open({ kind: "retire", team })}
-                      >
-                        Retire
-                      </Button>
-                    </div>
-                  )}
-                </td>
+        <TableScroll label="Teams table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Description</th>
+                <th scope="col">Status</th>
+                <th scope="col">Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {result.data.map((team) => (
+                <tr key={team.id}>
+                  <td>
+                    <Link to={adminTeamPath(team.id)} navigate={navigate}>
+                      {team.name}
+                    </Link>
+                  </td>
+                  <td>{team.description ?? ""}</td>
+                  <td>{team.retired ? "Retired" : "Active"}</td>
+                  <td>
+                    {!team.retired && (
+                      <div className="actions">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          aria-label={`Edit ${team.name}`}
+                          disabled={busy}
+                          onClick={() => open({ kind: "edit", team })}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          aria-label={`Retire ${team.name}`}
+                          disabled={busy}
+                          onClick={() => open({ kind: "retire", team })}
+                        >
+                          Retire
+                        </Button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
     </section>
   );

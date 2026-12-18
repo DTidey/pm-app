@@ -10,6 +10,7 @@ import { type Me, ROLE_LABELS, type Role } from "./api";
 import type { Navigate } from "./route";
 import { type AdminWrite, useAdminWrite } from "./useAdminWrite";
 import { useApiData } from "./useApiData";
+import { TableScroll } from "./TableScroll";
 
 const ROLES = Object.keys(ROLE_LABELS) as Role[];
 
@@ -37,28 +38,30 @@ export function AdminUsers({ me, navigate, onSignedOut, onSessionChanged }: Admi
         <p role="alert">The users could not be loaded. Reload the page.</p>
       )}
       {result?.kind === "ok" && (
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Email</th>
-              <th scope="col">Role</th>
-              <th scope="col">Status</th>
-              <th scope="col">Access</th>
-            </tr>
-          </thead>
-          <tbody>
-            {result.data.map((user) => (
-              // The key holds the role, so a reload with a new role resets the select.
-              <UserRow
-                key={`${user.id}:${user.role}`}
-                user={user}
-                me={me}
-                writes={writes}
-              />
-            ))}
-          </tbody>
-        </table>
+        <TableScroll label="Users table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Email</th>
+                <th scope="col">Role</th>
+                <th scope="col">Status</th>
+                <th scope="col">Access</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.data.map((user) => (
+                // The key holds the role, so a reload with a new role resets the select.
+                <UserRow
+                  key={`${user.id}:${user.role}`}
+                  user={user}
+                  me={me}
+                  writes={writes}
+                />
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
     </section>
   );

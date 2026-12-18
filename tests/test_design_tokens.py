@@ -341,3 +341,13 @@ def test_lists_keep_markers_or_role() -> None:
                 assert 'role="list"' in tag, f"{path.name}: {tag}"
                 found.add(name.group(1))
     assert found == unmarked
+
+
+# AC13, round 2 (KX-09): every table sits in the scroll box, so the page never scrolls sideways.
+def test_tables_scroll_in_their_own_box() -> None:
+    assert re.search(r"\.table-scroll \{[^}]*overflow-x: auto;", _index())
+    for path in (WEB / "src").glob("*.tsx"):
+        text = path.read_text("utf-8")
+        if path.name.endswith(".test.tsx") or "<table>" not in text:
+            continue
+        assert text.count("<table>") == text.count("<TableScroll label="), path.name

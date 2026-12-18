@@ -20,6 +20,7 @@ import { Link } from "./Link";
 import { ADMIN_TEAMS_PATH, type Navigate } from "./route";
 import { type AdminWrite, useAdminWrite } from "./useAdminWrite";
 import { useApiData } from "./useApiData";
+import { TableScroll } from "./TableScroll";
 
 interface TeamData {
   team: AdminTeam;
@@ -128,37 +129,39 @@ function TeamMembers({ data, csrfToken, writes }: TeamMembersProps) {
       {members.length === 0 ? (
         <p>No members.</p>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Email</th>
-              <th scope="col">Status</th>
-              <th scope="col">Membership</th>
-            </tr>
-          </thead>
-          <tbody>
-            {members.map((user) => (
-              <tr key={user.id}>
-                <td>{displayName(user)}</td>
-                <td>{user.email ?? ""}</td>
-                <td>{user.suspended ? "Suspended" : "Active"}</td>
-                <td>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    type="button"
-                    aria-label={`Remove ${displayName(user)}`}
-                    disabled={writes.pending}
-                    onClick={() => void remove(user)}
-                  >
-                    Remove
-                  </Button>
-                </td>
+        <TableScroll label="Members table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Email</th>
+                <th scope="col">Status</th>
+                <th scope="col">Membership</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {members.map((user) => (
+                <tr key={user.id}>
+                  <td>{displayName(user)}</td>
+                  <td>{user.email ?? ""}</td>
+                  <td>{user.suspended ? "Suspended" : "Active"}</td>
+                  <td>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      aria-label={`Remove ${displayName(user)}`}
+                      disabled={writes.pending}
+                      onClick={() => void remove(user)}
+                    >
+                      Remove
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
     </>
   );

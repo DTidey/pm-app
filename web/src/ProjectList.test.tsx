@@ -101,3 +101,16 @@ test("a focus refresh reloads the list without the marker", async () => {
   expect(headersOf(callsTo(fetchMock, LIST)[1])).toEqual(READ_TOKEN);
   expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
 });
+
+// Packet 064, round 2 (KX-09): the table scrolls sideways in its own box on a phone. The box is
+// a named region that takes the keyboard focus, so a keyboard user can scroll it. The section is a
+// region named "Projects" already, so the box has its own name.
+test("the project table sits in a focusable scroll region named Projects table", async () => {
+  stubApi({ [LIST]: () => json({ items: [PROJECT], total: 1, next_cursor: null }) });
+  renderList();
+  await screen.findByText("P-7");
+  const region = screen.getByRole("region", { name: "Projects table" });
+  expect(region.className).toBe("table-scroll");
+  expect(region.getAttribute("tabindex")).toBe("0");
+  expect(within(region).getByRole("table")).toBeTruthy();
+});
