@@ -227,7 +227,8 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 - An `ACCESS EXCLUSIVE` holder on a table, an index or a partition index: "busy" at the check of other locks, with no read.
 - A `REINDEX` in an open transaction: `ACCESS EXCLUSIVE` on the indexes, so "busy" at the same check.
 - A lock that ends between two tries: the next try gets the lock, and the load continues.
-- The bound of AC11 fires before the paced work starts: the AC11 integration test fails. Its check of the pacing then has no data.
+- The bound of AC11 fires before the paced work starts: the integration test still passes, because it has no phase check. The hand-off test ends the bound itself after 200,000 paced units.
+- The examination ends at once with a database error: the integration test fails, because the cleanup gets no pending examination.
 
 ## Test guidance
 - AC1 -> `api/tests/test_scale_load.py::test_autovacuum_lock_refuses_as_not_empty`
@@ -246,9 +247,8 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
   - Packet 059 owns `api/src/pm/live/`. Do you want a Follow-up there that paces these loops?
 
 ## Open risks
-- The AC11 integration test needs the paced work to start before the 1-second bound.
-  - Without load, the first paced unit ran at 0.23 to 0.42 seconds. Under contention on CPU 0, it ran at 0.48 to 0.51 seconds.
-  - A runner more than 2 times slower fails the test at its unit count. It does not pass with an empty check.
+- The AC11 integration test needs the examination to be still pending when the 1-second bound expires. Round 6: it has no unit count and no phase check.
+  - The examination runs about 8 million paced units. So a slower runner makes a pending examination more certain, not less.
 - Steps 1, 3 and 6 read system catalogues. Steps 3 and 6 can run while the command holds the revision row lock. A session with `ACCESS EXCLUSIVE` on a catalogue, for example `VACUUM FULL pg_class`, makes every statement of every session wait. This packet does not cover that case.
 - A lock taken after the check of other locks can make a read wait at most 100 milliseconds. With the table lock, the command holds the revision row lock during that wait.
 - The bounded read wait relies on `deadlock_timeout` (default 1 second) being longer than the 100-millisecond read `lock_timeout`.
