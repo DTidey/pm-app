@@ -35,7 +35,11 @@ Path: `docs/test-plans/064-design-system.md`
   - A navigation closes the menu, and a wide viewport has no Menu button.
   - Round 2: Enter on a real link in the open narrow menu moves the focus to the Menu button. On a wide screen the focus stays on the link.
 - AC7: `tests/test_design_tokens.py::test_card_controls_show_on_hover_or_focus` and `test_breakpoints_follow_the_narrow_query`. The unchanged `BoardNarrow.test.tsx` test "the narrow view keeps Create, filters, the task link, Move to and reorder by keyboard" checks the card controls. They have no `disabled` and no `tabindex`, and they take the focus. The screenshots `board-1280-hover.png` and `board-1280-focus.png` show the hover and focus rule in Chromium.
-- AC8: the full Vitest suite. No existing test file changed.
+- AC8: the full Vitest suite. Two existing test files changed, and each change only adds checks:
+  - `web/src/App.test.tsx` (round 2): the resume helper and the first resume test check the wordmark link. They also check the visible links to the project list. The change adds 25 lines and removes none.
+  - `web/src/ProjectList.test.tsx` (round 2): one new test for the scroll region of the table. The change adds 12 lines and removes none.
+  - `web/src/testSetup.ts` (round 2), the shared setup: the list check. The change adds 27 lines and removes none.
+  - `git diff origin/main -- web/src` shows only added lines in these files. No existing assertion is removed or relaxed. No other existing test file changed.
 - AC9: `tests/test_design_tokens.py::test_focus_outline_and_reduced_motion`. Round 2: `test_disabled_buttons_keep_a_full_strength_focus_outline` forbids opacity on Button and checks the dimmed colours. `test_adversarial_faded_outline_detected` shows that the old fade gave the outline 2.47:1 on card.
 - AC10: `make e2e-dev` with the unchanged E2E tests.
 - AC11: `tests/test_design_tokens.py::test_architecture_records_packet_064`. It also checks CRLF.
@@ -53,6 +57,21 @@ Path: `docs/test-plans/064-design-system.md`
 - A breakpoint other than 60rem in the stylesheet fails `test_breakpoints_follow_the_narrow_query`.
 - A `display: none`, `visibility` or `pointer-events` rule on the card controls fails `test_card_controls_show_on_hover_or_focus`.
 - A keyframe, an `animate-` class or a transition of another property fails `test_focus_outline_and_reduced_motion`.
+
+- AC15: `tests/test_design_tokens.py::test_build_emits_the_licence_notices` checks the Vite option and the Dockerfile copy. After `npm run build`, `web/dist/third-party-licenses.md` lists `@base-ui/react`, `@base-ui/utils`, `@floating-ui/utils`, `cn`, `lucide-react` with the Feather notice, `react`, `react-dom` and `scheduler`, each with its licence text.
+- AC16: `web/src/AppNarrow.test.tsx` renders the App on a narrow viewport. With the Menu closed, the inbox link with its count is visible and outside the Menu. It takes the focus and has no negative `tabindex`. One inbox link exists. A wide viewport keeps it in the main navigation, and a resize keeps one link.
+- AC6, round 3: `AppShell.test.tsx` "a navigation from a page link with the narrow menu open does not focus the Menu button". The page link unmounts with its screen.
+- AC17: `tests/test_design_tokens.py::test_sticky_top_bar_never_covers_the_focus` checks the CSS and the top bar. "Focus clearance" below gives the browser check.
+- AC18: `tests/test_design_tokens.py::test_dragged_card_keeps_full_opacity`, and the pair primary on muted (5.35:1) in `test_contrast_pairs_meet_wcag_aa`.
+
+## Focus clearance (AC17, round 3)
+- Method: the temporary driver outside the repository ran the built app under the production CSP on a throwaway e2e stack. It opened the board of "Website relaunch" and set the viewport to 600 px high.
+- It ran three cases: 1280x600, 375x600 with the Menu closed, and 375x600 with the Menu open.
+- In each case it pressed Tab 45 times from the top of the page. Then it scrolled to the bottom and pressed Shift+Tab 45 times from the last button.
+- After each key it checked the focused element. A control outside the top bar must lie fully below the bottom of a sticky top bar and inside the viewport.
+- Result: 0 problems in 270 steps. A focused control was never under the top bar.
+- Negative control: the same backward walk at 1280x600, with `scroll-padding-top` set to 0 through the CSSOM. It found 3 focused controls under the top bar, for example Refresh at 17 px under a bar that ends at 52 px. So the check detects a covered focus.
+- `.ai/screenshots/064/focus-report.json` holds the steps. `focus-1280-menu-none.png`, `focus-375-menu-closed.png` and `focus-375-menu-open.png` show the end of each walk.
 
 ## CSP check (AC14)
 - Static: in the built `web/dist`, the favicon is a separate SVG file. `index.html` has no `<style>` element, no `style` attribute and no `data:` address. The CSS has no `url()`, no `@font-face`, no `@import` and no `data:` address. The JS has no `createElement("style")`, no `insertRule`, no `data:image` and no `eval`.

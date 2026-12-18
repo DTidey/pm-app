@@ -353,6 +353,8 @@ Release policy:
   - review round 2: no wordmark link while a resumed tab waits for `/me`. The focus goes to the Menu button after a navigation from the open narrow menu
   - review round 2: disabled buttons dim by colour, not opacity. Lists keep their markers or get `role="list"`. Wide tables scroll in their own box
   - review round 2: the lock file keeps the resolutions of main for unrelated packages. The built app shows no violation under the production CSP.
+  - review round 3: the build writes `web/dist/third-party-licenses.md` with the licence notices of the bundled packages. On a narrow screen the inbox count stays outside the Menu
+  - review round 3: the top bar is sticky on a wide screen only, and the focus stays clear of it. A dragged card keeps full opacity. The lock keeps the `libc` fields of main.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

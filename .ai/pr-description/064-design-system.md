@@ -10,7 +10,8 @@
 - App shell: a top bar with the "Moving card" mark, the wordmark "pm·app" (the dot in the accent colour) and the favicon. `web/src/brand.ts` holds the working name. On a narrow screen a Base UI Collapsible Menu button opens the navigation.
 - Card controls (Move to and the reorder actions) show on hover and on focus within the card on a wide screen with hover. They always show on a narrow screen and on a device without hover. Opacity only, so they stay in the Tab order.
 - Task page: a main panel, a facts side panel and an activity panel. The DOM order does not change. The status shows as a coloured chip.
-- No text, route, role, accessible name, live-region text or behaviour changes. No E2E test changed. Round 2 adds assertions to two existing Vitest files and changes no other existing test.
+- No text, route, role, accessible name, live-region text or behaviour changes. No E2E test changed.
+- Two existing Vitest files gain checks: `App.test.tsx` (25 lines added) and `ProjectList.test.tsx` (12 lines added). The shared `testSetup.ts` gains the list check (27 lines added). `git diff origin/main -- web/src` shows no removed line in these files. No existing assertion is removed or relaxed.
 - Round 2 (Codex review of `60049e5`):
   - no wordmark link while the session loads or a resumed tab waits for `/me` (DEC-29.5)
   - the focus goes to the Menu button after a navigation from the open narrow menu
@@ -20,6 +21,13 @@
   - the lock file keeps the resolutions of main for unrelated packages
   - the built app runs under the production CSP with no violation
   - the spec commit now comes first on the branch.
+- Round 3 (Codex review of `b925b58`):
+  - the build writes `web/dist/third-party-licenses.md` with the licence text of every bundled package
+  - on a narrow screen the inbox link with its unread count stays in the top bar, outside the Menu
+  - the top bar is sticky on a wide screen only, with `scroll-padding-top`, so the focus is never under it
+  - a navigation from a page link no longer moves the focus to the Menu button
+  - a dragged card keeps full opacity and gets a dashed accent border
+  - the lock keeps the `libc` fields of main.
 
 ## Spec
 - Spec: `docs/specs/064-design-system.md`
@@ -32,20 +40,24 @@
   - AT-31, AT-108 and AT-136: the existing tests run unchanged.
 
 ## Acceptance Criteria
-- [x] AC1: `web/package.json` holds exactly the approved packages of the dependency table, pinned exactly, and `package-lock.json` agrees. No Radix package, `clsx`, `tailwind-merge`, `class-variance-authority`, `shadcn`, `tw-animate-css` or font package is in either file. `package.json` has no `overrides`.
+- [x] AC1: `web/package.json` holds exactly the approved packages of the dependency table, pinned exactly, and `package-lock.json` agrees. Each package of main keeps its lock fields, apart from the three changes that "Lock file metadata" names. No Radix package, `clsx`, `tailwind-merge`, `class-variance-authority`, `shadcn`, `tw-animate-css` or font package is in either file. `package.json` has no `overrides`.
 - [x] AC2: Tailwind CSS v4 builds the styles. `main.tsx` imports `./styles/index.css`, the only stylesheet import. `web/src/styles.css` does not exist. The source has no inline style and no `<style>` element.
 - [x] AC3: `web/src/styles/theme.css` defines the tokens of the token table with `@theme`. Each pair of the contrast table meets its ratio, computed from the file.
 - [x] AC4: `web/src/components/ui/` holds Button, Input, Textarea, NativeSelect, Label, Badge, Card and Collapsible from the shadcn/ui CLI, style `base-nova`. They use the tokens. They import no Radix package and use no `asChild`. `web/components.json` names the style `base-nova`.
 - [x] AC5: The signed-in top bar shows the mark, the wordmark link to the project list, the navigation, search, inbox, the signed-in text and Sign out. The `<h1>` text stays "pm-app". `brand.ts` is the one place of the name. `index.html` links the favicon. While the session loads and while a resumed tab waits for `/me`, the top bar has no link to the project list.
-- [x] AC6: On a narrow viewport, a Menu button with `aria-expanded` controls the navigation. Escape on the Menu button or in the open menu closes the menu and returns focus to the button. A navigation closes the menu. When the focus was in the menu, it moves to the Menu button. A wide viewport has no Menu button.
+- [x] AC6: On a narrow viewport, a Menu button with `aria-expanded` controls the navigation. Escape on the Menu button or in the open menu closes the menu and returns focus to the button. A navigation closes the menu. When the focus was in the menu at the navigation, it moves to the Menu button. Otherwise it does not. A wide viewport has no Menu button.
 - [x] AC7: On a wide viewport with hover, the card controls show on `:hover` and `:focus-within` only. On a narrow viewport and with `(hover: none)`, they always show. The controls stay in the DOM and in the Tab order on every viewport.
-- [x] AC8: Every existing Vitest test passes. Round 2 adds assertions to the resume test of `App.test.tsx` and a test to `ProjectList.test.tsx`. It changes no other existing test.
+- [x] AC8: Every existing Vitest test passes. Two existing test files gain checks: `App.test.tsx` and `ProjectList.test.tsx`. No existing assertion is removed or relaxed.
 - [x] AC9: The focus indicator is a 3 px outline in the ring colour. It keeps 3:1 or more, also on a disabled or `aria-disabled` button. Transitions change only opacity and colour. `prefers-reduced-motion: reduce` turns them off.
 - [x] AC10: `make e2e-dev` passes with the unchanged E2E tests.
 - [x] AC11: ARCHITECTURE.md records that packet 064 brought Tailwind CSS v4 and shadcn/ui. It names Base UI, not Radix, for the component primitives, with the reason. The old text stays in "Superseded by packet 064" notes. The file keeps CRLF line endings.
 - [x] AC12: Each `ul` and `ol` keeps its list role: it has visible markers or `role="list"`.
 - [x] AC13: No screen scrolls sideways at the page level at 320 px or 375 px. A wide table scrolls inside a named, focusable box.
 - [x] AC14: The built app shows no CSP violation under the production policy of `security-headers.inc.template`. The built `index.html` has no inline style, and the favicon is a separate file.
+- [x] AC15: `npm run build` writes `web/dist/third-party-licenses.md` with the licence text of every bundled package.
+- [x] AC16: On a narrow viewport the inbox link with its unread count shows outside the closed Menu and takes the focus by Tab. One inbox link exists.
+- [x] AC17: A focused control is never hidden under the top bar. The top bar is sticky on a wide viewport only, and the page keeps a focused control below it.
+- [x] AC18: A dragged card keeps full opacity. Its drag border has 3:1 or more against the column.
 
 ## Dependencies
 
@@ -60,8 +72,13 @@
 - Transitive runtime packages of `@base-ui/react`, all MIT: `@base-ui/utils` 0.6.0, `@floating-ui/core` 1.8.1, `@floating-ui/dom` 1.8.1, `@floating-ui/react-dom` 2.1.10, `@floating-ui/utils` 0.2.13, `reselect` 5.3.0, `use-sync-external-store` 1.7.0 and `@babel/runtime` 7.29.17.
 - Not kept: `shadcn`, `tw-animate-css` and `@fontsource-variable/geist`, which `shadcn init` added. `class-variance-authority` is not kept either, because it depends on `clsx`. An npm override to `cn` works with npm 10, but the local npm 9.2 rejects it. David accepted fewer packages than approved in round 2.
 
-### Lock file against `origin/main`
-- Changed: none. Round 2 restored `@babel/code-frame` and `@babel/helper-validator-identifier` to 7.29.17. It also removed the entry of the optional vitest peer `@opentelemetry/api`, as on main.
+### Lock file against `origin/main` (round 3)
+- The comparison reads every field of every lock entry, metadata included.
+- Changed versions: none. Round 2 restored `@babel/code-frame` and `@babel/helper-validator-identifier` to 7.29.17, and the entry of the optional vitest peer `@opentelemetry/api` as on main.
+- Changed metadata, from the new packages only:
+  - `@babel/runtime` 7.29.17 loses `dev`, because `@base-ui/react` needs it at run time.
+  - `@types/react` and `csstype` become `devOptional`, because `@types/react` is an optional peer of `@base-ui/react`.
+- Round 3 restored the `libc` fields (`glibc`, `musl`) of the six `@rolldown/binding-linux-*` entries exactly as on main. An npm version difference had dropped them. Round 2 called the changed list "none" without checking these fields.
 - Removed: none.
 - Added, from `@base-ui/react`: `@base-ui/react` 1.10.0, `@base-ui/utils` 0.6.0, `@floating-ui/react-dom` 2.1.10, `@floating-ui/dom` 1.8.1, `@floating-ui/core` 1.8.1, `@floating-ui/utils` 0.2.13, `reselect` 5.3.0, `use-sync-external-store` 1.7.0.
 - Added, from `cn` and `lucide-react`: `cn` 0.5.2, `lucide-react` 1.94.0.
@@ -70,11 +87,22 @@
   - `@tailwindcss/oxide` 4.3.5 and its 12 optional platform packages, 4.3.5 each
   - under `@tailwindcss/oxide-wasm32-wasi`: `@emnapi/core` 1.11.3, `@emnapi/runtime` 1.11.3, `@emnapi/wasi-threads` 1.2.3, `@napi-rs/wasm-runtime` 1.2.2, `@tybys/wasm-util` 0.10.3 and `tslib` 2.8.1.
 - Every added package comes from an approved package. A script read the `dependencies` and `optionalDependencies` of each lock entry to check this.
+- `npm ci` with npm 9.2 succeeds in this worktree and leaves the lock unchanged.
+
+### Licence notices (round 3)
+- `web/vite.config.ts` sets the Vite 8 option `build.license` with `fileName: "third-party-licenses.md"`. The Vite type definitions document the option.
+- `npm run build` writes `web/dist/third-party-licenses.md` (11.09 kB). The Dockerfile copies `web/dist/` whole into the proxy image, so the image carries the file. The Dockerfile and Nginx do not change.
+- The file lists each bundled package with its licence text:
+  - `@base-ui/react` 1.10.0, `@base-ui/utils` 0.6.0, `@floating-ui/utils` 0.2.13 and `cn` 0.5.2 (MIT)
+  - `lucide-react` 1.94.0 (ISC), with the MIT notice of Feather and the list of the icons that come from Feather
+  - `react` 19.3.1, `react-dom` 19.3.1 and `scheduler` 0.28.0 (MIT).
+- `tests/test_design_tokens.py::test_build_emits_the_licence_notices` checks the option.
 
 ## Contrast ratios (computed from `theme.css`)
 - Text: foreground on background 15.44:1, on card 16.55:1. Muted text 5.30:1, 5.68:1 and 4.85:1 on muted. Links (primary) 6.26:1 on card and 5.84:1 on background. White on primary 6.36:1.
 - Status chips: To Do 5.39:1, In Progress 4.55:1, Blocked 5.41:1, Done 4.53:1. Alerts 6.14:1.
 - Controls: the control border 4.00:1 on card and 3.73:1 on background. The focus outline 5.35:1 on muted and 6.26:1 on card.
+- Round 3, a dragged card: full opacity, so the text and the focus outline keep their normal contrast. The dashed accent border has 5.35:1 against the muted column. Opacity 0.45 gave the title 2.94:1, the muted text 1.98:1 and the outline 2.11:1.
 - Round 2, an `aria-disabled` button (for example Up on the first card): the focus outline keeps 6.26:1 on card and 5.35:1 on muted. Its text has 5.68:1 on card and 4.85:1 on muted. The old opacity 0.55 gave the outline 2.47:1 on card.
 
 ## Bundle size (vite build, gzip in brackets)
@@ -82,7 +110,9 @@
 | Build | CSS | JS |
 |---|---|---|
 | Before, `8eb6ac7` | 2.32 kB (0.88 kB) | 342.22 kB (102.48 kB) |
-| After, this packet | 26.75 kB (6.40 kB) | 402.56 kB (125.82 kB) |
+| After, this packet (round 3) | 27.07 kB (6.48 kB) | 403.25 kB (126.01 kB) |
+
+The build also writes `third-party-licenses.md` (11.09 kB).
 
 The favicon adds one file of 0.44 kB (0.22 kB).
 
@@ -97,7 +127,9 @@ Round 2 took them from the built `web/dist` under the production CSP, on a throw
 - `project-list-1280.png`, `project-list-375.png` and `project-list-320.png` (the table scrolls in its own box, focus on Menu after Enter on Projects), `project-form-1280.png`
 - `my-tasks-1280.png`, `search-1280.png`, `inbox-1280.png`, `signed-out-1280.png`
 - `admin-users-1280.png`, `admin-users-375.png`, `admin-teams-1280.png`, `admin-team-members-1280.png`
-- `csp-report.json`: the CSP check, the page widths and the positive control.
+- `nav-375-closed.png` and `board-375.png` also show the inbox link beside the Menu button (round 3).
+- `focus-1280-menu-none.png`, `focus-375-menu-closed.png` and `focus-375-menu-open.png`: the end of each focus walk (round 3).
+- `csp-report.json`: the CSP check, the page widths and the positive control. `focus-report.json`: the focus walks and the negative control.
 
 The runner image has no Segoe UI, so the screenshots show the `system-ui` fallback font.
 
@@ -120,13 +152,21 @@ The runner image has no Segoe UI, so the screenshots show the `system-ui` fallba
 - [x] `make test`
 - [x] `make security`
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree and left the shared `.venv` unchanged.
-- Round 2 `make lint`: passed. Ruff, mypy (no issue in 363 source files), import-linter (4 of 4 contracts kept), tsc and ESLint.
-- Round 2 `make test`: passed. pytest 3918 passed in 18.4 minutes. Vitest 970 passed in 42 files. The build and the no-eval check passed.
-  - A first round 2 run failed one pytest test: the CSP-01 source check found `outerHTML` in the new list check of `testSetup.ts`. Commit `test(web): report unmarked lists without outerHTML` fixed it.
-- Round 2 `make security`: passed. Bandit found no issue. pip-audit and `npm audit` in `web/` and in `e2e/` found no vulnerability.
-- Round 2 `make precommit`: passed.
-- Round 2 `make e2e-dev`: 46 passed in 3.5 minutes, with the unchanged E2E tests. The harness cleanup left nothing. `make e2e-clean` ran after it, with no other e2e stack on the host, and found nothing left.
+- Round 3 `make lint`: passed. Ruff, mypy (no issue in 363 source files), import-linter (4 of 4 contracts kept), tsc and ESLint.
+- Round 3 `make test`: passed. pytest 3922 passed in 21.2 minutes. Vitest 974 passed in 43 files. The build, with the licence file, and the no-eval check passed.
+- Round 3 `make security`: passed. Bandit found no issue. pip-audit and `npm audit` in `web/` and in `e2e/` found no vulnerability.
+- Round 3 `make precommit`: passed.
+- Round 3 `make e2e-dev`: 46 passed in 4.7 minutes, with the unchanged E2E tests. The harness cleanup of the run (`b5f68962e6ab`) left nothing.
+- Round 3 `make e2e-clean`: it ran after the smoke test and found nothing left. Another job had an active e2e run (`46af70f15ebe`) on the host at that time. The check before the command counted its 6 containers but did not stop. `make e2e-clean` removed that run too. Its owner must run it again.
 - `.github/scripts/validate_pr.py` passes on this draft as the PR body.
+
+### Focus clearance (round 3, AC17)
+- The temporary driver of round 2 ran the built app under the production CSP on a throwaway stack. It opened the board of "Website relaunch" at a height of 600 px.
+- Cases: 1280x600, 375x600 with the Menu closed, and 375x600 with the Menu open. Each case pressed Tab 45 times from the top. Then it pressed Shift+Tab 45 times from the last button, with the page scrolled to the bottom.
+- After each key the driver checked that a focused control outside the top bar lies fully below a sticky bar and inside the viewport.
+- Result: 0 problems in 270 steps.
+- Negative control: with `scroll-padding-top` set to 0, the backward walk at 1280x600 found 3 controls under the bar, for example Refresh. So the check detects a covered focus.
+- The CSP check of round 2 ran again on the round 3 build. The app caused no violation, and the browser blocked the positive control. No screen of the 13 scrolls sideways at 320 px or 375 px.
 
 ### CSP check (round 2, AC14)
 - Static: in the built `web/dist`, the favicon is a separate file, `assets/favicon-DkGAU93I.svg`. Vite did not inline it.
@@ -143,18 +183,20 @@ The runner image has no Segoe UI, so the screenshots show the `system-ui` fallba
 - The same run measured the page width: at 320 px and 375 px, no screen of the 13 scrolls sideways (overflow 0 px). `.ai/screenshots/064/csp-report.json` holds the numbers.
 - In Chromium, Enter on Projects in the open narrow menu left the focus on the Menu button.
 
-### Generalising check (round 2)
+### Generalising check (round 3)
+Focus outline numbers are the ring colour against the background behind the control. Hover and disabled states change only the fill of a control, never the outline. A dragged card keeps full opacity.
 
-| Element | Reachable and hidden as on main | Focus outline | 320 px |
+| Element | Visible and reachable, narrow and wide, as on main | Focus never under the top bar | Outline 3:1 in every state |
 |---|---|---|---|
-| Wordmark link | New. No link while the session loads or a resumed tab waits for `/me`, like the hidden Projects link of main. After that a link in the Tab order | 6.26:1 on card | No page scroll |
-| Menu button | New, narrow only. Hidden with the user bar during a resume. Escape and a menu navigation return the focus to it | 6.26:1 on card | No page scroll |
-| Main navigation, search, Sign out | As on main on a wide screen. On a narrow screen in the Menu panel, which `hidden` removes from the Tab order while closed | 6.26:1 on card | No page scroll |
-| Card controls (Move to, reorder) | As on main: in the DOM and the Tab order on every viewport. Opacity 0 on a wide screen with hover until hover or focus | 6.26:1 on card, also when `aria-disabled` | No page scroll |
-| Disabled and `aria-disabled` buttons | As on main. `aria-disabled` keeps the focus, `disabled` does not | 6.26:1 on card, 5.35:1 on muted. Text 5.68:1 and 4.85:1 | No page scroll |
-| Tables (project list, users, teams, members) | As on main, in a new scroll box. The box is a focusable region, one new Tab stop | 5.84:1 on the page background | Box scrolls, page does not |
-| Lists | As on main. Markers where main had them, `role="list"` where main had none, and on the activity list | No focus | No page scroll |
-| Form fields and selects | As on main | 5.84:1 on background, 6.26:1 on card | No page scroll |
+| Wordmark link | In the top bar on both. No link while the session loads or a resumed tab waits for `/me` | It is in the top bar | 6.26:1 on card |
+| Menu button | New, narrow only. Hidden during a resume | It is in the top bar | 6.26:1 on card, 5.35:1 on the muted hover fill |
+| Inbox link with count | Wide: main navigation. Narrow: top bar beside the Menu, outside the closed Menu (as visible as on main) | It is in the top bar | 6.26:1 on card |
+| Navigation, search, Sign out | Wide: as on main. Narrow: in the Menu panel, out of the Tab order while closed | Walk with the Menu open: 0 problems | 6.26:1 on card, 5.35:1 on muted hover |
+| Card controls | In the DOM and the Tab order on every viewport, as on main | Walks: 0 problems | 6.26:1 on card, 5.35:1 on muted hover, also when `aria-disabled` and on a dragged card |
+| Disabled controls | `aria-disabled` keeps the focus, `disabled` does not, as on main | Walks: 0 problems | 6.26:1 on card, 5.35:1 on muted. Text 5.68:1 and 4.85:1 |
+| Tables | As on main, in a focusable scroll box (one new Tab stop each) | Box below the bar, page not sticky on narrow | 5.84:1 on the page background |
+| Lists | Markers where main had them, `role="list"` where main had none | Not focusable | No focus |
+| Form fields and selects | As on main | Walks: 0 problems | 5.84:1 on background, 6.26:1 on card |
 
 ### Round 2 commit order
 - Before: `e5fd865` build, `de71c37` feat, `b669c5e` docs (spec), `fe68c8e` test, `6beb233` fix, `60049e5` docs (PR draft).
@@ -168,6 +210,9 @@ The runner image has no Segoe UI, so the screenshots show the `system-ui` fallba
 - The task page leaves a gap under the main panel when the facts panel is taller, because Activity is outside the grid. A DOM move fixes it, but changes the reading order.
 - The CSP check is a manual driver outside the repository. It is not part of `make e2e-dev` or CI, because `proxy-dev` sends no CSP and `e2e/` belongs to packet 063.
 - Each table box is a new focusable region, so it adds one Tab stop on the project list and the administration screens.
+
+## Follow-ups
+- Long unbroken board names, task titles and descriptions can make the page scroll sideways at 320 px. Main has the same gap, because its KX-09 wrap rules cover only the cards, the inbox and search. A later packet handles it.
 
 ## GitHub Checks
 - Required checks for `main`:

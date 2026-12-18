@@ -1,0 +1,51 @@
+{
+  "results": [
+    {
+      "label": "1280 Menu none",
+      "key": "Tab",
+      "steps": 45,
+      "problems": []
+    },
+    {
+      "label": "1280 Menu none",
+      "key": "Shift+Tab",
+      "steps": 45,
+      "problems": []
+    },
+    {
+      "label": "375 Menu closed",
+      "key": "Tab",
+      "steps": 45,
+      "problems": []
+    },
+    {
+      "label": "375 Menu closed",
+      "key": "Shift+Tab",
+      "steps": 45,
+      "problems": []
+    },
+    {
+      "label": "375 Menu open",
+      "key": "Tab",
+      "steps": 45,
+      "problems": []
+    },
+    {
+      "label": "375 Menu open",
+      "key": "Shift+Tab",
+      "steps": 45,
+      "problems": []
+    },
+    {
+      "label": "1280 negative control",
+      "key": "Shift+Tab",
+      "steps": 45,
+      "problems": [
+        "Shift+Tab 42: SELECT \"Manual orderTask IDTitleTime e\" top=17.078125 bar=52",
+        "Shift+Tab 43: BUTTON \"Refresh\" top=17.078125 bar=52",
+        "Shift+Tab 44: BUTTON \"Create task\" top=17.078125 bar=52"
+      ]
+    }
+  ],
+  "cspConsole": []
+}

@@ -102,6 +102,17 @@ All versions are exact, as in the rest of `web/package.json`.
 
 This packet also does not keep `class-variance-authority` 0.7.1 (Apache-2.0). David approved it, but it depends on `clsx`, and the brief removes `clsx` from the lock file. An npm `overrides` entry can point `clsx` at `cn`, but npm 9.2 rejects it ("Invalid comparator"). Button and Badge therefore keep their variants in plain typed maps.
 
+### Licence notices (round 3)
+- The bundle holds React, Base UI, `cn` and Lucide. Lucide is ISC, and some icons carry the MIT notice of the Feather project.
+- `web/vite.config.ts` sets the Vite 8 option `build.license` with `fileName: "third-party-licenses.md"`. The Vite type definitions document the option and its default path `.vite/license.md`.
+- `npm run build` writes `web/dist/third-party-licenses.md`. It lists each bundled package with its version, its licence name and its licence text.
+- The file lists `@base-ui/react`, `@base-ui/utils`, `@floating-ui/utils`, `cn`, `lucide-react` with the Feather notice, `react`, `react-dom` and `scheduler`.
+- The Dockerfile copies `web/dist/` whole into the proxy image (`COPY --from=web-build /web/dist/ /srv/pm-web/`). The Dockerfile and the Nginx configuration do not change.
+
+### Lock file metadata (round 3)
+- The lock keeps every field of main for each package of main, the `libc` fields of the six `@rolldown/binding-linux-*` entries included.
+- Three metadata fields change because of `@base-ui/react`. `@babel/runtime` loses `dev`, because `@base-ui/react` needs it at run time. `@types/react` and `csstype` become `devOptional`, because `@types/react` is an optional peer of `@base-ui/react`.
+
 ### Tokens (Studio, density comfortable)
 
 | Token | Value | Mock-up source |
@@ -159,6 +170,7 @@ The mock-up border `--line-strong` (`#cfc6b5`) has a ratio of 1.67:1 on the card
 | input | background | 3.73:1 | 3:1 |
 | ring `#0f6b62` (focus outline) | muted | 5.35:1 | 3:1 |
 | ring | card | 6.26:1 | 3:1 |
+| primary (drag border, round 3) | muted (column) | 5.35:1 | 3:1 |
 
 Links in running text stay underlined, because primary on foreground is 2.64:1, below 3:1 (WCAG 1.4.1). The hover colour of a primary button is primary at 90 %. White text on it has 5.18:1.
 
@@ -183,7 +195,10 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 - The signed-in top bar holds, in this order: My tasks, Inbox, Projects, Administration (when shown), the search form, "Signed in as" and Sign out. The texts, names and conditions do not change.
 - On a narrow viewport (`NARROW_QUERY`), a Menu button comes after the heading. It is a Base UI Collapsible trigger with `aria-expanded` and `aria-controls`. The menu starts closed. The panel stays mounted (`keepMounted`), so a draft search term stays when the menu closes. Base UI hides the closed panel with the `hidden` attribute.
 - Escape on the Menu button or in the open menu closes the menu and moves focus to the Menu button. A navigation closes it.
-- Round 2: a navigation from a link in the open narrow menu closes the menu and hides the focused link. The focus then moves to the Menu button, never to the page body. On a wide screen, and for a navigation that starts on the page, the focus stays where it was.
+- Round 3 (NT-03): on a narrow viewport the inbox link with its unread count stays in the top bar. It sits beside the Menu button, outside the Menu. The conditions do not change: session, role, `inboxDenied` and the resume. A wide viewport keeps the link in the main navigation. One inbox link exists at a time. A change across the breakpoint mounts the link again and reads the count once more.
+- Round 3 (WCAG 2.4.11): the top bar is sticky on a wide viewport only. On a narrow viewport it scrolls with the page, so a tall open Menu never covers the page. On a wide viewport `html` has `scroll-padding-top` of the measured bar height plus 8 px. A ResizeObserver writes the height to the CSS variable `--top-bar-height` through the CSSOM.
+- Round 2: a navigation from a link in the open narrow menu closes the menu and hides the focused link. The focus then moves to the Menu button. On a wide screen, and for a navigation that starts on the page, the focus stays where it was.
+- Round 3: the top bar records whether the focus is inside the open menu during the render that sees the new visit. That render runs before the commit unmounts the old screen. Only then does the focus move to the Menu button. There is no fallback for focus on the page body.
 - A wide viewport has no Menu button. The navigation always shows.
 - The favicon is the mark. `web/index.html` links `/src/assets/favicon.svg`. Vite emits it as a file under `/assets/`, never as an inline `data:` address, because the CSP sets `img-src 'self'`.
 
@@ -191,6 +206,7 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 - Move to and the reorder actions stay two groups of real buttons in each card, with the same names. A new `card-tools` element holds the two groups.
 - On a wide viewport with hover (`(hover: hover) and (width > 60rem)`), the card controls have opacity 0 until the card has `:hover` or `:focus-within`. Opacity changes only the look. The buttons stay in the accessibility tree and in the Tab order. A Tab to a button shows the controls of its card.
 - On a narrow viewport and on a device without hover, the controls always show.
+- Round 3: a dragged card keeps full opacity, so its text and focus outline keep their contrast. A 2 px dashed border in the primary colour marks it, 5.35:1 against the muted column. Main used opacity 0.5. The round 1 value of 0.45 put the title at 2.94:1 and the focus outline at 2.11:1.
 
 ### Task page
 - The facts (Status, Project, Responsible team), Change project and Assignees are in the facts side panel. The description, Edit and the edit form are in the main panel. Activity is in a panel under the main panel.
@@ -207,23 +223,27 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 | Build | CSS | JS |
 |---|---|---|
 | Before, `8eb6ac7` | 2.32 kB (0.88 kB) | 342.22 kB (102.48 kB) |
-| After, this packet (round 2) | 26.75 kB (6.40 kB) | 402.56 kB (125.82 kB) |
+| After, this packet (round 3) | 27.07 kB (6.48 kB) | 403.25 kB (126.01 kB) |
 
 ## Acceptance criteria
-- AC1: `web/package.json` holds exactly the approved packages of the dependency table, pinned exactly, and `package-lock.json` agrees. No Radix package, `clsx`, `tailwind-merge`, `class-variance-authority`, `shadcn`, `tw-animate-css` or font package is in either file. `package.json` has no `overrides`.
+- AC1: `web/package.json` holds exactly the approved packages of the dependency table, pinned exactly, and `package-lock.json` agrees. Each package of main keeps its lock fields, apart from the three changes that "Lock file metadata" names. No Radix package, `clsx`, `tailwind-merge`, `class-variance-authority`, `shadcn`, `tw-animate-css` or font package is in either file. `package.json` has no `overrides`.
 - AC2: Tailwind CSS v4 builds the styles. `main.tsx` imports `./styles/index.css`, the only stylesheet import. `web/src/styles.css` does not exist. The source has no inline style and no `<style>` element.
 - AC3: `web/src/styles/theme.css` defines the tokens of the token table with `@theme`. Each pair of the contrast table meets its ratio, computed from the file.
 - AC4: `web/src/components/ui/` holds Button, Input, Textarea, NativeSelect, Label, Badge, Card and Collapsible from the shadcn/ui CLI, style `base-nova`. They use the tokens. They import no Radix package and use no `asChild`. `web/components.json` names the style `base-nova`.
 - AC5: The signed-in top bar shows the mark, the wordmark link to the project list, the navigation, search, inbox, the signed-in text and Sign out. The `<h1>` text stays "pm-app". `brand.ts` is the one place of the name. `index.html` links the favicon. While the session loads and while a resumed tab waits for `/me`, the top bar has no link to the project list.
-- AC6: On a narrow viewport, a Menu button with `aria-expanded` controls the navigation. Escape on the Menu button or in the open menu closes the menu and returns focus to the button. A navigation closes the menu. When the focus was in the menu, it moves to the Menu button. A wide viewport has no Menu button.
+- AC6: On a narrow viewport, a Menu button with `aria-expanded` controls the navigation. Escape on the Menu button or in the open menu closes the menu and returns focus to the button. A navigation closes the menu. When the focus was in the menu at the navigation, it moves to the Menu button. Otherwise it does not. A wide viewport has no Menu button.
 - AC7: On a wide viewport with hover, the card controls show on `:hover` and `:focus-within` only. On a narrow viewport and with `(hover: none)`, they always show. The controls stay in the DOM and in the Tab order on every viewport.
-- AC8: Every existing Vitest test passes. Round 2 adds assertions to the resume test of `App.test.tsx` and a test to `ProjectList.test.tsx`. It changes no other existing test.
+- AC8: Every existing Vitest test passes. Two existing test files gain checks: `App.test.tsx` and `ProjectList.test.tsx`. No existing assertion is removed or relaxed.
 - AC9: The focus indicator is a 3 px outline in the ring colour. It keeps 3:1 or more, also on a disabled or `aria-disabled` button. Transitions change only opacity and colour. `prefers-reduced-motion: reduce` turns them off.
 - AC10: `make e2e-dev` passes with the unchanged E2E tests.
 - AC11: ARCHITECTURE.md records that packet 064 brought Tailwind CSS v4 and shadcn/ui. It names Base UI, not Radix, for the component primitives, with the reason. The old text stays in "Superseded by packet 064" notes. The file keeps CRLF line endings.
 - AC12: Each `ul` and `ol` keeps its list role: it has visible markers or `role="list"`.
 - AC13: No screen scrolls sideways at the page level at 320 px or 375 px. A wide table scrolls inside a named, focusable box.
 - AC14: The built app shows no CSP violation under the production policy of `security-headers.inc.template`. The built `index.html` has no inline style, and the favicon is a separate file.
+- AC15: `npm run build` writes `web/dist/third-party-licenses.md` with the licence text of every bundled package.
+- AC16: On a narrow viewport the inbox link with its unread count shows outside the closed Menu and takes the focus by Tab. One inbox link exists.
+- AC17: A focused control is never hidden under the top bar. The top bar is sticky on a wide viewport only, and the page keeps a focused control below it.
+- AC18: A dragged card keeps full opacity. Its drag border has 3:1 or more against the column.
 
 ## Security considerations
 - Auth/authz impact: none. No request, route or permission changes.
@@ -252,7 +272,7 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 - AC3 -> `tests/test_design_tokens.py::test_tokens_match_the_studio_values`, `test_contrast_pairs_meet_wcag_aa`, `test_adversarial_low_contrast_detected`
 - AC4 -> `tests/test_design_tokens.py::test_ui_components_present_and_themed`, `test_components_json_names_base_ui`
 - AC5 -> `web/src/AppShell.test.tsx`, the resume tests of `web/src/App.test.tsx`, `tests/test_design_tokens.py::test_index_links_the_favicon`, `test_brand_name_in_one_place`
-- AC6 -> `web/src/AppShell.test.tsx`, including "a keyboard navigation from the open narrow menu moves the focus to the Menu button"
+- AC6 -> `web/src/AppShell.test.tsx`. It includes "a keyboard navigation from the open narrow menu moves the focus to the Menu button". It also includes "a navigation from a page link with the narrow menu open does not focus the Menu button".
 - AC7 -> `tests/test_design_tokens.py::test_card_controls_show_on_hover_or_focus`, `test_breakpoints_follow_the_narrow_query`, the existing board keyboard tests in `web/src/BoardNarrow.test.tsx` and `web/src/BoardOrder.test.tsx`
 - AC8 -> the full Vitest suite
 - AC9 -> `tests/test_design_tokens.py::test_focus_outline_and_reduced_motion`, `test_disabled_buttons_keep_a_full_strength_focus_outline`, `test_adversarial_faded_outline_detected`
@@ -261,6 +281,10 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 - AC12 -> the list check of `web/src/testSetup.ts` (every list that a Vitest test renders), `tests/test_design_tokens.py::test_lists_keep_markers_or_role`
 - AC13 -> `web/src/ProjectList.test.tsx` ("the project table sits in a focusable scroll region named Projects table") and `tests/test_design_tokens.py::test_tables_scroll_in_their_own_box`. The CSP driver also checks the page width at 320 px and 375 px.
 - AC14 -> the static check of `web/dist` and the CSP driver (manual, recorded in the PR draft)
+- AC15 -> `tests/test_design_tokens.py::test_build_emits_the_licence_notices` and a check of `web/dist` after `npm run build`
+- AC16 -> `web/src/AppNarrow.test.tsx`
+- AC17 -> `tests/test_design_tokens.py::test_sticky_top_bar_never_covers_the_focus` and the Tab and Shift+Tab walk of the temporary driver in Chromium
+- AC18 -> `tests/test_design_tokens.py::test_dragged_card_keeps_full_opacity` and the pair primary on muted of `test_contrast_pairs_meet_wcag_aa`
 
 ## Decision log
 - 2026-12-18: David chose the Studio direction, density comfortable, card controls on hover and focus on wide screens, and logo concept 2 with the wordmark "pm·app".
@@ -274,4 +298,7 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 - 2026-12-18, round 2: David accepted fewer packages than approved: no `class-variance-authority`, `tw-animate-css`, `shadcn` or font package. The plain variant maps stay, with no npm override.
 - 2026-12-18, round 2: the lock file keeps the resolutions of main for every package that the new dependencies do not need, for example `@babel/code-frame` 7.29.17.
 - 2026-12-18, round 2: the table boxes are named "<screen> table", not by the heading. The screen section is a region named by the heading already.
+- 2026-12-18, round 3: the narrow inbox link moves between the main navigation and the top bar with the breakpoint. CSS cannot move a single node out of the hidden Menu panel, and a copy in both places gives two inbox links.
+- 2026-12-18, round 3: the top bar is not sticky on a narrow viewport. A tall open Menu then never covers the page, and no clearance is needed there.
+- 2026-12-18, round 3: long unbroken board names, task titles and descriptions can make the page scroll sideways at 320 px. Main has the same gap. A later packet handles it.
 - 2026-12-18: The task page keeps its DOM order. Only the CSS grid places the facts panel on the right, so the reading and Tab order do not change.

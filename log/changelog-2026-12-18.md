@@ -122,3 +122,25 @@
 
 ## Commit order
 - The spec commit came after the implementation commits. A scripted `git rebase -i origin/main` with `GIT_SEQUENCE_EDITOR` moved it first. `git diff` between the old and the new tip was empty.
+
+# Packet 064, round 3 (Codex review of b925b58)
+
+## Licence notices
+- Vite 8 has the option `build.license`. Its type definitions say: true writes `.vite/license.md`, and an object sets `fileName`. The packet uses `third-party-licenses.md` in the root of `dist/`, so a reader finds it next to `index.html`.
+- Vite lists only the bundled packages. Tree shaking drops `@floating-ui/react-dom`, `reselect` and `use-sync-external-store` from the bundle, so they are not in the file.
+
+## Narrow inbox link
+- CSS cannot show a child of the hidden Menu panel. A second copy of the link gives two inbox links. App therefore places the one inbox node by `useNarrowView()`. A wide screen shows it in the main navigation, a narrow screen in a top bar slot.
+- The node mounts again when the viewport crosses the breakpoint. That reads the unread count once more. The feed and the count keep their conditions.
+
+## Focus clearance
+- On a narrow screen the open Menu is tall. A sticky bar with that Menu can cover most of the page. The bar is now sticky on a wide screen only.
+- On a wide screen the bar can wrap to two rows. A fixed `scroll-padding-top` is then too small. A ResizeObserver writes the bar height to a CSS variable through the CSSOM, which the CSP allows.
+- A first value of the fallback was `4rem`. The breakpoint test reads every `rem)` in the stylesheet as a breakpoint, so the fallback is `64px`.
+
+## Focus after a navigation
+- The round 2 fallback moved the focus to the Menu button when the focus was on the body. A page link that unmounts its screen also leaves the focus on the body, so the fallback took the focus from main's behaviour.
+- The render that sees the new visit runs before the commit removes the old screen. A read of `document.activeElement` there tells where the focus was.
+
+## Lock metadata
+- A per-field comparison against main showed the six `libc` fields and three metadata changes. The `libc` fields came from an npm version difference and are back. The three others come from `@base-ui/react`: a run-time dependency and an optional peer.
