@@ -119,7 +119,12 @@ hand-off test: before, sent 0 to 2 frames, depending on the host. After, sent ex
 - AC6 -> review of spec 058 and of this spec
 
 ## Results (2026-12-18)
-To fill in after the runs.
+- `test_examine_yields_every_budget` counted the loop items of each loop turn:
+  - before the change: 300,000 items in 3 turns, at most 150,000 in one turn. The test failed.
+  - with only the new `pacer.step()` lines removed: 250,000 items in 2 turns, at most 150,000 in one turn. The test failed.
+  - after the change: 250,000 items in 13 turns, at most 20,000 in one turn.
+- The new tests and `test_guard_between_frames` passed 20 separate runs. They passed 10 more runs pinned to CPU 0 next to a busy loop on CPU 0.
+- With the guard removed from the wait bound of the sender, `test_guard_between_frames` failed with `Result(Outcome.FAILED, 0)`.
 
 ## Follow-ups closed in packet 062
 - The gap of `_Decision.examine()` from spec 058 ("Questions for David"): done in packet 062.

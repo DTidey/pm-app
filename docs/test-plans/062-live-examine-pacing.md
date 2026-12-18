@@ -48,7 +48,16 @@ Path: `docs/test-plans/062-live-examine-pacing.md`
   - Without the guard in the wait bound of the sender, `test_guard_between_frames` fails with `Result(Outcome.FAILED, 0)`.
 
 ## Runs
-To fill in after the runs.
+- Scratch run before the change (not committed): `test_examine_yields_every_budget` failed. 300,000 items in 3 turns, at most 150,000 in one turn.
+- Scratch mutation with only the new `pacer.step()` lines removed:
+  - `test_examine_yields_every_budget` failed with at most 150,000 items in one turn.
+  - `test_permitted_many_uses_the_caller_pacer` failed: no turn came during the call.
+  - `test_skipped_pairs_are_paced` failed with 180,000 items in one turn.
+- After the change: 250,000 items in 13 turns, at most 20,000 in one turn.
+- Scratch mutation of the sender (the guard removed from the wait bound): `test_guard_between_frames` failed with `Result(Outcome.FAILED, 0)`.
+- Repeats of `test_guard_between_frames` and all of `test_live_examine_pacing.py`, each run a separate pytest process:
+  - 20 of 20 runs passed.
+  - 10 of 10 runs passed pinned to CPU 0, next to a busy loop on CPU 0.
 
 ## Notes
 - Flaky risks: `test_guard_between_frames` needs the first frame within 2 seconds of the session step. Only one query and one loop turn run in that window.
