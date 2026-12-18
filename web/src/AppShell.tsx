@@ -4,7 +4,7 @@
 // disclosure pattern) opens and closes the user bar. The user bar stays mounted while closed
 // (keepMounted), so a draft search term stays. Base UI hides the closed panel with `hidden`.
 import { MenuIcon } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "cn";
 
@@ -34,10 +34,14 @@ export function TopBar({ navigate, visit, hidden = false, children }: TopBarProp
   const [open, setOpen] = useState(false);
   const [seenVisit, setSeenVisit] = useState(visit);
   const trigger = useRef<HTMLButtonElement>(null);
+  // Round 2: a navigation that closes the open narrow menu hides the focused link.
+  const [refocus, setRefocus] = useState(false);
   if (seenVisit !== visit) {
     setSeenVisit(visit);
+    setRefocus(narrow && open);
     setOpen(false);
   }
+  useRefocusMenuButton(refocus, () => setRefocus(false), trigger);
   const closeOnEscape = (event: KeyboardEvent<HTMLDivElement>) => {
     if (narrow && open && event.key === "Escape") {
       event.preventDefault();
@@ -85,6 +89,26 @@ export function TopBar({ navigate, visit, hidden = false, children }: TopBarProp
       </Collapsible>
     </div>
   );
+}
+
+// Round 2: after a navigation closed the open narrow menu, the focus goes to the Menu button when
+// it was in the menu or fell to the page body. Focus that the new page placed elsewhere stays.
+function useRefocusMenuButton(
+  refocus: boolean,
+  done: () => void,
+  trigger: { current: HTMLButtonElement | null },
+) {
+  useLayoutEffect(() => {
+    if (!refocus) {
+      return;
+    }
+    done();
+    const active = document.activeElement;
+    const inMenu = active !== null && document.getElementById(MENU_ID)?.contains(active) === true;
+    if (active === null || active === document.body || inMenu) {
+      trigger.current?.focus();
+    }
+  }, [refocus, done, trigger]);
 }
 
 // The visible wordmark comes from CSS generated content, so the heading text stays PRODUCT_NAME

@@ -2,12 +2,14 @@
 // the heading text, and the narrow navigation menu (a Base UI Collapsible, the disclosure
 // pattern). jsdom applies no stylesheet, so tests/test_design_tokens.py checks the CSS rules.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { TopBar } from "./AppShell";
 import { PRODUCT_NAME, WORDMARK } from "./brand";
-import { PROJECTS_PATH } from "./route";
-import { stubViewport } from "./testSupport";
+import { Link } from "./Link";
+import { MY_TASKS_PATH, PROJECTS_PATH } from "./route";
+import { pressEnter, stubViewport } from "./testSupport";
 
 afterEach(() => {
   cleanup();
@@ -166,4 +168,63 @@ test("a hidden user bar shows no Menu button and no navigation", () => {
   // Round 2 (DEC-29.5): the wordmark is no link until /me answers.
   expect(screen.queryByRole("link")).toBeNull();
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(PRODUCT_NAME);
+});
+
+// Round 2: a top bar whose real links count a visit, as App does on each navigation.
+function NavigatingBar() {
+  const [visit, setVisit] = useState(0);
+  const navigate = () => setVisit((count) => count + 1);
+  return (
+    <main>
+      <TopBar navigate={navigate} visit={visit}>
+        <nav aria-label="Main">
+          <Link to={MY_TASKS_PATH} navigate={navigate}>
+            My tasks
+          </Link>
+          <Link to={PROJECTS_PATH} navigate={navigate}>
+            Projects
+          </Link>
+        </nav>
+      </TopBar>
+      <p>Page {visit}</p>
+      <button type="button" onClick={navigate}>
+        Go
+      </button>
+    </main>
+  );
+}
+
+// AC6, round 2: Enter on a link in the open narrow menu navigates and closes the menu. The
+// focused link is hidden then, so the focus moves to the Menu button, never to the page body.
+test("a keyboard navigation from the open narrow menu moves the focus to the Menu button", () => {
+  stubViewport(true);
+  render(<NavigatingBar />);
+  fireEvent.click(menuButton());
+  const projects = screen.getByRole("link", { name: "Projects" });
+  pressEnter(projects);
+  expect(screen.getByText("Page 1")).toBeTruthy();
+  expect(menuButton().getAttribute("aria-expanded")).toBe("false");
+  expect(projects.closest("[hidden]")).not.toBeNull();
+  expect(document.activeElement).toBe(menuButton());
+});
+
+// AC6, round 2: on a wide screen a navigation leaves the focus where it was, as on main.
+test("a keyboard navigation on a wide screen keeps the focus on the link", () => {
+  stubViewport(false);
+  render(<NavigatingBar />);
+  const projects = screen.getByRole("link", { name: "Projects" });
+  pressEnter(projects);
+  expect(screen.getByText("Page 1")).toBeTruthy();
+  expect(document.activeElement).toBe(projects);
+});
+
+// AC6, round 2 adversarial: a navigation that starts on the page, with the narrow menu closed,
+// leaves the focus where the page put it.
+test("a navigation from the page with the narrow menu closed keeps the focus", () => {
+  stubViewport(true);
+  render(<NavigatingBar />);
+  const go = screen.getByRole("button", { name: "Go" });
+  pressEnter(go);
+  expect(screen.getByText("Page 1")).toBeTruthy();
+  expect(document.activeElement).toBe(go);
 });
