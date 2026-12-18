@@ -201,9 +201,7 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 | Build | CSS | JS |
 |---|---|---|
 | Before, `8eb6ac7` | 2.32 kB (0.88 kB) | 342.22 kB (102.48 kB) |
-| After, this packet | 25.56 kB (6.23 kB) | 401.37 kB (125.59 kB) |
-
-The PR draft records the final numbers.
+| After, this packet | 25.85 kB (6.28 kB) | 401.40 kB (125.59 kB) |
 
 ## Acceptance criteria
 - AC1: `web/package.json` holds exactly the approved packages of the dependency table, pinned exactly, and `package-lock.json` agrees. No Radix package, `clsx`, `tailwind-merge`, `class-variance-authority`, `shadcn`, `tw-animate-css` or font package is in either file. `package.json` has no `overrides`.
