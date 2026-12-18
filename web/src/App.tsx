@@ -47,6 +47,7 @@ import {
 } from "./route";
 import { TaskDetail } from "./TaskDetail";
 import { MountInteraction } from "./useApiData";
+import { useNarrowView } from "./useNarrowView";
 import { NotificationFeed } from "./useNotificationFeed";
 
 // Packet 037 (FND-01, DEC-29.5): the last search term in page memory, never in the address or the
@@ -98,6 +99,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // Round 5 (DEC-29.5, AC-29): a resumed tab hides the signed-in content until /me answers. The
   // tree stays mounted, so the same user gets the open draft back.
   const [resuming, setResuming] = useState(false);
+  // Packet 064, round 3: the inbox link sits outside the Menu on a narrow screen.
+  const narrow = useNarrowView();
   // Round 7 (DEC-29.5): the session epoch adds 1 when the user changes or the session ends. A
   // screen and a sign-out keep the epoch of their session. A late 401 or a late sign-out
   // failure of an older session then changes nothing on the screen of the current session.
@@ -488,10 +491,38 @@ export function App({ navigate = replaceLocation }: AppProps) {
   };
 
   const signedIn = session.status === "signed-in" ? session : null;
+  const inbox = signedIn !== null && (
+    <>
+      {/* Packet 031 (NT-01, AC-21): the inbox with its unread count. The key holds the
+          session and the role, so an account switch or a role change reads the count again
+          (DEC-29.5, round 2). */}
+      {canWrite(signedIn.me.role) && inboxDenied && (
+        <Link to={INBOX_PATH} navigate={navigateRoute}>
+          Inbox
+        </Link>
+      )}
+      {inboxIndicator && (
+        <InboxLink
+          key={`${signedIn.me.id}:${signedIn.me.role}:${signedIn.epoch}`}
+          refresh={inboxRefresh}
+          liveRefresh={feedRefresh}
+          liveStart={feedMayStart}
+          navigate={navigateRoute}
+          onSignedOut={screenSignedOut}
+          onAccessLost={inboxAccessLost}
+        />
+      )}
+    </>
+  );
   return (
     <main className="min-h-screen">
       {/* Packet 064: the top bar holds the page heading and, when signed in, the user bar. */}
-      <TopBar navigate={signedIn && navigateRoute} visit={visit} hidden={resuming}>
+      <TopBar
+        navigate={signedIn && navigateRoute}
+        visit={visit}
+        hidden={resuming}
+        inbox={narrow ? inbox : undefined}
+      >
         {signedIn !== null && (
           <>
             <nav aria-label="Main" className={NAV_LINKS}>
@@ -501,25 +532,9 @@ export function App({ navigate = replaceLocation }: AppProps) {
                   My tasks
                 </Link>
               )}
-              {/* Packet 031 (NT-01, AC-21): the inbox with its unread count. The key holds the
-                  session and the role, so an account switch or a role change reads the count again
-                  (DEC-29.5, round 2). */}
-              {canWrite(signedIn.me.role) && inboxDenied && (
-                <Link to={INBOX_PATH} navigate={navigateRoute}>
-                  Inbox
-                </Link>
-              )}
-              {inboxIndicator && (
-                <InboxLink
-                  key={`${signedIn.me.id}:${signedIn.me.role}:${signedIn.epoch}`}
-                  refresh={inboxRefresh}
-                  liveRefresh={feedRefresh}
-                  liveStart={feedMayStart}
-                  navigate={navigateRoute}
-                  onSignedOut={screenSignedOut}
-                  onAccessLost={inboxAccessLost}
-                />
-              )}
+              {/* Packet 064, round 3 (NT-03): the inbox sits here on a wide screen. On a narrow
+                  screen the top bar shows it beside the Menu button, outside the closed Menu. */}
+              {!narrow && inbox}
               <Link to={PROJECTS_PATH} navigate={navigateRoute}>
                 Projects
               </Link>

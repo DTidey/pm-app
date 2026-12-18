@@ -6,8 +6,6 @@
 import { MenuIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
-import { cn } from "cn";
-
 import { buttonVariants } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
@@ -24,12 +22,19 @@ interface TopBarProps {
   visit: number;
   // The resumed tab hides the user bar until /me answers (DEC-29.5). The wordmark is no link then.
   hidden?: boolean;
+  // Round 3 (NT-03): on a narrow screen, the inbox link with its count, shown beside the Menu
+  // button and outside the Menu. App passes it only on a narrow screen.
+  inbox?: ReactNode;
   children?: ReactNode;
 }
 
 const MENU_ID = "app-menu";
 
-export function TopBar({ navigate, visit, hidden = false, children }: TopBarProps) {
+// The look of the narrow inbox link: as a link of the main navigation.
+const INBOX_LINK =
+  "[&_a]:rounded-control [&_a]:px-2 [&_a]:py-1.5 [&_a]:font-medium [&_a]:text-foreground [&_a]:no-underline";
+
+export function TopBar({ navigate, visit, hidden = false, inbox, children }: TopBarProps) {
   const narrow = useNarrowView();
   const [open, setOpen] = useState(false);
   const [seenVisit, setSeenVisit] = useState(visit);
@@ -65,14 +70,19 @@ export function TopBar({ navigate, visit, hidden = false, children }: TopBarProp
           {/* Packet 064, round 2 (DEC-29.5): no link while a resumed tab waits for /me. */}
           <Brand navigate={hidden ? null : navigate} />
         </h1>
-        {userBar && narrow && !hidden && (
-          <CollapsibleTrigger
-            ref={trigger}
-            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "ml-auto")}
-          >
-            <MenuIcon aria-hidden="true" />
-            Menu
-          </CollapsibleTrigger>
+        {userBar && narrow && (
+          <div hidden={hidden} className="ml-auto flex items-center gap-3">
+            {inbox !== undefined && <div className={INBOX_LINK}>{inbox}</div>}
+            {!hidden && (
+              <CollapsibleTrigger
+                ref={trigger}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                <MenuIcon aria-hidden="true" />
+                Menu
+              </CollapsibleTrigger>
+            )}
+          </div>
         )}
         {userBar && (
           <CollapsibleContent
