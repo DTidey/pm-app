@@ -495,3 +495,24 @@ async def test_old_scopes_are_paced(
     assert max(binds for _size, binds in parts) <= PARAM_BATCH
     # Three loops over the pairs and two over the sorted old scopes
     assert_paced(turns, 3 * OLD_SCOPES + 2 * OLD_SCOPES)
+
+
+# Round 4, AC10: the step of the actor map in _readable_old_scopes(). The Pacer is two units short
+# of its budget. The one pair has no old scope and takes one unit, so the actor map takes the last
+# unit and must yield. No argument and no scope result follow, and no statement runs
+async def test_actor_map_step_yields() -> None:
+    actor = Actor(uuid.uuid4(), Role.CONTRIBUTOR, True, frozenset(), 0)
+    pairs: list[tuple[Actor | None, Check | None]] = [(actor, Check(board=uuid.uuid4()))]
+    turns = Turns()
+    pacer = Pacer()
+    await pacer.step(YIELD_UNITS - 2)
+    turns.start()
+    await asyncio.sleep(0)
+    before = turns.turn
+    found = await set_checks_module._readable_old_scopes(
+        cast(AsyncConnection, NoRows()), pairs, {actor: 0}, {}, pacer
+    )
+    after = turns.turn
+    await turns.stop()
+    assert found == {}
+    assert after > before
