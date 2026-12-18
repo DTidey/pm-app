@@ -58,3 +58,32 @@
 - `test_registration_during_tick` gets its closure frame 0.009 s after the commit, and 0.019 s under contention. The 5-second limit stays.
 - The test plan credits `test_bound_fires_on_time_with_many_inboxes_and_changes` for AT-102 point 3.
 - Spec 058 and the CHANGELOG now say the same as "Open risks". The busy refusal is guaranteed for name-resolution and wrong-object errors after the identity check. Other rename or replace cases are best-effort.
+
+# Packet 064: design system (Tailwind CSS v4, shadcn/ui on Base UI, Studio)
+
+## Why Base UI, and what `shadcn init` added that the packet removes
+- David changed the brief on 2026-12-18 from Radix to Base UI, the shadcn/ui default since July 2026. An earlier stopped job had set up shadcn/ui on Radix. Its Tailwind set-up, tokens, brand files and shell were kept. The Radix parts were redone.
+- `shadcn init -t vite -b base -p nova` (CLI 4.24.1) ran in a scratch copy of `web/`. It added `@base-ui/react`, `cn`, `tw-animate-css`, `shadcn` and `@fontsource-variable/geist`. `shadcn add` then gave the base-nova components.
+- `shadcn` is the whole CLI as a runtime dependency, only for `shadcn/tailwind.css`. No component of the packet uses that file. Geist is a web font that David did not approve, and the mock-up uses system fonts. `tw-animate-css` is approved, but the packet has no animation.
+
+## Why class-variance-authority is not kept
+- The brief removes `clsx` from the lock file. `class-variance-authority` 0.7.1 depends on `clsx`, so `clsx` stays in the lock while it is installed.
+- An npm override (`"clsx": "npm:cn@0.5.2"`) works with npm 10.9.4: cva imports `{ clsx }` by name, and `cn` exports it. But the local npm is 9.2.0 (Debian). It rejects the alias override with "Invalid comparator", so `make sync` and the Hermes worktrees break with it.
+- Button and Badge have four or five variants each. Plain typed maps do the same work with no package.
+
+## Why Button is a native button
+- The Base UI Button always sets `tabindex="0"` on a native button (`useFocusableWhenDisabled`, default `tabIndex = 0`). It also wraps the key handlers.
+- `BoardNarrow.test.tsx` checks that the card controls have no `tabindex`. The test checks behaviour, so it stays. The packet uses no Base UI Button feature, for example `focusableWhenDisabled`. The owned Button therefore renders `<button>`.
+- The Base UI Collapsible trigger (the Menu button) uses the same hook. It is a new control, and no test constrains it.
+
+## Why Move to is not a DropdownMenu
+- A Base UI Menu renders its items only when open, with the roles `menu` and `menuitem`. The E2E walk-through and the live-board test click the button "Blocked" in the group "Move T-n to", and the E2E tests must stay unchanged. Move to stays a group of buttons.
+
+## Why the semantic class names stay
+- Tests check `card`, `card dragging`, `board board-narrow`, `.filter-summary`, `.inbox .card-id` and more. The brief allows a test change only where a test checks a class name, but no test needed one. `index.css` styles these names in the components layer with the tokens.
+
+## Why the task page keeps its DOM order
+- The mock-up puts the facts on the right. A move of the elements in the DOM changes the reading and Tab order. The CSS grid places the facts panel in the second column instead.
+
+## Screenshots
+- `e2e/` belongs to packet 063, so the screenshots came from a throwaway driver outside the repository. It imported `e2e/run_e2e.py` unchanged, replaced only `run_playwright`, and mounted its own config and spec into the runner container. The harness cleanup removed the stack.

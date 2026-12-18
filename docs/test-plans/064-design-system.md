@@ -1,0 +1,60 @@
+# Test Plan: design-system
+
+Path: `docs/test-plans/064-design-system.md`
+
+## What changed
+- `web/package.json` and `web/package-lock.json`: `tailwindcss` and `@tailwindcss/vite` 4.3.5, `@base-ui/react` 1.10.0, `cn` 0.5.2 and `lucide-react` 1.94.0. No Radix package, `clsx`, `tailwind-merge` or `class-variance-authority`.
+- `web/vite.config.ts` and `web/tsconfig.json`: the Tailwind plugin and the `@/` alias.
+- `web/src/styles/index.css` and `web/src/styles/theme.css`: the stylesheet and the Studio tokens. `web/src/styles.css` is gone.
+- `web/components.json`, `web/src/lib/utils.ts` and `web/src/components/ui/`: shadcn/ui on Base UI, style `base-nova`.
+- `web/src/AppShell.tsx`, `BrandMark.tsx`, `brand.ts`, `StatusBadge.tsx`, `web/src/assets/favicon.svg` and `web/index.html`: the top bar, the logo, the status chip and the favicon.
+- The screens: native buttons, inputs, selects and text areas became the shadcn/ui components. The task page has panels. The card controls are in a `card-tools` element.
+- `docs/ARCHITECTURE.md`: sections 3.3 and 9.3 (AC11).
+
+## Acceptance tests (06)
+- AT-31 (C / P), responsive and accessible journeys: the keyboard and pointer paths of every journey stay. The Vitest suite and the E2E tests run unchanged. The contrast test and the focus test give evidence for the colour and focus criteria. The final evaluation stays in Increment 7 (DEC-47.7).
+- AT-136 (C / P), usability checklist: the C item "Empty, no-match, loading-failure and denied states are distinct (KX-09)" keeps its tests unchanged.
+- AT-108 (C): the signed-out shell shows no signed-in text. The E2E leak checks run unchanged.
+
+| AT or check | Part | Level | Test |
+|---|---|---|---|
+| AT-31 | Keyboard and pointer paths stay | Web, E2E | the full Vitest suite, `make e2e-dev` |
+| AT-31 | WCAG 2.2 AA contrast of the main pairs | Python | `tests/test_design_tokens.py::test_contrast_pairs_meet_wcag_aa` |
+| AT-31 | Visible focus indicator | Python | `tests/test_design_tokens.py::test_focus_outline_and_reduced_motion` |
+| AT-31 | The narrow navigation by keyboard | Web | `web/src/AppShell.test.tsx` |
+| AT-136 | Distinct empty, no-match, failure and denied states | Web | the unchanged Vitest tests |
+| AT-108 | No signed-in text when signed out | Web, E2E | `AppShell.test.tsx` (signed-out bar), the E2E leak checks |
+
+## Acceptance criteria coverage
+- AC1: `tests/test_web_config.py::test_web_dependencies_are_exact_and_agreed`, `test_package_lock_matches_package_json` and `test_adversarial_dependency_drift_detected`. The adversarial cases add `radix-ui`, `clsx`, `tailwind-merge`, a `cn` minor jump and a Tailwind major jump. `tests/test_design_tokens.py::test_removed_packages_are_absent` checks package.json and the lock for seven package names, for any `@radix-ui/` package and for `overrides`.
+- AC2: `tests/test_web_config.py::test_web_source_renders_text_only` (the one stylesheet import is now `./styles/index.css`) and `test_adversarial_web_source_problem_detected`. `tests/test_design_tokens.py::test_tailwind_builds_the_styles` and `test_stylesheets_load_nothing_remote`.
+- AC3: `tests/test_design_tokens.py::test_tokens_match_the_studio_values` and `test_contrast_pairs_meet_wcag_aa` (19 pairs, computed from `theme.css`). `test_adversarial_low_contrast_detected` shows that the formula rejects the mock-up border `#cfc6b5` as a control boundary.
+- AC4: `tests/test_design_tokens.py::test_ui_components_present_and_themed` (8 components: no Radix, no `asChild`, only token colours) and `test_components_json_names_base_ui`.
+- AC5: `web/src/AppShell.test.tsx`: the heading text, the wordmark link, the decorative mark, and the signed-out bar. `tests/test_design_tokens.py::test_index_links_the_favicon` and `test_brand_name_in_one_place`.
+- AC6: `web/src/AppShell.test.tsx`: the Menu button with `aria-expanded` and `aria-controls`, Escape with the focus return, a navigation closes the menu, and a wide viewport has no Menu button.
+- AC7: `tests/test_design_tokens.py::test_card_controls_show_on_hover_or_focus` and `test_breakpoints_follow_the_narrow_query`. The unchanged `BoardNarrow.test.tsx` test "the narrow view keeps Create, filters, the task link, Move to and reorder by keyboard" checks that the controls have no `disabled` and no `tabindex` and take the focus. The screenshots `board-1280-hover.png` and `board-1280-focus.png` show the hover and focus rule in Chromium.
+- AC8: the full Vitest suite. No existing test file changed.
+- AC9: `tests/test_design_tokens.py::test_focus_outline_and_reduced_motion`.
+- AC10: `make e2e-dev` with the unchanged E2E tests.
+- AC11: `tests/test_design_tokens.py::test_architecture_records_packet_064`. It also checks CRLF.
+
+## Adversarial cases
+- A Radix, `clsx` or `tailwind-merge` pin in package.json fails the dependency test (`test_adversarial_dependency_drift_detected`).
+- A `clsx` copy in the lock under any path fails `test_removed_packages_are_absent`. An npm `overrides` entry fails it too, because npm 9.2 rejects it.
+- The closed narrow menu keeps its search draft (`AppShell.test.tsx::closing the narrow menu keeps the draft search term`).
+- A resize from narrow to wide removes the Menu button and shows the navigation (`AppShell.test.tsx::a resize to wide shows the navigation without the Menu button`).
+- A resumed tab shows no Menu button and no navigation (`AppShell.test.tsx::a hidden user bar shows no Menu button and no navigation`).
+- A breakpoint other than 60rem in the stylesheet fails `test_breakpoints_follow_the_narrow_query`.
+- A `display: none`, `visibility` or `pointer-events` rule on the card controls fails `test_card_controls_show_on_hover_or_focus`.
+- A keyframe, an `animate-` class or a transition of another property fails `test_focus_outline_and_reduced_motion`.
+
+## Commands
+- `UV_NO_SYNC=1 make lint`
+- `UV_NO_SYNC=1 make test`
+- `UV_NO_SYNC=1 make security`
+- `UV_NO_SYNC=1 make precommit`
+- `UV_NO_SYNC=1 make e2e-dev`, then `make e2e-clean`
+
+## Manual checks
+- The screenshots under `.ai/screenshots/064/` come from a throwaway e2e stack: the board at 1280 px and 375 px, the card controls by hover and by focus, the task page, the project list and the narrow navigation menu.
+- With `prefers-reduced-motion: reduce`, the card controls appear with no fade.

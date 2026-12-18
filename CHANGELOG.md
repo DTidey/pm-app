@@ -343,6 +343,13 @@ Release policy:
   - review round 3: 13 more rows became Gap (closure clocks, two-tab setups, AT-108 order and scenario checks, the browser purge check). The parent counts cover the Increment 2 parts only
   - review round 4 (PM-148 B): 5 more rows became Gap. The 403 cells of M5 are not reachable on the demo stack, and the conflict rows keep the focus in the window of B
   - the manual session script `docs/reviews/increment-2-manual-sessions.md` for the AT-31 and AT-136 manual cases. Documentation only. No requirement, test or code changes.
+- The design system and the Studio look (packet `064-design-system`, UX-01, DEC-15):
+  - Tailwind CSS v4 with its Vite plugin builds the one stylesheet, `web/src/styles/index.css`. The tokens of the Studio direction are in `web/src/styles/theme.css` (`@theme`). `web/src/styles.css` is gone
+  - shadcn/ui on Base UI (David's choice, 2026-12-18): Button, Input, Textarea, NativeSelect, Label, Badge, Card and Collapsible in `web/src/components/ui/`, with `@base-ui/react`, `cn` and `lucide-react`
+  - a top bar with the logo mark "Moving card", the wordmark "pm·app" and the favicon. On a narrow screen a Menu button opens the navigation
+  - every screen restyled. The card controls show on hover and on keyboard focus on a wide screen, and always on a narrow screen or a touch screen
+  - the task page has a main panel and a facts side panel. The status shows as a coloured chip
+  - no behaviour, text, route or accessible name changes. WCAG 2.2 AA contrast for each main colour pair.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

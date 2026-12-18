@@ -181,7 +181,7 @@ Accepted cost (DEC-15): the team must build the administration screens, because 
 | Server state | **TanStack Query** | Caching, optimistic updates, refetch after live events (revised 2026-12-02, DEC-29) |
 | Client state | **Zustand** | Small UI-only state (selection, panels, drag state) |
 | Styling | **Tailwind CSS v4** (C) | Consistent, easy to theme, static CSS output |
-| Components | **shadcn/ui** (on Radix primitives) | Accessible and owned by us, so it can have its own visual identity |
+| Components | **shadcn/ui** (on Base UI primitives) | Accessible and owned by us, so it can have its own visual identity. shadcn/ui made Base UI its default in July 2026. David chose Base UI on 2026-12-18. P: Packet 064 brought shadcn/ui in. The components are in `web/src/components/ui/` (revised 2026-12-18, packet 064) Superseded by packet 064: "**shadcn/ui** (on Radix primitives)" |
 | Tables | **TanStack Table + TanStack Virtual** | Report tables, lists and administration screens |
 | Drag and drop | **dnd-kit** | Kanban card moves. Always paired with a Move to control (01-work-management, KX-08) |
 | Animation | **Motion** | Small transitions. Respects `prefers-reduced-motion` |
@@ -200,7 +200,7 @@ P: The demo screens of packet 013 do not use the routing, server-state and styli
 - Server state: plain `fetch` calls.
 - Styling: one plain stylesheet, `web/src/styles.css`.
 
-P: TanStack Router and TanStack Query come with the first full screen packet of Increment 2. Tailwind CSS v4 (C, DEC-15) comes with the same packet. (added 2026-12-06, packet 013)
+P: TanStack Router and TanStack Query come with the first full screen packet of Increment 2. Tailwind CSS v4 (C, DEC-15) came with packet 064, together with shadcn/ui on Base UI. (added 2026-12-06, packet 013) (revised 2026-12-18, packet 064) Superseded by packet 064: "Tailwind CSS v4 (C, DEC-15) comes with the same packet."
 
 ### 3.4 Data and infrastructure
 
@@ -1086,7 +1086,7 @@ P: Packet 037 adds the search form and the search results page as flat files too
 - **Design tokens** (CSS variables through Tailwind v4 `@theme`) for colour, radius, spacing and elevation.
 - **Option colour palette** of about 20 accessible colours for single-select and multi-select options (CF-04). Each colour has a tested foreground and background pair that meets WCAG AA contrast.
 - **Distinct identity:** our own colours, typography, icons (Lucide) and illustration style.
-- **Accessibility target:** C (DEC-11): WCAG 2.2 AA (04-non-functional-and-operations). P: Radix primitives provide focus management and ARIA. Playwright runs axe checks. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document.
+- **Accessibility target:** C (DEC-11): WCAG 2.2 AA (04-non-functional-and-operations). P: Base UI primitives provide focus management and ARIA. shadcn/ui made Base UI its default in July 2026, and David chose it on 2026-12-18. Playwright runs axe checks. (revised 2026-12-04, DEC-31) Superseded by DEC-31: the sentence had no marker and was P under the rule of this document. (revised 2026-12-18, packet 064) Superseded by packet 064: "P: Radix primitives provide focus management and ARIA."
 
 ### 9.4 Content Security Policy — CSP-01
 
