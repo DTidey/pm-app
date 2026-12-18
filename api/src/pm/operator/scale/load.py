@@ -65,9 +65,15 @@ _HELD_BY_OTHERS = text(
     " AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database()))"
 )
 BUSY = "the database is busy: another transaction writes to it"
-# Round 6: the errors of a statement that names a listed table after another session renamed or
-# dropped it, or dropped its schema (SQLSTATE 42P01 and 3F000).
-_NAME_GONE = (psycopg.errors.UndefinedTable, psycopg.errors.InvalidSchemaName)
+# Round 7: the name-resolution and wrong-object errors of a statement that names a listed table
+# after another session renamed, dropped or replaced it: no table (42P01), no schema (3F000), no
+# object (42704), or another kind of object under the name, for example a sequence (42809).
+_NAME_ERRORS = (
+    psycopg.errors.UndefinedTable,
+    psycopg.errors.InvalidSchemaName,
+    psycopg.errors.UndefinedObject,
+    psycopg.errors.WrongObjectType,
+)
 _MIGRATIONS = Path(pm.db.__file__).parent / "migrations"
 
 
@@ -119,28 +125,33 @@ async def _driver(connection: AsyncConnection, statement: sql.Composable) -> Any
     return None if row is None else row[0]
 
 
-async def _try_lock(connection: AsyncConnection, lock: sql.Composable) -> bool:
-    """One NOWAIT try in a savepoint, so a refused lock leaves the transaction usable. Round 6:
-    a listed name that no longer resolves (renamed or dropped) is a busy refusal."""
+async def _try_lock(connection: AsyncConnection, lock: sql.Composable, tables: list[Table]) -> bool:
+    """One NOWAIT try in a savepoint, so a refused lock leaves the transaction usable. Round 7:
+    a name error after a change of a listed table (renamed, dropped or replaced) is a busy
+    refusal. The identity check decides: the same tables re-raise the error."""
     try:
         async with connection.begin_nested():
             await _driver(connection, lock)
     except psycopg.errors.LockNotAvailable:
         return False
-    except _NAME_GONE as error:
+    except _NAME_ERRORS as error:
+        if await _same_tables(connection, tables):
+            raise
         raise Refused(BUSY) from error
     return True
 
 
-async def _lock_with_retries(connection: AsyncConnection, lock: sql.Composable) -> bool:
+async def _lock_with_retries(
+    connection: AsyncConnection, lock: sql.Composable, tables: list[Table]
+) -> bool:
     """Packet 058: try the NOWAIT lock again after each delay. Autovacuum and autoanalyze hold
     SHARE UPDATE EXCLUSIVE on freshly written tables for a moment, and NOWAIT tries do not
     interrupt them (test_scale_load.py). Each try is still NOWAIT: no plain wait in name order."""
     for delay in LOCK_RETRY_DELAYS:
-        if await _try_lock(connection, lock):
+        if await _try_lock(connection, lock, tables):
             return True
         await asyncio.sleep(delay)
-    return await _try_lock(connection, lock)
+    return await _try_lock(connection, lock, tables)
 
 
 async def _tables_with_rows(connection: AsyncConnection, tables: list[Table]) -> list[str]:
@@ -239,8 +250,13 @@ async def _rows_or_busy(connection: AsyncConnection, tables: list[Table]) -> lis
     try:
         await connection.execute(text(_READ_WAIT))
         found = await _tables_with_rows(connection, tables)
-    except (psycopg.errors.LockNotAvailable, *_NAME_GONE):  # round 6: a name gone is busy too
+    except psycopg.errors.LockNotAvailable:
         await savepoint.rollback()
+        return None
+    except _NAME_ERRORS:  # round 7: after a change of a listed table, busy as well
+        await savepoint.rollback()
+        if await _same_tables(connection, tables):
+            raise
         return None
     await connection.execute(_RESTORE_WAIT, {"previous": previous})
     await savepoint.commit()
@@ -270,12 +286,14 @@ async def prepare_load(connection: AsyncConnection) -> str:
     # sign-in between its "user" and session inserts, makes the load refuse. A wait here can
     # deadlock with it, because the lock order is the name order.
     lock = sql.SQL("LOCK TABLE {} IN EXCLUSIVE MODE NOWAIT").format(names)
-    locked = await _lock_with_retries(connection, lock)
+    locked = await _lock_with_retries(connection, lock, tables)
     if not locked:
         await held.rollback()  # round 3: the refusal reads hold no revision row lock
     elif not await _same_tables(connection, tables):
         raise Refused(BUSY)  # round 5: a listed name now names another table
     found = await _rows_or_busy(connection, tables)
+    if found and not locked and not await _same_tables(connection, tables):
+        found = None  # round 7: a listed name now names another object, for example a sequence
     if found:
         raise Refused(f"the database is not empty: {', '.join(found)}")
     if found is None or not locked:

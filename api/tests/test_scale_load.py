@@ -820,8 +820,8 @@ def tries(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     if real is None:
         return seen
 
-    async def recorded(connection: AsyncConnection, lock: Any) -> bool:
-        seen.append(await real(connection, lock))
+    async def recorded(connection: AsyncConnection, *args: Any) -> bool:
+        seen.append(await real(connection, *args))
         return seen[-1]
 
     monkeypatch.setattr(load, "_try_lock", recorded)
@@ -1131,40 +1131,6 @@ MISSING_INDEX_LOCKS = (
 )
 
 
-# Round 5 (Codex finding 2): between two tries another session renames a listed table that has
-# a row and creates an empty table with the old name. The table lock then locks the new table.
-# The command checks that each listed name still names its listed oid, so it refuses as busy.
-def test_renamed_table_refuses_as_busy(
-    scale_env: Engine, tries: list[bool], capsys: pytest.CaptureFixture[str]
-) -> None:
-    execute(scale_env, "CREATE TABLE public.p058_swap (x int)")
-    execute(scale_env, "INSERT INTO public.p058_swap VALUES (1)")
-    swapped = threading.Event()
-
-    def swap_after_first_refused_try() -> bool:
-        if False in tries and not swapped.is_set():
-            with scale_env.begin() as connection:
-                connection.execute(text("ALTER TABLE public.p058_swap RENAME TO p058_swap_old"))
-                connection.execute(text("CREATE TABLE public.p058_swap (x int)"))
-            swapped.set()
-        return swapped.is_set()
-
-    held = threading.Event()
-    statement = "LOCK TABLE team IN SHARE UPDATE EXCLUSIVE MODE"
-    try:
-        with ThreadPoolExecutor(1) as pool:
-            holding = pool.submit(_hold, scale_env, statement, held, swap_after_first_refused_try)
-            assert held.wait(30)
-            assert _run() == 1
-            holding.result(timeout=90)
-        assert scalar(scale_env, "SELECT count(*) FROM public.p058_swap_old") == 1
-    finally:
-        execute(scale_env, "DROP TABLE IF EXISTS public.p058_swap, public.p058_swap_old")
-    assert capsys.readouterr().err == BUSY
-    assert swapped.is_set() and tries[0] is False and tries[-1] is True, tries
-    assert _counts(scale_env) == dict.fromkeys(TABLES, 0)
-
-
 # Round 3: the planner of a read of a partitioned table also locks the indexes of each partition.
 # The check walks pg_inherits, so an index lock on a partition is busy too, with no wait.
 def test_partition_index_holder_refuses_as_busy_without_waiting(
@@ -1213,56 +1179,133 @@ def test_table_created_while_load_waits_is_checked(
     assert _counts(scale_env) == dict.fromkeys(TABLES, 0)
 
 
-# Round 6 (Codex finding 1): a rename of a listed table with a row, and no new table under the
-# old name. "try": the rename comes after the first refused try, and the holder then ends. The
-# next LOCK TABLE resolves the old name first and raises UndefinedTable. "read": the holder keeps
-# its lock, all 5 tries fail, and the rename comes just before the reads of the path without the
-# table lock. A read then raises UndefinedTable. Both end as the busy refusal, never as
-# "failed (UndefinedTable)".
-@pytest.mark.parametrize("where", ["try", "read"])
-def test_renamed_table_with_no_new_table_refuses_as_busy(
+RENAME = "ALTER TABLE public.p058_swap RENAME TO p058_swap_old"
+# The object that takes the old name of the renamed table, if any.
+SWAPS = {
+    "nothing": (RENAME,),  # LOCK TABLE and the reads raise UndefinedTable
+    "empty table": (RENAME, "CREATE TABLE public.p058_swap (x int)"),  # another oid
+    "sequence": (RENAME, "CREATE SEQUENCE public.p058_swap"),  # WrongObjectType in LOCK TABLE
+}
+
+
+def _swap(engine: Engine, kind: str) -> None:
+    with engine.begin() as connection:
+        for statement in SWAPS[kind]:
+            connection.execute(text(statement))
+
+
+def _run_with_swap_after_first_try(
+    engine: Engine, tries: list[bool], monkeypatch: pytest.MonkeyPatch, kind: str
+) -> int:
+    """Hold team, so the first try fails. The holder then swaps public.p058_swap in its own
+    session and ends its lock, and only then the load tries again. Round 7 (NB3): events order
+    these steps, not the 100 ms wait between two tries."""
+    swapped, released = threading.Event(), threading.Event()
+
+    def until() -> bool:
+        if False in tries and not swapped.is_set():
+            _swap(engine, kind)
+            swapped.set()
+        return swapped.is_set()
+
+    def hold() -> None:
+        try:
+            _hold(engine, "LOCK TABLE team IN SHARE UPDATE EXCLUSIVE MODE", held, until)
+        finally:
+            released.set()
+
+    recorded = load._try_lock
+
+    async def after_release(connection: AsyncConnection, *args: Any) -> bool:
+        locked = await recorded(connection, *args)
+        if not locked:
+            await asyncio.to_thread(released.wait, 60)  # the swap and the end of the holder
+        return locked
+
+    monkeypatch.setattr(load, "_try_lock", after_release)
+    held = threading.Event()
+    with ThreadPoolExecutor(1) as pool:
+        holding = pool.submit(hold)
+        assert held.wait(30)
+        status = _run()
+        holding.result(timeout=90)
+    assert swapped.is_set()
+    return status
+
+
+@pytest.fixture
+def swap_table(scale_env: Engine) -> Iterator[None]:
+    """public.p058_swap with one row. Dropped after the test, with what took its name."""
+    execute(scale_env, "CREATE TABLE public.p058_swap (x int)")
+    execute(scale_env, "INSERT INTO public.p058_swap VALUES (1)")
+    try:
+        yield
+    finally:
+        execute(scale_env, "DROP TABLE IF EXISTS public.p058_swap_old")
+        kind = scalar(
+            scale_env, "SELECT relkind FROM pg_class WHERE oid = to_regclass('p058_swap')"
+        )
+        if kind == "S":
+            execute(scale_env, "DROP SEQUENCE public.p058_swap")
+        elif kind is not None:
+            execute(scale_env, "DROP TABLE public.p058_swap")
+
+
+# Round 5 (Codex finding 2), round 6 and round 7 (F1): after the first refused try another session
+# renames a listed table that has a row. Nothing, an empty table or a sequence takes its old name.
+# The next LOCK TABLE raises UndefinedTable, locks another oid, or raises WrongObjectType. The
+# identity check of the listed tables then gives the busy refusal, never "failed (...)".
+@pytest.mark.parametrize(
+    ("kind", "expected_tries"),
+    [("nothing", [False]), ("empty table", [False, True]), ("sequence", [False])],
+)
+def test_swapped_table_after_a_try_refuses_as_busy(
     scale_env: Engine,
+    swap_table: None,
     tries: list[bool],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    where: str,
+    kind: str,
+    expected_tries: list[bool],
 ) -> None:
-    execute(scale_env, "CREATE TABLE public.p058_swap (x int)")
-    execute(scale_env, "INSERT INTO public.p058_swap VALUES (1)")
-    renamed, ended = threading.Event(), threading.Event()
+    assert _run_with_swap_after_first_try(scale_env, tries, monkeypatch, kind) == 1
+    assert capsys.readouterr().err == BUSY
+    assert tries == expected_tries, tries
+    assert scalar(scale_env, "SELECT count(*) FROM public.p058_swap_old") == 1
+    assert _counts(scale_env) == dict.fromkeys(TABLES, 0)
 
-    def rename() -> None:
-        with scale_env.begin() as connection:
-            connection.execute(text("ALTER TABLE public.p058_swap RENAME TO p058_swap_old"))
-        renamed.set()
 
-    def until() -> bool:
-        if where == "try" and False in tries and not renamed.is_set():
-            rename()
-            return True
-        return ended.is_set()
-
+# Round 6 and round 7 (F1): the holder keeps its lock, all 5 tries fail, and the swap comes just
+# before the reads of the path without the table lock. With nothing under the old name a read
+# raises UndefinedTable. A sequence under the old name can be read, and it has a row, so only the
+# identity check keeps the command from "not empty: public.p058_swap". Both are busy.
+@pytest.mark.parametrize("kind", ["nothing", "sequence"])
+def test_swapped_table_before_the_reads_refuses_as_busy(
+    scale_env: Engine,
+    swap_table: None,
+    tries: list[bool],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    kind: str,
+) -> None:
     real = load._rows_or_busy
 
-    async def renamed_first(connection: AsyncConnection, tables: Any) -> Any:
-        await asyncio.to_thread(rename)  # the revision row lock has ended: no wait
+    async def swapped_first(connection: AsyncConnection, tables: Any) -> Any:
+        await asyncio.to_thread(_swap, scale_env, kind)  # the revision row lock has ended
         return await real(connection, tables)
 
-    if where == "read":
-        monkeypatch.setattr(load, "_rows_or_busy", renamed_first)
-    held = threading.Event()
+    monkeypatch.setattr(load, "_rows_or_busy", swapped_first)
+    held, ended = threading.Event(), threading.Event()
     statement = "LOCK TABLE team IN SHARE UPDATE EXCLUSIVE MODE"
-    try:
-        with ThreadPoolExecutor(1) as pool:
-            holding = pool.submit(_hold, scale_env, statement, held, until)
-            assert held.wait(30)
+    with ThreadPoolExecutor(1) as pool:
+        holding = pool.submit(_hold, scale_env, statement, held, ended.is_set)
+        assert held.wait(30)
+        try:
             assert _run() == 1
+        finally:
             ended.set()
-            holding.result(timeout=90)
-        assert scalar(scale_env, "SELECT count(*) FROM public.p058_swap_old") == 1
-    finally:
-        execute(scale_env, "DROP TABLE IF EXISTS public.p058_swap, public.p058_swap_old")
+        holding.result(timeout=90)
     assert capsys.readouterr().err == BUSY
-    assert renamed.is_set()
-    assert tries == ([False] if where == "try" else [False] * 5), tries
+    assert tries == [False] * 5, tries
+    assert scalar(scale_env, "SELECT count(*) FROM public.p058_swap_old") == 1
     assert _counts(scale_env) == dict.fromkeys(TABLES, 0)
