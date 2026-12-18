@@ -217,6 +217,7 @@ async def test_bound_fires_on_time_with_many_inboxes_and_changes(
     # No check of the phase in which the timer expired.
     assert [pending for pending, _units, _in_step in paced.hand_offs] == [True], paced.hand_offs
     assert paced.handed_cancelled
+    assert paced.timeouts == [BOUND_SECONDS]  # round 7 (F2): the wait gets exactly 1.0 seconds
     assert elapsed < BOUND_SECONDS + 0.5, elapsed
 
 
@@ -242,6 +243,7 @@ async def test_bound_hands_off_inside_a_pacer_step(
     done = sum(paced.per_turn.values())
     assert done >= RELEASE_UNITS and paced.hand_offs == [(True, done, True)], paced.hand_offs
     assert paced.handed_cancelled
+    assert paced.timeouts == [BOUND_SECONDS]  # round 7 (F2): _bounded() passes exactly 1.0 seconds
     assert paced.cancelled_in_step == 1, paced.cancelled_in_step
     # Paced units ran in at least 2 loop turns, so the per-turn bound checked more than one turn.
     assert sum(1 for units in paced.per_turn.values() if units) >= 2, paced.per_turn
@@ -367,18 +369,33 @@ async def test_change_scan_yields_every_budget() -> None:
     assert len(read) >= SCAN_CASES * SCAN_CHANGES // SPEC_YIELD_UNITS, read
 
 
-class ReleasedWait:
-    """Round 5: the `asyncio` of the access module. Its wait() ends when the test sets `release`
-    or the awaited task ends, not at the timeout of _bounded(). After 30 seconds it ends anyway,
-    so a broken run fails instead of hanging. Every other name is the real one."""
+class RecordedWait:
+    """Round 7 (F2): the `asyncio` of the access module. It records the timeout of each wait()
+    (only _bounded() calls it there) and then waits as asyncio does. Every other name is the real
+    one."""
 
-    def __init__(self, release: asyncio.Event) -> None:
-        self._release = release
+    def __init__(self, timeouts: list[float | None]) -> None:
+        self._timeouts = timeouts
 
     def __getattr__(self, name: str) -> Any:
         return getattr(asyncio, name)
 
     async def wait(self, tasks: set[Any], timeout: float | None = None) -> Any:
+        self._timeouts.append(timeout)
+        return await asyncio.wait(tasks, timeout=timeout)
+
+
+class ReleasedWait(RecordedWait):
+    """Round 5: its wait() ends when the test sets `release` or the awaited task ends, not at the
+    timeout of _bounded(). After 30 seconds it ends anyway, so a broken run fails instead of
+    hanging. Round 7: it records the timeout too."""
+
+    def __init__(self, release: asyncio.Event, timeouts: list[float | None]) -> None:
+        super().__init__(timeouts)
+        self._release = release
+
+    async def wait(self, tasks: set[Any], timeout: float | None = None) -> Any:
+        self._timeouts.append(timeout)
         released = asyncio.ensure_future(self._release.wait())
         try:
             return await asyncio.wait(
@@ -439,8 +456,11 @@ class PacedRun:
             Cleanup.adopt(self._cleanup, task)
 
         release = asyncio.Event()
+        self.timeouts: list[float | None] = []  # round 7: the timeout of each wait of _bounded()
         if release_after is not None:
-            monkeypatch.setattr(access_module, "asyncio", ReleasedWait(release))
+            monkeypatch.setattr(access_module, "asyncio", ReleasedWait(release, self.timeouts))
+        else:
+            monkeypatch.setattr(access_module, "asyncio", RecordedWait(self.timeouts))
         monkeypatch.setattr(Pacer, "step", step)
         monkeypatch.setattr(self._cleanup, "adopt", adopt)
 
