@@ -391,7 +391,8 @@ class ReleasedWait(RecordedWait):
     """Round 5: its wait() ends when the test sets `release` or the awaited task ends, not at the
     timeout of _bounded(). After 30 seconds it ends anyway, so a broken run fails instead of
     hanging. Round 7: it records the timeout too. Round 8 (B1): it records what ended each wait:
-    "released" (the release task finished), "task ended" or "watchdog" (the 30 seconds)."""
+    "released" (the release task finished), "task ended" or "watchdog" (the 30 seconds). Round 9:
+    the watchdog is a separate task, and it wins when both end in the same loop turn."""
 
     def __init__(
         self, release: asyncio.Event, timeouts: list[float | None], endings: list[str]
@@ -403,17 +404,24 @@ class ReleasedWait(RecordedWait):
     async def wait(self, tasks: set[Any], timeout: float | None = None) -> Any:
         self._timeouts.append(timeout)
         released = asyncio.ensure_future(self._release.wait())
+        # Round 9 (B1): the watchdog is its own task, so the test sees it fire even when the
+        # release finishes in the same loop turn. A fired watchdog always counts as "watchdog".
+        watchdog = asyncio.ensure_future(asyncio.sleep(30.0))
         try:
             done, pending = await asyncio.wait(
-                {*tasks, released}, timeout=30.0, return_when=asyncio.FIRST_COMPLETED
+                {*tasks, released, watchdog}, return_when=asyncio.FIRST_COMPLETED
             )
         finally:
             released.cancel()
-        if released in done:
+            watchdog.cancel()
+        if watchdog in done:
+            self._endings.append("watchdog")
+        elif released in done:
             self._endings.append("released")
         else:
-            self._endings.append("task ended" if done else "watchdog")
-        return done - {released}, pending - {released}
+            self._endings.append("task ended")
+        own = {released, watchdog}
+        return done - own, pending - own
 
 
 class PacedRun:
