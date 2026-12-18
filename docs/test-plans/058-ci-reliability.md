@@ -41,16 +41,20 @@ Path: `docs/test-plans/058-ci-reliability.md`
   - `test_command_refuses_busy_database`: unchanged. A real writer on "user" still gives "busy".
   - `test_late_index_lock_waits_without_the_revision_lock` (round 3): refer to AC9.
 - AC4: `test_command_refuses_non_empty`, 30 separate runs.
-- AC5: `test_bound_fires_on_time_with_many_inboxes_and_changes` with the helper class `PacedRun`.
-  - `PacedRun` wraps `Pacer.step` and `Cleanup.adopt`. It counts the units of each ticker turn, and records each hand-off with its pending state and the units done.
-  - The test expects one pending hand-off after more than 0 units, the same unit count at the end, and a cancelled task.
-  - Round 2: the hand-off finds the task suspended inside a `Pacer` step. The `CancelledError` arrives inside that step, exactly once. Paced units ran in at least 2 loop turns.
-  - Round 2: `SPEC_YIELD_UNITS = 20_000` in the test pins the AC11 budget. The test checks `YIELD_UNITS == SPEC_YIELD_UNITS`. Each turn holds at most `2 * SPEC_YIELD_UNITS` units plus the largest step.
-  - Round 3: the test inserts the 4,000 changes with `RETURNING pos`. Each inbox starts just before one returned position. The test checks 4,000 distinct first changes.
-  - Round 6: the integration test also expects one pending examination handed to the cleanup and cancelled there. It has no phase check.
-  - Round 5: the integration test keeps only `result is None` and the 1.5 s limit. `test_bound_hands_off_inside_a_pacer_step` replaces `asyncio.wait` of the access module. The wait ends after 200,000 paced units, not at the 1 s timer.
-  - Round 4: `test_change_scan_yields_every_budget` runs `_starts()` over 5 cases of 20,000 changes with a connection that never yields. A `dict` subclass counts each `get()` on a change in each ticker turn. No turn reads more than 20,000 changes.
-  - Round 3: `test_inbox_scan_yields_every_budget` runs `_refetches()` over 50,000 inboxes with a connection that never yields. A proxy of `bisect` counts one call for each inbox in each ticker turn. No turn holds more than 20,000 inboxes.
+- AC5: the helper class `PacedRun` wraps `Pacer.step` and `Cleanup.adopt`. It counts the units of each ticker turn and records each hand-off. Round 7: it also records the timeout of each `asyncio.wait()` of the access module.
+  - Shared setup (round 3): the test inserts the 4,000 changes with `RETURNING pos`. Each inbox starts just before one returned position. The setup checks 4,000 distinct first changes.
+  - `test_bound_fires_on_time_with_many_inboxes_and_changes` (the real 1 s bound, no phase check):
+    - `result is None`.
+    - Round 6: exactly one pending examination handed to the cleanup, and cancelled there.
+    - Round 7: the wait of `_bounded()` gets exactly 1.0 seconds.
+    - The 1.5 s limit of AC11.
+  - `test_bound_hands_off_inside_a_pacer_step` (round 5, a deadline that the test controls): `asyncio.wait` of the access module ends after 200,000 paced units, not at a timer.
+    - One pending hand-off after at least 200,000 units, the same unit count at the end, and a cancelled task.
+    - The hand-off finds the task suspended inside a `Pacer` step. The `CancelledError` arrives inside that step, exactly once. Paced units ran in at least 2 loop turns.
+    - `SPEC_YIELD_UNITS = 20_000` pins the AC11 budget. The test checks `YIELD_UNITS == SPEC_YIELD_UNITS`. Each turn holds at most `2 * SPEC_YIELD_UNITS` units plus the largest step.
+    - Round 7: the wait of `_bounded()` gets exactly 1.0 seconds.
+  - `test_change_scan_yields_every_budget` (round 4) runs `_starts()` over 5 cases of 20,000 changes with a connection that never yields. A `dict` subclass counts each `get()` on a change in each ticker turn. No turn reads more than 20,000 changes.
+  - `test_inbox_scan_yields_every_budget` (round 3) runs `_refetches()` over 50,000 inboxes with a connection that never yields. A proxy of `bisect` counts one call for each inbox in each ticker turn. No turn holds more than 20,000 inboxes.
 - AC6: review of "Open risks" in spec 056.
 - AC7: the four changed tests and the survey below.
 - AC8: the mutation tables below and the repeat runs in the PR draft.
@@ -64,10 +68,11 @@ Path: `docs/test-plans/058-ci-reliability.md`
   - `test_partition_index_holder_refuses_as_busy_without_waiting`: the index lock on a partition of a partitioned table in another schema. "busy", no waiting sample.
   - `test_late_index_lock_waits_without_the_revision_lock`: the check sees nothing, as for a lock that arrives after it. The read waits, then "busy". No waiting sample holds `disclosure_revision`.
   - `test_table_created_while_load_waits_is_checked` (round 4): another session takes the revision row lock, creates `public.p058_late`, inserts one row and commits while the load waits. The load refuses with "not empty: public.p058_late". No fixture row is written.
-  - `test_renamed_table_refuses_as_busy` (round 5): after the first refused try, another session renames `public.p058_swap` (one row) and creates an empty table with its name. The command refuses as busy. The old table keeps its row.
+  - `test_swapped_table_after_a_try_refuses_as_busy` (rounds 5 to 7), three cases. After the first refused try, another session renames `public.p058_swap` (one row). Nothing, an empty table or a sequence takes its old name. Each case gives the busy message and no fixture row. The old table keeps its row.
+  - Round 7 (NB3): after a refused try the load waits for an event. The holder sets it when it has swapped the table and ended its lock. The 100 ms wait between two tries does not order the steps.
   - `test_read_locks_stay_until_the_commit` (round 5): after `prepare_load()` returns, a second session finds a granted lock of the load session on every index of the loaded tables. `SHOW lock_timeout` gives `7s`, the value from before the check.
   - Round 5: both `test_late_index_lock_*` tests read the `lock_timeout` and the revision row lock of the session when each read starts. They also read the SQLSTATE that ends the read. They expect `100ms` and `55P03`.
-  - `test_renamed_table_with_no_new_table_refuses_as_busy` (round 6), two cases. Another session renames `public.p058_swap` (one row) and creates nothing under the old name. "try": after the first refused try, so `LOCK TABLE` raises `UndefinedTable`. "read": after all 5 tries, just before the reads, so a read raises it. Both give the busy message and no fixture row.
+  - `test_swapped_table_before_the_reads_refuses_as_busy` (rounds 6 and 7), two cases. The holder keeps its lock, all 5 tries fail, and the swap comes just before the reads. Nothing or a sequence takes the old name. Both give the busy message.
   - `test_late_index_lock_with_the_table_lock_waits_briefly`: the same, with the table lock. The waiting samples are at most 30, that is about 3 times the 100-millisecond wait.
 
 ## Survey of wall-clock checks
@@ -89,6 +94,7 @@ The margin is the slack divided by the part of the time that depends on the mach
 | `test_live_set_batches.py`, AC10 test | elapsed under 1.5 s | 1.0 s bound | 0.5 s | the measured overrun past the bound is 0.06 to 0.17 s: 3 to 8 times. The duration of one part (0.21 to 0.29 s, spec 056) is a separate measurement. Outside the scope of this packet |
 | `test_live_set_batches.py`, AC11 integration test | elapsed under 1.5 s | 1.0 s bound | 0.5 s | the measured overrun is 0.06 to 0.17 s (one paced turn): about 3 to 8 times |
 | `test_live_access_watch.py:67`, `:87`, `test_live_watch_order.py:124`, `:145`, `test_live_access_engine.py:102` | closure under 5 s | 4 s fail-closed bound and up to 1 s tick phase | 1 s or more | close frame and loop delay in milliseconds: more than 10 times |
+| `test_live_access_engine.py:84` (round 7) | the access check examines the new revision within 5 s, with the request pool exhausted | the 1 s read interval | 4 s or more | measured 0.85 to 0.91 s, also under contention: about 5.5 times. Not changed |
 | `test_live_reconcile.py:144` | closure under 5 s | 3 s cadence and 0.5 s query | 1.5 s | more than 10 times |
 | `test_live_reconcile.py:176` | fail closed under 2.5 s | 1 s query bound | 1.5 s | more than 10 times |
 | `test_live_session_end.py:106` | closure under 4 s | up to 3 s reconcile phase | 0.95 s or more | more than 10 times |
@@ -223,7 +229,7 @@ None of the mutations is committed.
 |---|---|---|---|
 | read locks kept until the commit | roll the read savepoint back also on success (round 3 and 4) | `test_read_locks_stay_until_the_commit` | 22 indexes with no lock, 0 expected |
 | `lock_timeout` restored | release the read savepoint without `set_config()` | `test_read_locks_stay_until_the_commit` | `lock_timeout` is `100ms`, `7s` expected |
-| name check after the table lock | no check of the names against their oids | `test_renamed_table_refuses_as_busy` | the load succeeds (status 0), status 1 expected |
+| name check after the table lock | no check of the names against their oids | `test_swapped_table_after_a_try_refuses_as_busy[empty table]` | the load succeeds (status 0), status 1 expected |
 | read `lock_timeout` of 100 ms | `lock_timeout` of 1 s for the reads | both `test_late_index_lock_*` tests | `('1s', ...)`, `('100ms', ...)` expected |
 | AC11 hand-off inside a step | 3 paced turns, then a stalled query | `test_bound_hands_off_inside_a_pacer_step` | 110,000 units and `(True, 110000, False)` at the hand-off |
 | query dispatch after each wait | `asyncio.sleep(0.4)` after each wait of the reconciliation | `test_fixed_cadence` | `('sleep', 92742)` before the dispatch, `('wait ended', 3)` expected |
@@ -234,11 +240,21 @@ None of the mutations is committed.
 
 | Rule | Mutation | Test that rejects it | Assertion |
 |---|---|---|---|
-| a gone name in `LOCK TABLE` | `load.py` of round 5 | `test_renamed_table_with_no_new_table_refuses_as_busy[try]` | "failed (UndefinedTable)", the busy message expected |
-| a gone name in a read without the table lock | no `UndefinedTable` catch in `_rows_or_busy()` | `test_renamed_table_with_no_new_table_refuses_as_busy[read]` | "failed (UndefinedTable)", the busy message expected |
+| a gone name in `LOCK TABLE` | `load.py` of round 5 | `test_swapped_table_after_a_try_refuses_as_busy[nothing]` | "failed (UndefinedTable)", the busy message expected |
+| a gone name in a read without the table lock | no `UndefinedTable` catch in `_rows_or_busy()` | `test_swapped_table_before_the_reads_refuses_as_busy[nothing]` | "failed (UndefinedTable)", the busy message expected |
 | the bound hands off a pending examination | a database error at once in the inbox decision | `test_bound_fires_on_time_with_many_inboxes_and_changes` | no hand-off: `[] == [True]` |
 | the backstop ends the paused hand-off | no `SET LOCAL idle_in_transaction_session_timeout` | `test_stall_past_backstop_then_sign_out` | `TimeoutError` at the 20 s limit after 20.3 s, no hang |
 | the backstop is 2 s | a 4 s backstop | `test_stall_past_backstop_then_sign_out` | the trace starts with "backstop 4s" |
+
+## Mutations of round 7
+None of the mutations is committed.
+
+| Rule | Mutation | Test that rejects it | Assertion |
+|---|---|---|---|
+| a sequence under the old name in `LOCK TABLE` | `load.py` of round 6 | `test_swapped_table_after_a_try_refuses_as_busy[sequence]` | "failed (WrongObjectType)", the busy message expected |
+| a sequence under the old name before the reads | no identity check before "not empty" | `test_swapped_table_before_the_reads_refuses_as_busy[sequence]` | "not empty: public.p058_swap", the busy message expected |
+| the identity check decides | an identity check that always finds the same tables | all five swap cases | "failed (UndefinedTable)", "failed (WrongObjectType)" or "not empty: public.p058_swap" |
+| the bound of 1 second | `timeout=0` in `asyncio.wait()` of `_bounded()` | both AC11 bound tests | `[0] == [1.0]`. The round 6 versions of both tests pass this mutation |
 
 ## A fast unrelated failure cannot pass the AC5 and AC7 tests (round 6)
 | Test | Fast failure | Assertion that rejects it |
