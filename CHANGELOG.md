@@ -343,6 +343,16 @@ Release policy:
   - review round 3: 13 more rows became Gap (closure clocks, two-tab setups, AT-108 order and scenario checks, the browser purge check). The parent counts cover the Increment 2 parts only
   - review round 4 (PM-148 B): 5 more rows became Gap. The 403 cells of M5 are not reachable on the demo stack, and the conflict rows keep the focus in the window of B
   - the manual session script `docs/reviews/increment-2-manual-sessions.md` for the AT-31 and AT-136 manual cases. Documentation only. No requirement, test or code changes.
+- The automated manual sessions of AT-31 and AT-136 (packet `063-manual-sessions-e2e`):
+  - Playwright project `manual-sessions`: M1 by keyboard only, with a check of the focus indicator
+  - M2 by single clicks, M3 at 375 CSS pixels and M4 with two users
+  - the five tables of M5, and M7: M1 and M2 again while another user changes the same board and task
+  - the M5 holds take 3 seconds. The 403 answers are stubbed in the browser. The access loss is a real role change
+  - Playwright project `axe`: axe-core scans of eight screens against WCAG 2.2 A and AA. All scans found 0 violations
+  - `@axe-core/playwright` 4.14.1 (MPL-2.0) as an exact dev dependency of `e2e/`
+  - `e2e/run_e2e.py` passes the arguments after `--` to `playwright test`. `make e2e-dev` does not change
+  - findings for David: a keyboard reorder loses the focus, and a `test.fixme` case holds the check. A native date field shows no focus outline of the page
+  - no application code changes.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

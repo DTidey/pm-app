@@ -1,0 +1,97 @@
+# Test Plan: manual-sessions-e2e
+
+Path: `docs/test-plans/063-manual-sessions-e2e.md`
+
+## What changed
+- New Playwright specs in `e2e/tests/` run the checks of the manual sessions M1 to M5 and M7 of `docs/reviews/increment-2-manual-sessions.md`. The Playwright project is `manual-sessions`.
+- New axe-core scans in `e2e/tests/axe-scan.spec.ts` check eight screens against WCAG 2.2 A and AA. The Playwright project is `axe`.
+- `@axe-core/playwright` 4.14.1 is a new exact dev dependency of `e2e/`.
+- `e2e/run_e2e.py` passes the arguments after `--` to `playwright test`.
+- `tests/test_e2e_runner.py` accepts the new pin and tests the new runner option.
+
+## Acceptance tests (06)
+
+| AT | Status | Part | Level | Test |
+|---|---|---|---|---|
+| AT-31.1 | C | The journey by keyboard only, with a visible focus | Playwright | `manual-m1-keyboard.spec.ts` "M1 (AT-31.1)" |
+| AT-31.2 | C | The journey with single clicks and no drag, and the reorder actions | Playwright | `manual-m2-pointer.spec.ts` "M2 (AT-31.2)" |
+| AT-31.4 | C | The narrow view with the column selector, by keyboard | Playwright | `manual-m3-narrow.spec.ts` |
+| AT-31.7 | P | Announcements during a drag and an edit, no focus move | Playwright, without a screen reader | `manual-m4-live.spec.ts`, and `manual-m4-reorder-focus.spec.ts` (`test.fixme`) |
+| AT-136.1 | C | Pending state, confirmation, stubbed 403, access loss, 409, board and search states | Playwright | `manual-m5-held.spec.ts`, `manual-m5-denied.spec.ts`, `manual-m5-access.spec.ts`, `manual-m5-conflict.spec.ts`, `manual-m5-states.spec.ts` |
+| AT-136.9 | P | The accessibility journeys with live changes of another user | Playwright, without a screen reader | the two "M7 (AT-136.9)" tests and `manual-m4-live.spec.ts` |
+| AT-136.10 | P | The screens of M8, automated scan only | Playwright with axe-core | `axe-scan.spec.ts` |
+
+- AT-136.8 and AT-136.29 (M6 and M9) have no automated test. They need participants.
+- AT-136.10 (M8) stays manual. The axe-core scan adds evidence. It does not compare the screens with the design-system components.
+
+## Acceptance criteria coverage
+- AC1: `manual-m1-keyboard.spec.ts` "M1 (AT-31.1)".
+  - `tabTo()` presses Tab until the named control has the focus. After each Tab, the focused element must match `:focus-visible` with an outline of at least 2 pixels. The date fields are the exception, with a `[focus]` record.
+  - The test chooses the team by type-ahead on the focused select.
+  - `countInput()` counts `pointerdown` and `dragstart`. The test expects 0 and 0, and a page that did not load again.
+- AC2: `manual-m2-pointer.spec.ts` "M2 (AT-31.2)". It clicks through M1 steps 1 to 3, then Up, Down, Top and Bottom on the third card of a board of the test. It checks each notice, each position and the final order. It expects no `dragstart` and at least one `pointerdown`.
+- AC3: `manual-m3-narrow.spec.ts`. The ten steps of M3 at 375 by 812 CSS pixels:
+  - one column region, and the selector options with counts
+  - each column by the arrow keys
+  - create, then the team filter Data and Clear filters
+  - the task page and "Back to board"
+  - Move to and back, and the four reorders
+  - four columns at 1280 CSS pixels.
+- AC4: `manual-m4-live.spec.ts`.
+  - Step 1: B holds a pointer drag. A moves a card. The column frame reaches B. For 3 seconds after it, the board and the status of B stay the same. B reads no board, and the card keeps the class `dragging`.
+  - Step 2: after the drop, B shows the drop and the move of A. The focus of B is the same as before the drop.
+  - Step 3: the focus of B stays on "Down" when the change of A reaches the board.
+  - Step 4: the polite status says "T-<n> moved down.". The run records the focus.
+  - Steps 5 and 6: the typed text and the focus stay in the editor, and "Changed by owner." shows in a role=status region without `aria-live="assertive"`.
+  - `manual-m4-reorder-focus.spec.ts` (`test.fixme`) holds the check of the focus after each keyboard reorder.
+- AC5: `manual-m5-held.spec.ts`. Six tests. `holdRequest()` holds the write. `expectPending()` samples the page every 200 ms for 3 seconds. Each sample must be the pending state. Then the test releases the write and expects the confirmation. For Move to and the drag, the test also holds the reload, so "The move is saved." shows first.
+- AC6: `manual-m5-denied.spec.ts`. Six tests. The route answers the write with a 403 problem body. The test expects the message. Then it reads the server state with the API. The task status, the task title, the order or the project list did not change.
+- AC7: `manual-m5-access.spec.ts`. The administrator sets "Role for contributor" to Portfolio viewer. The board of B shows the access message, and no Move to group, no reorder group and no "Create task" stays. A `finally` block sets the role back. After a reload, the write controls show again.
+- AC8: `manual-m5-conflict.spec.ts`. Four tests. The live socket of B is closed, and the board shows "Reconnecting.". `staleAfter()` checks that B still shows the old card and read no board after the change of A. The pending state holds for 3 seconds with no alert. Then the exact conflict message shows.
+- AC9: `manual-m5-states.spec.ts`. Four tests:
+  - empty and no match
+  - the loading failure, and a working Refresh afterwards
+  - the viewer denial
+  - the search failure, and a working "Try again" afterwards.
+- AC10: the two "M7 (AT-136.9)" tests. `liveChanges()` lets A create and move a card on the board of B and change the task of B. The test waits until B shows each change and checks that the focus of B did not change. In the M2 variant, A moves a card in another column or changes the assignees of the reordered task after each reorder. B must read the board again each time.
+- AC11: `axe-scan.spec.ts`. Six tests scan eight screens. `scan()` attaches the violations and fails on any violation.
+- AC12: `tests/test_e2e_runner.py::test_playwright_pinned_exactly`, `test_axe_pin_accepts_a_patch_update` and `test_adversarial_axe_pin_drift_detected`.
+- AC13: `tests/test_e2e_runner.py::test_runner_command_passes_playwright_arguments`, `test_main_passes_playwright_arguments` and `test_adversarial_playwright_arguments`.
+- AC14: review of `docs/reviews/increment-2-manual-sessions.md`.
+- AC15: the runs below.
+
+## Adversarial cases
+1. A second drag during a held move sends no second move request (`manual-m5-held.spec.ts`, drag test, `held.count()` is 1).
+2. A stubbed 403 never reaches the server: each denied test reads the server state after the message.
+3. A stale card is really stale: the conflict tests fail when B read a board after the change of A.
+4. The access-loss test sets the role back in a `finally` block, also when a check fails.
+5. The pin test refuses these changes:
+   - a range, another line or a lock file that disagrees
+   - an axe-core of another line
+   - a third package, an extra lock entry or a missing axe package.
+6. The runner refuses `--clean` with Playwright arguments, and passes shell text as one list item.
+7. The input counter detects a page that loaded again, so a full page load cannot hide a pointer press.
+
+## Edge cases
+- A Tab past the end of the page puts the focus on the page body for one step. `tabTo()` goes on.
+- A board control during background work ignores the action. `waitIdle()` waits until the board is idle.
+- The select type-ahead buffer joins two quick choices. M3 uses the arrow keys for the column selector.
+- The notice of a reorder can show before the column reload ends. The tests poll the order.
+
+## Mutations checked during the packet
+- Without the fixme, `manual-m4-reorder-focus.spec.ts` fails after each of the four reorders, at 1280 CSS pixels. M3 records the same at 375 CSS pixels.
+- An inexact label match ("Column", "Role for contributor") resolved to two elements and failed the tests. The tests now match exactly.
+
+## Commands
+```bash
+UV_NO_SYNC=1 make lint
+UV_NO_SYNC=1 make test
+UV_NO_SYNC=1 make security
+UV_NO_SYNC=1 make precommit
+UV_NO_SYNC=1 make e2e-dev
+UV_NO_SYNC=1 uv run --no-sync python e2e/run_e2e.py -- --project manual-sessions --project axe --repeat-each 5
+UV_NO_SYNC=1 make e2e-clean
+```
+
+## Results
+To record after the final runs.
