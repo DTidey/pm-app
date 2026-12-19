@@ -530,6 +530,11 @@ def playwright_pin_problems(package: dict, lock: dict) -> list[str]:
     expected[AXE_LOCK_ENTRIES[1]] = core if AXE_LINE.fullmatch(core) else "an exact 4.14 version"
     if versions != expected:
         problems.append(f"lock file {versions}")
+    # Packet 063 round 2: the root entry of the lock file records the dev dependencies of
+    # package.json. npm ci refuses a lock file whose root disagrees, so the guard checks it too.
+    root = lock.get("", {})
+    if root.get("devDependencies") != package.get("devDependencies") or "dependencies" in root:
+        problems.append(f"lock file root {root.get('devDependencies')} != {package.get('devDependencies')}")
     return problems
 
 
@@ -548,6 +553,7 @@ def test_playwright_pinned_exactly() -> None:
 
 def _set_playwright(package: dict, lock: dict, version: str, lock_version: str) -> None:
     package["devDependencies"]["@playwright/test"] = version
+    lock[""]["devDependencies"]["@playwright/test"] = version
     for name in PLAYWRIGHT_LOCK_ENTRIES:
         lock[name]["version"] = lock_version
 
@@ -611,10 +617,27 @@ def test_adversarial_axe_pin_drift_detected(where: str, entry: str, version: str
     assert playwright_pin_problems(package, lock) != []
 
 
+# Packet 063 round 2 adversarial: a root entry of the lock file that disagrees with package.json
+@pytest.mark.parametrize(
+    ("entry", "version"),
+    [(AXE, "^4.14.1"), (AXE, "4.14.0"), ("@playwright/test", "1.65.1"), (AXE, None), ("axe-core", "4.14.1")],
+    ids=["axe-range", "axe-older", "playwright-older", "axe-missing", "extra-package"],
+)
+def test_adversarial_lock_root_drift_detected(entry: str, version: str | None) -> None:
+    package, lock = _playwright_files()
+    root = lock[""]["devDependencies"]
+    if version is None:
+        root.pop(entry)
+    else:
+        root[entry] = version
+    assert playwright_pin_problems(package, lock) != []
+
+
 # Packet 063: a Dependabot patch update of @axe-core/playwright and axe-core passes
 def test_axe_pin_accepts_a_patch_update() -> None:
     package, lock = _playwright_files()
     package["devDependencies"]["@axe-core/playwright"] = "4.14.2"
+    lock[""]["devDependencies"]["@axe-core/playwright"] = "4.14.2"
     lock["node_modules/@axe-core/playwright"]["version"] = "4.14.2"
     lock["node_modules/axe-core"]["version"] = "4.14.3"
     assert playwright_pin_problems(package, lock) == []
