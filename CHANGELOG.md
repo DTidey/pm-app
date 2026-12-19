@@ -343,6 +343,12 @@ Release policy:
   - review round 3: 13 more rows became Gap (closure clocks, two-tab setups, AT-108 order and scenario checks, the browser purge check). The parent counts cover the Increment 2 parts only
   - review round 4 (PM-148 B): 5 more rows became Gap. The 403 cells of M5 are not reachable on the demo stack, and the conflict rows keep the focus in the window of B
   - the manual session script `docs/reviews/increment-2-manual-sessions.md` for the AT-31 and AT-136 manual cases. Documentation only. No requirement, test or code changes.
+- One optional public origin for the development stack, for a demo behind an access gate that the operator runs (packet `066-demo-public-origin`, DEC-51, LOCAL-01):
+  - `PM_DEV_PUBLIC_ORIGIN`, for example `https://demo.example.org`, replaces `https://pm.localhost:<port>` as the browser origin, the Dex issuer base and the callback base. Production and test refuse it
+  - `PM_DEV_PUBLIC_HOST` gives the network alias and the `server_name` of the development proxy. `PM_DEV_BIND_ADDRESS` sets the host address of the published port, default `127.0.0.1`
+  - `dev-seed` also accepts the Dex issuer of the public origin. `make dev-certs` adds the public host to the certificate
+  - the development proxy sends `Host: pm.localhost` to Vite, because Vite refuses an unknown host name
+  - the README runbook "Publish the demo behind an access gate", and DEC-51 in the decision register.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

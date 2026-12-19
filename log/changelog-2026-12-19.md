@@ -1,0 +1,35 @@
+# Packet 066 (demo public origin, DEC-51)
+
+## Why a second variable for the host
+- The Compose network alias of `proxy-dev` needs the bare host name. Compose interpolation has no prefix removal: `${PM_DEV_PUBLIC_ORIGIN#https://}` is an "invalid interpolation format" error in Compose 5.8.0.
+- So the operator also sets `PM_DEV_PUBLIC_HOST`. The proxy start-up check refuses one without the other, and a host that is not the host of the origin.
+- A single host variable with a derived origin was the other option. DEC-51 names `PM_DEV_PUBLIC_ORIGIN` as the setting, so the origin stays the variable that the API checks.
+
+## Why the proxy listens on 443 inside the container
+- The issuer `https://demo.example.org/dex` has the default port. The API in `api-dev` fetches the discovery document, the JWK set and the token endpoint at that URL.
+- The network alias sends the host name to `proxy-dev`. Containers on one network connect directly, with no port mapping. So the proxy must listen on 443 itself.
+- Docker sets `net.ipv4.ip_unprivileged_port_start=0` in containers. The pinned Nginx image showed `0`, and the image ran as UID 101 with 443 and 8443 open.
+- The `listen 443 ssl;` line comes from the start-up check, in an include file. Without the public origin the file is empty, so the configuration is the same as before.
+- Compose does not publish 443. The tunnel connects to the published `PM_DEV_HTTPS_PORT`.
+
+## Why Vite gets `Host: pm.localhost`
+- Vite 8.4.2 refused `Host: demo.example.org` with `403 Blocked request` (its `server.allowedHosts` check). It allowed `pm.localhost`, `pm.localhost:8443` and `127.0.0.1`.
+- The proxy sends `pm.localhost` to Vite. For a `pm.localhost` request, `$host` was already `pm.localhost`, so nothing changes there.
+- The other option was `server.allowedHosts` in `web/vite.config.ts`. That needs the host in the `web-dev` container and touches `web/`, where packet 064 works.
+- The Vite location repeats the lines of `snippets/proxy.conf` with the other Host value. Two `proxy_set_header Host` lines on one level can both reach the upstream, so the location does not include the snippet.
+
+## Why `make dev-certs` adds the host
+- The tunnel does not check the certificate. The API does: it checks the issuer with the mkcert root (`PM_OIDC_CA_FILE`). So the certificate must name the public host.
+- The recipe reads `PM_DEV_PUBLIC_HOST` from the shell environment, never as Make text in the command line. A value with other characters stops before mkcert runs. Make still expands a command-line value such as `$(id)` to an empty value before export, so no command runs.
+
+## Why the `operator` service does not forward the variable
+- The `operator` service defaults to `PM_ENVIRONMENT=production`, and production refuses `PM_DEV_PUBLIC_ORIGIN`.
+- A forwarded value from `dev.env` stops `sessions-purge`, `admin-bootstrap` and the other commands. The operator passes it with `-e` to `dev-seed` only.
+
+## Why the gomplate expression is nested
+- `getenv "PM_DEV_PUBLIC_ORIGIN" (print "https://pm.localhost:" (getenv "PM_DEV_HTTPS_PORT" "8443"))` keeps the Dex file self-contained.
+- A run of the pinned Dex image showed that `getenv` returns the default for an empty value. Compose forwards an unset variable as an empty value, so this matters.
+
+## New identities
+- The issuer is part of the identity key (ID-01). The public issuer gives the synthetic users new profiles, as a port change does.
+- On a database with the `pm.localhost` fixture, `dev-seed` creates new profiles. The access fixture and the demo data keep the old profiles. The README says this, and the PR draft asks David how to handle it.

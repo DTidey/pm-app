@@ -97,6 +97,7 @@ The API reads its settings from environment variables only. `.env.example` names
 | `PM_OIDC_REDIRECT_URI` | `https://<service-host>/auth/callback`. Its origin is the only allowed `Origin` |
 | `PM_IDENTITY_MODE` | `okta` (default) or `development`. Production refuses `development` |
 | `PM_OIDC_CA_FILE` | Development only: an extra trusted root certificate |
+| `PM_DEV_PUBLIC_ORIGIN` | Development only, optional: the one public origin of a demo behind an access gate (DEC-51). Production and test refuse it. Refer to "Publish the demo behind an access gate" |
 | `PM_SESSION_IDLE_SECONDS`, `PM_SESSION_ABSOLUTE_SECONDS` | Session limits. The defaults are 1800 and 28800 (DEC-09) |
 | `PM_OPERATOR_ACCOUNT` | Operator commands only, optional. The host account in the audit entry. Compose sets it from `USER` |
 | `PM_RUNTIME_DATABASE_ROLE` | Alembic only, optional. The runtime role that gets the table privileges of the API (OI-12) |
@@ -241,7 +242,7 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 
 Then open `https://pm.localhost:8443` and select "Sign in". Dex shows its login form. Sign in with an email and a password from the table that follows. The page shows your name and your role. "Sign out" ends the session and shows the signed-out page.
 
-A user who signs in without the seed is a Portfolio viewer (AC-01). The seed command refuses to run outside development or with another issuer. It accepts only the Dex issuer `https://pm.localhost:<port>/dex`, where `<port>` is the port of the local origin (`PM_DEV_HTTPS_PORT`).
+A user who signs in without the seed is a Portfolio viewer (AC-01). The seed command refuses to run outside development or with another issuer. It accepts only the Dex issuer `https://pm.localhost:<port>/dex`, where `<port>` is the port of the local origin (`PM_DEV_HTTPS_PORT`). With `PM_DEV_PUBLIC_ORIGIN`, it also accepts `<origin>/dex` (refer to "Publish the demo behind an access gate").
 
 ### Synthetic users
 
@@ -486,7 +487,9 @@ A Contributor or a Portfolio viewer who opens an `/admin` address sees "Page not
 | `PM_TLS_CERT_DIR` | `/etc/pm-app/tls` | Folder with `cert.pem` and `key.pem` for the `prod` proxy |
 | `PM_IMAGE_TAG` | `local` | Tag of the images that Compose builds |
 | `PM_COMPOSE_NETWORK_PREFIX` | `172.30.103` | First three octets of the Compose network. Change it if the network overlaps a local network |
-| `PM_DEV_HTTPS_PORT` | `8443` | Port of the local origin in the `dev` profile, one port from 1 to 65535 without a leading zero. Compose or the proxy refuse other values. The development proxy listens on it and publishes it on `127.0.0.1`. The Dex issuer, the redirect URI and the `dev-seed` issuer use it. With another port, run `dev-seed` with `PM_OIDC_ISSUER=https://pm.localhost:<port>/dex` |
+| `PM_DEV_HTTPS_PORT` | `8443` | Port of the local origin in the `dev` profile, one port from 1 to 65535 without a leading zero. Compose or the proxy refuse other values. The development proxy listens on it and publishes it on `PM_DEV_BIND_ADDRESS`, by default `127.0.0.1`. The Dex issuer, the redirect URI and the `dev-seed` issuer use it. With another port, run `dev-seed` with `PM_OIDC_ISSUER=https://pm.localhost:<port>/dex` |
+| `PM_DEV_PUBLIC_ORIGIN`, `PM_DEV_PUBLIC_HOST` | not set | Development only (DEC-51). The one public origin of a published demo and its host name. Refer to "Publish the demo behind an access gate" |
+| `PM_DEV_BIND_ADDRESS` | `127.0.0.1` | Host address of the published port of the development proxy. Compose refuses a value that is not an IP address. A value other than `127.0.0.1` opens the stack to that network |
 
 A port change of the `dev` profile needs a fresh database:
 
@@ -495,6 +498,77 @@ A port change of the `dev` profile needs a fresh database:
 - The new `owner` and `viewer` therefore lose their grants, for example on Private budget and Finance review.
 
 `make e2e-dev` is not affected. It always uses a fresh throwaway database.
+
+### Publish the demo behind an access gate
+
+DEC-51 (packet 066) lets the `dev` profile serve one public HTTPS origin instead of `https://pm.localhost:<port>`. Use it only to show the demo through a tunnel, for example Cloudflare Tunnel. This section is the operator runbook for it.
+
+**The access gate is the real protection.** The synthetic users and their passwords are public in this repository. Anyone who reaches the demo can sign in as `admin`. Publish the demo only behind an access gate that you run, for example Cloudflare Access with a list of named people. Never route the tunnel before the gate works.
+
+The examples use `demo.example.org`. Put your real host name only in your `dev.env`, never in the repository.
+
+| Variable | Default | Use |
+|---|---|---|
+| `PM_DEV_PUBLIC_ORIGIN` | not set | The public origin, exactly `https://<host name>`. No path, no port, no query. Only `PM_ENVIRONMENT=development` accepts it. The browser origin, the Dex issuer `<origin>/dex` and the callback `<origin>/auth/callback` use it |
+| `PM_DEV_PUBLIC_HOST` | not set | The host name of `PM_DEV_PUBLIC_ORIGIN`, for example `demo.example.org`. Set both or neither. Compose needs the bare name for the network alias of the proxy |
+| `PM_DEV_BIND_ADDRESS` | `127.0.0.1` | The host address of the published port. Keep `127.0.0.1` when the tunnel runs on the stack host. Use the LAN address of the stack host when the tunnel runs on another computer |
+
+The rules:
+
+- The API refuses to start when the issuer or the callback does not use `PM_DEV_PUBLIC_ORIGIN`, or when the value has another form.
+- Production and test refuse `PM_DEV_PUBLIC_ORIGIN` at start-up. Production also refuses the `pm.localhost` issuers.
+- The development proxy refuses to start when only one of the two variables is set, or when they do not match.
+- The API container reaches the public issuer through the proxy on the Compose network, not through the internet. Inside the container, the proxy listens on port 443 for this. Compose does not publish port 443.
+- With the public origin, `https://pm.localhost:<port>` is not a sign-in origin. One issuer and one callback apply at a time.
+
+Publish the demo in this order:
+
+1. Set up the access gate for `demo.example.org`. Allow only the people who must see the demo.
+2. Add these lines to `~/.config/pm-app/dev.env`. Use your own host name and the LAN address of the stack host:
+
+   ```text
+   PM_DEV_PUBLIC_ORIGIN=https://demo.example.org
+   PM_DEV_PUBLIC_HOST=demo.example.org
+   PM_DEV_BIND_ADDRESS=192.0.2.10
+   ```
+
+3. Make a certificate that also names the public host. The API checks the issuer certificate with the mkcert root:
+
+   ```bash
+   make dev-certs PM_DEV_PUBLIC_HOST=demo.example.org
+   ```
+
+4. Start the stack again:
+
+   ```bash
+   docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev down
+   docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev up --build
+   ```
+
+5. Run `dev-seed` for the public issuer:
+
+   ```bash
+   docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env run --rm \
+     -e PM_ENVIRONMENT=development -e PM_DEV_PUBLIC_ORIGIN=https://demo.example.org \
+     -e PM_OIDC_ISSUER=https://demo.example.org/dex operator dev-seed
+   ```
+
+6. If the tunnel runs on another computer, allow the published port from that computer only. Use the firewall of the stack host. Without this rule, every computer on the LAN reaches the demo without the access gate.
+7. Route the tunnel for `demo.example.org` to `https://192.0.2.10:8443`, that is the bind address and `PM_DEV_HTTPS_PORT`. The tunnel must not check the certificate, because the mkcert root is local. Keep the `Host` header of the browser request.
+8. Open `https://demo.example.org`. The access gate asks for your identity first. Then select "Sign in". Dex shows its login form.
+
+The `operator` service does not read `PM_DEV_PUBLIC_ORIGIN` from `dev.env`. Pass it with `-e` to `dev-seed` only, as in step 5. The other operator commands run with the default `PM_ENVIRONMENT=production`, and production refuses the variable.
+
+The public issuer gives the synthetic users new identities, as a port change does (refer to "Profiles and optional variables"). On a database that already holds the sample data, `dev-seed` makes new profiles. The access fixture and the demo data keep the old profiles. So the new `owner` and `viewer` do not get their grants. Use a fresh database for the published demo when you need the full fixture.
+
+Go back to `https://pm.localhost:<port>` in this order:
+
+1. Remove the tunnel route.
+2. Remove the three lines from `dev.env`.
+3. Start the stack again with the commands of step 4.
+4. Open `https://pm.localhost:8443`. The old profiles of the `pm.localhost` issuer still exist, so the old fixture works again.
+
+The certificate of step 3 still works for `pm.localhost`. Run `make dev-certs` without the variable to make a certificate without the public host.
 
 ## Browser smoke test
 
@@ -581,7 +655,7 @@ The image entry point runs these one-off commands. They use the migration (owner
 | `admin-bootstrap --issuer <issuer> --subject <subject>` | Makes the person with this issuer and subject a Service administrator (AC-16). It creates the profile if necessary |
 | `sessions-purge` | Deletes every session and sign-in request. Every user must sign in again. Use it after a database restore (SES-01) |
 | `notifications-purge` | Deletes the notifications that are older than 90 days (NT-03). The API runs the same purge at start-up and every hour. Task activity stays |
-| `dev-seed` | Development only. Gives the synthetic Dex users their roles, then writes the access fixture |
+| `dev-seed` | Development only. Gives the synthetic Dex users their roles, then writes the access fixture. For a published demo, pass `PM_DEV_PUBLIC_ORIGIN` with `-e` (DEC-51) |
 | `fixture-scale [--seed N] [--reference-time ISO] [--divisor N]` | Loads the FIX-02 scale profile into an empty database (packet 046). Refer to "Scale fixture" |
 
 For example, for the first administrator:
