@@ -102,15 +102,57 @@ test("a focus refresh reloads the list without the marker", async () => {
   expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
 });
 
-// Packet 064, round 2 (KX-09): the table scrolls sideways in its own box on a phone. The box is
-// a named region that takes the keyboard focus, so a keyboard user can scroll it. The section is a
-// region named "Projects" already, so the box has its own name.
-test("the project table sits in a focusable scroll region named Projects table", async () => {
-  stubApi({ [LIST]: () => json({ items: [PROJECT], total: 1, next_cursor: null }) });
-  renderList();
-  await screen.findByText("P-7");
-  const region = screen.getByRole("region", { name: "Projects table" });
-  expect(region.className).toBe("table-scroll");
-  expect(region.getAttribute("tabindex")).toBe("0");
-  expect(within(region).getByRole("table")).toBeTruthy();
+// Packet 064, round 2 (KX-09): the table scrolls sideways in its own box on a phone. Round 6
+// (PM-165 A): only while the table is wider than the box is the box a named region with a Tab
+// stop, so a keyboard user can scroll it. A table that fits leaves the page as on main.
+function stubOverflow(scroll: number, client: number) {
+  const box = (element: Element) => element.classList.contains("table-scroll");
+  Object.defineProperty(HTMLElement.prototype, "scrollWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return box(this) ? scroll : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return box(this) ? client : 0;
+    },
+  });
+  return () => {
+    delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
+    delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+  };
+}
+
+test("a project table that fits has no region and no Tab stop", async () => {
+  const restore = stubOverflow(600, 600);
+  try {
+    stubApi({ [LIST]: () => json({ items: [PROJECT], total: 1, next_cursor: null }) });
+    renderList();
+    await screen.findByText("P-7");
+    expect(screen.queryByRole("region", { name: "Projects table" })).toBeNull();
+    const box = screen.getByRole("table").parentElement as HTMLElement;
+    expect(box.className).toBe("table-scroll");
+    expect(box.getAttribute("role")).toBeNull();
+    expect(box.getAttribute("aria-label")).toBeNull();
+    expect(box.getAttribute("tabindex")).toBeNull();
+  } finally {
+    restore();
+  }
+});
+
+test("a project table that overflows sits in a focusable scroll region named Projects table", async () => {
+  const restore = stubOverflow(900, 320);
+  try {
+    stubApi({ [LIST]: () => json({ items: [PROJECT], total: 1, next_cursor: null }) });
+    renderList();
+    await screen.findByText("P-7");
+    const region = await screen.findByRole("region", { name: "Projects table" });
+    expect(region.className).toBe("table-scroll");
+    expect(region.getAttribute("tabindex")).toBe("0");
+    expect(within(region).getByRole("table")).toBeTruthy();
+  } finally {
+    restore();
+  }
 });
