@@ -335,6 +335,53 @@ def test_dev_seed_custom_port_issuer(
     assert scalar(operator_env, 'SELECT count(*) FROM "user"') == len(DEV_USERS)
 
 
+PUBLIC_ORIGIN = "https://demo.example.org"
+
+
+# Packet 066 AC6 (DEC-51): with PM_DEV_PUBLIC_ORIGIN, dev-seed maps the synthetic users under the
+# public Dex issuer, and the fixtures find them by (issuer, subject)
+def test_dev_seed_accepts_public_issuer(
+    operator_env: Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PM_ENVIRONMENT", "development")
+    monkeypatch.setenv("PM_DEV_PUBLIC_ORIGIN", PUBLIC_ORIGIN)
+    monkeypatch.setenv("PM_OIDC_ISSUER", f"{PUBLIC_ORIGIN}/dex")
+    assert main(["dev-seed"]) == 0
+    assert "dev-seed: fixture: created 3 teams and 6 projects" in capsys.readouterr().out
+    issuers = scalar(operator_env, "SELECT string_agg(DISTINCT okta_issuer, ',') FROM \"user\"")
+    assert issuers == f"{PUBLIC_ORIGIN}/dex"
+    assert scalar(operator_env, 'SELECT count(*) FROM "user"') == len(DEV_USERS)
+
+
+# Packet 066 AC6: dev-seed refuses the public issuer without the setting or with another
+# origin (status 1), and the settings refuse the variable outside development (status 2)
+@pytest.mark.parametrize(
+    ("environment", "origin", "issuer_value", "status"),
+    [
+        ("development", "", f"{PUBLIC_ORIGIN}/dex", 1),
+        ("development", "https://other.example.org", f"{PUBLIC_ORIGIN}/dex", 1),
+        ("development", PUBLIC_ORIGIN, "https://other.example.org/dex", 1),
+        ("development", PUBLIC_ORIGIN, f"{PUBLIC_ORIGIN}/dex/", 1),
+        ("test", PUBLIC_ORIGIN, f"{PUBLIC_ORIGIN}/dex", 2),
+        ("development", "https://demo.example.org:8443", "https://demo.example.org:8443/dex", 2),
+    ],
+    ids=["unset", "other-origin", "other-issuer", "issuer-slash", "test", "origin-port"],
+)
+def test_dev_seed_refuses_other_public_issuer(
+    operator_env: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+    environment: str,
+    origin: str,
+    issuer_value: str,
+    status: int,
+) -> None:
+    monkeypatch.setenv("PM_ENVIRONMENT", environment)
+    monkeypatch.setenv("PM_DEV_PUBLIC_ORIGIN", origin)
+    monkeypatch.setenv("PM_OIDC_ISSUER", issuer_value)
+    assert main(["dev-seed"]) == status
+    assert _roles(operator_env) == ""
+
+
 # AC16: the Dex subject encoding (protobuf, base64url without padding)
 def test_dex_subject_encoding() -> None:
     assert dex_subject("00000000-0000-4000-8000-000000000001") == (

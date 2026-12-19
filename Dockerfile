@@ -42,6 +42,9 @@ ENV NGINX_ENVSUBST_FILTER=^PM_DEV_HTTPS_PORT$ \
 COPY deploy/nginx/dev.conf.template /etc/nginx/templates/pm-dev.conf.template
 # The entry point runs this check before the template step. A bad port stops the proxy.
 COPY --chmod=0755 deploy/nginx/05-pm-check-dev-port.sh /docker-entrypoint.d/
+# Packet 066 (DEC-51): the check of the public origin. It writes the include file of the
+# public host, which is empty without PM_DEV_PUBLIC_ORIGIN.
+COPY --chmod=0755 deploy/nginx/05-pm-check-dev-public-origin.sh /docker-entrypoint.d/
 
 # ---- Production proxy: configuration and the built web bundle ----
 FROM proxy-base AS proxy

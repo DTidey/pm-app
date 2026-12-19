@@ -120,9 +120,11 @@ async def _purge_notifications(settings: OperatorSettings) -> int:
 
 
 async def _dev_seed(settings: OperatorSettings) -> int:
-    # Packet 015: the Dex issuer of any port of the dev profile (PM_DEV_HTTPS_PORT).
+    # Packet 015: the Dex issuer of any port of the dev profile (PM_DEV_HTTPS_PORT). Packet 066
+    # (DEC-51): also the Dex issuer of the configured public origin.
     issuer = settings.oidc_issuer
-    if settings.environment is not Environment.DEVELOPMENT or not is_dex_issuer(issuer):
+    dex_issuer = is_dex_issuer(issuer, settings.dev_public_origin)
+    if settings.environment is not Environment.DEVELOPMENT or not dex_issuer:
         print("dev-seed: needs PM_ENVIRONMENT=development and the Dex issuer.", file=sys.stderr)
         return EXIT_REFUSED
     engine = operator_engine(settings)

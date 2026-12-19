@@ -3,7 +3,8 @@
 The static tests read `deploy/dex/config.dev.yaml` and the README. The container tests start
 the pinned Dex image with that file, read the discovery document and sign in each user.
 Packet 015: the Dex image entry point renders the file with gomplate. The port of the issuer and
-of the redirect URI comes from PM_DEV_HTTPS_PORT, default 8443.
+of the redirect URI comes from PM_DEV_HTTPS_PORT, default 8443. Packet 066 (DEC-51): a set and
+non-empty PM_DEV_PUBLIC_ORIGIN replaces https://pm.localhost:<port> in both values.
 """
 
 from __future__ import annotations
@@ -38,7 +39,13 @@ CLIENT_ID = "pm-app-dev"
 CLIENT_SECRET = "dev-only-client-secret"
 REDIRECT_URI = f"{ORIGIN}/auth/callback"
 PORT_TEMPLATE = '{{ getenv "PM_DEV_HTTPS_PORT" "8443" }}'
+# Packet 066: the origin expression holds the port expression as its default.
+ORIGIN_TEMPLATE = (
+    '{{ getenv "PM_DEV_PUBLIC_ORIGIN" (print "https://pm.localhost:" (getenv "PM_DEV_HTTPS_PORT"'
+    ' "8443")) }}'
+)
 CUSTOM_PORT = "18443"
+PUBLIC_ORIGIN = "https://demo.example.org"
 USERS = {
     "admin": "admin@example.invalid",
     "owner": "owner@example.invalid",
@@ -47,14 +54,17 @@ USERS = {
 }
 
 
-def render(text: str, port: str = "8443") -> str:
-    """The gomplate result for this file: the port expression is its only template action."""
-    assert text.count("{{") == text.count(PORT_TEMPLATE), "another template action"
-    return text.replace(PORT_TEMPLATE, port)
+def render(text: str, port: str = "8443", public_origin: str = "") -> str:
+    """The gomplate result for this file: the origin expression is its only template action.
+
+    gomplate `getenv` gives the default for an unset or an empty variable.
+    """
+    assert text.count("{{") == text.count(ORIGIN_TEMPLATE), "another template action"
+    return text.replace(ORIGIN_TEMPLATE, public_origin or f"https://pm.localhost:{port}")
 
 
-def _config(port: str = "8443") -> dict:
-    return yaml.safe_load(render(CONFIG.read_text(encoding="utf-8"), port))
+def _config(port: str = "8443", public_origin: str = "") -> dict:
+    return yaml.safe_load(render(CONFIG.read_text(encoding="utf-8"), port, public_origin))
 
 
 def _password(username: str) -> str:
@@ -79,14 +89,12 @@ def test_config_issuer_and_client() -> None:
 
 
 # Packet 015 AC2: the port expression is in the issuer and in the redirect URI only. A custom
-# port changes these two values and nothing else.
+# port changes these two values and nothing else. Packet 066: inside the origin expression.
 def test_config_port_template() -> None:
     text = CONFIG.read_text(encoding="utf-8")
     lines = [line.strip() for line in text.splitlines() if "{{" in line]
-    assert lines == [
-        f"issuer: https://pm.localhost:{PORT_TEMPLATE}/dex",
-        f"- https://pm.localhost:{PORT_TEMPLATE}/auth/callback",
-    ]
+    assert lines == [f"issuer: {ORIGIN_TEMPLATE}/dex", f"- {ORIGIN_TEMPLATE}/auth/callback"]
+    assert ORIGIN_TEMPLATE.count(PORT_TEMPLATE.strip("{} ")) == 1
     custom = _config(CUSTOM_PORT)
     assert custom["issuer"] == f"https://pm.localhost:{CUSTOM_PORT}/dex"
     assert custom["staticClients"][0]["redirectURIs"] == [
@@ -96,6 +104,19 @@ def test_config_port_template() -> None:
     default["issuer"] = custom["issuer"]
     default["staticClients"][0]["redirectURIs"] = custom["staticClients"][0]["redirectURIs"]
     assert default == custom
+
+
+# Packet 066 AC7: the public origin replaces https://pm.localhost:<port> in the issuer and the
+# redirect URI, and nothing else. An empty value gives the local origin.
+def test_config_origin_template() -> None:
+    public = _config(CUSTOM_PORT, PUBLIC_ORIGIN)
+    assert public["issuer"] == f"{PUBLIC_ORIGIN}/dex"
+    assert public["staticClients"][0]["redirectURIs"] == [f"{PUBLIC_ORIGIN}/auth/callback"]
+    assert _config(public_origin="") == _config()
+    default = _config()
+    default["issuer"] = public["issuer"]
+    default["staticClients"][0]["redirectURIs"] = public["staticClients"][0]["redirectURIs"]
+    assert default == public
 
 
 # Packet 015 AC2 adversarial: a second template action is detected
@@ -166,6 +187,37 @@ def test_discovery_issuer(dex: int) -> None:
     document = json.loads(response.body)
     assert document["issuer"] == ISSUER
     assert document["authorization_endpoint"] == f"{ISSUER}/auth"
+
+
+# Packet 066 AC7: the real gomplate step of the Dex image uses PM_DEV_PUBLIC_ORIGIN, also with a
+# custom port. An empty value gives the local origin, as Compose forwards an unset variable.
+@pytest.mark.parametrize(
+    ("environment", "issuer"),
+    [
+        (("--env", f"PM_DEV_PUBLIC_ORIGIN={PUBLIC_ORIGIN}"), f"{PUBLIC_ORIGIN}/dex"),
+        (
+            (
+                "--env",
+                f"PM_DEV_HTTPS_PORT={CUSTOM_PORT}",
+                "--env",
+                f"PM_DEV_PUBLIC_ORIGIN={PUBLIC_ORIGIN}",
+            ),
+            f"{PUBLIC_ORIGIN}/dex",
+        ),
+        (("--env", "PM_DEV_PUBLIC_ORIGIN="), ISSUER),
+    ],
+    ids=["public", "public-custom-port", "empty"],
+)
+def test_discovery_issuer_public_origin(environment: tuple[str, ...], issuer: str) -> None:
+    require_docker_daemon(os.environ)
+    name = unique_name("dex-origin")
+    try:
+        port = _start_dex(name, environment)
+        document = json.loads(http_get(port, "/dex/.well-known/openid-configuration").body)
+    finally:
+        remove_container(name)
+    assert document["issuer"] == issuer
+    assert document["authorization_endpoint"] == f"{issuer}/auth"
 
 
 # Packet 015 AC2: the real gomplate step of the Dex image uses PM_DEV_HTTPS_PORT

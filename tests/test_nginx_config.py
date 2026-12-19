@@ -110,6 +110,7 @@ def test_dev_routes() -> None:
     assert list(found) == ["/", *API_ROUTES, "/dex/"]
     for route in API_ROUTES:
         assert "proxy_pass http://pm_api_dev;" in found[route], route
+        assert "include /etc/nginx/snippets/proxy.conf;" in found[route], route
     assert "proxy_pass http://pm_web_dev;" in found["/"]
     assert "include /etc/nginx/snippets/websocket.conf;" in found["/"]
     assert "include /etc/nginx/snippets/websocket.conf;" in found["/api/v1/live"]
@@ -123,6 +124,40 @@ def test_dev_routes() -> None:
 def template_variable_problems(text: str) -> list[str]:
     found = set(TEMPLATE_VARIABLE.findall(text))
     return [f"template variable {name}" for name in sorted(found - DEV_TEMPLATE_VARIABLES)]
+
+
+# Packet 066 AC9: the server block includes the file of the public host, which the start-up
+# check writes. Vite gets Host pm.localhost, with the other lines of snippets/proxy.conf.
+def test_dev_public_include_and_vite_host() -> None:
+    text = _read(DEV)
+    (scope,) = server_scopes(text)
+    assert "include /etc/nginx/conf.d/pm-dev-public.inc;" in scope
+    assert text.count("pm-dev-public.inc;") == 1
+    # Round 3: `location /` takes its proxy lines from the include that the start-up check
+    # writes. Without the public origin, that file holds only the snippet include, so the
+    # location equals the location of the template before packet 066.
+    vite = locations(text)["/"]
+    lines = [line.strip() for line in vite.splitlines() if line.strip()]
+    assert [line for line in lines if not line.startswith("#")] == [
+        "include /etc/nginx/conf.d/pm-dev-vite.inc;",
+        "include /etc/nginx/snippets/websocket.conf;",
+        "proxy_pass http://pm_web_dev;",
+    ]
+    unset = vite.replace(
+        "include /etc/nginx/conf.d/pm-dev-vite.inc;", "include /etc/nginx/snippets/proxy.conf;"
+    )
+    assert [ln.strip() for ln in unset.splitlines() if ln.strip() and "#" not in ln] == (
+        PRE_066_VITE_LOCATION
+    )
+    assert "pm.localhost" not in vite
+
+
+# Round 3: the body of `location /` in deploy/nginx/dev.conf.template before packet 066
+PRE_066_VITE_LOCATION = [
+    "include /etc/nginx/snippets/proxy.conf;",
+    "include /etc/nginx/snippets/websocket.conf;",
+    "proxy_pass http://pm_web_dev;",
+]
 
 
 # Packet 015 AC2: the development template has exactly one variable, the port, in the listen line

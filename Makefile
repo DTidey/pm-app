@@ -34,11 +34,20 @@ precommit:
 # Development certificate for https://pm.localhost:8443 (packet 003). Run `mkcert -install` once
 # first. The key gets mode 644 so that the proxy user (UID 101) can read the mounted file. The
 # folder has mode 700 and git ignores it. Packet 007: the API in `api-dev` trusts the mkcert
-# root certificate (never its key) for the Dex issuer.
+# root certificate (never its key) for the Dex issuer. Packet 066 (DEC-51): with
+# PM_DEV_PUBLIC_HOST=<host>, the certificate also names the public host, so the API trusts the
+# public Dex issuer that it reaches through the Compose network alias. The recipe reads the
+# value from the shell environment, never as Make text, and refuses other characters.
+# Round 2: Make expands a command-line value such as `$(...)` as Make text before the recipe
+# runs. The target-specific line below exports the raw text instead, so the check sees it.
+# `override` is needed, because a command-line value otherwise wins over the line.
+dev-certs: override export PM_DEV_PUBLIC_HOST := $(value PM_DEV_PUBLIC_HOST)
 dev-certs:
 	@command -v mkcert >/dev/null || { echo "mkcert is not installed. See README.md." >&2; exit 1; }
+	@case "$${PM_DEV_PUBLIC_HOST:-}" in *[!a-z0-9.-]*) echo "PM_DEV_PUBLIC_HOST must be a host name, for example demo.example.org." >&2; exit 1;; esac
+	@[ "$${#PM_DEV_PUBLIC_HOST}" -le 253 ] || { echo "PM_DEV_PUBLIC_HOST is longer than 253 characters." >&2; exit 1; }
 	install -d -m 700 .dev-certs
-	mkcert -cert-file .dev-certs/cert.pem -key-file .dev-certs/key.pem pm.localhost
+	mkcert -cert-file .dev-certs/cert.pem -key-file .dev-certs/key.pem pm.localhost $${PM_DEV_PUBLIC_HOST:-}
 	chmod 644 .dev-certs/key.pem
 	install -m 644 "$$(mkcert -CAROOT)/rootCA.pem" .dev-certs/rootCA.pem
 

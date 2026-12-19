@@ -44,8 +44,14 @@ def dex_issuer(port: int = DEFAULT_DEV_HTTPS_PORT) -> str:
 DEX_ISSUER = dex_issuer()
 
 
-def is_dex_issuer(issuer: str) -> bool:
-    """True only for the exact form https://pm.localhost:<port>/dex with a port 1-65535."""
+def is_dex_issuer(issuer: str, public_origin: str | None = None) -> bool:
+    """True only for the exact form https://pm.localhost:<port>/dex with a port 1-65535, or
+    for exactly <public_origin>/dex when the public origin of DEC-51 is set (packet 066).
+
+    OperatorSettings has already checked the form of the public origin.
+    """
+    if public_origin is not None and issuer == f"{public_origin}/dex":
+        return True
     try:
         port = urlsplit(issuer).port
     except ValueError:
