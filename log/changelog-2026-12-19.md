@@ -67,3 +67,11 @@
 ## Why the origin check replaces parse errors
 - `urlsplit()` checks a non-ASCII netloc after NFKC normalization and raises with the whole netloc in the message. A pasted `user:password@` then reached the operator output.
 - `check_dev_public_origin()` catches the `ValueError` and raises its own message outside the `except` block, so the new error has no context with the value.
+
+# Packet 066, round 4 (Codex review of be813e0, David PM-172 A)
+
+## Why the runbook checks the engine version and the firewall backend
+- Docker Engine before 28.0.0 lets other hosts on the same network segment reach a port that Docker publishes on `127.0.0.1`. The loopback variant therefore needs 28.0.0 or later.
+- Docker's nftables firewall backend does not use the `DOCKER-USER` chain. The iptables rule then loads and lists without error, but it does not filter the port.
+- David decided (PM-172 A) that the firewall steps are best effort. Cloudflare Access in front of the tunnel is the real control, so round 4 adds no other hardening.
+- A check that the port is closed before the stack starts proves nothing. Nothing listens yet. The LAN check stays after the start, before the dev-seed and the tunnel route.

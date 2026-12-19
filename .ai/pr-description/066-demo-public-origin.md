@@ -40,6 +40,10 @@
   - Point 4: `check_dev_public_origin()` replaces a parse error of `urlsplit()` with its own message, so a pasted password does not reach the operator output.
   - Point 5: the runbook shows the tunnel on the stack host: `127.0.0.1`, no firewall step, and `https://127.0.0.1:8443` for the check and the route.
   - The spec has the round 3 unset-case check: each change for the case without the variables, with the test that pins the old behaviour.
+- Round 4 (Codex review of `be813e0`, David PM-172 A). The runbook and its tests change, and no code changes:
+  - Point 1: the tunnel on the stack host needs Docker Engine 28.0.0 or later. An older engine lets the same network segment reach a loopback port, so the operator then uses the firewall procedure.
+  - Point 2: step 2 checks the firewall backend first. The `DOCKER-USER` steps apply to `iptables` only. For `nftables`, the operator adds an equivalent rule and checks from another LAN host after step 6.
+  - The runbook says once that the firewall steps are best effort and that Cloudflare Access is the real control.
 
 ## Spec
 - Spec: `docs/specs/066-demo-public-origin.md`
@@ -61,7 +65,7 @@
 - [x] AC8: The Compose `dev` model without the new variables equals the model of `main`, apart from the new empty variables. With them, `api-dev` gets the public issuer and callback, `proxy-dev` gets the alias and the bind address, and no other profile names the variables. Compose refuses a bind address that is not an IP address.
 - [x] AC9: The development proxy without the variables passes `nginx -t` and has an empty include file. With valid values, it passes `nginx -t`, listens on 443 and on `PM_DEV_HTTPS_PORT`, and has the public `server_name`. It stops for a mismatch, for one variable alone and for a bad host. The server-scope headers stay. Round 3: `location /` sends `Host: pm.localhost` to Vite for the public host only. Without the variables, `location /` equals the location before packet 066. Vite refuses an unknown host name in both cases. Round 2: with `PM_DEV_HTTPS_PORT=443` and the public origin, the proxy starts and has one listening socket on 443.
 - [x] AC10: `make dev-certs` adds `PM_DEV_PUBLIC_HOST` to the mkcert command when it is set, and refuses a value with other characters. Round 2: this also applies to the command-line form, for a value with `$(`.
-- [x] AC11: README has the published-demo runbook with `example.org` names. It names the access gate as the real protection, lists the variables and the steps in order, and explains the way back to `pm.localhost`. Round 2: the gate and a `DOCKER-USER` firewall rule come before the start with a LAN bind address. A LAN check follows the start. Round 3: the rule matches the bind address and the port, and loads before Docker at boot. The runbook shows the tunnel on the stack host. DEC-51 is in the decision register. LOCAL-01 and section 12.8 of ARCHITECTURE.md have dated revised notes. Both documents keep CRLF.
+- [x] AC11: README has the published-demo runbook with `example.org` names. It names the access gate as the real protection, lists the variables and the steps in order, and explains the way back to `pm.localhost`. Round 2: the gate and a `DOCKER-USER` firewall rule come before the start with a LAN bind address. A LAN check follows the start. Round 3: the rule matches the bind address and the port, and loads before Docker at boot. The runbook shows the tunnel on the stack host. DEC-51 is in the decision register. LOCAL-01 and section 12.8 of ARCHITECTURE.md have dated revised notes. Both documents keep CRLF. Round 4: the loopback variant needs Docker Engine 28.0.0 or later. The `DOCKER-USER` steps apply to the iptables backend only, and the runbook calls the firewall steps best effort.
 - [x] AC12: `make lint`, `make test`, `make security`, `make precommit` and `make e2e-dev` pass. The e2e stack runs without the new variables. No real host name or address of David is in the repository.
 
 ## Security Review
@@ -159,6 +163,8 @@ The README runbook has the commands and the way back to `pm.localhost`.
 - The development proxy has no HSTS and no CSP header, as before. The tunnel edge can add HSTS.
 
 ## Follow-ups
+- Hardening option: let `cloudflared` check the origin certificate with `caPool` (the mkcert root) and `originServerName`, instead of `noTLSVerify`.
+- A test that reads the Dex discovery document through the real proxy at the public host.
 - Move the access fixture and the demo data to the profiles of the current issuer, or document a fresh database for each issuer change.
 
 ## Questions for David

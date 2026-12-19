@@ -187,7 +187,7 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 - AC8: The Compose `dev` model without the new variables equals the model of `main`, apart from the new empty variables. With them, `api-dev` gets the public issuer and callback, `proxy-dev` gets the alias and the bind address, and no other profile names the variables. Compose refuses a bind address that is not an IP address.
 - AC9: The development proxy without the variables passes `nginx -t` and has an empty include file. With valid values, it passes `nginx -t`, listens on 443 and on `PM_DEV_HTTPS_PORT`, and has the public `server_name`. It stops for a mismatch, for one variable alone and for a bad host. The server-scope headers stay. Round 3: `location /` sends `Host: pm.localhost` to Vite for the public host only. Without the variables, `location /` equals the location before packet 066. Vite refuses an unknown host name in both cases. Round 2: with `PM_DEV_HTTPS_PORT=443` and the public origin, the proxy starts and has one listening socket on 443.
 - AC10: `make dev-certs` adds `PM_DEV_PUBLIC_HOST` to the mkcert command when it is set, and refuses a value with other characters. Round 2: this also applies to the command-line form, for a value with `$(`.
-- AC11: README has the published-demo runbook with `example.org` names. It names the access gate as the real protection, lists the variables and the steps in order, and explains the way back to `pm.localhost`. Round 2: the gate and a `DOCKER-USER` firewall rule come before the start with a LAN bind address. A LAN check follows the start. Round 3: the rule matches the bind address and the port, and loads before Docker at boot. The runbook shows the tunnel on the stack host. DEC-51 is in the decision register. LOCAL-01 and section 12.8 of ARCHITECTURE.md have dated revised notes. Both documents keep CRLF.
+- AC11: README has the published-demo runbook with `example.org` names. It names the access gate as the real protection, lists the variables and the steps in order, and explains the way back to `pm.localhost`. Round 2: the gate and a `DOCKER-USER` firewall rule come before the start with a LAN bind address. A LAN check follows the start. Round 3: the rule matches the bind address and the port, and loads before Docker at boot. The runbook shows the tunnel on the stack host. DEC-51 is in the decision register. LOCAL-01 and section 12.8 of ARCHITECTURE.md have dated revised notes. Both documents keep CRLF. Round 4: the loopback variant needs Docker Engine 28.0.0 or later. The `DOCKER-USER` steps apply to the iptables backend only, and the runbook calls the firewall steps best effort.
 - AC12: `make lint`, `make test`, `make security`, `make precommit` and `make e2e-dev` pass. The e2e stack runs without the new variables. No real host name or address of David is in the repository.
 
 ## Security considerations
@@ -271,6 +271,21 @@ This table lists each change of packet 066 for the case without the new variable
 | The whole stack | All of the above | `make e2e-dev` without the new variables |
 
 Not pinned by a test: the start-up check removes a map file of an earlier start of the same container. Compose makes a new container when a variable changes, so this case needs a manual restart with other values.
+
+## Round 4
+David chose this round on 2026-12-19 (PM-172 A). Codex reviewed `be813e0`. Round 4 changes the runbook and its tests only.
+
+- Point 1: the tunnel on the stack host uses a port on `127.0.0.1` and skips the firewall step.
+  - Before Docker Engine 28.0.0, other hosts on the same network segment can reach a port that Docker publishes on loopback.
+  - The variant now needs Docker Engine 28.0.0 or later. The runbook gives `docker version --format '{{.Server.Version}}'`.
+  - On an older engine, the operator uses the procedure for a tunnel on another computer, with the firewall step.
+- Point 2: Docker's nftables firewall backend does not use the `DOCKER-USER` chain. The rule and its check can then both succeed while the LAN still reaches the demo.
+  - Step 2 first checks the backend with `docker info --format '{{.FirewallBackend.Driver}}'`.
+  - The `DOCKER-USER` steps apply only to `iptables`. For `nftables`, the operator adds an equivalent rule and goes on after step 6 only when another LAN host cannot reach the port.
+- Scope rule (PM-172 A): the firewall steps are best effort. Cloudflare Access in front of the tunnel is the real control. The runbook says this once, where the firewall steps start. Round 4 adds no other network hardening.
+- A check that the port is closed before the stack starts proves nothing, because nothing listens yet. So the runbook places the LAN check after the start in step 5 and before the next steps.
+- Not changed: the production issuer check without `PM_DEV_PUBLIC_ORIGIN`, and `noTLSVerify` of the tunnel. The PR draft lists `caPool` with `originServerName` and a discovery test through the real proxy as Follow-ups.
+- Unset case: round 4 changes no code and no configuration. The table of the round 3 unset-case check still applies unchanged.
 
 ## Follow-ups
 - Move the access fixture and the demo data to the profiles of the current issuer, or document a fresh database for each issuer change. Refer to "Questions for David" in the PR draft.
