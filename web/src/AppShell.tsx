@@ -43,12 +43,16 @@ const INBOX_LINK =
 
 // The focus invariant of the narrow Menu (spec 064, AC6): no change of route, layout or Menu state
 // hides the element that has the focus. If the Menu closes while it holds the focus, the focus
-// goes to the Menu button, except for a search submission, where the Search results heading
-// takes it. The cases:
+// goes to the Menu button. A screen that moves the focus itself on arrival, as on main, keeps that
+// focus (for example the Search results heading after a search or after Back to the search
+// screen with a remembered term). The cases:
 // - a new visit (a link, Back or Forward) closes the open Menu. Focus in the Menu moves to the
 //   Menu button (round 2, 3 and 5).
 // - a non-empty search submitted from the open Menu closes it and leaves the focus to the Search
-//   screen, also when the route does not change (round 4 and 5).
+//   screen, also when the route does not change (round 4 and 5). A blank search closes it and
+//   focuses the Menu button (round 6).
+// - a change to the wide layout with the focus on the Menu button focuses the first link of the
+//   main navigation (round 6).
 // - Escape on the Menu button or in the panel closes it and focuses the button. Escape anywhere
 //   else in the top bar does nothing (round 5).
 // - a change to the narrow layout with the focus in the user bar opens the Menu (round 5).
@@ -66,17 +70,33 @@ export function TopBar({ navigate, visit, hidden = false, inbox, children }: Top
   const [refocus, setRefocus] = useState(false);
   if (seenVisit !== visit) {
     setSeenVisit(visit);
-    setRefocus(narrow && open && !searchSubmitted.current && focusInMenu());
+    // Round 6: only ever sets the mark. A blank search may have set it in the same event.
+    if (narrow && open && !searchSubmitted.current && focusInMenu()) {
+      setRefocus(true);
+    }
     setOpen(false);
   }
   // Round 5: the user bar is open on a wide screen. A change to the narrow layout with the focus
   // in it opens the Menu, so the focused control stays visible.
+  // Round 6: the Menu button exists on the narrow layout only. A change to the wide layout with
+  // the focus on it moves the focus to the first link of the main navigation, now visible.
+  const [focusNav, setFocusNav] = useState(false);
   if (seenNarrow !== narrow) {
     setSeenNarrow(narrow);
     if (narrow && focusInMenu()) {
       setOpen(true);
     }
+    if (!narrow && trigger.current !== null && document.activeElement === trigger.current) {
+      setFocusNav(true);
+    }
   }
+  useLayoutEffect(() => {
+    if (!focusNav) {
+      return;
+    }
+    setFocusNav(false);
+    document.querySelector<HTMLElement>(`#${MENU_ID} nav a`)?.focus();
+  }, [focusNav]);
   useRefocusMenuButton(refocus, () => setRefocus(false), trigger);
   // Round 5: a non-empty search from the open Menu closes it. The Search screen focuses its
   // heading, so the Menu button must not take the focus. The mark lasts for the render of this
@@ -84,7 +104,14 @@ export function TopBar({ navigate, visit, hidden = false, inbox, children }: Top
   const markSearch = (event: FormEvent<HTMLDivElement>) => {
     const form = event.target as HTMLFormElement;
     const term = form.querySelector("input")?.value.trim() ?? "";
-    if (!narrow || !open || form.getAttribute("role") !== "search" || term === "") {
+    if (!narrow || !open || form.getAttribute("role") !== "search") {
+      return;
+    }
+    // Round 6: a blank search shows the prompt and focuses nothing. It closes the Menu and
+    // focuses the Menu button on every route, also on the search screen, where no visit starts.
+    if (term === "") {
+      setRefocus(true);
+      setOpen(false);
       return;
     }
     searchSubmitted.current = true;

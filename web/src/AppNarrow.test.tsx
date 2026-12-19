@@ -346,3 +346,62 @@ test("a resize while a resumed tab waits for /me sends no count request", async 
   });
   expect(await screen.findByRole("link", { name: "Inbox (3 unread)" })).toBeTruthy();
 });
+
+// ---- Round 6, finding 2: the Menu button has the focus while the layout widens ----
+test.each([["open"], ["closed"]])(
+  "a resize to wide with the focus on the Menu button (Menu %s) focuses the first navigation link",
+  async (state) => {
+    const viewport = stubViewport(true);
+    signedIn();
+    render(<App />);
+    const menu = state === "open" ? await openNarrowMenu() : await screen.findByRole("button", { name: "Menu" });
+    menu.focus();
+    viewport.resize(false);
+    expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
+    const first = within(screen.getByRole("navigation", { name: "Main" })).getAllByRole("link")[0];
+    expect(first.closest("[hidden]")).toBeNull();
+    expect(document.activeElement).toBe(first);
+  },
+);
+
+// ---- Round 6, finding 3: a blank search from the open Menu on the search screen ----
+test("a blank search from the open Menu on the search screen focuses the Menu button", async () => {
+  window.history.replaceState(null, "", "/search");
+  stubViewport(true);
+  signedIn();
+  render(<App />);
+  await screen.findByRole("heading", { name: "Search results" });
+  const menu = await openNarrowMenu();
+  searchBox().focus();
+  pressEnter(screen.getByRole("button", { name: "Search" }));
+  expect(window.location.pathname).toBe("/search");
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+  await waitFor(() => expect(document.activeElement).toBe(menu));
+});
+
+// ---- Round 6, finding 5: Back to the search screen with a remembered term ----
+// The Search screen focuses its heading on arrival, as on main. The focus stays visible.
+test("Back to the search screen with a remembered term focuses the results heading", async () => {
+  stubViewport(true);
+  signedIn({
+    "GET /api/v1/search?q=relaunch&limit=50": () => json({ items: [], total: 0, next_cursor: null }),
+  });
+  render(<App />);
+  await openNarrowMenu();
+  fireEvent.change(searchBox(), { target: { value: "relaunch" } });
+  pressEnter(screen.getByRole("button", { name: "Search" }));
+  await screen.findByText("Results for: relaunch");
+  await openNarrowMenu();
+  pressEnter(screen.getByRole("link", { name: "Projects" }));
+  await screen.findByRole("heading", { name: "Projects" });
+  const menu = await openNarrowMenu();
+  screen.getByRole("link", { name: "Projects" }).focus();
+  act(() => {
+    window.history.pushState(null, "", "/search");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  const heading = await screen.findByRole("heading", { name: "Search results" });
+  await screen.findByText("Results for: relaunch");
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+  await waitFor(() => expect(document.activeElement).toBe(heading));
+});
