@@ -133,17 +133,31 @@ def test_dev_public_include_and_vite_host() -> None:
     (scope,) = server_scopes(text)
     assert "include /etc/nginx/conf.d/pm-dev-public.inc;" in scope
     assert text.count("pm-dev-public.inc;") == 1
+    # Round 3: `location /` takes its proxy lines from the include that the start-up check
+    # writes. Without the public origin, that file holds only the snippet include, so the
+    # location equals the location of the template before packet 066.
     vite = locations(text)["/"]
-    snippet = [line.strip() for line in _read(PROXY_SNIPPET).splitlines()]
-    expected = [
-        line.replace("Host $host;", "Host pm.localhost;")
-        for line in snippet
-        if line and not line.startswith("#")
-    ]
     lines = [line.strip() for line in vite.splitlines() if line.strip()]
-    assert [line for line in lines if not line.startswith("#")][: len(expected)] == expected
-    assert "include /etc/nginx/snippets/proxy.conf;" not in vite
-    assert "$host" not in vite
+    assert [line for line in lines if not line.startswith("#")] == [
+        "include /etc/nginx/conf.d/pm-dev-vite.inc;",
+        "include /etc/nginx/snippets/websocket.conf;",
+        "proxy_pass http://pm_web_dev;",
+    ]
+    unset = vite.replace(
+        "include /etc/nginx/conf.d/pm-dev-vite.inc;", "include /etc/nginx/snippets/proxy.conf;"
+    )
+    assert [ln.strip() for ln in unset.splitlines() if ln.strip() and "#" not in ln] == (
+        PRE_066_VITE_LOCATION
+    )
+    assert "pm.localhost" not in vite
+
+
+# Round 3: the body of `location /` in deploy/nginx/dev.conf.template before packet 066
+PRE_066_VITE_LOCATION = [
+    "include /etc/nginx/snippets/proxy.conf;",
+    "include /etc/nginx/snippets/websocket.conf;",
+    "proxy_pass http://pm_web_dev;",
+]
 
 
 # Packet 015 AC2: the development template has exactly one variable, the port, in the listen line

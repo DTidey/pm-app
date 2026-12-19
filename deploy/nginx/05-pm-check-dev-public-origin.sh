@@ -9,12 +9,23 @@
 #   API reaches through the network alias) and `server_name <host>;`. Round 2: with
 #   PM_DEV_HTTPS_PORT=443 the template already listens on 443, so the file holds only the
 #   server_name line. Nginx refuses a second `listen 443` in one server block.
-# The host goes into the file only after the label rules below, so no Nginx syntax gets in.
+# Round 3: the check also writes the proxy lines of `location /` (Vite) in pm-dev-vite.inc:
+# - neither set: `include /etc/nginx/snippets/proxy.conf;`, the line of `location /` before
+#   packet 066, and no map file
+# - both set: the lines of snippets/proxy.conf with `Host $pm_vite_host`. The map file
+#   pm-dev-public-map.conf (http level, through conf.d/*.conf) gives pm.localhost for the
+#   public host and $host for every other host, so Vite still refuses an unknown host name.
+# The host goes into the files only after the label rules below, so no Nginx syntax gets in.
 set -eu
 
 origin="${PM_DEV_PUBLIC_ORIGIN:-}"
 host="${PM_DEV_PUBLIC_HOST:-}"
 include=/etc/nginx/conf.d/pm-dev-public.inc
+vite=/etc/nginx/conf.d/pm-dev-vite.inc
+host_map=/etc/nginx/conf.d/pm-dev-public-map.conf
+
+# A restart of the same container keeps conf.d, so remove the map of an earlier start first.
+rm -f "$host_map"
 
 fail() {
     echo "$0: $1" >&2
@@ -24,6 +35,7 @@ fail() {
 
 if [ -z "$origin" ] && [ -z "$host" ]; then
     : > "$include"
+    echo "include /etc/nginx/snippets/proxy.conf;" > "$vite"
     exit 0
 fi
 [ -n "$origin" ] || fail "PM_DEV_PUBLIC_HOST is set, PM_DEV_PUBLIC_ORIGIN is not."
@@ -58,3 +70,12 @@ if [ "${PM_DEV_HTTPS_PORT:-}" = 443 ]; then
 else
     printf 'listen 443 ssl;\nserver_name %s;\n' "$host" > "$include"
 fi
+printf 'map $host $pm_vite_host {\n    default $host;\n    %s pm.localhost;\n}\n' "$host" > "$host_map"
+# The lines of snippets/proxy.conf, with the Host of the map.
+cat > "$vite" <<'EOF'
+proxy_http_version 1.1;
+proxy_set_header Host $pm_vite_host;
+proxy_set_header X-Forwarded-For $remote_addr;
+proxy_set_header X-Forwarded-Proto https;
+error_log /dev/stderr crit;
+EOF

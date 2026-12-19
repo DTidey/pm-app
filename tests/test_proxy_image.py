@@ -141,8 +141,116 @@ def test_dev_proxy_public_origin(
     server = _dev_server(dump.stdout)
     assert re.findall(r"^\s*listen\s+([^;]+);", server, re.M) == listens
     assert re.findall(r"^\s*server_name\s+([^;]+);", server, re.M) == names
-    assert "proxy_set_header Host pm.localhost;" in server
     assert 'add_header Referrer-Policy "same-origin" always;' in server
+    # Round 3: the Vite location rewrites the Host of the public host only.
+    vite = _dumped_file(dump.stdout, "/etc/nginx/conf.d/pm-dev-vite.inc")
+    host_map = _dumped_file(dump.stdout, "/etc/nginx/conf.d/pm-dev-public-map.conf")
+    if PUBLIC_HOST not in names:
+        assert vite.strip() == "include /etc/nginx/snippets/proxy.conf;"
+        assert host_map is None
+        assert "$pm_vite_host" not in dump.stdout
+        return
+    snippet = [ln for ln in _read_snippet() if ln and not ln.startswith("#")]
+    assert [ln.strip() for ln in vite.splitlines() if ln.strip()] == [
+        ln.replace("Host $host;", "Host $pm_vite_host;") for ln in snippet
+    ]
+    assert host_map is not None
+    assert [ln.strip() for ln in host_map.splitlines() if ln.strip()] == [
+        "map $host $pm_vite_host {",
+        "default $host;",
+        f"{PUBLIC_HOST} pm.localhost;",
+        "}",
+    ]
+
+
+def _read_snippet() -> list[str]:
+    path = Path("deploy/nginx/snippets/proxy.conf")
+    return [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def _dumped_file(dump: str, path: str) -> str | None:
+    """The text of one file in an `nginx -T` dump, or None when nginx did not read it."""
+    marker = f"# configuration file {path}:\n"
+    if marker not in dump:
+        return None
+    return dump.split(marker, 1)[1].split("\n# configuration file ", 1)[0]
+
+
+VITE_CLIENT = """
+const https = require("https");
+const hosts = JSON.parse(process.argv[1]);
+const target = process.argv[2];
+const results = {};
+let left = hosts.length;
+for (const host of hosts) {
+  const request = https.request(
+    { host: target, port: 8443, path: "/", servername: "pm.localhost", rejectUnauthorized: false,
+      headers: { Host: host } },
+    (response) => {
+      let body = "";
+      response.on("data", (chunk) => { body += chunk; });
+      response.on("end", () => {
+        results[host] = [response.statusCode, body.includes("Blocked request")];
+        if (--left === 0) console.log(JSON.stringify(results));
+      });
+    },
+  );
+  request.on("error", (error) => {
+    results[host] = [0, String(error)];
+    if (--left === 0) console.log(JSON.stringify(results));
+  });
+  request.end();
+}
+"""
+GUARD_HOSTS = ["pm.localhost", PUBLIC_HOST, "evil.example.net"]
+
+
+def _vite_answers(client: str, proxy: str) -> dict[str, list]:
+    result = run(
+        ["docker", "exec", client, "node", "-e", VITE_CLIENT, json.dumps(GUARD_HOSTS), proxy],
+        check=False,
+    )
+    return json.loads(result.stdout) if result.returncode == 0 and result.stdout else {}
+
+
+# Packet 066 round 3 (Codex point 1): the real Vite server of the web-dev image behind the real
+# proxy. Vite still refuses an unknown Host (evil.example.net) with 403 "Blocked request" in both
+# cases. Without the public origin, the public host is unknown too. With it, only the public
+# host reaches Vite as pm.localhost. No dev stack and no database: two containers on a network.
+@pytest.mark.parametrize(
+    ("env", "allowed"),
+    [({}, {"pm.localhost"}), (PUBLIC_ENV, {"pm.localhost", PUBLIC_HOST})],
+    ids=["unset", "public"],
+)
+def test_dev_proxy_vite_host_guard(
+    images: dict[str, str], tls_dir: Path, env: dict[str, str], allowed: set[str]
+) -> None:
+    network, vite, proxy = (unique_name(part) for part in ("vite-net", "web-dev", "proxy-dev"))
+    command = ["docker", "run", "--detach", "--name", proxy, "--network", network]
+    command += [arg for key, value in env.items() for arg in ("--env", f"{key}={value}")]
+    command += ["--volume", f"{tls_dir}:/etc/nginx/tls:ro", images["proxy-dev"]]
+    try:
+        run(["docker", "network", "create", network])
+        alias = ["--network", network, "--network-alias", "web-dev", images["web-dev"]]
+        run(["docker", "run", "--detach", "--name", vite, *alias])
+        answers_now: dict[str, list] = {}
+
+        def ready() -> bool:
+            answers_now.update(_vite_answers(vite, proxy))
+            return answers_now.get("pm.localhost", [0])[0] == 200
+
+        run(command)
+        wait_until(ready, timeout=90, what="Vite behind the proxy")
+        for host in GUARD_HOSTS:
+            status, blocked = answers_now[host]
+            if host in allowed:
+                assert (status, blocked) == (200, False), host
+            else:
+                assert (status, blocked) == (403, True), host
+    finally:
+        remove_container(proxy)
+        remove_container(vite)
+        remove_network(network)
 
 
 def _listening_ports(name: str) -> list[int]:
