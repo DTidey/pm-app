@@ -134,7 +134,7 @@ def test_removed_packages_are_absent(name: str) -> None:
 def test_tailwind_builds_the_styles() -> None:
     config = (WEB / "vite.config.ts").read_text("utf-8")
     assert 'import tailwindcss from "@tailwindcss/vite";' in config
-    assert re.search(r"plugins:\s*\[react\(\),\s*tailwindcss\(\)\]", config)
+    assert re.search(r"plugins:\s*\[react\(\),\s*tailwindcss\(\)", config)
     css = _index()
     assert css.index('@import "tailwindcss";') < css.index('@import "./theme.css";')
     assert not (WEB / "src/styles.css").exists()
@@ -362,7 +362,8 @@ def test_tables_scroll_in_their_own_box() -> None:
 # build.license) into web/dist, which the proxy image copies whole.
 def test_build_emits_the_licence_notices() -> None:
     config = (WEB / "vite.config.ts").read_text("utf-8")
-    assert 'build: { license: { fileName: "third-party-licenses.md" } },' in config
+    assert 'const LICENCE_FILE = "third-party-licenses.md";' in config
+    assert "build: { license: { fileName: LICENCE_FILE } }," in config
     assert "COPY --from=web-build /web/dist/ /srv/pm-web/" in Path("Dockerfile").read_text("utf-8")
 
 
@@ -401,3 +402,29 @@ def test_long_user_text_wraps() -> None:
     assert shrink, "no min-width rule"
     for selector in (".board > *", ".card > *", ".task-layout > *", ".panel > *", ".user-bar > *"):
         assert selector in shrink.group(1)
+
+
+# Round 7 (AC15): the Vite report lists only the packages of the JS chunks. The build adds the
+# notices of Tailwind CSS (the CSS bundle), Vite (the preload polyfill) and Rolldown (the runtime
+# helpers), and it fails when a notice of a bundled package is missing.
+def test_build_adds_and_requires_every_bundled_notice() -> None:
+    config = (WEB / "vite.config.ts").read_text("utf-8")
+    assert "plugins: [react(), tailwindcss(), licenceNotices()]" in config
+    bundled = re.search(r"const BUNDLED = \[([^\]]*)\]", config)
+    assert bundled
+    names = set(re.findall(r'"([^"]+)"', bundled.group(1)))
+    assert names == {
+        "@base-ui/react",
+        "@base-ui/utils",
+        "@floating-ui/utils",
+        "cn",
+        "lucide-react",
+        "react",
+        "react-dom",
+        "scheduler",
+        "tailwindcss",
+        "vite",
+        "rolldown",
+    }
+    assert "this.error(`licence notices missing" in config
+    assert '"Copyright (c) Tailwind Labs"' in config
