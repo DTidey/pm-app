@@ -54,6 +54,10 @@
   - The held Save, Create task and Create project rows need Save or Create and Cancel visible and disabled during the hold.
   - The Save conflict row reads the visible page text for a conflict message before the answer, as the other conflict rows do.
   - The empty and no-match states need each exact message visible in its column.
+- Round 7 (Codex review of `d623524`, all three findings fixed):
+  - M4 step 1 starts the live-region recorder before A selects Blocked and needs no announcement until B drops.
+  - The move notices name the card that the user moved, by its display ID. This applies to the held Move to, drag and Top rows, and to M1 and M2.
+  - Access loss seeds a second card. Before the downgrade and after the reload, a Move to button and a reorder button are visible and enabled.
 
 ## Spec
 - Spec: `docs/specs/063-manual-sessions-e2e.md`
@@ -71,7 +75,7 @@
 - [x] AC4: `manual-m4-live.spec.ts` checks the held drag with a recorder of the board columns, and the drop. It checks the focus after remote changes, the new polite announcements of steps 4 and 5 and the editor. `manual-m4-reorder-focus.spec.ts` (two widths) and `manual-m4-announce.spec.ts` hold the gaps as `test.fixme`.
 - [x] AC5: `manual-m5-held.spec.ts`: the pending state holds for 3 seconds for six actions. A recorder that starts before the first action, and the visible page text, show no confirmation before the release. The board rows keep all four columns still. The card keeps its controls, all visible and disabled, and the Top row covers every card on the board. The form buttons are visible and disabled. Then the confirmation shows. The page sends exactly one write, also after a reload.
 - [x] AC6: `manual-m5-denied.spec.ts`: a stubbed 403 answers every matching write and gives the message of each of the six actions. The page tries one write, also after the stored-state read. The stored state does not change for any of the six.
-- [x] AC7: `manual-m5-access.spec.ts`: the live board shows its card and columns. The role change closes the open board with the access message, with no reload. The card, the columns and the write controls are gone. The role goes back, and a reload shows the board again.
+- [x] AC7: `manual-m5-access.spec.ts`: the live board shows its cards and columns, with a Move to button and a reorder button visible and enabled. The role change closes the open board with the access message, with no reload. The card, the columns and the write controls are gone. The role goes back, and a reload shows the board again.
 - [x] AC8: `manual-m5-conflict.spec.ts`: the live socket is closed, B reads nothing before its write, and the write carries the stale value. The pending state holds for 3 seconds, for Save with Save and Cancel visible and off. Then the server answers 409 and the exact message shows for four actions. The controls work again: the same count, and the Move to and valid reorder buttons are enabled. `manual-m5-conflict-values.spec.ts` holds the form values as `test.fixme`.
 - [x] AC9: `manual-m5-states.spec.ts` shows the five board and search states. Each empty-state message is visible in its column.
 - [x] AC10: the two M7 tests complete while A changes the same board and task. B shows each result. After each visible update, the same element keeps the focus, in the keyboard and in the pointer flow. M7 of M2 uses four cards.
@@ -99,14 +103,14 @@
 - [x] `UV_NO_SYNC=1 make security`
 - [x] `UV_NO_SYNC=1 make precommit`
 - [x] `UV_NO_SYNC=1 make e2e-dev`
-- Results (round 6, on `origin/main` `3073441`):
+- Results (round 7, on `origin/main` `3073441`):
   - `make lint`: ruff, ruff format (675 files), mypy (364 files), import-linter (4 contracts kept), tsc and ESLint pass.
   - `make test`: pytest 3908 passed. Vitest 956 passed in 41 files. The web build and the no-eval check pass.
   - `make security`: Bandit reports no issue. pip-audit finds no known vulnerability. `npm audit` finds 0 vulnerabilities in `web/` and in `e2e/`.
   - `make precommit`: ruff and ruff-format pass.
-  - `make e2e-dev` (final run): 82 passed, 11 skipped (the eleven `test.fixme` cases), 0 failed. Playwright 6.9 minutes, the whole run 7 min 31 s.
-  - Run time: the projects `manual-sessions` and `axe` alone took 3.02 minutes. A watcher of the running stacks saw no other e2e job.
-  - Flakes: the projects `manual-sessions` and `axe` ran 5 times in a row (`--repeat-each 5`, retries 0). 184 passed, 55 skipped (eleven `test.fixme` cases, 5 times), 0 failed, 0 flaky.
+  - `make e2e-dev` (final run): 82 passed, 11 skipped (the eleven `test.fixme` cases), 0 failed. Playwright 7.6 minutes, the whole run 8 min 35 s.
+  - Run time: the projects `manual-sessions` and `axe` alone took 3.31 minutes. No other e2e job ran during the final run, but other jobs loaded the host (load average 6 to 7).
+  - Flakes: the projects `manual-sessions` and `axe` ran 5 times in a row (`--repeat-each 5`, retries 0). 184 passed, 55 skipped (eleven `test.fixme` cases, 5 times), 0 failed, 0 flaky. A run of packet 066 overlapped with the first 3 minutes.
   - axe-core, final run, all as `contributor`. Each screen gives the violations and the rules that passed:
     - project list 0 (24), project form 0 (25)
     - board at 1280 CSS pixels 0 (27), board at 375 CSS pixels 0 (27)
@@ -115,6 +119,7 @@
   - No `make e2e-clean` ran. Each run removed its own stack, and a separate check after each run listed no stack of this packet.
   - The STE check of each changed Markdown file finds 0 errors.
   - `.github/scripts/validate_pr.py` passes on this draft.
+- Round 6 results: `make e2e-dev` 82 passed and 11 skipped in 6.9 minutes. 5 repeats: 184 passed, 55 skipped, 0 flaky.
 - Round 5 results: `make e2e-dev` 82 passed and 11 skipped in 6.7 minutes. 5 repeats: 184 passed, 55 skipped, 0 flaky.
 - Round 4 results: `make e2e-dev` 82 passed and 11 skipped in 7.4 minutes. 5 repeats: 184 passed, 55 skipped, 0 flaky.
 - Round 3 results: `make e2e-dev` 79 passed and 8 skipped in 6.7 minutes. 5 repeats: 169 passed, 40 skipped, 0 flaky, after the idle-board fix.
@@ -143,6 +148,11 @@
   - a match of the frame of A with its destination column in M4, and a cancelled drag in M4
   - a guard against `--workers` other than 1, and a reload marker in each document.
 - A docs packet can cite the packet 063 tests in the run record `docs/reviews/increment-2-catalogue-run.md`.
+- Round 6 Codex findings that ask for more than the manual step (PM-169 A), not coded:
+  - CSS visibility and whole-column checks in the samples of the held Top row
+  - early success banners during the conflict holds
+  - the controls of the In Progress card in the board conflict rows
+  - locators of the visible text for the M7 assignee checks.
 - Round 6 (Codex, non-blocking): the skipped case "Save on the task page keeps a visible focus" of `manual-m1-focus.spec.ts` presses "Edit" with no focus check before it reaches "Save". "Edit" is its own known gap. A fix packet for the Save focus can open the editor without that boundary, so the case isolates the Save focus.
 
 ## Open risks
