@@ -285,7 +285,14 @@ table.list { width: 100%; border-collapse: separate; border-spacing: 0; }
   };
   const COLS = [["todo","To Do"],["doing","In Progress"],["blocked","Blocked"],["done","Done"]];
   const PEOPLE = { OO: "Olivia Owner", CC: "Chris Contributor", AA: "Ada Admin", PV: "Pat Viewer" };
-  const state = JSON.parse(localStorage.getItem("pmMock") || "null") || {
+  const TEAMS = ["Platform", "Data"];
+  /* Only known values reach the state and the markup. Any other value is ignored. */
+  const isCol = (v) => COLS.some(([k]) => k === v);
+  const isTeam = (v) => TEAMS.includes(v);
+  const isTask = (t) => t !== null && typeof t === "object" && Number.isInteger(t.id) && t.id > 0 &&
+    typeof t.title === "string" && t.title.length <= 200 && isTeam(t.team) && isCol(t.col) &&
+    Array.isArray(t.who) && t.who.every((w) => Object.hasOwn(PEOPLE, w));
+  const defaultState = () => ({
     tasks: [
       { id: 1, title: "Agree the page list", team: "Platform", col: "todo", who: ["OO"] },
       { id: 2, title: "Write the style guide", team: "Data", col: "todo", who: ["CC"] },
@@ -295,15 +302,25 @@ table.list { width: 100%; border-collapse: separate; border-spacing: 0; }
       { id: 5, title: "Choose the hosting option", team: "Platform", col: "done", who: ["OO"] },
     ],
     filter: null, narrowCol: "todo"
-  };
+  });
+  /* The stored state is used only when it has the expected shape and values. */
+  function loadState() {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem("pmMock") || "null"); } catch { s = null; }
+    const ok = s !== null && typeof s === "object" && Array.isArray(s.tasks) && s.tasks.length > 0 &&
+      s.tasks.every(isTask) && (s.filter === null || isTeam(s.filter)) && isCol(s.narrowCol);
+    return ok ? { tasks: s.tasks, filter: s.filter, narrowCol: s.narrowCol } : defaultState();
+  }
+  const state = loadState();
   const save = () => localStorage.setItem("pmMock", JSON.stringify(state));
   const $ = (s, r = document) => r.querySelector(s);
   const app = $("#app"), view = $("#view");
-  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  /* Every value in markup, attribute values and class names included, goes through esc(). */
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const label = Object.fromEntries(COLS);
   let toastTimer;
   function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2200); }
-  function avatars(who) { return who.length ? `<span class="people">${who.map(w => `<span class="avatar" title="${PEOPLE[w]}">${w}</span>`).join("")}</span>` : `<span class="unassigned">Unassigned</span>`; }
+  function avatars(who) { return who.length ? `<span class="people">${who.map(w => `<span class="avatar" title="${esc(PEOPLE[w])}">${esc(w)}</span>`).join("")}</span>` : `<span class="unassigned">Unassigned</span>`; }
 
   /* ---------- Projects ---------- */
   function projects() {
@@ -317,12 +334,12 @@ table.list { width: 100%; border-collapse: separate; border-spacing: 0; }
         <button class="btn primary" type="button" id="newp">Create project</button></div>
       <div class="toolbar"><div class="seg" role="group" aria-label="Show"><button aria-pressed="true">Active</button><button aria-pressed="false">Completed</button><button aria-pressed="false">All</button></div></div>
       <div class="panel"><table class="list"><thead><tr><th>Project</th><th class="hide-n">Visibility</th><th>Tasks</th><th class="hide-n">Owner</th></tr></thead><tbody>
-      ${rows.map(r => { const t = r.c.reduce((a,b)=>a+b,0)||1; return `<tr data-p="${r.id}" tabindex="0">
-        <td><span class="proj-id mono">P-${r.id}</span><a class="proj-name" href="#board">${esc(r.name)}</a></td>
-        <td class="vis hide-n">${r.vis}</td>
-        <td><div class="bar" aria-hidden="true"><i class="b-done" style="width:${r.c[3]/t*100}%"></i><i class="b-doing" style="width:${r.c[1]/t*100}%"></i><i class="b-blocked" style="width:${r.c[2]/t*100}%"></i><i class="b-todo" style="width:${r.c[0]/t*100}%"></i></div>
-          <div class="counts">${r.c[0]} to do · ${r.c[1]} in progress · ${r.c[2]} blocked · ${r.c[3]} done</div></td>
-        <td class="hide-n"><span class="avatar" title="${PEOPLE[r.owner]}">${r.owner}</span></td></tr>`; }).join("")}
+      ${rows.map(r => { const t = r.c.reduce((a,b)=>a+b,0)||1; return `<tr data-p="${esc(r.id)}" tabindex="0">
+        <td><span class="proj-id mono">P-${esc(r.id)}</span><a class="proj-name" href="#board">${esc(r.name)}</a></td>
+        <td class="vis hide-n">${esc(r.vis)}</td>
+        <td><div class="bar" aria-hidden="true"><i class="b-done" style="width:${esc(r.c[3]/t*100)}%"></i><i class="b-doing" style="width:${esc(r.c[1]/t*100)}%"></i><i class="b-blocked" style="width:${esc(r.c[2]/t*100)}%"></i><i class="b-todo" style="width:${esc(r.c[0]/t*100)}%"></i></div>
+          <div class="counts">${esc(r.c[0])} to do · ${esc(r.c[1])} in progress · ${esc(r.c[2])} blocked · ${esc(r.c[3])} done</div></td>
+        <td class="hide-n"><span class="avatar" title="${esc(PEOPLE[r.owner])}">${esc(r.owner)}</span></td></tr>`; }).join("")}
       </tbody></table></div>`;
     view.querySelectorAll("tbody tr").forEach(tr => tr.addEventListener("click", () => location.hash = "#board"));
     $("#newp").onclick = () => toast("Mock-up: the project form opens here.");
@@ -346,11 +363,11 @@ table.list { width: 100%; border-collapse: separate; border-spacing: 0; }
         <span style="margin-left:auto" class="muted">Sort by <b>Board order</b></span>
       </div>
       <div class="col-select"><label class="muted" for="cs">Column</label>
-        <select id="cs">${COLS.map(([k,l]) => `<option value="${k}" ${state.narrowCol===k?"selected":""}>${l} (${count(k)})</option>`).join("")}</select></div>
+        <select id="cs">${COLS.map(([k,l]) => `<option value="${esc(k)}" ${state.narrowCol===k?"selected":""}>${esc(l)} (${esc(count(k))})</option>`).join("")}</select></div>
       <div class="board">${COLS.map(([k,l]) => {
         const items = shown.filter(t => t.col === k);
-        return `<section class="col ${state.narrowCol===k?"active":""}" data-col="${k}" aria-label="${l}">
-          <div class="col-head"><span class="chip ${k}"><span class="dot"></span>${l}</span><span class="n">${items.length}</span></div>
+        return `<section class="col ${state.narrowCol===k?"active":""}" data-col="${esc(k)}" aria-label="${esc(l)}">
+          <div class="col-head"><span class="chip ${esc(k)}"><span class="dot"></span>${esc(l)}</span><span class="n">${esc(items.length)}</span></div>
           <ul class="cards">${items.length ? items.map((t,i) => card(t, i, items.length)).join("") :
             `<li class="empty">${state.filter ? "No tasks match the filters." : "No tasks."}</li>`}</ul>
           ${k==="done" ? `<div class="done-note">Showing tasks done in the last 14 days.</div>` : ""}
@@ -358,11 +375,11 @@ table.list { width: 100%; border-collapse: separate; border-spacing: 0; }
     wireBoard();
   }
   function card(t, i, n) {
-    return `<li class="card" draggable="true" data-id="${t.id}">
-      <div class="card-top"><span class="card-id mono">T-${t.id}</span><span class="chip team">${t.team}</span></div>
-      <a class="card-title" href="#task-${t.id}">${esc(t.title)}</a>
+    return `<li class="card" draggable="true" data-id="${esc(t.id)}">
+      <div class="card-top"><span class="card-id mono">T-${esc(t.id)}</span><span class="chip team">${esc(t.team)}</span></div>
+      <a class="card-title" href="#task-${esc(t.id)}">${esc(t.title)}</a>
       <div class="card-meta">${avatars(t.who)}</div>
-      <div class="card-tools" role="group" aria-label="Actions for T-${t.id}">
+      <div class="card-tools" role="group" aria-label="Actions for T-${esc(t.id)}">
         <button class="icon-btn" data-act="top" ${i===0?"disabled":""} title="Top" aria-label="Top">⤒</button>
         <button class="icon-btn" data-act="up" ${i===0?"disabled":""} title="Up" aria-label="Up">↑</button>
         <button class="icon-btn" data-act="down" ${i===n-1?"disabled":""} title="Down" aria-label="Down">↓</button>
@@ -371,12 +388,12 @@ table.list { width: 100%; border-collapse: separate; border-spacing: 0; }
       </div></li>`;
   }
   function pending(id, msg, fn) {
-    const el = view.querySelector(`.card[data-id="${id}"]`);
+    const el = view.querySelector(`.card[data-id="${CSS.escape(String(id))}"]`);
     if (el) { el.classList.add("pending"); el.querySelectorAll("button").forEach(b => b.disabled = true); }
     setTimeout(() => { fn(); save(); board(); toast(msg); }, 650);
   }
   function move(id, col) {
-    const t = state.tasks.find(x => x.id === id); if (!t || t.col === col) return;
+    const t = state.tasks.find(x => x.id === id); if (!t || !isCol(col) || t.col === col) return;
     pending(id, `T-${id} moved to ${label[col]}.`, () => {
       state.tasks = state.tasks.filter(x => x !== t); t.col = col; state.tasks.push(t);
     });
@@ -394,9 +411,9 @@ table.list { width: 100%; border-collapse: separate; border-spacing: 0; }
     });
   }
   function wireBoard() {
-    view.querySelectorAll(".filter[data-f]").forEach(b => b.onclick = () => { if (!b.dataset.f) return toast("Mock-up: this filter opens a picker."); state.filter = state.filter === b.dataset.f ? null : b.dataset.f; save(); board(); });
+    view.querySelectorAll(".filter[data-f]").forEach(b => b.onclick = () => { const f = b.dataset.f; if (!f) return toast("Mock-up: this filter opens a picker."); if (!isTeam(f)) return; state.filter = state.filter === f ? null : f; save(); board(); });
     const clr = $("#clear"); if (clr) clr.onclick = () => { state.filter = null; save(); board(); };
-    $("#cs").onchange = (e) => { state.narrowCol = e.target.value; save(); board(); };
+    $("#cs").onchange = (e) => { if (!isCol(e.target.value)) return; state.narrowCol = e.target.value; save(); board(); };
     $("#newt").onclick = () => toast("Mock-up: the task form opens here.");
     view.querySelectorAll(".card").forEach(c => {
       const id = +c.dataset.id;
@@ -406,7 +423,7 @@ table.list { width: 100%; border-collapse: separate; border-spacing: 0; }
         closeMenu();
         const t = state.tasks.find(x => x.id === id);
         const m = document.createElement("div"); m.className = "menu"; m.setAttribute("role", "menu");
-        m.innerHTML = `<p>Move T-${id} to</p>` + COLS.map(([k,l]) => `<button role="menuitem" data-to="${k}" ${t.col===k?'aria-current="true"':""}><span class="chip ${k}"><span class="dot"></span>${l}</span>${t.col===k?' <span class="muted">current</span>':""}</button>`).join("");
+        m.innerHTML = `<p>Move T-${esc(id)} to</p>` + COLS.map(([k,l]) => `<button role="menuitem" data-to="${esc(k)}" ${t.col===k?'aria-current="true"':""}><span class="chip ${esc(k)}"><span class="dot"></span>${esc(l)}</span>${t.col===k?' <span class="muted">current</span>':""}</button>`).join("");
         c.appendChild(m); b.setAttribute("aria-expanded","true"); openMenu = m;
         m.querySelectorAll("[data-to]").forEach(x => x.onclick = (ev) => { ev.stopPropagation(); closeMenu(); move(id, x.dataset.to); });
         m.querySelector("button:not([aria-current])").focus();
@@ -417,7 +434,7 @@ table.list { width: 100%; border-collapse: separate; border-spacing: 0; }
     view.querySelectorAll(".col").forEach(col => {
       col.addEventListener("dragover", (e) => { e.preventDefault(); col.classList.add("drop"); });
       col.addEventListener("dragleave", () => col.classList.remove("drop"));
-      col.addEventListener("drop", (e) => { e.preventDefault(); col.classList.remove("drop"); move(+e.dataTransfer.getData("text/plain"), col.dataset.col); });
+      col.addEventListener("drop", (e) => { e.preventDefault(); col.classList.remove("drop"); const id = Number(e.dataTransfer.getData("text/plain")); if (Number.isInteger(id) && isCol(col.dataset.col)) move(id, col.dataset.col); });
     });
   }
   function closeMenu() { if (openMenu) { openMenu.parentElement.querySelector('[data-act="menu"]').setAttribute("aria-expanded","false"); openMenu.remove(); openMenu = null; } }
@@ -428,7 +445,7 @@ table.list { width: 100%; border-collapse: separate; border-spacing: 0; }
   function task(id, editing = false) {
     const t = state.tasks.find(x => x.id === id) || state.tasks[0];
     view.innerHTML = `
-      <div class="crumbs"><a href="#projects">Projects</a> / <a href="#board">Website relaunch</a> / T-${t.id}</div>
+      <div class="crumbs"><a href="#projects">Projects</a> / <a href="#board">Website relaunch</a> / T-${esc(t.id)}</div>
       <div class="task-grid">
         <article class="panel task-main">
           ${t.id === 3 ? `<div class="notice info" role="status"><span class="avatar" style="width:22px;height:22px;font-size:10px">OO</span><div><b>Changed by Olivia Owner</b> at 14:32. The status is now In Progress. <a href="#task-3">Show</a></div></div>` : ""}
@@ -440,17 +457,17 @@ table.list { width: 100%; border-collapse: separate; border-spacing: 0; }
             <div class="task-desc">The templates cover the home page, a section page and an article page. Use the components of the style guide.</div>`}
           <h2 class="section-h">Activity</h2>
           <ul class="activity">
-            <li><span class="avatar">OO</span><div><b>Olivia Owner</b> moved the task to ${label[t.col]}<time>Today, 14:32</time></div></li>
+            <li><span class="avatar">OO</span><div><b>Olivia Owner</b> moved the task to ${esc(label[t.col])}<time>Today, 14:32</time></div></li>
             <li><span class="avatar">CC</span><div><b>Chris Contributor</b> added Chris Contributor as an assignee<time>Yesterday, 09:10</time></div></li>
             <li><span class="avatar">OO</span><div><b>Olivia Owner</b> created the task<time>12 Dec 2026, 16:45</time></div></li>
           </ul>
         </article>
         <aside class="panel facts" aria-label="Task facts">
           <dl>
-            <dt>Task</dt><dd class="mono"><b>T-${t.id}</b></dd>
-            <dt>Status</dt><dd><select class="status-select" id="st" aria-label="Status">${COLS.map(([k,l]) => `<option value="${k}" ${t.col===k?"selected":""}>${l}</option>`).join("")}</select></dd>
-            <dt>Team</dt><dd><span class="chip team">${t.team}</span></dd>
-            <dt>Assignees</dt><dd>${t.who.length ? t.who.map(w => `<span class="avatar" style="width:22px;height:22px;font-size:10px">${w}</span> ${PEOPLE[w]}`).join("<br>") : '<span class="muted">Unassigned</span>'}</dd>
+            <dt>Task</dt><dd class="mono"><b>T-${esc(t.id)}</b></dd>
+            <dt>Status</dt><dd><select class="status-select" id="st" aria-label="Status">${COLS.map(([k,l]) => `<option value="${esc(k)}" ${t.col===k?"selected":""}>${esc(l)}</option>`).join("")}</select></dd>
+            <dt>Team</dt><dd><span class="chip team">${esc(t.team)}</span></dd>
+            <dt>Assignees</dt><dd>${t.who.length ? t.who.map(w => `<span class="avatar" style="width:22px;height:22px;font-size:10px">${esc(w)}</span> ${esc(PEOPLE[w])}`).join("<br>") : '<span class="muted">Unassigned</span>'}</dd>
             <hr>
             <dt>Project</dt><dd><a href="#board">P-1 Website relaunch</a></dd>
             <dt>Created</dt><dd class="muted">12 Dec 2026 by Olivia Owner</dd>
@@ -463,9 +480,9 @@ table.list { width: 100%; border-collapse: separate; border-spacing: 0; }
     const c = $("#cancel"); if (c) c.onclick = () => task(id);
     const s = $("#save"); if (s) s.onclick = () => {
       s.disabled = true; $("#cancel").disabled = true; $("#saving").hidden = false;
-      setTimeout(() => { t.title = $("#et").value || t.title; save(); task(id); toast("Saved."); }, 700);
+      setTimeout(() => { t.title = ($("#et").value || t.title).slice(0, 200); save(); task(id); toast("Saved."); }, 700);
     };
-    $("#st").onchange = (ev) => { t.col = ev.target.value; save(); toast(`T-${t.id} moved to ${label[t.col]}.`); task(id); };
+    $("#st").onchange = (ev) => { if (!isCol(ev.target.value)) return; t.col = ev.target.value; save(); toast(`T-${t.id} moved to ${label[t.col]}.`); task(id); };
   }
 
   /* ---------- Router and tweaks ---------- */
@@ -475,19 +492,29 @@ table.list { width: 100%; border-collapse: separate; border-spacing: 0; }
     if (h.startsWith("#task-")) { task(+h.slice(6)); document.querySelector('[data-nav="projects"]').setAttribute("aria-current","page"); }
     else if (h === "#projects") { projects(); document.querySelector('[data-nav="projects"]').setAttribute("aria-current","page"); }
     else if (h === "#board") { board(); document.querySelector('[data-nav="projects"]').setAttribute("aria-current","page"); }
-    else { view.innerHTML = `<div class="page-head"><div class="grow"><h1>${h==="#mytasks"?"My tasks":"Administration"}</h1><div class="sub">Not part of this mock-up. Use Projects.</div></div></div>`;
-      const n = document.querySelector(`[data-nav="${h.slice(1)}"]`); if (n) n.setAttribute("aria-current","page"); }
+    else { view.innerHTML = `<div class="page-head"><div class="grow"><h1>${esc(h==="#mytasks"?"My tasks":"Administration")}</h1><div class="sub">Not part of this mock-up. Use Projects.</div></div></div>`;
+      const n = document.querySelector(`[data-nav="${CSS.escape(h.slice(1))}"]`); if (n) n.setAttribute("aria-current","page"); }
     window.scrollTo(0, 0);
   }
   window.addEventListener("hashchange", route);
-  const tw = JSON.parse(localStorage.getItem("pmMockTw") || '{"dir":"b","density":"comfortable","tools":"hover"}');
+  /* The tweak state: known values only, else the default. */
+  const TW = { dir: Object.keys(DIRS), density: ["comfortable", "compact"], tools: ["hover", "always"] };
+  const twOk = (key, v) => Object.hasOwn(TW, key) && TW[key].includes(v);
+  function loadTw() {
+    const fallback = { dir: "b", density: "comfortable", tools: "hover" };
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem("pmMockTw") || "null"); } catch { s = null; }
+    const ok = s !== null && typeof s === "object" && Object.keys(TW).every((k) => twOk(k, s[k]));
+    return ok ? { dir: s.dir, density: s.density, tools: s.tools } : fallback;
+  }
+  const tw = loadTw();
   function applyTw() {
     app.dataset.dir = tw.dir; app.dataset.density = tw.density; app.dataset.tools = tw.tools;
     document.querySelectorAll("[data-tw]").forEach(g => g.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(tw[g.dataset.tw] === b.dataset.v))));
     $("#dir-desc").textContent = DIRS[tw.dir];
     localStorage.setItem("pmMockTw", JSON.stringify(tw));
   }
-  document.querySelectorAll("[data-tw]").forEach(g => g.querySelectorAll("button").forEach(b => b.onclick = () => { tw[g.dataset.tw] = b.dataset.v; applyTw(); }));
+  document.querySelectorAll("[data-tw]").forEach(g => g.querySelectorAll("button").forEach(b => b.onclick = () => { if (!twOk(g.dataset.tw, b.dataset.v)) return; tw[g.dataset.tw] = b.dataset.v; applyTw(); }));
   $("#hide-tw").onclick = () => { $("#tweaks").hidden = true; $("#show-tw").hidden = false; };
   $("#show-tw").onclick = () => { $("#tweaks").hidden = false; $("#show-tw").hidden = true; };
   applyTw(); route();
