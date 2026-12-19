@@ -88,8 +88,15 @@
 
 ## Validation
 - [x] `make lint`
-- [x] `make test`: checked for the full runs of rounds 3 and 4. In rounds 1 and 2, no full run passed. Refer to the split results below.
+- [x] `make test`: checked for the full runs of rounds 3, 4 and 5. In rounds 1 and 2, no full run passed. Refer to the split results below.
 - [x] `make security`
+- Round 5 runs, on the round 5 commits:
+  - `make lint`: passed.
+  - Full `UV_NO_SYNC=1 make test`: passed. pytest 4022 passed. Vitest 956 passed in 41 files. The build and the no-eval check passed.
+  - `make security`: passed. pip-audit and both npm audits found no vulnerability.
+  - `make precommit`: passed.
+  - `make e2e-dev` without the new variables: run `ef26e771a715` passed, 46 passed in 3.4 minutes. The runner removed every container, network, volume and image tag of the run.
+  - Scratch runs, not committed: before the fix, the 253-character host failed `nginx -t` and the 254-character host passed the proxy check. With unescaped dots, the public guard case failed on `demo.examplexorg`. Without the total check, the API accepted 254 characters.
 - Round 4 runs, on the round 4 commits:
   - `make lint`: passed.
   - Full `UV_NO_SYNC=1 make test`: passed. pytest 4014 passed. Vitest 956 passed in 41 files. The build and the no-eval check passed.
