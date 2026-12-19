@@ -506,6 +506,11 @@ export function App({ navigate = replaceLocation }: AppProps) {
 
   const signedIn = session.status === "signed-in" ? session : null;
   const countKey = signedIn && `${signedIn.me.id}:${signedIn.me.role}:${signedIn.epoch}`;
+  // Round 8 (AC16): /me confirmed another user, role or session. The stored count belongs to the
+  // old key, so it goes. A role change and back can then never show the old count again.
+  if (unread !== null && unread.key !== countKey) {
+    setUnread(null);
+  }
   const unreadShown = unread !== null && unread.key === countKey ? unread.count : null;
   const inbox = signedIn !== null && (
     <>

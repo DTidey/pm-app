@@ -483,3 +483,42 @@ test("a sign-out drops the unread count", async () => {
   await waitFor(() => expect(screen.queryByRole("link", { name: /Inbox/ })).toBeNull());
   expect(screen.queryByText(/3 unread/)).toBeNull();
 });
+
+// ---- Round 8, finding 1 (AC16): a role round trip never brings back the old count ----
+test("a role change and back shows no stale count while the fresh count requests wait", async () => {
+  stubViewport(false);
+  const roleChange = deferred();
+  const roleBack = deferred();
+  let meCalls = 0;
+  let countCalls = 0;
+  stubApi({
+    "GET /api/v1/me": () => {
+      meCalls += 1;
+      if (meCalls === 1) {
+        return json(ME);
+      }
+      return (meCalls === 2 ? roleChange.promise : roleBack.promise) as Promise<Response>;
+    },
+    [LIST]: () => json(PROJECTS),
+    [UNREAD_COUNT]: () => (++countCalls === 1 ? json({ unread: 3 }) : (deferred().promise as Promise<Response>)),
+  });
+  render(<App />);
+  await screen.findByRole("link", { name: "Inbox (3 unread)" });
+  setVisibility("hidden");
+  setVisibility("visible");
+  await waitFor(() => expect(meCalls).toBe(2));
+  await act(async () => {
+    roleChange.resolve(json({ ...ME, role: "service_administrator" }));
+  });
+  await waitFor(() => expect(countCalls).toBe(2));
+  expect(screen.queryByText(/3 unread/)).toBeNull();
+  setVisibility("hidden");
+  setVisibility("visible");
+  await waitFor(() => expect(meCalls).toBe(3));
+  await act(async () => {
+    roleBack.resolve(json(ME));
+  });
+  await waitFor(() => expect(countCalls).toBe(3));
+  expect(screen.queryByText(/3 unread/)).toBeNull();
+  expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+});
