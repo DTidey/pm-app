@@ -3,10 +3,11 @@
 // pending state shows and no confirmation shows. After the hold, the confirmation shows.
 // The board has no separate pending indicator (AT-136.2, AT-136.20 and AT-136.24 are Gap): its
 // pending state is the disabled controls and the card that stays in place.
-import { type Page, expect, test } from "@playwright/test";
+import { type Locator, type Page, expect, test } from "@playwright/test";
 
 import {
   type Held,
+  type Controls,
   type Project,
   CONFIRMATIONS,
   boardColumns,
@@ -58,6 +59,38 @@ function pendingControls(count: number) {
 
 const moved = (text: string) => /moved|saved|created/i.test(text);
 
+// Round 6: a form button that is off must be visible and disabled, so a hidden button never passes.
+async function offState(button: Locator): Promise<[boolean, boolean]> {
+  return [await button.isVisible(), await button.isDisabled()];
+}
+
+async function expectOff(buttons: Locator[]): Promise<void> {
+  for (const button of buttons) {
+    await expect(button).toBeVisible();
+    await expect(button).toBeDisabled();
+  }
+}
+
+// Round 6: the controls of every card on the board, column by column, in board order.
+function boardControls(page: Page): Promise<Controls[][]> {
+  return Promise.all(
+    ["To Do", "In Progress", "Blocked", "Done"].map((label) =>
+      column(page, label)
+        .getByRole("listitem")
+        .evaluateAll((items) =>
+          items.map((item) => {
+            const buttons = Array.from(item.getElementsByTagName("button"));
+            return {
+              count: buttons.length,
+              visible: buttons.length > 0 && buttons.every((button) => button.checkVisibility()),
+              disabled: buttons.length > 0 && buttons.every((button) => button.disabled),
+            };
+          }),
+        ),
+    ),
+  );
+}
+
 // The recorder of the status regions starts before the first action, so a short confirmation that
 // shows and goes during the hold still counts.
 async function startConfirmations(page: Page): Promise<void> {
@@ -107,11 +140,12 @@ test.describe("M5 held requests (AT-136.1)", () => {
     await form.getByRole("button", { name: "Save" }).click();
     await expectPending(held, async () => ({
       saving: await form.getByText("Saving.", { exact: true }).isVisible(),
-      save: await form.getByRole("button", { name: "Save" }).isDisabled(),
-      cancel: await form.getByRole("button", { name: "Cancel" }).isDisabled(),
+      save: await offState(form.getByRole("button", { name: "Save" })),
+      cancel: await offState(form.getByRole("button", { name: "Cancel" })),
       saved: (await statusText(b.page)).includes("Saved."),
       shown: await visibleMatches(b.page, CONFIRMATIONS),
-    }), { saving: true, save: true, cancel: true, saved: false, shown: [] });
+    }), { saving: true, save: [true, true], cancel: [true, true], saved: false, shown: [] });
+    await expectOff([form.getByRole("button", { name: "Save" }), form.getByRole("button", { name: "Cancel" })]);
     expect(held.count(), "one save request").toBe(1);
     await expectNoConfirmationYet(b.page);
     held.release();
@@ -172,11 +206,18 @@ test.describe("M5 held requests (AT-136.1)", () => {
 
   test("Top: the other reorder and Move to buttons are off, no message, then moved to the top", async ({ browser }) => {
     const b = await signedInPage(browser, USERS.contributor);
-    const { titles } = await boardSetUp(b.page, stamp());
+    const word = stamp();
+    const { titles } = await boardSetUp(b.page, word);
     const counts = [];
     for (const title of titles) {
       counts.push(await readyControls(cardOf(b.page, title)));
     }
+    // Round 6: "the other reorder and Move to buttons are off" covers every card on the board, also
+    // the seeded In Progress card. The count of each card comes from before the action.
+    await readyControls(card(column(b.page, "In Progress"), `Templates ${word}`));
+    const before = await boardControls(b.page);
+    const pendingBoard = before.map((cards) => cards.map((each) => pendingControls(each.count)));
+    expect(before.flat().every((each) => each.count > 0), "every card has controls before the action").toBe(true);
     const still = await boardColumns(b.page);
     const held = await holdRequest(b.page, request("POST", /\/reorder$/));
     await startConfirmations(b.page);
@@ -184,9 +225,10 @@ test.describe("M5 held requests (AT-136.1)", () => {
     await expectPending(held, async () => ({
       board: await boardColumns(b.page),
       controls: await Promise.all(titles.map((title) => controlsOf(cardOf(b.page, title)))),
+      everyCard: await boardControls(b.page),
       message: moved(await statusText(b.page)),
       shown: await visibleMatches(b.page, CONFIRMATIONS),
-    }), { board: still, controls: counts.map(pendingControls), message: false, shown: [] });
+    }), { board: still, controls: counts.map(pendingControls), everyCard: pendingBoard, message: false, shown: [] });
     expect(held.count(), "one reorder request").toBe(1);
     await expectNoConfirmationYet(b.page);
     held.release();
@@ -209,11 +251,12 @@ test.describe("M5 held requests (AT-136.1)", () => {
     await startConfirmations(b.page);
     await form.getByRole("button", { name: "Create", exact: true }).click();
     await expectPending(held, async () => ({
-      create: await form.getByRole("button", { name: "Create", exact: true }).isDisabled(),
-      cancel: await form.getByRole("button", { name: "Cancel" }).isDisabled(),
+      create: await offState(form.getByRole("button", { name: "Create", exact: true })),
+      cancel: await offState(form.getByRole("button", { name: "Cancel" })),
       message: moved(await statusText(b.page)),
       shown: await visibleMatches(b.page, CONFIRMATIONS),
-    }), { create: true, cancel: true, message: false, shown: [] });
+    }), { create: [true, true], cancel: [true, true], message: false, shown: [] });
+    await expectOff([form.getByRole("button", { name: "Create", exact: true }), form.getByRole("button", { name: "Cancel" })]);
     expect(held.count(), "one create request").toBe(1);
     await expectNoConfirmationYet(b.page);
     held.release();
@@ -233,11 +276,12 @@ test.describe("M5 held requests (AT-136.1)", () => {
     await startConfirmations(b.page);
     await form.getByRole("button", { name: "Create", exact: true }).click();
     await expectPending(held, async () => ({
-      create: await form.getByRole("button", { name: "Create", exact: true }).isDisabled(),
-      cancel: await form.getByRole("button", { name: "Cancel" }).isDisabled(),
+      create: await offState(form.getByRole("button", { name: "Create", exact: true })),
+      cancel: await offState(form.getByRole("button", { name: "Cancel" })),
       message: moved(await statusText(b.page)),
       shown: await visibleMatches(b.page, CONFIRMATIONS),
-    }), { create: true, cancel: true, message: false, shown: [] });
+    }), { create: [true, true], cancel: [true, true], message: false, shown: [] });
+    await expectOff([form.getByRole("button", { name: "Create", exact: true }), form.getByRole("button", { name: "Cancel" })]);
     expect(held.count(), "one create request").toBe(1);
     await expectNoConfirmationYet(b.page);
     held.release();

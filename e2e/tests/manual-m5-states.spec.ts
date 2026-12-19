@@ -12,12 +12,15 @@ test.describe("M5 board and search states (AT-136.1)", () => {
     const word = stamp();
     const project = await seedProject(b.page, `States check ${word}`, { todo: [`Agree list ${word}`] });
     await openBoard(b.page, project);
-    await expect(column(b.page, "Blocked")).toContainText("No tasks.");
-    await expect(column(b.page, "Blocked")).not.toContainText("No tasks match the filters.");
+    // Round 6: each message must show in its column, so a hidden element never passes.
+    await expect(column(b.page, "Blocked").getByText("No tasks.", { exact: true })).toBeVisible();
+    await expect(column(b.page, "Blocked").getByText("No tasks match the filters.", { exact: true })).toHaveCount(0);
     await b.page.getByRole("button", { name: "Show filters" }).click();
     await b.page.getByRole("group", { name: "Responsible team" }).getByRole("checkbox", { name: "Data" }).check();
-    await expect(column(b.page, "To Do")).toContainText("No tasks match the filters.");
-    await expect(column(b.page, "Blocked")).toContainText("No tasks match the filters.");
+    await expect(column(b.page, "To Do").getByText("No tasks match the filters.", { exact: true })).toBeVisible();
+    await expect(column(b.page, "Blocked").getByText("No tasks match the filters.", { exact: true })).toBeVisible();
+    // The two messages differ: the filtered empty column no longer says "No tasks.".
+    await expect(column(b.page, "Blocked").getByText("No tasks.", { exact: true })).toHaveCount(0);
     await b.context.close();
   });
 

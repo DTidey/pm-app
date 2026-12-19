@@ -197,9 +197,11 @@ test.describe("M5 conflicts (AT-136.1)", () => {
         saving: await form.getByText("Saving.", { exact: true }).isVisible(),
         save: [await save.isVisible(), await save.isDisabled()],
         cancel: [await cancel.isVisible(), await cancel.isDisabled()],
+        // Round 6: no conflict message on the screen before the answer, as in the other rows.
+        shown: await visibleMatches(b.page, CONFLICT_MESSAGES),
       });
     const seen = await observeFor(3_000, sample);
-    const pending = JSON.stringify({ saving: true, save: [true, true], cancel: [true, true] });
+    const pending = JSON.stringify({ saving: true, save: [true, true], cancel: [true, true], shown: [] });
     expect(new Set(seen), "Saving. with Save and Cancel visible and off, during the hold").toEqual(new Set([pending]));
     await expectConflict(b.page, held, sent, SAVE_CONFLICT, form.getByRole("alert"));
     await expect(form.getByText("Saving.", { exact: true })).toHaveCount(0);

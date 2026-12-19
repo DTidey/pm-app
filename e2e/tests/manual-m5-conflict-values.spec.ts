@@ -31,7 +31,7 @@ test.fixme("after a Save conflict, the editor form shows the current title of A 
   await form.getByRole("button", { name: "Save" }).click();
   await expect(form.getByRole("alert")).toContainText("The current values are shown.");
   await expect(form.getByLabel("Title")).toHaveValue(`Draft of B ${word}`);
-  await expect(form).toContainText(`Title of A ${word}`);
+  await expect(form.getByText(`Title of A ${word}`)).toBeVisible();
   await a.context.close();
   await b.context.close();
 });
