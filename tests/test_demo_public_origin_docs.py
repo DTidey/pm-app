@@ -115,6 +115,20 @@ def test_readme_firewall_before_lan_start() -> None:
     ]:
         assert phrase in rule, phrase
     assert " -i " not in rule
+    # Round 4 (Codex point 2): the backend check comes before the DOCKER-USER steps. The
+    # nftables backend does not use DOCKER-USER, so it needs its own rule and the LAN check.
+    for phrase in [
+        "The firewall steps are best effort. Cloudflare Access in front of the tunnel is the"
+        " real control.",
+        "docker info --format '{{.FirewallBackend.Driver}}'",
+        "Continue with the `DOCKER-USER` steps below only when the command prints `iptables`.",
+        "When it prints `nftables`, Docker does not use the `DOCKER-USER` chain.",
+        "Add an equivalent rule for the nftables backend instead",
+        "Go on after step 6 only when another LAN host cannot reach the port.",
+    ]:
+        assert phrase in rule, phrase
+    assert rule.index("FirewallBackend.Driver") < rule.index("[Service]")
+    assert rule.index("best effort") < rule.index("FirewallBackend.Driver")
     assert rule.count("--ctorigdst 192.0.2.10") == 2  # the start and the stop line
     assert "for a longer time" not in rule
     assert "Run this check again after each reboot of the stack host." in steps[check]
@@ -135,6 +149,12 @@ def test_readme_same_host_tunnel() -> None:
         "Skip step 2.",
         "In steps 6 and 8, use `https://127.0.0.1:8443` on the stack host.",
         "Then no LAN listener opens.",
+        # Round 4 (Codex point 1): before Docker Engine 28.0.0, a loopback port is reachable
+        # from the same network segment, so the variant needs 28.0.0 or later.
+        "This variant needs Docker Engine 28.0.0 or later.",
+        "docker version --format '{{.Server.Version}}'",
+        "On an older engine, do not use this variant.",
+        "Use the procedure for a tunnel on another computer, with step 2,",
     ]:
         assert phrase in publish, phrase
     assert "With the tunnel on the stack host, leave out the third line" in _publish_steps()[3]

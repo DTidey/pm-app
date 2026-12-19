@@ -525,8 +525,24 @@ Publish the demo in this order. Do not start the stack with a LAN bind address b
 
 **Tunnel on the stack host.** Keep `PM_DEV_BIND_ADDRESS` unset, so the proxy listens on `127.0.0.1` only. Skip step 2. In steps 6 and 8, use `https://127.0.0.1:8443` on the stack host. Then no LAN listener opens.
 
+This variant needs Docker Engine 28.0.0 or later. Before 28.0.0, other hosts on the same network segment can reach a port that Docker publishes on `127.0.0.1`. Check the version on the stack host:
+
+```bash
+docker version --format '{{.Server.Version}}'
+```
+
+On an older engine, do not use this variant. Use the procedure for a tunnel on another computer, with step 2, and use the LAN address of the stack host as the tunnel host.
+
 1. Set up the access gate for `demo.example.org`. Allow only the people who must see the demo.
 2. Close the published port to the LAN with a permanent rule, before the stack listens on a LAN address. This step applies only when the tunnel runs on another computer.
+   - The firewall steps are best effort. Cloudflare Access in front of the tunnel is the real control.
+   - Check which firewall backend Docker uses. Continue with the `DOCKER-USER` steps below only when the command prints `iptables`. An engine that does not show this field uses `iptables`:
+
+   ```bash
+   docker info --format '{{.FirewallBackend.Driver}}'
+   ```
+
+   - When it prints `nftables`, Docker does not use the `DOCKER-USER` chain. Then the rule and its check can both succeed while the LAN still reaches the demo. Skip the rest of this step. Add an equivalent rule for the nftables backend instead (Docker documentation, "Docker with nftables"). Go on after step 6 only when another LAN host cannot reach the port.
    - Docker publishes a port through its own iptables rules. These rules come before the rules of a host firewall such as ufw. So a ufw rule does not block a published port.
    - Put the rule in the `DOCKER-USER` chain, or use an equivalent Docker-aware rule. Docker keeps this chain for your own rules.
    - The rule matches the bind address and the port of the demo, on every interface. It lets only the tunnel host `192.0.2.20` reach `192.0.2.10:8443`.
