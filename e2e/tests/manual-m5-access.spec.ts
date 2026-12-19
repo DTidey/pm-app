@@ -4,7 +4,7 @@
 // back to Contributor, also when a check fails, so later tests keep the synthetic roles.
 import { type Page, expect, test } from "@playwright/test";
 
-import { openBoard, seedProject, signedInPage, stamp } from "./manual-support";
+import { moveButton, openBoard, reorderButton, seedProject, signedInPage, stamp, waitIdle } from "./manual-support";
 import { USERS, card, column } from "./support";
 
 function columnRegions(page: Page) {
@@ -27,7 +27,20 @@ test("M5 access loss (AT-136.1): a role change to Portfolio viewer closes the op
   const word = stamp();
   const a = await signedInPage(browser, USERS.owner);
   const title = `Agree list ${word}`;
-  const project = await seedProject(a.page, `Access check ${word}`, { todo: [title] });
+  // Round 7: a second card in the same column, so a reorder control can be on.
+  const second = `Style guide ${word}`;
+  const project = await seedProject(a.page, `Access check ${word}`, { todo: [title, second] });
+  // The write controls are on: a Move to button of the first card and the Up button of the second
+  // card are visible and enabled (toBeEnabled() also fails on aria-disabled).
+  const expectWriteControls = async () => {
+    await waitIdle(b.page);
+    const moveTo = moveButton(b.page, "To Do", title, "In Progress");
+    const up = reorderButton(b.page, "To Do", second, "up");
+    for (const control of [moveTo, up]) {
+      await expect(control).toBeVisible();
+      await expect(control).toBeEnabled();
+    }
+  };
   const b = await signedInPage(browser, USERS.contributor);
   const c = await signedInPage(browser, USERS.admin);
   await openBoard(b.page, project);
@@ -35,7 +48,7 @@ test("M5 access loss (AT-136.1): a role change to Portfolio viewer closes the op
   await expect(b.page.getByText("Live", { exact: true })).toBeVisible();
   await expect(columnRegions(b.page)).toHaveCount(4);
   await expect(card(column(b.page, "To Do"), title)).toBeVisible();
-  await expect(b.page.getByRole("group", { name: /^Move T-\d+ to$/ })).toBeVisible();
+  await expectWriteControls();
   try {
     await test.step("step 1: the administrator sets the role to Portfolio viewer", async () => {
       await setRole(c.page, "Portfolio viewer");
@@ -58,7 +71,7 @@ test("M5 access loss (AT-136.1): a role change to Portfolio viewer closes the op
   await test.step("step 3: after a reload, the board shows again with its write controls", async () => {
     await b.page.reload();
     await expect(card(column(b.page, "To Do"), title)).toBeVisible();
-    await expect(b.page.getByRole("group", { name: /^Move T-\d+ to$/ })).toBeVisible();
+    await expectWriteControls();
     await expect(b.page.getByRole("button", { name: "Create task" })).toBeVisible();
   });
   await a.context.close();

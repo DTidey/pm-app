@@ -63,10 +63,12 @@ async function createTask(page: Page, name: string, title: string): Promise<void
 }
 
 async function moveByKeyboard(page: Page, title: string): Promise<void> {
+  // Round 7: the notice names the card that moved, by the display ID that the card shows.
+  const id = await card(column(page, "To Do"), title).getByText(/^T-\d+$/).innerText();
   await tabTo(page, "In Progress");
   await pressAcross(page, "Enter", GAP_MOVED);
   await expect(card(column(page, "In Progress"), title)).toBeVisible();
-  await expect(notice(page, /^T-\d+ moved to In Progress\.$/)).toBeVisible();
+  await expect(notice(page, new RegExp(`^${id} moved to In Progress\\.$`))).toBeVisible();
 }
 
 async function editByKeyboard(page: Page, title: string, edited: string, live?: Live): Promise<void> {

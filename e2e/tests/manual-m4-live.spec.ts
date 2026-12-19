@@ -78,6 +78,9 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
     // Round 3: a recorder of the board columns starts before the move of A, so a short change
     // between the move and the start of the window still counts.
     await recordBoardChanges(b.page);
+    // Round 7: "No announcement interrupts it": the live-region recorder starts before A selects
+    // Blocked and runs until B drops. It must record no announcement in that time.
+    await recordAnnouncements(b.page);
     await moveByA("To Do", agree, "Blocked");
     await expect.poll(() => frames(), { message: "the column frame reached B" }).toBeGreaterThan(framesBefore);
     const seen = await observeFor(3_000, () => boardState(b.page));
@@ -88,6 +91,7 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
   });
 
   await test.step("step 2: B drops in In Progress: the board shows the drop and the move of A, the focus stays", async () => {
+    expect((await announcements(b.page)).filter((text) => text !== ""), "no announcement from the move of A until the drop").toEqual([]);
     // The pointer press on the card text took the focus away from any control, so the focus is on
     // the page during the drag. "The focus does not jump" means that it stays there after the drop.
     const focus = await focusOf(b.page);

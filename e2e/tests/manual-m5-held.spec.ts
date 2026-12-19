@@ -114,14 +114,15 @@ async function expectOneWriteAfterReload(page: Page, held: Held, ready: () => Pr
 
 // A move through Move to or a drag: the move answer, then the reload. The test holds the reload too,
 // so "The move is saved." shows first, then the board decides the notice with the task ID.
-async function confirmMove(page: Page, held: Held, title: string, to: string): Promise<void> {
+// Round 7: the notice names the card that B acted on, by its seeded display ID.
+async function confirmMove(page: Page, held: Held, title: string, id: string, to: string): Promise<void> {
   const reload = await holdRequest(page, request("GET", /\/board$/));
   held.release();
   await reload.reached;
   await expect(notice(page, /^The move is saved\.$/)).toBeVisible();
   reload.release();
   await expect(card(column(page, to), title)).toBeVisible();
-  await expect(notice(page, new RegExp(`^T-\\d+ moved to ${to}\\.$`))).toBeVisible();
+  await expect(notice(page, new RegExp(`^${id} moved to ${to}\\.$`))).toBeVisible();
   await reload.stop();
 }
 
@@ -158,7 +159,7 @@ test.describe("M5 held requests (AT-136.1)", () => {
 
   test("Move to: the card stays with its buttons off, no message, then the saved move", async ({ browser }) => {
     const b = await signedInPage(browser, USERS.contributor);
-    const { titles } = await boardSetUp(b.page, stamp());
+    const { project, titles } = await boardSetUp(b.page, stamp());
     const count = await readyControls(cardOf(b.page, titles[2]));
     // Round 5: the whole board before the action. During the hold, every column stays still.
     const still = await boardColumns(b.page);
@@ -173,14 +174,14 @@ test.describe("M5 held requests (AT-136.1)", () => {
     }), { board: still, controls: pendingControls(count), message: false, shown: [] });
     expect(held.count(), "one move request").toBe(1);
     await expectNoConfirmationYet(b.page);
-    await confirmMove(b.page, held, titles[2], "Blocked");
+    await confirmMove(b.page, held, titles[2], project.tasks[titles[2]].display_id, "Blocked");
     await expectOneWriteAfterReload(b.page, held, () => expect(card(column(b.page, "Blocked"), titles[2])).toBeVisible());
     await b.context.close();
   });
 
   test("drag to another column: the board stays still, a second drop waits, then the saved move", async ({ browser }) => {
     const b = await signedInPage(browser, USERS.contributor);
-    const { titles } = await boardSetUp(b.page, stamp());
+    const { project, titles } = await boardSetUp(b.page, stamp());
     const count = await readyControls(cardOf(b.page, titles[2]));
     // Round 5: the whole board before the action. During the hold, every column stays still.
     const still = await boardColumns(b.page);
@@ -198,7 +199,7 @@ test.describe("M5 held requests (AT-136.1)", () => {
     }), { board: still, controls: pendingControls(count), message: false, shown: [] });
     expect(held.count(), "one move request").toBe(1);
     await expectNoConfirmationYet(b.page);
-    await confirmMove(b.page, held, titles[2], "In Progress");
+    await confirmMove(b.page, held, titles[2], project.tasks[titles[2]].display_id, "In Progress");
     await expect.poll(() => titlesOf(b.page, "To Do")).toEqual(titles.slice(0, 2));
     await expectOneWriteAfterReload(b.page, held, () => expect(card(column(b.page, "In Progress"), titles[2])).toBeVisible());
     await b.context.close();
@@ -207,7 +208,7 @@ test.describe("M5 held requests (AT-136.1)", () => {
   test("Top: the other reorder and Move to buttons are off, no message, then moved to the top", async ({ browser }) => {
     const b = await signedInPage(browser, USERS.contributor);
     const word = stamp();
-    const { titles } = await boardSetUp(b.page, word);
+    const { project, titles } = await boardSetUp(b.page, word);
     const counts = [];
     for (const title of titles) {
       counts.push(await readyControls(cardOf(b.page, title)));
@@ -232,7 +233,7 @@ test.describe("M5 held requests (AT-136.1)", () => {
     expect(held.count(), "one reorder request").toBe(1);
     await expectNoConfirmationYet(b.page);
     held.release();
-    await expect(notice(b.page, /^T-\d+ moved to the top\.$/)).toBeVisible();
+    await expect(notice(b.page, new RegExp(`^${project.tasks[titles[2]].display_id} moved to the top\\.$`))).toBeVisible();
     const order = [titles[2], titles[0], titles[1]];
     await expect.poll(() => titlesOf(b.page, "To Do")).toEqual(order);
     await expectOneWriteAfterReload(b.page, held, () => expect.poll(() => titlesOf(b.page, "To Do")).toEqual(order));

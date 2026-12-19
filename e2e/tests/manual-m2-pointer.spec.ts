@@ -53,9 +53,11 @@ async function clickJourney(page: Page, word: string, settle: Settle, live?: Liv
     await settle(since);
   }
   await test.step("M1 step 3 by clicks: Move to In Progress", async () => {
+    // Round 7: the notice names the card that moved, by the display ID that the card shows.
+    const id = await card(column(page, "To Do"), title).getByText(/^T-\d+$/).innerText();
     await card(column(page, "To Do"), title).getByRole("button", { name: "In Progress", exact: true }).click();
     await expect(card(column(page, "In Progress"), title)).toBeVisible();
-    await expect(notice(page, /^T-\d+ moved to In Progress\.$/)).toBeVisible();
+    await expect(notice(page, new RegExp(`^${id} moved to In Progress\\.$`))).toBeVisible();
   });
 }
 
