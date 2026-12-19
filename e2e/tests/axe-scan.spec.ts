@@ -74,13 +74,22 @@ test.describe("axe-core scans, WCAG 2.2 A and AA (packet 063)", () => {
     await b.context.close();
   });
 
-  test("the inbox", async ({ browser }) => {
+  test("the inbox, with a new assignment notification", async ({ browser }) => {
+    // A notification needs another actor: the owner assigns a new task to the Contributor user.
+    const a = await signedInPage(browser, USERS.owner);
     const b = await signedInPage(browser, USERS.contributor);
-    await setUp(b.page);
+    const word = stamp();
+    const title = `Inbox scan ${word}`;
+    const project = await seedProject(a.page, `Inbox check ${word}`, { todo: [title] });
+    const contributor = await openJson<{ id: string }>(b.page, "/api/v1/me");
+    await api(a.page, "POST", `/api/v1/tasks/${project.tasks[title].id}/assignees`, { user_id: contributor.id });
     await b.page.goto("/inbox");
     await expect(b.page.getByRole("heading", { level: 2, name: "Inbox" })).toBeVisible();
-    await expect(b.page.getByText("Loading.")).toHaveCount(0);
+    const item = b.page.getByRole("listitem").filter({ hasText: title });
+    await expect(item).toContainText(`${USERS.owner.username} assigned you to ${project.tasks[title].display_id}`);
+    await expect(item.getByRole("link", { name: title })).toBeVisible();
     await scan(b.page, "inbox");
+    await a.context.close();
     await b.context.close();
   });
 });

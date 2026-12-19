@@ -1,10 +1,11 @@
 // Packet 063, manual session M3 (AT-31.4, C, KX-09, DEC-47.8): the narrow phone view of
-// docs/reviews/increment-2-manual-sessions.md at 375 CSS pixels, by keyboard. Each control gets a
-// key press (Enter, Space or typing) on the control, with no pointer. The "Column" selector shows
+// docs/reviews/increment-2-manual-sessions.md at 375 CSS pixels, by keyboard. The test reaches each
+// control with Tab (tabTo) and activates it with page.keyboard: Enter, Space, the arrow keys or
+// typing. A control that is not in the Tab order fails. No pointer, no locator.press or focus. The "Column" selector shows
 // the count of each column. At 1280 CSS pixels the board shows four columns again.
-import { type Page, expect, test } from "@playwright/test";
+import { type Locator, type Page, expect, test } from "@playwright/test";
 
-import { expectVisibleFocus, focusAfterAction } from "./manual-input";
+import { expectVisibleFocus, tabTo } from "./manual-input";
 import {
   PHONE,
   WIDE,
@@ -24,15 +25,21 @@ function columnOptions(page: Page): Promise<string[]> {
   return page.getByLabel("Column", { exact: true }).evaluate((element) => Array.from((element as HTMLSelectElement).options, (option) => option.text));
 }
 
-// Choose a column with the keyboard: the focus on the selector, then the arrow keys. A closed
-// native select changes its option on ArrowDown and ArrowUp. Type-ahead is not used here: its
-// buffer joins two quick choices into one search text.
+// Reach a control with Tab, then press a key on it.
+async function activate(page: Page, target: string | Locator, key = "Enter"): Promise<void> {
+  await tabTo(page, target);
+  await page.keyboard.press(key);
+}
+
+// Choose a column with the keyboard: Tab to the selector, then the arrow keys. A closed native
+// select changes its option on ArrowDown and ArrowUp. Type-ahead is not used here: its buffer
+// joins two quick choices into one search text.
 async function chooseColumn(page: Page, label: string): Promise<void> {
   const select = page.getByLabel("Column", { exact: true });
   const options = await columnOptions(page);
   const target = options.findIndex((text) => text.startsWith(`${label} (`));
   const current = await select.evaluate((element) => (element as HTMLSelectElement).selectedIndex);
-  await select.focus();
+  await tabTo(page, select);
   for (let step = 0; step < Math.abs(target - current); step += 1) {
     await page.keyboard.press(target > current ? "ArrowDown" : "ArrowUp");
   }
@@ -45,14 +52,14 @@ function columnRegions(page: Page) {
 
 async function createByKeyboard(page: Page, title: string): Promise<void> {
   await waitIdle(page);
-  await page.getByRole("button", { name: "Create task" }).press("Enter");
+  await activate(page, "Create task");
   expect((await expectVisibleFocus(page, "the create form opened")).name).toBe("Title");
   await page.keyboard.type(title);
   const form = page.getByRole("form", { name: "Create task" });
-  await form.getByLabel("Responsible team").focus();
+  await tabTo(page, form.getByLabel("Responsible team"));
   await page.keyboard.type("Platform");
   await expect(form.getByRole("button", { name: "Create", exact: true })).toBeEnabled();
-  await form.getByRole("button", { name: "Create", exact: true }).press("Enter");
+  await activate(page, form.getByRole("button", { name: "Create", exact: true }));
   await expect(notice(page, /^Task T-\d+ created\.$/)).toBeVisible();
 }
 
@@ -97,24 +104,25 @@ test("M3 (AT-31.4): the 375 px view with the Column selector works by keyboard, 
   });
 
   await test.step("step 4: the counts follow the team filter Data, and Clear filters gives To Do (4)", async () => {
-    await page.getByRole("button", { name: "Show filters" }).press("Enter");
-    await page.getByRole("group", { name: "Responsible team" }).getByRole("checkbox", { name: "Data" }).press("Space");
+    await activate(page, "Show filters");
+    await activate(page, page.getByRole("group", { name: "Responsible team" }).getByRole("checkbox", { name: "Data" }), "Space");
     await expect.poll(() => columnOptions(page)).toEqual(["To Do (1)", "In Progress (0)", "Blocked (0)", "Done (0)"]);
-    await page.getByRole("button", { name: "Clear filters" }).press("Enter");
+    await activate(page, page.getByRole("button", { name: "Clear filters" }));
     await expect.poll(() => columnOptions(page)).toEqual(["To Do (4)", "In Progress (1)", "Blocked (1)", "Done (0)"]);
   });
 
   await test.step("steps 5 and 6: the task page from the title link, then Back to board shows To Do", async () => {
-    await card(column(page, "To Do"), agree).getByRole("link", { name: agree }).press("Enter");
+    await waitIdle(page);
+    await activate(page, card(column(page, "To Do"), agree).getByRole("link", { name: agree }));
     await expect(page.getByRole("heading", { level: 2, name: new RegExp(`^${escapeRegExp(agree)} \\(T-\\d+\\)$`) })).toBeVisible();
-    await page.getByRole("link", { name: "Back to board" }).press("Enter");
+    await activate(page, page.getByRole("link", { name: "Back to board" }));
     await expect(column(page, "To Do")).toBeVisible();
     await expect(columnRegions(page)).toHaveCount(1);
   });
 
   await test.step("step 7: Move to In Progress: To Do (3) and In Progress (2)", async () => {
     await write(async () => {
-      await moveButton(page, "To Do", narrowCard, "In Progress").press("Enter");
+      await activate(page, moveButton(page, "To Do", narrowCard, "In Progress"));
       await expect.poll(() => columnOptions(page)).toEqual(["To Do (3)", "In Progress (2)", "Blocked (1)", "Done (0)"]);
     });
   });
@@ -122,7 +130,7 @@ test("M3 (AT-31.4): the 375 px view with the Column selector works by keyboard, 
   await test.step("step 8: back to To Do from In Progress: the card is at the bottom of To Do", async () => {
     await chooseColumn(page, "In Progress");
     await write(async () => {
-      await moveButton(page, "In Progress", narrowCard, "To Do").press("Enter");
+      await activate(page, moveButton(page, "In Progress", narrowCard, "To Do"));
       await expect.poll(() => columnOptions(page)).toContain("To Do (4)");
     });
     await chooseColumn(page, "To Do");
@@ -139,12 +147,11 @@ test("M3 (AT-31.4): the 375 px view with the Column selector works by keyboard, 
     for (const [action, order] of expected) {
       const button = reorderButton(page, "To Do", narrowCard, action as "up");
       await write(async () => {
-        await button.press("Enter");
+        await activate(page, button);
         await expect.poll(() => titlesOf(page, "To Do")).toEqual(order);
       });
-      // A keyboard reorder loses the focus in Chromium (spec 063, Questions for David, and the
-      // test.fixme case of manual-m4-reorder-focus.spec.ts). The run records where it went.
-      await focusAfterAction(page, `after ${action}`);
+      // Known loss: a keyboard reorder loses the focus in Chromium (spec 063, Questions for David).
+      // manual-m4-reorder-focus.spec.ts holds that check as test.fixme.
     }
   });
 

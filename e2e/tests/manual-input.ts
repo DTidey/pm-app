@@ -1,6 +1,6 @@
 // Packet 063: keyboard focus checks and input counters of the automated manual sessions M1, M2,
 // M3, M4 and M7 (AT-31.1, AT-31.2, AT-31.4, AT-31.7 and AT-136.9).
-import { type BrowserContext, type Page, expect, test } from "@playwright/test";
+import { type BrowserContext, type Locator, type Page, expect, test } from "@playwright/test";
 
 export interface Focus {
   // True when no element has the focus (the page body or nothing).
@@ -50,43 +50,77 @@ export function note(text: string): void {
 }
 
 // After an action that removes or replaces the focused control, for example a create form that
-// closes or a card that moves to another column. A focused element must show its indicator. When
-// the focus fell to the page, the test records it as an annotation, so the run shows where the
-// focus went. The next Tab of the journey then checks the indicator again.
+// closes. Manual M1 says "The focus is always visible", so the focus must be on an element with a
+// visible indicator. Focus on the page fails. The known focus losses are test.fixme cases
+// (manual-m1-focus.spec.ts and manual-m4-reorder-focus.spec.ts), not exceptions here.
 export async function focusAfterAction(page: Page, where: string): Promise<Focus> {
-  const focus = await focusOf(page);
-  if (focus.body) {
-    note(`${where}: the focus is on the page`);
-    return focus;
-  }
-  expect(focus.visible, `${where}: the focus indicator of ${focus.tag} "${focus.name}" shows`).toBe(true);
+  const focus = await expectVisibleFocus(page, where);
   note(`${where}: ${focus.tag} "${focus.name}"`);
   return focus;
 }
 
-function matches(name: string, wanted: string | RegExp): boolean {
-  return typeof wanted === "string" ? name === wanted : wanted.test(name);
+async function matches(focus: Focus, wanted: string | RegExp | Locator): Promise<boolean> {
+  if (typeof wanted === "string") {
+    return focus.name === wanted;
+  }
+  if (wanted instanceof RegExp) {
+    return wanted.test(focus.name);
+  }
+  return wanted.evaluate((element) => element === document.activeElement);
 }
 
-// Press Tab (or Shift+Tab) until the focus is on the element with the name `wanted`. Every
-// element that gets the focus on the way must show its focus indicator.
-export async function tabTo(page: Page, wanted: string | RegExp, backwards = false, limit = 250): Promise<Focus> {
+// Remember the focused element in the page, so the next Tab step can tell where it came from.
+function rememberFocus(page: Page): Promise<void> {
+  return page.evaluate(() => {
+    (window as unknown as { pmLastFocus: Element | null }).pmLastFocus = document.activeElement;
+  });
+}
+
+// True when the focus left the page at its end: the element before was the last element of the
+// page in the Tab order, or the journey started with no focused element. Every other step that
+// lands on the page fails.
+function leftAtEnd(page: Page, start: boolean): Promise<boolean> {
+  return page.evaluate((first) => {
+    const before = (window as unknown as { pmLastFocus?: Element | null }).pmLastFocus ?? null;
+    if (first && (before === null || before === document.body)) {
+      return true;
+    }
+    const tabbable = Array.from(document.getElementsByTagName("*")).filter(
+      (element) =>
+        (element as HTMLElement).tabIndex >= 0 &&
+        !(element as HTMLButtonElement).disabled &&
+        (element as HTMLElement).checkVisibility(),
+    );
+    return before !== null && before === tabbable[tabbable.length - 1];
+  }, start);
+}
+
+// Press Tab (or Shift+Tab) until the focus is on the wanted element: an element with that name, or
+// the element of a locator (a Locator never moves the focus here, it only names the target). Every
+// element that gets the focus on the way must show its focus indicator. The focus may land on the
+// page only when it leaves the page at its end.
+export async function tabTo(page: Page, wanted: string | RegExp | Locator, backwards = false, limit = 250): Promise<Focus> {
   const key = backwards ? "Shift+Tab" : "Tab";
   const path: string[] = [];
+  const start = (await focusOf(page)).body;
+  await rememberFocus(page);
   for (let step = 0; step < limit; step += 1) {
     await page.keyboard.press(key);
     const focus = await focusOf(page);
     if (focus.body) {
       path.push("(page)");
-      continue; // the focus left the page at its end, and the next Tab enters it again
+      expect(await leftAtEnd(page, start && step === 0), `Tab step ${step + 1}: the focus is on the page: ${path.join(" > ")}`).toBe(true);
+      await rememberFocus(page);
+      continue;
     }
+    await rememberFocus(page);
     path.push(focus.name);
     if (focus.dateField && !focus.visible) {
       note(`date field "${focus.name}": the browser segment highlight only (${focus.detail})`);
     } else {
       expect(focus.visible, `Tab step ${step + 1}: the focus indicator of ${focus.tag} "${focus.name}" shows (${focus.detail})`).toBe(true);
     }
-    if (matches(focus.name, wanted)) {
+    if (await matches(focus, wanted)) {
       return focus;
     }
   }
@@ -106,6 +140,16 @@ export async function countInput(context: BrowserContext): Promise<void> {
     (window as unknown as { pmInput: typeof counts }).pmInput = counts;
     window.addEventListener("pointerdown", () => (counts.pointer += 1), true);
     window.addEventListener("dragstart", () => (counts.drag += 1), true);
+    // The control of the last click, for the pointer flows of M2 and M7.
+    window.addEventListener(
+      "click",
+      (event) => {
+        const target = event.target as Element | null;
+        (window as unknown as { pmLastClicked: Element | null }).pmLastClicked =
+          target?.closest("button, a, input, select, textarea") ?? target;
+      },
+      true,
+    );
   });
 }
 

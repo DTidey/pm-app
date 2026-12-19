@@ -143,7 +143,8 @@ export async function openBoard(page: Page, project: Project): Promise<void> {
 export async function waitIdle(page: Page): Promise<void> {
   const refresh = page.getByRole("button", { name: "Refresh" });
   await expect(refresh).toBeEnabled();
-  await expect(refresh).not.toHaveAttribute("aria-disabled", "true");
+  // Board.tsx renders aria-disabled only during background work, so idle means no attribute.
+  await expect(refresh).not.toHaveAttribute("aria-disabled");
 }
 
 // The titles of a column in board order. The title of each card is its only link.
@@ -161,6 +162,60 @@ export type Reorder = "up" | "down" | "to top" | "to bottom";
 
 export function reorderButton(page: Page, from: string, title: string, action: Reorder): Locator {
   return card(column(page, from), title).getByRole("button", { name: new RegExp(`^Move T-\\d+ ${action}$`) });
+}
+
+export interface Controls {
+  count: number;
+  // True only when the card has at least one button and every button is visible.
+  visible: boolean;
+  disabled: boolean;
+}
+
+// The buttons of a card: their number, and whether all are visible and all are disabled. An empty
+// list gives false for both, so a card that lost its controls never counts as pending.
+export function controlsOf(locator: Locator): Promise<Controls> {
+  return locator.getByRole("button").evaluateAll((buttons) => ({
+    count: buttons.length,
+    visible: buttons.length > 0 && buttons.every((button) => (button as HTMLElement).checkVisibility()),
+    disabled: buttons.length > 0 && buttons.every((button) => (button as HTMLButtonElement).disabled),
+  }));
+}
+
+// The controls of a card before an action: at least one, all visible and none disabled. The
+// result is the count that every sample of the pending state must keep.
+export async function readyControls(locator: Locator): Promise<number> {
+  const controls = await controlsOf(locator);
+  expect(controls.count, "the card has controls before the action").toBeGreaterThan(0);
+  expect(controls.visible, "every control of the card is visible").toBe(true);
+  expect(
+    await locator.getByRole("button").evaluateAll((buttons) => buttons.some((button) => (button as HTMLButtonElement).disabled)),
+    "no control of the card is disabled before the action",
+  ).toBe(false);
+  return controls.count;
+}
+
+// The stored order of the cards of one column, read from the API (the server state).
+export async function storedTitles(page: Page, projectId: string, status: Status): Promise<string[]> {
+  const board = await openJson<{ columns: { status: string; items: { title: string }[] }[] }>(
+    page,
+    `/api/v1/projects/${projectId}/board?done=recent`,
+  );
+  const found = board.columns.find((each) => each.status === status);
+  expect(found, `the column ${status} of the stored board`).toBeDefined();
+  return found?.items.map((item) => item.title) ?? [];
+}
+
+// The names of every stored project that the user reads, over every page of the list.
+export async function storedProjectNames(page: Page): Promise<string[]> {
+  const names: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const query: string = cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`;
+    const answer: { items: { name: string }[]; next_cursor: string | null } = await openJson(page, `/api/v1/projects?limit=100${query}`);
+    names.push(...answer.items.map((item) => item.name));
+    cursor = answer.next_cursor;
+  } while (cursor !== null);
+  return names;
 }
 
 // Every text of the role=status regions of the page, joined. A confirmation shows here.
@@ -199,8 +254,10 @@ export interface Held {
   stop: () => Promise<void>;
 }
 
-// Hold the first API request that `matches` until the test releases it. `answer` replaces the
-// default, which sends the request on to the server. Later matching requests are counted only.
+// Hold every API request that `matches` until the test releases it. `answer` replaces the
+// default, which sends the request on to the server. Every matching request gets the same answer,
+// so a second write never passes the stub. `count()` gives the number of matching requests, and
+// a test that expects one write checks that it is 1.
 export async function holdRequest(
   page: Page,
   matches: (request: Request) => boolean,
@@ -221,10 +278,6 @@ export async function holdRequest(
       return;
     }
     seen += 1;
-    if (seen > 1) {
-      await route.fallback();
-      return;
-    }
     arrived(route.request());
     await gate;
     await answer(route);

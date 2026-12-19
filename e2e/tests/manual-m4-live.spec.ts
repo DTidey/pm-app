@@ -5,8 +5,9 @@
 // check (spec 063): the test cannot hear what the screen reader says.
 import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
-import { focusAfterAction, focusOf, tabTo } from "./manual-input";
-import { WIDE, moveButton, notice, observeFor, openBoard, recordBoardReads, seedProject, settledPage, signedInPage, stamp, statusText, titlesOf, waitIdle } from "./manual-support";
+import { announcements, expectNewAnnouncement, expectPolite, recordAnnouncements } from "./manual-announce";
+import { focusOf, tabTo } from "./manual-input";
+import { WIDE, moveButton, observeFor, openBoard, recordBoardReads, seedProject, settledPage, signedInPage, stamp, statusText, titlesOf, waitIdle } from "./manual-support";
 import { USERS, card, column, escapeRegExp } from "./support";
 
 // The live socket of B passes through the test unchanged. The test counts the column frames.
@@ -28,13 +29,6 @@ async function countFrames(context: BrowserContext): Promise<() => number> {
 async function boardState(page: Page): Promise<string> {
   const columns = await Promise.all(["To Do", "In Progress", "Blocked"].map((label) => titlesOf(page, label)));
   return JSON.stringify({ columns, status: await statusText(page) });
-}
-
-// A status region that announces politely: role=status, and no assertive override.
-async function expectPolite(page: Page, text: string | RegExp): Promise<void> {
-  const region = notice(page, text);
-  await expect(region).toBeVisible();
-  expect(await region.getAttribute("aria-live"), "no assertive announcement").not.toBe("assertive");
 }
 
 test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never interrupt a drag and keep the typed text", async ({
@@ -90,7 +84,10 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
   });
 
   await test.step("step 2: B drops in In Progress: the board shows the drop and the move of A, the focus stays", async () => {
+    // The pointer press on the card text took the focus away from any control, so the focus is on
+    // the page during the drag. "The focus does not jump" means that it stays there after the drop.
     const focus = await focusOf(b.page);
+    expect(focus.body, "the focus during the pointer drag").toBe(true);
     await column(b.page, "In Progress").hover();
     await b.page.mouse.up();
     await expect(card(column(b.page, "In Progress"), style)).toBeVisible();
@@ -106,14 +103,14 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
     expect((await focusOf(b.page)).name, "the focus of B after the live move").toBe(`Move ${manualId} down`);
   });
 
-  await test.step("step 4: Enter on Down: the polite status says moved down, and the run records the focus", async () => {
+  await test.step("step 4: Enter on Down: the polite status says moved down", async () => {
+    await recordAnnouncements(b.page);
     await b.page.keyboard.press("Enter");
     await expect.poll(() => titlesOf(b.page, "To Do")).toEqual([narrowCard, manual, archive]);
-    await expectPolite(b.page, new RegExp(`^${manualId} moved down\\.$`));
-    // The manual script expects the focus on a reorder control of the card. In Chromium, a keyboard
-    // reorder loses the focus (spec 063, Questions for David). manual-m4-reorder-focus.spec.ts holds the
-    // check as test.fixme. Here the run records where the focus went.
-    await focusAfterAction(b.page, "after Down");
+    await expectNewAnnouncement(b.page, 0, `${manualId} moved down.`);
+    // Known loss: the manual script expects the focus on a reorder control of the card. In
+    // Chromium a keyboard reorder loses the focus (spec 063, Questions for David).
+    // manual-m4-reorder-focus.spec.ts holds that check as test.fixme.
   });
 
   const form = b.page.getByRole("form", { name: "Edit task" });
@@ -122,17 +119,22 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
   await test.step("step 5: B types in the editor, A moves the task: the text and the focus stay, Changed by is polite", async () => {
     await card(column(b.page, "In Progress"), templates).getByRole("link", { name: templates }).click();
     await b.page.getByRole("button", { name: "Edit" }).click();
-    await title.fill(draft);
+    await title.click();
+    await b.page.keyboard.press("ControlOrMeta+A");
+    await b.page.keyboard.type(draft);
     await expect(title).toBeFocused();
+    await expect(form.getByRole("status").filter({ hasText: "Changed by" })).toHaveCount(0);
+    const since = (await announcements(b.page)).length;
     await moveByA("In Progress", templates, "Blocked");
     await expect(b.page.getByRole("definition").filter({ hasText: /^Blocked$/ })).toBeVisible();
-    await expectPolite(b.page, "Changed by owner.");
+    await expectNewAnnouncement(b.page, since, "Changed by owner.");
     await expect(title).toHaveValue(draft);
     await expect(title).toBeFocused();
   });
 
   await test.step("step 6: A changes the title on its task page: the same outcome", async () => {
     const renamed = `Templates renamed ${word}`;
+    const since = (await announcements(b.page)).length;
     await card(column(a.page, "Blocked"), templates).getByRole("link", { name: templates }).click();
     await a.page.getByRole("button", { name: "Edit" }).click();
     await a.page.getByRole("form", { name: "Edit task" }).getByLabel("Title").fill(renamed);
@@ -140,6 +142,10 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
     await expect(a.page.getByRole("status").filter({ hasText: /^Saved\.$/ })).toBeVisible();
     const heading = new RegExp(`^${escapeRegExp(renamed)} \\(T-\\d+\\)$`);
     await expect(b.page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
+    // The polite region still holds the notice. Known gap: the second change of the same user
+    // leaves the same text, so the region does not change and no new announcement happens
+    // (spec 063, Questions for David). manual-m4-announce.spec.ts holds that check as test.fixme.
+    expect(since, "the announcements before the change of A").toBeGreaterThan(0);
     await expectPolite(b.page, "Changed by owner.");
     await expect(title).toHaveValue(draft);
     await expect(title).toBeFocused();

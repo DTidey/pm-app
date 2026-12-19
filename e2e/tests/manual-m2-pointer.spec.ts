@@ -3,7 +3,7 @@
 // typing. The team list is a native select: the test chooses its option with selectOption(),
 // because headless Chromium draws no option list for a click. A counter proves that no drag
 // started. M7 (AT-136.9): the same journey while user A changes the same board and task.
-import { type Page, expect, test } from "@playwright/test";
+import { type Locator, type Page, expect, test } from "@playwright/test";
 
 import { countInput, inputOf, resetInput } from "./manual-input";
 import { type Live, liveChanges } from "./manual-live";
@@ -14,7 +14,6 @@ import {
   moveTask,
   notice,
   openBoard,
-  recordBoardReads,
   type Settle,
   settledPage,
   reorderButton,
@@ -96,6 +95,14 @@ async function reorderByClicks(
   }
 }
 
+// The element of the locator is the control of the last click, and it is still in the page.
+function isLastClicked(locator: Locator): Promise<boolean> {
+  return locator.evaluate((element) => {
+    const clicked = (window as unknown as { pmLastClicked?: Element | null }).pmLastClicked ?? null;
+    return clicked === element && element.isConnected;
+  });
+}
+
 function orderLayout(word: string) {
   return { todo: [`Agree list ${word}`, `Style guide ${word}`, `Manual order ${word}`], in_progress: [`Templates ${word}`] };
 }
@@ -130,24 +137,39 @@ test("M7 (AT-136.9): the M2 journey by clicks while user A changes the same boar
   const project = await seedProject(a.page, `Pointer order ${word}`, orderLayout(word));
   const manual = `Manual order ${word}`;
   await resetInput(b.page);
-  await clickJourney(b.page, word, b.settle, liveChanges(a.page, b.page));
+  await clickJourney(b.page, word, b.settle, liveChanges(a.page, b.page, "pointer"));
   await expectNoDrag(b.page);
   await openBoard(b.page, project);
   await resetInput(b.page);
-  const reads = recordBoardReads(b.page);
   const owner = (await openJson<{ id: string }>(a.page, "/api/v1/me")).id;
   const assignees = `/api/v1/tasks/${project.tasks[manual].id}/assignees`;
-  // After each reorder of B, A changes the board: a move in another column, or the same task.
-  const changes = [
-    () => moveTask(a.page, project.tasks[`Templates ${word}`].id, "blocked"),
-    () => api(a.page, "POST", assignees, { user_id: owner }),
-    () => moveTask(a.page, project.tasks[`Templates ${word}`].id, "in_progress"),
-    () => api(a.page, "DELETE", `${assignees}/${owner}`),
+  const templates = `Templates ${word}`;
+  // After each reorder of B, A changes the board (a move in another column) or the same task (an
+  // assignee). B must show the result, and the control that B clicked must stay the same element.
+  const changes: { change: () => Promise<unknown>; shows: () => Promise<void> }[] = [
+    {
+      change: () => moveTask(a.page, project.tasks[templates].id, "blocked"),
+      shows: () => expect(card(column(b.page, "Blocked"), templates)).toBeVisible(),
+    },
+    {
+      change: () => api(a.page, "POST", assignees, { user_id: owner }),
+      shows: () => expect(card(column(b.page, "To Do"), manual)).toContainText(`Assignees: ${USERS.owner.username}`),
+    },
+    {
+      change: () => moveTask(a.page, project.tasks[templates].id, "in_progress"),
+      shows: () => expect(card(column(b.page, "In Progress"), templates)).toBeVisible(),
+    },
+    {
+      change: () => api(a.page, "DELETE", `${assignees}/${owner}`),
+      shows: () => expect(card(column(b.page, "To Do"), manual)).toContainText("Unassigned"),
+    },
   ];
   await reorderByClicks(b.page, project, manual, b.settle, async (step) => {
-    const before = reads.count();
-    await changes[step]();
-    await expect.poll(() => reads.count(), { message: "the live reload of B" }).toBeGreaterThan(before);
+    const clicked = reorderButton(b.page, "To Do", manual, ORDER_STEPS[step].action);
+    expect(await isLastClicked(clicked), "the clicked button before the change of A").toBe(true);
+    await changes[step].change();
+    await changes[step].shows();
+    expect(await isLastClicked(clicked), "the clicked button is the same element after the change of A").toBe(true);
   });
   await expect.poll(() => titlesOf(b.page, "To Do")).toEqual(orderLayout(word).todo);
   await expectNoDrag(b.page);

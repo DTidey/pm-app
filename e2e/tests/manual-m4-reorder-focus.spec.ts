@@ -9,7 +9,7 @@
 // David). The case stays test.fixme until a packet fixes it. Remove the fixme to run the check.
 import { expect, test } from "@playwright/test";
 
-import { note } from "./manual-input";
+import { note, tabTo } from "./manual-input";
 import { openBoard, reorderButton, seedProject, signedInPage, stamp, titlesOf, waitIdle } from "./manual-support";
 import { USERS } from "./support";
 
@@ -28,7 +28,8 @@ test.fixme("Up, Down, Top and Bottom by keyboard keep the focus on the reorder c
   for (const [action, order] of steps) {
     const button = reorderButton(b.page, "To Do", second, action);
     await waitIdle(b.page);
-    await button.press("Enter");
+    await tabTo(b.page, button);
+    await b.page.keyboard.press("Enter");
     await expect.poll(() => titlesOf(b.page, "To Do")).toEqual(order);
     const focused = await button.evaluate((element) => element === document.activeElement);
     note(`1280 px, after ${action}: ${focused ? "the focus stays on the button" : "the focus is lost"}`);

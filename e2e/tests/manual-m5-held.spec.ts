@@ -8,11 +8,13 @@ import { type Page, expect, test } from "@playwright/test";
 import {
   type Held,
   type Project,
+  controlsOf,
   holdRequest,
   moveButton,
   notice,
   observeFor,
   openBoard,
+  readyControls,
   reorderButton,
   request,
   seedProject,
@@ -40,10 +42,14 @@ async function boardSetUp(page: Page, word: string): Promise<{ project: Project;
   return { project, titles };
 }
 
-function disabled(page: Page, title: string, from = "To Do") {
-  return card(column(page, from), title)
-    .getByRole("button")
-    .evaluateAll((buttons) => buttons.every((button) => (button as HTMLButtonElement).disabled));
+function cardOf(page: Page, title: string) {
+  return card(column(page, "To Do"), title);
+}
+
+// The pending state of a card: the same number of controls as before the action, all visible
+// and all disabled. A card that lost its controls does not pass.
+function pendingControls(count: number) {
+  return { count, visible: true, disabled: true };
 }
 
 const moved = (text: string) => /moved|saved|created/.test(text);
@@ -80,6 +86,7 @@ test.describe("M5 held requests (AT-136.1)", () => {
       cancel: await form.getByRole("button", { name: "Cancel" }).isDisabled(),
       saved: (await statusText(b.page)).includes("Saved."),
     }), { saving: true, save: true, cancel: true, saved: false });
+    expect(held.count(), "one save request").toBe(1);
     held.release();
     await expect(b.page.getByRole("status").filter({ hasText: /^Saved\.$/ })).toBeVisible();
     await expect(b.page.getByRole("heading", { level: 2, name: new RegExp(`^${escapeRegExp(`Held save ${word}`)} \\(`) })).toBeVisible();
@@ -89,13 +96,15 @@ test.describe("M5 held requests (AT-136.1)", () => {
   test("Move to: the card stays with its buttons off, no message, then the saved move", async ({ browser }) => {
     const b = await signedInPage(browser, USERS.contributor);
     const { titles } = await boardSetUp(b.page, stamp());
+    const count = await readyControls(cardOf(b.page, titles[2]));
     const held = await holdRequest(b.page, request("POST", /\/move$/));
     await moveButton(b.page, "To Do", titles[2], "Blocked").click();
     await expectPending(held, async () => ({
       todo: await titlesOf(b.page, "To Do"),
-      off: await disabled(b.page, titles[2]),
+      controls: await controlsOf(cardOf(b.page, titles[2])),
       message: moved(await statusText(b.page)),
-    }), { todo: titles, off: true, message: false });
+    }), { todo: titles, controls: pendingControls(count), message: false });
+    expect(held.count(), "one move request").toBe(1);
     await confirmMove(b.page, held, titles[2], "Blocked");
     await b.context.close();
   });
@@ -103,6 +112,7 @@ test.describe("M5 held requests (AT-136.1)", () => {
   test("drag to another column: the board stays still, a second drop waits, then the saved move", async ({ browser }) => {
     const b = await signedInPage(browser, USERS.contributor);
     const { titles } = await boardSetUp(b.page, stamp());
+    const count = await readyControls(cardOf(b.page, titles[2]));
     const held = await holdRequest(b.page, request("POST", /\/move$/));
     await card(column(b.page, "To Do"), titles[2]).dragTo(column(b.page, "In Progress"));
     await held.reached;
@@ -110,9 +120,9 @@ test.describe("M5 held requests (AT-136.1)", () => {
     await card(column(b.page, "To Do"), titles[0]).dragTo(column(b.page, "Blocked"));
     await expectPending(held, async () => ({
       todo: await titlesOf(b.page, "To Do"),
-      off: await disabled(b.page, titles[2]),
+      controls: await controlsOf(cardOf(b.page, titles[2])),
       message: moved(await statusText(b.page)),
-    }), { todo: titles, off: true, message: false });
+    }), { todo: titles, controls: pendingControls(count), message: false });
     expect(held.count(), "one move request").toBe(1);
     await confirmMove(b.page, held, titles[2], "In Progress");
     await expect.poll(() => titlesOf(b.page, "To Do")).toEqual(titles.slice(0, 2));
@@ -122,13 +132,18 @@ test.describe("M5 held requests (AT-136.1)", () => {
   test("Top: the other reorder and Move to buttons are off, no message, then moved to the top", async ({ browser }) => {
     const b = await signedInPage(browser, USERS.contributor);
     const { titles } = await boardSetUp(b.page, stamp());
+    const counts = [];
+    for (const title of titles) {
+      counts.push(await readyControls(cardOf(b.page, title)));
+    }
     const held = await holdRequest(b.page, request("POST", /\/reorder$/));
     await reorderButton(b.page, "To Do", titles[2], "to top").click();
     await expectPending(held, async () => ({
       todo: await titlesOf(b.page, "To Do"),
-      off: await Promise.all(titles.map((title) => disabled(b.page, title))),
+      controls: await Promise.all(titles.map((title) => controlsOf(cardOf(b.page, title)))),
       message: moved(await statusText(b.page)),
-    }), { todo: titles, off: [true, true, true], message: false });
+    }), { todo: titles, controls: counts.map(pendingControls), message: false });
+    expect(held.count(), "one reorder request").toBe(1);
     held.release();
     await expect(notice(b.page, /^T-\d+ moved to the top\.$/)).toBeVisible();
     await expect.poll(() => titlesOf(b.page, "To Do")).toEqual([titles[2], titles[0], titles[1]]);
@@ -150,6 +165,7 @@ test.describe("M5 held requests (AT-136.1)", () => {
       cancel: await form.getByRole("button", { name: "Cancel" }).isDisabled(),
       message: moved(await statusText(b.page)),
     }), { create: true, cancel: true, message: false });
+    expect(held.count(), "one create request").toBe(1);
     held.release();
     await expect(notice(b.page, /^Task T-\d+ created\.$/)).toBeVisible();
     await held.stop();
@@ -170,6 +186,7 @@ test.describe("M5 held requests (AT-136.1)", () => {
       cancel: await form.getByRole("button", { name: "Cancel" }).isDisabled(),
       message: moved(await statusText(b.page)),
     }), { create: true, cancel: true, message: false });
+    expect(held.count(), "one create request").toBe(1);
     held.release();
     await expect(notice(b.page, new RegExp(`^Project P-\\d+ created: ${escapeRegExp(name)}$`))).toBeVisible();
     await held.stop();
