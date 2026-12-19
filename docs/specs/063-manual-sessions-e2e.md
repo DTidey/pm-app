@@ -41,6 +41,7 @@ In scope:
   - `manual-m4-reorder-focus.spec.ts`: the focus after a keyboard reorder, as `test.fixme`. Refer to "Questions for David".
   - Round 2: `manual-m1-focus.spec.ts`: four known focus losses of M1, each as `test.fixme`.
   - Round 2: `manual-m4-announce.spec.ts`: the announcement of a second change, as `test.fixme`.
+  - Round 3: `manual-m5-conflict-values.spec.ts`: the current title of A in the editor form after a Save conflict, as `test.fixme`.
   - `manual-m5-held.spec.ts`, `manual-m5-denied.spec.ts`, `manual-m5-access.spec.ts`, `manual-m5-conflict.spec.ts` and `manual-m5-states.spec.ts`: the five tables of M5.
   - `axe-scan.spec.ts`: the axe-core scans.
 - Shared helpers: `manual-support.ts`, `manual-input.ts`, `manual-live.ts`, `manual-announce.ts` (round 2) and `axe.ts`.
@@ -59,8 +60,7 @@ Out of scope / non-goals:
 - A connection to `pm_app_dev`, to the shared PostgreSQL server or to the demo stack.
 
 ## Assumptions
-- Each test creates its own project and tasks with unique names. No test reads the demo data in the set-up state. No test depends on another test or on the order.
-  - Exception: the search failure test searches for "Website relaunch", which every synthetic user reads.
+- Each test creates its own project and tasks with unique names. No test reads the demo data. No test depends on another test or on the order. Round 3: the project-list scan and the search retry also use their own project.
 - A task title never contains a project name, and a project name never contains a task title. The leak checks of AT-108 read both (packet 032).
 - Playwright gives each browser context its own focus. A change in context A fires no `focus` event in context B (packet 034). So the focus refresh of `web/src/useBoard.ts` does not run in B.
 - The Contributor user has the name `contributor` in the administration list. The `sign-in` project signs in every synthetic user first.
@@ -70,6 +70,7 @@ Out of scope / non-goals:
 ### Public interface
 - `uv run python e2e/run_e2e.py -- <playwright arguments>`. Example: `-- --project manual-sessions --repeat-each 5`. `make e2e-dev` and `make e2e-clean` do not change.
 - `--clean` with Playwright arguments stops with exit code 2.
+- Round 3: the validation recipe of this packet has no `make e2e-clean`. It is a recovery step only. A separate check must first show no running e2e stack of another job (test plan, "Commands", and README, "Browser smoke test").
 - No change of the application interface.
 
 ### How the tests check the sessions
@@ -81,6 +82,8 @@ Out of scope / non-goals:
 - Round 2: `tabTo()` accepts the focus on the page only when the focus leaves the page at its end. The element before must be the last element of the page in the Tab order.
 - Observation windows: a negative check, for example "the board does not change during the drag", samples the page every 200 ms for a fixed window. The window starts after the trigger is proven, for example after the live frame reached B. `observeFor()` in `manual-support.ts` holds the one implementation.
 - Held requests (M5): `page.route` holds the write until the test releases it. The test samples the pending state for 3 seconds, then releases the write. The manual script holds 10 seconds. 3 seconds keep the run short.
+  - Round 3: a recorder of the live regions starts before the first action. It must show no confirmation before the release.
+  - Round 3: after the confirmation, the test loads the page again and checks that the page sent exactly one write.
 - Stubbed 403 (M5): `page.route` answers every matching write with a 403 problem body, so no write reaches the server. The test checks that the page tried exactly one write and that the stored state did not change. This is a stubbed answer in the style of option D of `docs/reviews/increment-2-acceptance.md`, section 8, item 15. It is not a real denial.
 - Conflicts (M5): the test closes the live socket of B with `routeWebSocket`, so the board shows "Reconnecting.". Round 2:
   - The read recorder of B runs from the change of A until the write of B reaches the test. It must count no board read and no task read.
@@ -89,9 +92,13 @@ Out of scope / non-goals:
   - Save: the page heading shows the title of A, and the field keeps the draft of B. The "Current values" list of the form is for a live change only (packet 030).
 - Pending state (M5, round 2): before the action the test counts the controls of the card. Each sample of the hold must show the same count, all visible and all disabled. A card with no controls never passes.
 - Access loss (M5): a real role change by the service administrator. A `finally` block sets the role back to Contributor.
+  - Round 3: before the change, B shows the live board with its card and four columns. After the change, with no reload, the alert shows, and the card, the columns and the write controls are gone.
 - Failures (M5): `page.route` aborts the board read or the search read. No container stops.
 - Round 2: after an action that removes or replaces the focused control, the focus must be on an element with a visible indicator. Focus on the page fails. Each known focus loss is a separate `test.fixme` case, and the main tests skip only that one check.
-- Live changes (M7, round 2): after each change of A, B must show the visible result, for example the moved card or the new assignee. In the keyboard flow, the same element keeps a visible focus. In the pointer flow, the same element keeps the focus, and the control that B clicked stays the same element.
+- Live changes (M7, round 2): after each change of A, B must show the visible result, for example the moved card or the new assignee. In the keyboard flow, the same element keeps a visible focus. Round 3:
+  - The focus check runs after each visible update, also between the create and the move of A.
+  - In the pointer flow, B clicks the filter toggle before each change, so a clicked control has the focus. The same element keeps it.
+  - M7 has four cards in To Do. "Bottom" puts the card fourth, and one more "Up" returns it to third, as the M7 row of the manual script says.
 - Announcements (M4, round 2): a polite region has `role="status"` with no `aria-live` or with `aria-live="polite"`. A MutationObserver in the page records each change of a status region. A new record after the change of A proves a new announcement.
 - Idle board: during background work the board controls keep the focus but ignore an action (packet 029). A test acts on a board control only when "Refresh" is enabled and has no `aria-disabled` (`waitIdle()`).
 
@@ -119,14 +126,14 @@ Out of scope / non-goals:
 | M2 step 1 | `manual-m2-pointer.spec.ts` "M2 (AT-31.2)" | M1 steps 1 to 3 by clicks. The choice of the team in the native select by pointer stays manual. The test uses `selectOption()` |
 | M2 steps 2 to 5 | the same test | A board of the test with three cards in To Do |
 | M3 steps 1 to 10 | `manual-m3-narrow.spec.ts` | 375 by 812 CSS pixels, then 1280 by 900. Gap: the focus after a keyboard reorder, `manual-m4-reorder-focus.spec.ts` (`test.fixme`) |
-| M4 steps 1 to 7 | `manual-m4-live.spec.ts` | The polite live regions, the new announcement and the focus. A real screen reader stays manual. Gaps: the focus after Down (`manual-m4-reorder-focus.spec.ts`) and the second announcement (`manual-m4-announce.spec.ts`), both `test.fixme` |
+| M4 steps 1 to 7 | `manual-m4-live.spec.ts` | The polite live regions, the focus and the typed text. A new announcement after step 4 and after the first change of A in step 5. A real screen reader stays manual. Gaps: the focus after Down (`manual-m4-reorder-focus.spec.ts`) and the second announcement (`manual-m4-announce.spec.ts`), both `test.fixme` |
 | M5 held requests, six rows | `manual-m5-held.spec.ts` | 3-second holds |
 | M5 denied writes, six rows | `manual-m5-denied.spec.ts` | Stubbed 403 |
 | M5 access loss, steps 1 to 3 | `manual-m5-access.spec.ts` | A real role change |
-| M5 conflicts, four rows | `manual-m5-conflict.spec.ts` | "Create task" and "Create project" have no conflict state |
+| M5 conflicts, four rows | `manual-m5-conflict.spec.ts` | "Create task" and "Create project" have no conflict state. Gap: the current title in the editor form after a Save conflict, `manual-m5-conflict-values.spec.ts` (`test.fixme`) |
 | M5 board and search states, five rows | `manual-m5-states.spec.ts` | Empty and no match share one test |
 | M7, M1 part | `manual-m1-keyboard.spec.ts` "M7 (AT-136.9)" | A creates and moves a card and changes the task during the journey |
-| M7, M2 part | `manual-m2-pointer.spec.ts` "M7 (AT-136.9)" | A moves cards and changes the assignees of the same task after each reorder |
+| M7, M2 part | `manual-m2-pointer.spec.ts` "M7 (AT-136.9)" | A moves cards and changes the assignees of the same task after each reorder. Four cards in To Do: Bottom puts the card fourth, and Up returns it to third |
 | M7, M4 part | `manual-m4-live.spec.ts` | M4 is a journey with live changes of A by definition |
 | M6, M8 and M9 | none | Manual. Refer to "What stays manual" |
 
@@ -139,20 +146,20 @@ Out of scope / non-goals:
 ## Acceptance criteria
 - AC1: `manual-m1-keyboard.spec.ts` completes M1 by keyboard only. Every element that gets the focus on a Tab shows the focus indicator. A native date field is the one exception, and the run records it. The pointer and drag counters stay at 0. Round 2: focus on the page fails. `manual-m1-focus.spec.ts` holds each of the four known focus losses as `test.fixme`.
 - AC2: `manual-m2-pointer.spec.ts` completes M2 with single clicks. Up, Down, Top and Bottom give the expected order and announcement. No drag starts. The choice of the team by pointer stays manual.
-- AC3: `manual-m3-narrow.spec.ts` completes M3 at 375 CSS pixels, by keyboard. It reaches each control with Tab. At 1280 CSS pixels the board shows four columns. The steps at 375 CSS pixels:
+- AC3: `manual-m3-narrow.spec.ts` completes M3 at 375 CSS pixels, by keyboard. It reaches each control with Tab. After "Create", the focus is back on "Create task". At 1280 CSS pixels the board shows four columns. The steps at 375 CSS pixels:
   - one column, and the column selector with counts
   - create, filter and clear
   - the task page and back
   - the move and the reorder.
-- AC4: `manual-m4-live.spec.ts`. B holds a pointer drag, and the live frame of A reaches B. For 3 seconds after that frame, the board of B does not change, and B reads no board. After the drop, B shows both changes. The focus of B stays on its control after a remote change. The polite status holds "T-<n> moved down." and "Changed by owner.". Each is a new announcement after the change. The typed text and the focus stay in the editor. `manual-m4-reorder-focus.spec.ts` holds the focus check after the own reorder of B, and `manual-m4-announce.spec.ts` holds the second announcement. Both are `test.fixme`, with the reason.
-- AC5: `manual-m5-held.spec.ts`. The actions are task page Save, Move to, the drag, Top, Create task and Create project. For each one, the pending state holds for 3 seconds with no confirmation. The card keeps its controls, and all are visible and disabled. Then the confirmation shows. The page sends exactly one write, also after a second drag during a held move.
+- AC4: `manual-m4-live.spec.ts`. B holds a pointer drag, and the live frame of A reaches B. For 3 seconds after that frame, the board of B does not change, and B reads no board. After the drop, B shows both changes. The focus of B stays on its control after a remote change. The polite status holds "T-<n> moved down." and "Changed by owner.". Each is a new announcement in steps 4 and 5. The typed text and the focus stay in the editor. `manual-m4-reorder-focus.spec.ts` holds the focus check after the own reorder of B, and `manual-m4-announce.spec.ts` holds the second announcement of step 6. Both are `test.fixme`, with the reason. Round 3: a recorder of the board columns starts before the move of A and counts no change during the drag.
+- AC5: `manual-m5-held.spec.ts`. The actions are task page Save, Move to, the drag, Top, Create task and Create project. For each one, the pending state holds for 3 seconds with no confirmation. The card keeps its controls, and all are visible and disabled. A recorder that starts before the first action shows no confirmation before the release. Then the confirmation shows. The page sends exactly one write, also after a second drag during a held move and after a reload.
 - AC6: `manual-m5-denied.spec.ts`: a stubbed 403 answers every matching write and gives the message of each of the six actions. The page tries exactly one write. The stored state does not change, for each of the six actions.
-- AC7: `manual-m5-access.spec.ts`: a role change to Portfolio viewer closes the open board with "You do not have access to this board." and no write control. The role goes back to Contributor, and a reload shows the write controls.
-- AC8: `manual-m5-conflict.spec.ts`: the live socket of B is closed. B reads no board and no task between the change of A and its write, and the write carries the stale revision or column. The pending state holds for 3 seconds. Then the server answers 409, and the exact conflict message shows for Save, Move to, the drag and Top. The controls are on again afterwards.
+- AC7: `manual-m5-access.spec.ts`: B shows the live board with its card and columns. A role change to Portfolio viewer closes the open board with "You do not have access to this board.", with no reload. The card, the columns and the write controls are gone. The role goes back to Contributor, and a reload shows the write controls.
+- AC8: `manual-m5-conflict.spec.ts`: the live socket of B is closed. B reads no board and no task between the change of A and its write, and the write carries the stale revision or column. The pending state holds for 3 seconds. For Save, it is "Saving." with Save and Cancel visible and off. No message shows before the answer. Then the server answers 409, and the exact conflict message shows for Save, Move to, the drag and Top. The controls are on again afterwards. `manual-m5-conflict-values.spec.ts` holds the current title in the editor form as `test.fixme`.
 - AC9: `manual-m5-states.spec.ts` shows "No tasks.", "No tasks match the filters.", "The board could not be loaded. Try Refresh.", "You do not have access to this board." for a viewer, and "The search failed." with "Try again".
-- AC10: The M7 tests of M1 and M2 complete while A changes the same board and task. B shows the visible result of each change of A. The same element keeps the focus of B, and in the pointer flow the clicked control stays the same element.
+- AC10: The M7 tests of M1 and M2 complete while A changes the same board and task. B shows the visible result of each change of A. After each visible update, the same element keeps the focus of B, in the keyboard and in the pointer flow. M7 of M2 uses four cards and ends with Bottom, then Up.
 - AC11: `axe-scan.spec.ts` scans the eight screens with the WCAG 2.2 A and AA tags. The inbox scan waits for a real assignment notification from another user. A violation fails the test. `EXCLUDED_RULES` is the one exclusion list, and this spec lists each entry.
-- AC12: `@axe-core/playwright` is pinned exactly at 4.14.1 in `e2e/package.json` and `e2e/package-lock.json`. The repository pin test accepts exactly this package and a patch update on the 4.14 line. It refuses a range, another line, a lock file that disagrees and a third package. Round 2: it also refuses a root entry of the lock file that disagrees with `e2e/package.json`. The licence is recorded.
+- AC12: `@axe-core/playwright` is pinned exactly at 4.14.1 in `e2e/package.json` and `e2e/package-lock.json`. The repository pin test accepts exactly this package and a patch update on the 4.14 line. It refuses a range, another line, a lock file that disagrees and a third package. Round 2: it also refuses a root entry of the lock file that disagrees with `e2e/package.json`. Round 3: it refuses an `axe-core` version outside the range of the locked adapter entry. The licence is recorded.
 - AC13: `e2e/run_e2e.py` passes the arguments after `--` to `playwright test` as separate list items. `make e2e-dev` passes none. `--clean` with arguments stops with exit code 2.
 - AC14: `docs/reviews/increment-2-manual-sessions.md` has the section "Automated coverage (packet 063)", which maps each session to its test file and lists each gap with its `test.fixme` case. No verdict changes.
 - AC15: `make lint`, `make test`, `make security`, `make precommit` and `make e2e-dev` pass. The new specs pass 5 runs in a row. The PR draft reports the run time of `make e2e-dev` before and after.
@@ -183,11 +190,11 @@ Out of scope / non-goals:
 - AC5 -> `manual-m5-held.spec.ts`
 - AC6 -> `manual-m5-denied.spec.ts`
 - AC7 -> `manual-m5-access.spec.ts`
-- AC8 -> `manual-m5-conflict.spec.ts`
+- AC8 -> `manual-m5-conflict.spec.ts`, and `manual-m5-conflict-values.spec.ts` (`test.fixme`)
 - AC9 -> `manual-m5-states.spec.ts`
 - AC10 -> the two "M7 (AT-136.9)" tests
 - AC11 -> `axe-scan.spec.ts`
-- AC12 -> `tests/test_e2e_runner.py::test_playwright_pinned_exactly`, `test_axe_pin_accepts_a_patch_update`, `test_adversarial_axe_pin_drift_detected`, `test_adversarial_lock_root_drift_detected`
+- AC12 -> `tests/test_e2e_runner.py::test_playwright_pinned_exactly`, `test_axe_pin_accepts_a_patch_update`, `test_adversarial_axe_pin_drift_detected`, `test_adversarial_lock_root_drift_detected`, `test_satisfies` and `test_adversarial_axe_core_below_range_detected`
 - AC13 -> `tests/test_e2e_runner.py::test_runner_command_passes_playwright_arguments`, `test_main_passes_playwright_arguments`, `test_adversarial_playwright_arguments`
 - AC14 -> review of the document
 - AC15 -> the runs in the PR draft
@@ -239,9 +246,16 @@ The final runs scanned eight screens as `contributor`. Each scan found 0 violati
    - The manual script expects "the same outcome as step 5". The manual run passed step 6.
    - Options: A. a fix packet makes each change produce a new announcement, for example by naming the change or by clearing the region first. B. accept one announcement for a series of changes. Recommendation: A, because step 6 of M4 asks for it.
    - `manual-m4-announce.spec.ts` holds the check as `test.fixme`. A run without the fixme failed at the second announcement. The first announcement passed.
+5. **The editor form does not show the current title after a Save conflict (M5 conflicts, task page "Save").**
+   - Observation: after the 409, the alert says "The current values are shown. Your changes are kept." The page heading shows the title of A. The field keeps the draft of B.
+   - The form itself shows no current value. The form takes the current task as its base, and the page reloads the task, so the "Current values" list of the form is empty.
+   - The round 2 brief reads the manual step as the current title in the editor form.
+   - Options: A. a fix packet keeps the list of current values in the form after a conflict. B. accept the page heading as the current values. Recommendation: A, because the message points to the form.
+   - `manual-m5-conflict-values.spec.ts` holds the check as `test.fixme`. A run without the fixme failed at its last check, the title of A in the form.
 
 ## Follow-ups
-- A fix packet for question 1 removes the `test.fixme` of `manual-m4-reorder-focus.spec.ts`. A fix for question 3 removes the four of `manual-m1-focus.spec.ts`. A fix for question 4 removes the one of `manual-m4-announce.spec.ts`.
+- A fix packet for question 1 removes the two `test.fixme` cases of `manual-m4-reorder-focus.spec.ts`. A fix for question 3 removes the four of `manual-m1-focus.spec.ts`.
+- A fix for question 4 removes the one of `manual-m4-announce.spec.ts`. A fix for question 5 removes the one of `manual-m5-conflict-values.spec.ts`.
 - A docs packet can cite the packet 063 tests in the run record `docs/reviews/increment-2-catalogue-run.md` for AT-31 and AT-136. This packet changes no other review or acceptance file.
 - The tests run as `contributor` only. Scans as `viewer` and `admin` can follow if David wants them.
 
@@ -255,3 +269,5 @@ The final runs scanned eight screens as `contributor`. Each scan found 0 violati
 - 2026-12-19 (round 2, Codex review of `db19ee3`): focus on the page fails. Each known focus loss and the missing second announcement become separate `test.fixme` cases, so no check is weaker than its manual step.
 - 2026-12-19: after a 409 of Save, the test reads the current title in the page heading. The form shows its "Current values" list for a live change only, and the page reloads the task after the 409.
 - 2026-12-19: the choice of the team by pointer stays manual. The team list is a native select, and headless Chromium draws no option list.
+- 2026-12-19 (round 3, Codex review of `8317c68`): recorders start before the first action, and write counts follow a reload. The M7 pointer flow checks the focus, and the tests use no demo data.
+- 2026-12-19: the validation recipe has no `make e2e-clean`. In round 2 it removed a live run of packet 066. It stays a recovery step after a separate check.

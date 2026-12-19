@@ -356,7 +356,11 @@ Release policy:
   - review round 2: the denied writes stub every matching write and check the stored state of all six actions. The conflicts check the stale write and the 409 answer
   - review round 2: focus on the page fails. Four focus losses of M1 and the missing second announcement of M4 are new `test.fixme` cases
   - review round 2: M3 reaches each control with Tab. M7 checks the visible result of each change. The inbox scan waits for a real notification
-  - review round 2: the pin test compares the lock file root with `e2e/package.json`.
+  - review round 2: the pin test compares the lock file root with `e2e/package.json`
+  - review round 3: recorders start before the first action, and the held cases count the writes after a reload
+  - review round 3: the access test checks that the card and the columns go away. M7 checks the focus after each update
+  - review round 3: the current title in the editor form after a Save conflict is a new `test.fixme` case. The tests use no demo data
+  - review round 3: `make e2e-clean` is a recovery step only, after a separate check that no other e2e run is active.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

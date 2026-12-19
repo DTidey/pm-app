@@ -218,14 +218,14 @@ The automated tests are repeatable evidence. They do not replace this manual rec
 
 | Session | Test file in `e2e/tests/` | What stays manual |
 |---|---|---|
-| M1 (AT-31.1) | `manual-m1-keyboard.spec.ts`, test "M1 (AT-31.1)" | Nothing. Four known focus losses are `test.fixme` cases in `manual-m1-focus.spec.ts` (gaps, refer to the list below) |
+| M1 (AT-31.1) | `manual-m1-keyboard.spec.ts`, test "M1 (AT-31.1)" | Nothing. Four known focus losses are `test.fixme` cases in `manual-m1-focus.spec.ts` (gaps, refer to the list that follows) |
 | M2 (AT-31.2) | `manual-m2-pointer.spec.ts`, test "M2 (AT-31.2)" | The choice of the team in the native select by pointer. The test chooses it with `selectOption()`, because headless Chromium draws no option list |
-| M3 (AT-31.4) | `manual-m3-narrow.spec.ts` | Nothing. The focus after a keyboard reorder is a gap, refer to the list below |
-| M4 (AT-31.7) | `manual-m4-live.spec.ts` | The screen reader. The test checks the polite live regions, a new announcement after each change, the focus and the typed text, not the speech. The focus after Down in step 4 is a gap, refer to the list below |
+| M3 (AT-31.4) | `manual-m3-narrow.spec.ts` | Nothing. The focus after a keyboard reorder is a gap, refer to the list that follows |
+| M4 (AT-31.7) | `manual-m4-live.spec.ts` | The screen reader. The test checks the polite live regions, the focus and the typed text, not the speech. It checks a new announcement after step 4 and after the first change of A in step 5. The second announcement in step 6 and the focus after Down in step 4 are gaps, refer to the list that follows |
 | M5 held requests (AT-136.1) | `manual-m5-held.spec.ts` | The hold takes 3 seconds, not 10 seconds |
 | M5 denied writes (AT-136.1) | `manual-m5-denied.spec.ts` | A real denial. The test uses a stubbed 403 in the browser, as in option D of `docs/reviews/increment-2-acceptance.md`, section 8, item 15 |
 | M5 access loss (AT-136.1) | `manual-m5-access.spec.ts` | Nothing |
-| M5 conflicts (AT-136.1) | `manual-m5-conflict.spec.ts` | Nothing. The test closes the live socket of B, and A and B are separate browser contexts, so no focus refresh runs |
+| M5 conflicts (AT-136.1) | `manual-m5-conflict.spec.ts` | Nothing. The test closes the live socket of B, and A and B are separate browser contexts, so no focus refresh runs. The current title in the editor form after a Save conflict is a gap, refer to the list that follows |
 | M5 board and search states (AT-136.1) | `manual-m5-states.spec.ts` | Nothing. The failures come from an aborted request, not from a stopped container |
 | M6 (AT-136.8) | None | The whole session. It needs first-time participants |
 | M7 (AT-136.9) | the "M7 (AT-136.9)" tests of `manual-m1-keyboard.spec.ts` and `manual-m2-pointer.spec.ts`, and `manual-m4-live.spec.ts` | The screen reader |
@@ -238,7 +238,9 @@ The packet 063 runs found these gaps. Each one needs an application change. A `t
 
 | Gap | Manual step | `test.fixme` case in `e2e/tests/` |
 |---|---|---|
-| After a keyboard reorder (Up, Down, Top or Bottom), the focus goes to the page | M3 step 9, M4 step 4 | `manual-m4-reorder-focus.spec.ts` |
+| After a keyboard reorder (Up, Down, Top or Bottom), the focus goes to the page, at 1280 and at 375 CSS pixels | M3 step 9, M4 step 4 | `manual-m4-reorder-focus.spec.ts`, one case for each width |
+| The second change of the same user gives no new announcement in the editor | M4 step 6 | `manual-m4-announce.spec.ts` |
+| After a Save conflict, the editor form does not show the current title of A. The page heading shows it | M5 conflicts, task page "Save" | `manual-m5-conflict-values.spec.ts` |
 | "Create project" opens the form, and the focus goes to the page | M1 step 1 | `manual-m1-focus.spec.ts` |
 | After "Create" of the project form, the focus goes to the page | M1 step 1 | `manual-m1-focus.spec.ts` |
 | After a "Move to" that moves the card to another column, the focus goes to the page | M1 step 3 | `manual-m1-focus.spec.ts` |

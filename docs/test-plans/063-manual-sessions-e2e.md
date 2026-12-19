@@ -43,6 +43,7 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
   - the task page and "Back to board"
   - Move to and back, and the four reorders
   - four columns at 1280 CSS pixels.
+  - Round 3: after "Create", the focus must be back on "Create task". Each write waits for its own live reload.
 - AC4: `manual-m4-live.spec.ts`.
   - Step 1: B holds a pointer drag. A moves a card. The column frame reaches B. For 3 seconds after it, the board and the status of B stay the same. B reads no board, and the card keeps the class `dragging`.
   - Step 2: after the drop, B shows the drop and the move of A. The pointer press left the focus on the page, and it stays there after the drop.
@@ -52,30 +53,42 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
   - Step 6: the text and the focus stay, and the polite region still holds the notice.
   - `manual-m4-reorder-focus.spec.ts` (`test.fixme`) holds the check of the focus after each keyboard reorder.
   - `manual-m4-announce.spec.ts` (`test.fixme`) holds the check of a new announcement after the second change of A.
+  - Round 3: a recorder of the board columns starts before the move of A in step 1. It must count no change during the drag.
 - AC5: `manual-m5-held.spec.ts`. Six tests. `holdRequest()` holds the write. `expectPending()` samples the page every 200 ms for 3 seconds. Each sample must be the pending state. Round 2: the card keeps the count of controls from before the action, and all are visible and disabled. The page sends exactly one write. Then the test releases the write and expects the confirmation. For Move to and the drag, the test also holds the reload, so "The move is saved." shows first.
+  - Round 3: a recorder of the live regions starts before the first action. Before the release it must hold no confirmation.
+  - Round 3: after the confirmation, the test loads the page again. The page sent exactly one write.
 - AC6: `manual-m5-denied.spec.ts`. Six tests. Round 2: the route answers every matching write with a 403 problem body, and `count()` must be 1. The test expects the message. Then it reads the stored state with the API for each of the six actions:
   - Save: the title and the detail revision
   - Move to and the drag: the status and the order of To Do
   - Top and Create task: the order of To Do
   - Create project: every page of the project list.
 - AC7: `manual-m5-access.spec.ts`. The administrator sets "Role for contributor" to Portfolio viewer. The board of B shows the access message, and no Move to group, no reorder group and no "Create task" stays. A `finally` block sets the role back. After a reload, the write controls show again.
+  - Round 3: before the change, the live board shows its card and four columns. After the change, with no reload, the card, the columns and the write controls are gone, and the alert shows.
 - AC8: `manual-m5-conflict.spec.ts`. Four tests. The live socket of B is closed, and the board shows "Reconnecting.". Round 2:
   - The read recorder counts board and task reads of B from the change of A until the write of B reaches the test. The count must be 0.
   - The write carries the stale value. A move sends the old revisions, a reorder sends the column `todo`, and a save sends the old `If-Match` revision.
   - The pending state holds for 3 seconds with the same control count, all disabled, and no alert.
   - The answer has the status 409, and the exact conflict message shows. The page tried exactly one write. The controls are on again.
   - Save: the page heading shows the title of A, and the field keeps the draft of B.
+  - Round 3: Save checks "Saving." with Save and Cancel visible and off in each sample, and both on after the 409. A recorder that starts before the action shows no message before the answer.
+  - Round 3: `manual-m5-conflict-values.spec.ts` (`test.fixme`) holds the current title of A in the editor form.
 - AC9: `manual-m5-states.spec.ts`. Four tests:
   - empty and no match
   - the loading failure, and a working Refresh afterwards
   - the viewer denial
   - the search failure, and a working "Try again" afterwards.
+  - Round 3: the search failure test searches for its own project, and the retry shows that project.
 - AC10: the two "M7 (AT-136.9)" tests. `liveChanges()` lets A create and move a card on the board of B and change the task of B. The test waits until B shows each change and checks that the focus of B did not change. In the M2 variant, A moves a card in another column or changes the assignees of the reordered task after each reorder. Round 2: B must show each result: the moved card in its column, or the assignee on the card. The button that B clicked must stay the same element. The keyboard variant also needs a visible focus on the same element before and after each change.
+  - Round 3: `liveChanges().board` checks the focus after the create of A shows and again after the move shows.
+  - Round 3: in the pointer flow, B clicks the filter toggle before each change. That button has the focus, and the same element keeps it after the visible update.
+  - Round 3: M7 of M2 seeds four cards in To Do. Bottom puts the card fourth, and one more Up returns it to third.
 - AC11: `axe-scan.spec.ts`. Six tests scan eight screens. `scan()` attaches the violations and fails on any violation. Round 2: the owner assigns a new task to the Contributor user, and the inbox scan waits until that notification shows.
+  - Round 3: the project-list scan waits for its own project, not the demo data.
 - AC12: `tests/test_e2e_runner.py::test_playwright_pinned_exactly`, `test_axe_pin_accepts_a_patch_update`, `test_adversarial_axe_pin_drift_detected` and `test_adversarial_lock_root_drift_detected` (round 2).
+  - Round 3: `satisfies()` checks the locked `axe-core` version against the range of the locked adapter entry. `test_adversarial_axe_core_below_range_detected` refuses 4.14.0.
 - AC13: `tests/test_e2e_runner.py::test_runner_command_passes_playwright_arguments`, `test_main_passes_playwright_arguments` and `test_adversarial_playwright_arguments`.
 - AC14: review of `docs/reviews/increment-2-manual-sessions.md`.
-- AC15: the runs below.
+- AC15: the runs in "Results".
 
 ## Adversarial cases
 1. A second drag during a held move sends no second move request (`manual-m5-held.spec.ts`, drag test, `held.count()` is 1).
@@ -91,6 +104,9 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
 8. Round 2: a second matching write during a stub gets the same answer, and `count()` shows it. No write passes the stub.
 9. Round 2: a card with no controls never counts as pending, because the empty list gives false.
 10. Round 2: the lock file root that disagrees with `e2e/package.json` fails the pin test.
+11. Round 3: an `axe-core` version under the minimum of the recorded range fails the pin test.
+12. Round 3: a short confirmation between two actions of a held case still fails, because the recorder starts before the first action.
+13. Round 3: a duplicate write after the confirmation fails, because the count follows a reload.
 
 ## Edge cases
 - A Tab past the end of the page puts the focus on the page body for one step. `tabTo()` goes on.
@@ -103,6 +119,18 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
 - Round 2: without the fixme, each of the four cases of `manual-m1-focus.spec.ts` fails with "an element has the focus", the focus on the page.
 - Round 2: without the fixme, `manual-m4-announce.spec.ts` fails at the second announcement. The first announcement passes.
 - Round 2: the first version of the Save conflict check looked for the "Current values" list after the 409 and failed. The page shows the title of A in its heading instead.
+- Round 3: without the fixme, `manual-m5-conflict-values.spec.ts` fails at its last check, the title of A in the form.
+- Round 3: without the fixme, both cases of `manual-m4-reorder-focus.spec.ts` fail, at 1280 and at 375 CSS pixels.
+
+## Generalising check of round 3
+The search covered the new tests and the documents. These are the hits and what changed:
+- Absence checks after a state change with no check before: the access test. It now checks the card and the columns before the change.
+- Recorders that start after the first action: the held cases, the conflict cases and the M4 drag window. Each recorder now starts before the action.
+- Write counts only before the answer: the held cases. They now count after the confirmation and after a reload.
+- "Last clicked" checks where the claim is the focus: the M7 pointer flow. It now checks the focused element.
+- A check at one viewport while the documents name two: the reorder focus case. It now runs at 1280 and at 375 CSS pixels.
+- Demo data: the project-list scan and the search retry. They now use their own project.
+- Coverage rows that claim a `test.fixme` check: the M4 row of the coverage section and of the spec. They now name the gap.
 - An inexact label match ("Column", "Role for contributor") resolved to two elements and failed the tests. The tests now match exactly.
 
 ## Commands
@@ -113,8 +141,15 @@ UV_NO_SYNC=1 make security
 UV_NO_SYNC=1 make precommit
 UV_NO_SYNC=1 make e2e-dev
 UV_NO_SYNC=1 uv run --no-sync python e2e/run_e2e.py -- --project manual-sessions --project axe --repeat-each 5
-UV_NO_SYNC=1 make e2e-clean
 ```
+
+Round 3: the routine recipe has no `make e2e-clean`. A normal run of `make e2e-dev` removes its own stack.
+
+`make e2e-clean` is a recovery step only, never a routine last step. It removes every `pm-app-e2e-*` project on the host, also a live run of another job. Before you run it:
+
+1. Run a separate check of the running e2e stacks, for example `docker ps -a --format '{{.Names}}' | grep pm-app-e2e`.
+2. Read the result. Run `make e2e-clean` only when the check lists no stack of another run.
+3. Another run is active, and your run left a stack? Then remove only the containers, networks and image tags with the unique name of your run.
 
 ## Results
 Round 2 (Codex review of `db19ee3`):
@@ -124,7 +159,7 @@ Round 2 (Codex review of `db19ee3`):
 - `UV_NO_SYNC=1 make precommit`: pass.
 - `UV_NO_SYNC=1 make e2e-dev`, final run: 79 passed, 6 skipped (the six `test.fixme` cases). Playwright 9.6 minutes, the whole run 10 min 30 s.
 - Before the packet: 46 passed, Playwright 3.6 minutes, the whole run 6 min 13 s.
-  - The measured increase is 6.0 minutes, above the 5-minute limit of the brief. The host ran parallel e2e jobs (load average 8 to 11).
+  - The measured increase is 6.0 minutes, more than the 5-minute limit of the brief. The host ran parallel e2e jobs (load average 8 to 11).
   - The unchanged tests took 4.92 minutes in this run and 3.44 minutes before the packet. The new projects took 4.37 minutes, and 2.95 minutes in round 1.
 - 5 runs in a row of the projects `manual-sessions` and `axe`: 169 passed, 30 skipped (six `test.fixme` cases, 5 times), 0 failed, 0 flaky. Retries are 0.
 - axe-core: 0 violations on each of the eight screens, in the final run and in each of the 40 scans of the repeat run.

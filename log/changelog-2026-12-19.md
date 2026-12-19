@@ -36,7 +36,7 @@
 - The brief asks for a `--basetemp` under the worktree. `.pytest_cache/` is ignored by git, so the runs use `.pytest_cache/p063/<run>`.
 
 ## Run time of round 2
-- The final `make e2e-dev` took 9.6 minutes of Playwright, against 3.6 minutes before the packet. The increase of 6.0 minutes is above the 5-minute limit of the brief.
+- The final `make e2e-dev` took 9.6 minutes of Playwright, against 3.6 minutes before the packet. The increase of 6.0 minutes is more than the 5-minute limit of the brief.
 - The host ran parallel e2e jobs at the same time, with a load average of 8 to 11. The unchanged tests took 4.92 minutes, against 3.44 minutes before the packet.
 - The new projects took 4.37 minutes, against 2.95 minutes in round 1. Round 2 adds a second user to the inbox scan, Tab navigation in M3 and more API reads.
 
@@ -44,3 +44,29 @@
 - The final `make e2e-clean` of round 2 went out in the same tool batch as the check of running containers. So the clean did not wait for the check.
 - The check listed a live run of the packet 066 worktree (`7c40ad963a40`), and the clean removed it. Packet 066 must rerun that `make e2e-dev`.
 - From now on, the check runs on its own, and the clean runs only after a check that lists no other run.
+
+# Packet 063, round 3 (Codex review of 8317c68)
+
+## Why make e2e-clean left the routine recipe
+- In round 2, `make e2e-clean` removed a live run of packet 066. The command removes every `pm-app-e2e-*` project on the host.
+- A normal `make e2e-dev` removes its own stack. So the routine recipe needs no clean. The clean is now a recovery step, after a separate check of the running stacks.
+- In round 3 this packet ran no `make e2e-clean`. After each run, a separate check listed the stacks, and no stack of this packet remained.
+
+## Why the recorders start before the first action
+- A sampler that starts after the action can miss a short state between the action and its first sample. The held drag case started after the second drag.
+- The recorders of the live regions and of the board columns are MutationObservers in the page. They start before the action and record every change.
+
+## Why the held cases reload before the last count
+- A count before the release cannot see a second write that the page sends after the answer.
+- After the confirmation, the test loads the page again and then checks that the count is still 1.
+
+## Why the pointer flow of M7 clicks the filter toggle
+- The own reorder of B disables the reorder buttons during the write, and the focus goes to the page. That is the known gap of question 1.
+- So B clicks the filter toggle before each change of A. The toggle stays enabled, keeps the focus, and has no effect on the cards.
+
+## Why the M7 pointer test has four cards
+- The M7 row of the manual script says that To Do holds four cards. "Bottom" puts the card fourth, and one "Up" returns it to third.
+
+## Why the axe-core version is checked against a range
+- The adapter `@axe-core/playwright` 4.14.1 records `axe-core` `~4.14.1`. The old guard accepted any 4.14 version, also 4.14.0.
+- A small parser of exact, `~` and `^` ranges is enough for this lock file. Any other form fails, so a new form needs a review.
