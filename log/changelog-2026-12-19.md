@@ -75,3 +75,13 @@
 - Docker's nftables firewall backend does not use the `DOCKER-USER` chain. The iptables rule then loads and lists without error, but it does not filter the port.
 - David decided (PM-172 A) that the firewall steps are best effort. Cloudflare Access in front of the tunnel is the real control, so round 4 adds no other hardening.
 - A check that the port is closed before the stack starts proves nothing. Nothing listens yet. The LAN check stays after the start, before the dev-seed and the tunnel route.
+
+# Packet 066, round 5 (Codex review of ad14f6b, Hermes PM-176 A)
+
+## Why regex names for the public host
+- Nginx keeps plain names of `server_name` and of a `map` in hash tables. The default bucket is 64 bytes. A valid 253-character host stopped `nginx -t` with a `map_hash` error (the bucket size is too small).
+- A larger bucket size in the generated files was the other option. An anchored regex with escaped dots needs no hash table and no new directive, and it matches the exact host only.
+- The labels allow only `a-z`, `0-9` and `-`, so the dot is the only regex character in a valid host. A test sends a host that differs at the dot, and Vite refuses it.
+
+## Why a total length check
+- Each label had a limit of 63 characters. Four labels can reach 255 characters, over the DNS limit of 253. The API check, the proxy check and `make dev-certs` now refuse more than 253.

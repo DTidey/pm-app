@@ -44,6 +44,11 @@
   - Point 1: the tunnel on the stack host needs Docker Engine 28.0.0 or later. An older engine lets the same network segment reach a loopback port, so the operator then uses the firewall procedure.
   - Point 2: step 2 checks the firewall backend first. The `DOCKER-USER` steps apply to `iptables` only. For `nftables`, the operator adds an equivalent rule and checks from another LAN host after step 6.
   - The runbook says once that the firewall steps are best effort and that Cloudflare Access is the real control.
+- Round 5 (Codex review of `ad14f6b`, Hermes PM-176 A):
+  - Point 1: the proxy check writes the public host as an anchored regex with escaped dots in `server_name` and in the Vite map. A 253-character host no longer stops `nginx -t`.
+  - Point 2: the API check, the proxy check and `make dev-certs` refuse a host over 253 characters. The messages do not repeat the value.
+  - Point 3: the AC5 test guidance names `test_sign_in_through_public_dex`. Every other test name in the spec and the test plan exists.
+  - Point 4: this draft no longer copies the procedure. It points to the README runbook.
 
 ## Spec
 - Spec: `docs/specs/066-demo-public-origin.md`
@@ -55,7 +60,7 @@
   - DEC-51 (C): new. This packet records it and builds it.
 
 ## Acceptance Criteria
-- [x] AC1: `check_dev_public_origin()` accepts `https://demo.example.org`. It refuses `http`, a path, `/`, a query, a fragment and a port, also `:443`. It also refuses user information, an upper-case host, a wildcard, an IP address, a single-label host and a `localhost` host. Round 3: the error message never repeats the value.
+- [x] AC1: `check_dev_public_origin()` accepts `https://demo.example.org`. It refuses `http`, a path, `/`, a query, a fragment and a port, also `:443`. It also refuses user information, an upper-case host, a wildcard, an IP address, a single-label host and a `localhost` host. Round 3: the error message never repeats the value. Round 5: a host of 253 characters passes, and a host of 254 characters is refused.
 - [x] AC2: `IdentitySettings` without `PM_DEV_PUBLIC_ORIGIN` behaves as before. An empty value means "not set". With a valid value in development mode, it needs the issuer `<origin>/dex` and the callback `<origin>/auth/callback`, and `allowed_origin` is the public origin.
 - [x] AC3: `IdentitySettings` refuses `PM_DEV_PUBLIC_ORIGIN` in production and in test, and in development with Okta identity mode. It refuses a public origin with another issuer or another callback, also the `pm.localhost` ones.
 - [x] AC4: `development_issuers()` holds the `pm.localhost` issuer, and also `<origin>/dex` when the origin is set. `check_issuer()` refuses the public development issuer outside development mode. Production still refuses every `pm.localhost` issuer and `PM_DEV_PUBLIC_ORIGIN`.
@@ -63,8 +68,8 @@
 - [x] AC6: `OperatorSettings` refuses `PM_DEV_PUBLIC_ORIGIN` outside development and checks its form. `dev-seed` accepts `https://pm.localhost:<port>/dex` and, when set, `<origin>/dex`. It refuses every other issuer, also the public issuer without the setting and the issuer of another public origin.
 - [x] AC7: The Dex configuration renders the `pm.localhost` issuer and redirect URI without the variable or with an empty value. It renders `https://demo.example.org/dex` and `https://demo.example.org/auth/callback` with it. The real Dex image shows the public issuer in its discovery document.
 - [x] AC8: The Compose `dev` model without the new variables equals the model of `main`, apart from the new empty variables. With them, `api-dev` gets the public issuer and callback, `proxy-dev` gets the alias and the bind address, and no other profile names the variables. Compose refuses a bind address that is not an IP address.
-- [x] AC9: The development proxy without the variables passes `nginx -t` and has an empty include file. With valid values, it passes `nginx -t`, listens on 443 and on `PM_DEV_HTTPS_PORT`, and has the public `server_name`. It stops for a mismatch, for one variable alone and for a bad host. The server-scope headers stay. Round 3: `location /` sends `Host: pm.localhost` to Vite for the public host only. Without the variables, `location /` equals the location before packet 066. Vite refuses an unknown host name in both cases. Round 2: with `PM_DEV_HTTPS_PORT=443` and the public origin, the proxy starts and has one listening socket on 443.
-- [x] AC10: `make dev-certs` adds `PM_DEV_PUBLIC_HOST` to the mkcert command when it is set, and refuses a value with other characters. Round 2: this also applies to the command-line form, for a value with `$(`.
+- [x] AC9: The development proxy without the variables passes `nginx -t` and has an empty include file. With valid values, it passes `nginx -t`, listens on 443 and on `PM_DEV_HTTPS_PORT`, and has the public `server_name`. It stops for a mismatch, for one variable alone and for a bad host. The server-scope headers stay. Round 3: `location /` sends `Host: pm.localhost` to Vite for the public host only. Without the variables, `location /` equals the location before packet 066. Vite refuses an unknown host name in both cases. Round 2: with `PM_DEV_HTTPS_PORT=443` and the public origin, the proxy starts and has one listening socket on 443. Round 5: the public host is an anchored regex with escaped dots in `server_name` and in the map. A 253-character host passes `nginx -t`, and a 254-character host stops the proxy.
+- [x] AC10: `make dev-certs` adds `PM_DEV_PUBLIC_HOST` to the mkcert command when it is set, and refuses a value with other characters. Round 2: this also applies to the command-line form, for a value with `$(`. Round 5: it refuses a value over 253 characters.
 - [x] AC11: README has the published-demo runbook with `example.org` names. It names the access gate as the real protection, lists the variables and the steps in order, and explains the way back to `pm.localhost`. Round 2: the gate and a `DOCKER-USER` firewall rule come before the start with a LAN bind address. A LAN check follows the start. Round 3: the rule matches the bind address and the port, and loads before Docker at boot. The runbook shows the tunnel on the stack host. DEC-51 is in the decision register. LOCAL-01 and section 12.8 of ARCHITECTURE.md have dated revised notes. Both documents keep CRLF. Round 4: the loopback variant needs Docker Engine 28.0.0 or later. The `DOCKER-USER` steps apply to the iptables backend only, and the runbook calls the firewall steps best effort.
 - [x] AC12: `make lint`, `make test`, `make security`, `make precommit` and `make e2e-dev` pass. The e2e stack runs without the new variables. No real host name or address of David is in the repository.
 
@@ -136,18 +141,8 @@ The real development stack was not started.
 - API settings from the rendered `api-dev` environment: issuer, callback and allowed origin are the public values. With `PM_ENVIRONMENT=test`, the settings refuse `PM_DEV_PUBLIC_ORIGIN`. With `production`, they refuse development identity mode first.
 
 ## What David needs to publish the demo
-In this order, with the real host name and LAN address in place of the examples:
-1. Set up Cloudflare Access for the host. Allow only named people.
-2. Before the stack listens on a LAN address, install the `pm-demo-firewall.service` unit of the README. It loads a `DOCKER-USER` rule before `docker.service` at every boot. The rule lets only the tunnel host reach the bind address and port. A ufw rule does not block a Docker port.
-3. Add to `~/.config/pm-app/dev.env`: `PM_DEV_PUBLIC_ORIGIN=https://demo.example.org`, `PM_DEV_PUBLIC_HOST=demo.example.org` and `PM_DEV_BIND_ADDRESS=<IPv4 LAN address of the stack host>`.
-4. `make dev-certs PM_DEV_PUBLIC_HOST=demo.example.org`.
-5. Restart the stack: `down`, then `up --build`.
-6. Check from another LAN computer that the published port does not answer, and from the tunnel host that it answers. Repeat the check after each reboot.
-7. Run `dev-seed` with `-e PM_ENVIRONMENT=development -e PM_DEV_PUBLIC_ORIGIN=https://demo.example.org -e PM_OIDC_ISSUER=https://demo.example.org/dex`.
-8. Route the tunnel to `https://<bind address>:8443`, with no TLS verification and the original `Host` header.
-9. Open the public origin. Cloudflare Access asks first, then Dex.
-With `cloudflared` on the stack host, leave `PM_DEV_BIND_ADDRESS` unset, skip step 2, and use `https://127.0.0.1:8443` in steps 6 and 8.
-The README runbook has the commands and the way back to `pm.localhost`.
+- Cloudflare Access in front of the tunnel is required. It is the real control, because the synthetic users and their passwords are public.
+- Follow the README section "Publish the demo behind an access gate", in its order. It is the one copy of the procedure, with the Docker version and firewall backend checks.
 
 ## GitHub Checks
 - Required checks for `main`:

@@ -102,6 +102,7 @@ The value is accepted only when all these rules are true:
 - The host is a lower-case DNS name with at least two labels. Each label has 1 to 63 characters from `a-z`, `0-9` and `-`, and does not start or end with `-`.
 - The last label starts with a letter. So an IPv4 address is refused. An IPv6 address and a `*` wildcard fail the character rule.
 - The host is not `localhost` and does not end with `.localhost`.
+- Round 5: the host has at most 253 characters, the DNS limit for the whole name.
 
 ### The rules of the API (`IdentitySettings`)
 - Not set: no change.
@@ -177,7 +178,7 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 ```
 
 ## Acceptance criteria
-- AC1: `check_dev_public_origin()` accepts `https://demo.example.org`. It refuses `http`, a path, `/`, a query, a fragment and a port, also `:443`. It also refuses user information, an upper-case host, a wildcard, an IP address, a single-label host and a `localhost` host. Round 3: the error message never repeats the value.
+- AC1: `check_dev_public_origin()` accepts `https://demo.example.org`. It refuses `http`, a path, `/`, a query, a fragment and a port, also `:443`. It also refuses user information, an upper-case host, a wildcard, an IP address, a single-label host and a `localhost` host. Round 3: the error message never repeats the value. Round 5: a host of 253 characters passes, and a host of 254 characters is refused.
 - AC2: `IdentitySettings` without `PM_DEV_PUBLIC_ORIGIN` behaves as before. An empty value means "not set". With a valid value in development mode, it needs the issuer `<origin>/dex` and the callback `<origin>/auth/callback`, and `allowed_origin` is the public origin.
 - AC3: `IdentitySettings` refuses `PM_DEV_PUBLIC_ORIGIN` in production and in test, and in development with Okta identity mode. It refuses a public origin with another issuer or another callback, also the `pm.localhost` ones.
 - AC4: `development_issuers()` holds the `pm.localhost` issuer, and also `<origin>/dex` when the origin is set. `check_issuer()` refuses the public development issuer outside development mode. Production still refuses every `pm.localhost` issuer and `PM_DEV_PUBLIC_ORIGIN`.
@@ -185,8 +186,8 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 - AC6: `OperatorSettings` refuses `PM_DEV_PUBLIC_ORIGIN` outside development and checks its form. `dev-seed` accepts `https://pm.localhost:<port>/dex` and, when set, `<origin>/dex`. It refuses every other issuer, also the public issuer without the setting and the issuer of another public origin.
 - AC7: The Dex configuration renders the `pm.localhost` issuer and redirect URI without the variable or with an empty value. It renders `https://demo.example.org/dex` and `https://demo.example.org/auth/callback` with it. The real Dex image shows the public issuer in its discovery document.
 - AC8: The Compose `dev` model without the new variables equals the model of `main`, apart from the new empty variables. With them, `api-dev` gets the public issuer and callback, `proxy-dev` gets the alias and the bind address, and no other profile names the variables. Compose refuses a bind address that is not an IP address.
-- AC9: The development proxy without the variables passes `nginx -t` and has an empty include file. With valid values, it passes `nginx -t`, listens on 443 and on `PM_DEV_HTTPS_PORT`, and has the public `server_name`. It stops for a mismatch, for one variable alone and for a bad host. The server-scope headers stay. Round 3: `location /` sends `Host: pm.localhost` to Vite for the public host only. Without the variables, `location /` equals the location before packet 066. Vite refuses an unknown host name in both cases. Round 2: with `PM_DEV_HTTPS_PORT=443` and the public origin, the proxy starts and has one listening socket on 443.
-- AC10: `make dev-certs` adds `PM_DEV_PUBLIC_HOST` to the mkcert command when it is set, and refuses a value with other characters. Round 2: this also applies to the command-line form, for a value with `$(`.
+- AC9: The development proxy without the variables passes `nginx -t` and has an empty include file. With valid values, it passes `nginx -t`, listens on 443 and on `PM_DEV_HTTPS_PORT`, and has the public `server_name`. It stops for a mismatch, for one variable alone and for a bad host. The server-scope headers stay. Round 3: `location /` sends `Host: pm.localhost` to Vite for the public host only. Without the variables, `location /` equals the location before packet 066. Vite refuses an unknown host name in both cases. Round 2: with `PM_DEV_HTTPS_PORT=443` and the public origin, the proxy starts and has one listening socket on 443. Round 5: the public host is an anchored regex with escaped dots in `server_name` and in the map. A 253-character host passes `nginx -t`, and a 254-character host stops the proxy.
+- AC10: `make dev-certs` adds `PM_DEV_PUBLIC_HOST` to the mkcert command when it is set, and refuses a value with other characters. Round 2: this also applies to the command-line form, for a value with `$(`. Round 5: it refuses a value over 253 characters.
 - AC11: README has the published-demo runbook with `example.org` names. It names the access gate as the real protection, lists the variables and the steps in order, and explains the way back to `pm.localhost`. Round 2: the gate and a `DOCKER-USER` firewall rule come before the start with a LAN bind address. A LAN check follows the start. Round 3: the rule matches the bind address and the port, and loads before Docker at boot. The runbook shows the tunnel on the stack host. DEC-51 is in the decision register. LOCAL-01 and section 12.8 of ARCHITECTURE.md have dated revised notes. Both documents keep CRLF. Round 4: the loopback variant needs Docker Engine 28.0.0 or later. The `DOCKER-USER` steps apply to the iptables backend only, and the runbook calls the firewall steps best effort.
 - AC12: `make lint`, `make test`, `make security`, `make precommit` and `make e2e-dev` pass. The e2e stack runs without the new variables. No real host name or address of David is in the repository.
 
@@ -224,15 +225,15 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 - Back to `pm.localhost`: the old profiles still exist, so the old fixture works again.
 
 ## Test guidance
-- AC1 -> `api/tests/test_dev_public_origin.py`: `test_public_origin_accepted`, `test_public_origin_refused`, `test_public_origin_error_hides_the_value`
+- AC1 -> `api/tests/test_dev_public_origin.py`: `test_public_origin_accepted`, `test_public_origin_refused`, `test_public_origin_error_hides_the_value`, `test_public_origin_total_length`
 - AC2 -> `api/tests/test_dev_public_origin.py`: `test_unset_or_empty_keeps_local_origin`, `test_public_origin_sets_issuer_callback_and_origin`
 - AC3 -> `api/tests/test_dev_public_origin.py`: `test_public_origin_refused_outside_development`, `test_public_origin_needs_its_issuer_and_callback`
 - AC4 -> `api/tests/test_dev_public_origin.py`: `test_development_issuers`, `test_public_issuer_needs_development_mode`, `test_production_still_refuses_local_issuers`
-- AC5 -> `api/tests/test_dev_public_origin.py`: `test_csrf_follows_public_origin`, `test_session_cookie_has_no_domain`
+- AC5 -> `api/tests/test_dev_public_origin.py`: `test_csrf_follows_public_origin`. `api/tests/test_dex_sign_in.py`: `test_sign_in_through_public_dex` (the callback cookie without `Domain` and the Origin check)
 - AC6 -> `api/tests/test_dev_public_origin.py`: `test_operator_settings_public_origin`, `test_is_dex_issuer_public_origin`. `api/tests/test_operator.py`: `test_dev_seed_accepts_public_issuer`, `test_dev_seed_refuses_other_public_issuer`
 - AC7 -> `tests/test_dex_config.py`: `test_config_origin_template`, `test_discovery_issuer_public_origin`
 - AC8 -> `tests/test_compose_config.py`: `test_dev_public_origin_unset`, `test_dev_public_origin_set`, `test_dev_public_variables_only_in_dev`, `test_adversarial_dev_bind_address_not_an_ip`
-- AC9 -> `tests/test_nginx_config.py`: `test_dev_public_include_and_vite_host`. `tests/test_proxy_image.py`: `test_dev_proxy_public_origin`, `test_dev_proxy_public_origin_starts`, `test_dev_proxy_vite_host_guard`, `test_adversarial_dev_proxy_public_origin_refused`
+- AC9 -> `tests/test_nginx_config.py`: `test_dev_public_include_and_vite_host`. `tests/test_proxy_image.py`: `test_dev_proxy_public_origin`, `test_dev_proxy_public_origin_starts`, `test_dev_proxy_vite_host_guard`, `test_dev_proxy_long_public_host`, `test_adversarial_dev_proxy_public_origin_refused`
 - AC10 -> `tests/test_repo_config.py`: `test_dev_certs_public_host`, `test_dev_certs_public_host_command_line`, `test_makefile_targets`
 - AC11 -> `tests/test_workflow_docs.py`: `test_readme_publish_demo`. `tests/test_demo_public_origin_docs.py`: `test_readme_firewall_before_lan_start`, `test_readme_same_host_tunnel`. `tests/test_dex_config.py`: `test_readme_documents_dex`
 - AC12 -> the validation runs in the PR draft
@@ -286,6 +287,18 @@ David chose this round on 2026-12-19 (PM-172 A). Codex reviewed `be813e0`. Round
 - A check that the port is closed before the stack starts proves nothing, because nothing listens yet. So the runbook places the LAN check after the start in step 5 and before the next steps.
 - Not changed: the production issuer check without `PM_DEV_PUBLIC_ORIGIN`, and `noTLSVerify` of the tunnel. The PR draft lists `caPool` with `originServerName` and a discovery test through the real proxy as Follow-ups.
 - Unset case: round 4 changes no code and no configuration. The table of the round 3 unset-case check still applies unchanged.
+
+## Round 5
+Hermes chose this round on 2026-12-19 (PM-176 A). Codex reviewed `ad14f6b`. The scope rules of PM-172 A still apply.
+
+- Point 1: the proxy check wrote the public host as a plain name in `server_name` and in the Vite `map`. Nginx puts plain names in hash tables with a default bucket of 64 bytes. A valid 253-character host then stopped `nginx -t` with a `map_hash` error (the bucket size is too small).
+  - The check now writes an anchored regex with escaped dots, for example `~^demo\.example\.org$`, in both places. Regex names use no hash table.
+  - The labels hold only `a-z`, `0-9` and `-`, so the dot is the only character that needs an escape. A host that differs at the dot does not match.
+  - The configuration without the variables does not change. The start-up check writes the same files as in round 4 for that case.
+- Point 2: the checks tested 63 characters for each label, but not the DNS limit of 253 characters for the whole name. `check_dev_public_origin()`, the proxy check and `make dev-certs` now refuse a longer host. The error messages do not repeat the value.
+- Point 3: the AC5 line of the test guidance named a test that does not exist. It now names `test_sign_in_through_public_dex`. A scan found no other wrong test name in this spec or in the test plan.
+- Point 4: the PR draft held an old copy of the procedure. It now points to the README runbook, the one copy, and keeps the sentence that Cloudflare Access is required.
+- Unset case: the proxy check writes the same files as before for the unset case. `check_dev_public_origin()` and the new length checks run only with a value. `make dev-certs` without a value passes the new length check, because the length is 0. The table of the round 3 unset-case check still applies.
 
 ## Follow-ups
 - Move the access fixture and the demo data to the profiles of the current issuer, or document a fresh database for each issuer change. Refer to "Questions for David" in the PR draft.
