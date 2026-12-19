@@ -140,3 +140,40 @@
 - The test sets `SET_BACKSTOP` to `SET LOCAL idle_in_transaction_session_timeout = 0`. The hand-off runs the constant as its first statement, so the change is local to that transaction.
 - `test_stall_past_backstop_then_sign_out` reads `2s` inside the hand-off and sees PostgreSQL end the backend. `test_statement_order` checks the statement. Both still cover the production backstop.
 - PM-161 A: further host-speed cases of this test are Follow-ups, not fixes.
+
+# Packet 063 (automated manual sessions of AT-31 and AT-136)
+
+## Why the tests sample a window and do not wait
+- `tests/test_e2e_runner.py` rejects the words `waitForTimeout` and `setTimeout` in e2e tests (packet 032). A fixed wait hides slowness and causes flakes.
+- A negative check, for example "the board does not change during the drag", still needs a time window. `observeFor()` samples the page every 200 ms and returns every sample. The window starts only after the trigger is proven, for example after the column frame reached B.
+- The held requests use the same window: the test holds the write with `page.route`, samples the pending state for 3 seconds, then releases the write. The manual script holds 10 seconds. 3 seconds keep the run short.
+
+## Why the runner passes Playwright arguments
+- The brief asks for 5 runs of the new specs in a row. Five full `make e2e-dev` runs take more than 35 minutes, and `make e2e-dev` has no filter.
+- `uv run python e2e/run_e2e.py -- --project manual-sessions --repeat-each 5` uses one stack. The `Run` field `playwright_args` has a default, so `make e2e-dev`, `run_measure.py` and the existing tests do not change.
+
+## Why a keyboard reorder test is test.fixme
+- In every run, the focus went to the page after a keyboard Up, Down, Top or Bottom, at 1280 and 375 CSS pixels. A first guess was the DOM move of the card node. The data refuted it, because Up and Top lost the focus too.
+- The likely cause is `disabled={busy}` on every card button during the own write. Chromium removes the focus from an element that becomes disabled. Background work uses `aria-disabled`, and the packet 029 live test proves that it keeps the focus.
+- jsdom keeps the focus on a disabled button, so the Vitest cases cannot show it.
+- A fix needs `web/src`, which this packet does not change. M3 and M4 record the focus and keep their other checks. `manual-m4-reorder-focus.spec.ts` holds the check as `test.fixme`. A run without the fixme failed after each action.
+
+## Why the date fields are an exception of the focus check
+- A native date field moves the focus to a segment in the shadow tree of the browser. The field does not match `:focus-visible`, so the outline of `styles.css` does not show. The browser draws its own segment highlight.
+- The page cannot style that shadow tree, so the test cannot pass without a CSS change. The test records a `[focus]` line, and spec 063 asks David.
+
+## Why the tests wait for an idle board
+- While background work runs (a live reload or the load after "Back to board"), the board controls keep the focus but ignore the action (packet 029). A person presses again. A test that presses once then fails.
+- `waitIdle()` waits until "Refresh" is enabled and not `aria-disabled`. It changes no behaviour of the application.
+
+## Licence of axe-core
+- `@axe-core/playwright` 4.14.1 and `axe-core` 4.14.1 are MPL-2.0, a weak file-level copyleft licence, by the `license` field of both packages.
+- The repository has no licence rule for test tools. A confirmation by legal is a question for David. (Corrected in round 5 of packet 063: this item cited ADR-0000, must-have 10. That must-have belongs to the build-or-buy evaluation that DEC-20 withdrew, and it approves no licence.)
+- The files are unmodified and live only in the runner image of `make e2e-dev`. They are not in the application images, the web bundle or a release.
+
+## Why the tests wait for the reload after an own live frame
+- An own write of the board comes back as a live frame. 300 ms later the board reloads in the background, and its controls ignore an action. `waitIdle()` alone can pass in the 300 ms gap.
+- The repeat runs showed it twice: a dropped "Top" key press in M3, and a dropped click of user A in M4. `settleAfterWrite()` waits for a frame after the write, then for a board read after that frame, then for an idle board.
+
+## A repeat run killed by a parallel cleanup
+- One 5-run repeat ended with exit 137 and no failed test. The cleanup of a parallel `make e2e-dev` in the packet 064 worktree removed every `pm-app-e2e-*` project, also this run. The rerun passed. This packet ran `make e2e-clean` only when no other run was active.
