@@ -140,17 +140,23 @@ def test_readme_same_host_tunnel() -> None:
     assert "With the tunnel on the stack host, leave out the third line" in _publish_steps()[3]
 
 
+EXAMPLE_DOMAINS = ("example.org", "example.net", "example.com")
+
+
 # AC12: the packet files name no real host or address, only example names
 def test_packet_files_use_example_names() -> None:
     for path in PACKET_FILES:
         text = path.read_text(encoding="utf-8")
         hosts = set(re.findall(r"\b(?:[a-z0-9-]+\.)+(?:org|com|net|io|dev|uk)\b(?![.\w-])", text))
-        assert hosts <= {
-            "example.org",
-            "demo.example.org",
-            "other.example.org",
-            "pm.example.org",
-        }, (path, hosts)
+        # Round 3: any name under the reserved example domains of RFC 2606, for example
+        # evil.example.net in the Vite guard test, and nothing else.
+        unexpected = {
+            host
+            for host in hosts
+            if host not in EXAMPLE_DOMAINS
+            and not host.endswith(tuple(f".{d}" for d in EXAMPLE_DOMAINS))
+        }
+        assert unexpected == set(), (path, unexpected)
         addresses = set(re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", text))
         assert addresses <= {"127.0.0.1", "192.0.2.10", "192.0.2.20", "0.0.0.0"}, (
             path,
