@@ -386,6 +386,7 @@ Release policy:
   - review round 5: the licence assessment of MPL-2.0 no longer cites ADR-0000, which approves no licence
   - review round 6: "buttons are off" needs visible buttons on every card that the step names. The empty-state messages must be visible
   - review round 7: the move notices name the acted-on card, and the M4 drag recorder covers the whole wait. Access loss proves enabled write controls with two cards.
+  - merge with packet 064: the sign-in check opens the narrow Menu at 375 CSS pixels. The contrast failure of the board at 375 CSS pixels came from a scan during the fade-in of the card controls. The axe scan now waits for running CSS transitions. No colour and no file in `web/` changed
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

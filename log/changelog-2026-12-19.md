@@ -186,3 +186,20 @@
 ## Why access loss has two cards
 - With one card, every reorder control stays off, so "the board shows again with its write controls" passed with reorder off.
 - The second card gives an Up button that must be on. A Move to button must be on too.
+
+# Packet 063, merge with main
+
+## Why the narrow sign-in check opens the Menu
+- Packet 064 puts the user bar in the collapsed Menu below 60rem. At 375 CSS pixels, "Signed in as ... (Role)" is hidden, so `signIn` timed out in M3.
+- The helper now checks the width of the viewport. 960 CSS pixels is 60rem, because a media query reads rem from the initial font size.
+- On a narrow viewport, the helper taps Menu, checks the same text, and taps Menu again. The Menu closes and the focus stays on the Menu button.
+- The wide check does not change. The app does not change.
+
+## Why the board scan at 375 px waits for transitions, with no colour change
+- The brief asked for a colour change in `web/`. The data of the failed scan does not show a colour defect.
+- axe-core measured the text "Move to:" and "Order:" as `#7f7971` on `#fffdf9`, 4.23:1.
+- The token `muted-foreground` is `#6b655c`. At rest it gives 5.68:1 on the card, 5.30:1 on the page and 4.85:1 on `muted`.
+- `#7f7971` is `#6b655c` at about 87% opacity. The card controls are at opacity 0 on a wide screen with hover. The test changes the viewport from 1280 to 375 CSS pixels, so the controls fade in over 120 ms. The scan ran during that fade.
+- A darker colour only makes the race less likely. A scan early in the fade fails with any colour, so a colour change hides the cause.
+- The fix: `scan()` in `e2e/tests/axe.ts` waits two frames, then waits for each running CSS transition to end. It does not wait for endless animations. No rule is off, and each screen gets the same scan.
+- The final run found 0 violations on the board at 375 CSS pixels. No file in `web/` changed.

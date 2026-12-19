@@ -59,6 +59,14 @@
   - The move notices name the card that the user moved, by its display ID. This applies to the held Move to, drag and Top rows, and to M1 and M2.
   - Access loss seeds a second card. Before the downgrade and after the reload, a Move to button and a reorder button are visible and enabled.
 
+## Merge with packet 064
+- `13c57b7` merges `origin/main` `002d934` (packet 064). Only the change logs had conflicts.
+- The first full e2e run after the merge: 80 passed, 2 failed. Two test fixes, no application change:
+  - M3 (AT-31.4): at 375 CSS pixels, the user bar is in the closed narrow Menu. `signIn` now taps Menu, checks "Signed in as ... (Role)", and taps Menu again. The focus stays on Menu. The wide check does not change.
+  - axe-core, board at 375 CSS pixels: the scan ran during the 120 ms fade-in of the card controls after the resize. It measured `#7f7971` (4.23:1), that is `#6b655c` at about 87% opacity. At rest, `#6b655c` gives 5.68:1. `scan()` now waits for running CSS transitions. No rule is off.
+- The brief asked for a colour change in `web/`. A colour change only makes the race less likely, so this round changes no colour. Refer to "Open risks".
+- Results: `make lint` and `make security` pass. Pytest 3967 passed. Vitest and the web build pass. Full e2e run: 82 passed, 11 skipped, 0 failed.
+
 ## Spec
 - Spec: `docs/specs/063-manual-sessions-e2e.md`
 - Test plan: `docs/test-plans/063-manual-sessions-e2e.md`
@@ -165,6 +173,7 @@
 - Round 3 ran no `make e2e-clean`. The routine recipe no longer has it.
 - The 3-second observation windows add about 1 minute to each run.
 - axe-core finds only a part of the WCAG faults. The scans run as `contributor` only.
+- Merge with packet 064: the brief asked for a colour fix in `web/`. This round found no colour defect and changed no file in `web/`. David can still ask for a darker colour as a design choice.
 
 ## GitHub Checks
 - Required checks for `main`:

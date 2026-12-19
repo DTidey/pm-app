@@ -178,6 +178,23 @@ The search covered the new tests and the documents. These are the hits and what 
 - Coverage rows that claim a `test.fixme` check: the M4 row of the coverage section and of the spec. They now name the gap.
 - An inexact label match ("Column", "Role for contributor") resolved to two elements and failed the tests. The tests now match exactly.
 
+## Merge with packet 064
+The merge of `origin/main` `002d934` (packet 064) gave 80 passed and 2 failed (run `364540e9117a`). The fixes:
+
+| Test | Cause | Fix |
+|---|---|---|
+| `manual-m3-narrow.spec.ts:97` (M3, AT-31.4) | At 375 CSS pixels, the closed narrow Menu holds "Signed in as ... (Role)", so `signIn` timed out | At 960 CSS pixels (60rem) or less, `signIn` opens the Menu and checks the text. It then closes the Menu, with the focus on Menu |
+| `axe-scan.spec.ts:36` (board at 375 CSS pixels) | axe-core measured `#7f7971` on `#fffdf9` (4.23:1). That is `#6b655c` at about 87% opacity, mid-way through the 120 ms fade-in of the card controls after the resize | `scan()` waits for each running CSS transition to end. At rest, `#6b655c` gives 5.68:1 on the card |
+
+- The wide sign-in check does not change. No axe rule is off.
+- No colour and no file in `web/` changed. The brief expected a colour defect, but the data shows a scan during a fade. Refer to `log/changelog-2026-12-19.md`.
+- Results after the fixes:
+  - `UV_NO_SYNC=1 make lint` and `UV_NO_SYNC=1 make security`: pass.
+  - `UV_NO_SYNC=1 uv run --no-sync pytest -q`: 3967 passed.
+  - `npm test` and `npm run build` in `web/`: pass.
+  - Full e2e run `1aca6286fa03`: 82 passed, 11 skipped (the `test.fixme` cases), 0 failed. The board at 375 CSS pixels has 0 violations.
+  - No `make e2e-clean`. The run removed its own stack.
+
 ## Commands
 ```bash
 UV_NO_SYNC=1 make lint
