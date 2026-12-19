@@ -123,3 +123,15 @@
 ## The rebase onto packet 062
 - The local `origin/main` is `3073441`, with packet 062. The rebase stopped once, in `log/changelog-2026-12-18.md`. Both packets keep their entries, packet 062 first.
 - No other file conflicted, and main brought no dependency change. Every file of packet 063 kept its content, and the spec commit is still the first commit of the branch.
+
+# Packet 063, round 6 (Codex review of 0ff5b15)
+
+## Why "off" needs a visible button
+- `isDisabled()` is true for a hidden disabled button. The manual step reads the screen, so each named button must be visible and disabled.
+- The Save, Create task and Create project rows sample both states, and they make sure of them once more before the release.
+
+## Why the Top row covers the whole board
+- The manual step says "the other reorder and Move to buttons are off". The seeded In Progress card has such buttons too, so the sample reads every card on the board.
+
+## Why the empty states need a visible message
+- `toContainText()` on a column also passes for hidden text. The test now finds each exact message in its column and needs it visible.

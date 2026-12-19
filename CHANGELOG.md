@@ -364,7 +364,8 @@ Release policy:
   - review round 4: the recorders read added and removed nodes, with negative controls. Each keyboard activation checks the focus at once
   - review round 4: three more focus losses are `test.fixme` cases. M2 and M3 use the set-up layout of the manual script
   - review round 5: the held and conflict rows read the visible screen text and all four columns. The conflict rows need the same enabled controls after the 409
-  - review round 5: the licence assessment of MPL-2.0 no longer cites ADR-0000, which approves no licence.
+  - review round 5: the licence assessment of MPL-2.0 no longer cites ADR-0000, which approves no licence
+  - review round 6: "buttons are off" needs visible buttons on every card that the step names. The empty-state messages must be visible.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

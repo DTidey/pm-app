@@ -64,6 +64,7 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
   - Round 3: a recorder of the live regions starts before the first action. Before the release it must hold no confirmation.
   - Round 3: after the confirmation, the test loads the page again. The page sent exactly one write.
   - Round 5: each sample also reads the visible page text for the confirmation patterns of `CONFIRMATIONS`. The board rows compare all four columns with a capture from before the action.
+  - Round 6: `offState()` samples each form button as visible and disabled, and `expectOff()` makes sure of it before the release. `boardControls()` samples every card of the Top row board.
 - AC6: `manual-m5-denied.spec.ts`. Six tests. Round 2: the route answers every matching write with a 403 problem body, and `count()` must be 1. The test expects the message. Then it reads the stored state with the API for each of the six actions:
   - Save: the title and the detail revision
   - Move to and the drag: the status and the order of To Do
@@ -82,12 +83,14 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
   - Round 3: `manual-m5-conflict-values.spec.ts` (`test.fixme`) holds the current title of A in the editor form.
   - Round 5: the pending samples compare all four columns and read the visible page text for the conflict messages.
   - Round 5: after the 409, each listed card keeps its control count. Its three Move to buttons and its valid reorder buttons are visible and pass `toBeEnabled()`.
+  - Round 6: the Save samples read the visible page text for the conflict messages.
 - AC9: `manual-m5-states.spec.ts`. Four tests:
   - empty and no match
   - the loading failure, and a working Refresh afterwards
   - the viewer denial
   - the search failure, and a working "Try again" afterwards.
   - Round 3: the search failure test searches for its own project, and the retry shows that project.
+  - Round 6: the test finds each exact message in its column with `getByText()` and needs it visible.
 - AC10: the two "M7 (AT-136.9)" tests. `liveChanges()` lets A create and move a card on the board of B and change the task of B. The test waits until B shows each change and checks that the focus of B did not change. In the M2 variant, A moves a card in another column or changes the assignees of the reordered task after each reorder. Round 2: B must show each result: the moved card in its column, or the assignee on the card. The button that B clicked must stay the same element. The keyboard variant also needs a visible focus on the same element before and after each change.
   - Round 3: `liveChanges().board` checks the focus after the create of A shows and again after the move shows.
   - Round 3: in the pointer flow, B clicks the filter toggle before each change. That button has the focus, and the same element keeps it after the visible update.
@@ -141,6 +144,13 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
 - "No confirmation" checks that read only the live regions: the six held rows and the four conflict rows. Each now also reads the visible page text.
 - "The board stays still" checks that sample one column: the held rows Move to, drag and Top, and the three conflict board rows. Each now compares all four columns.
 - "The buttons are on again" checks that accept a lower count: the conflict rows. They now need the same count and enabled buttons by name. The held rows make no such claim.
+
+## Generalising check of round 6
+- "Message shows" assertions on a container: the empty and no-match states, and the skipped form-values case. Each now needs the exact text visible.
+- The M7 pointer checks of the assignee text read a visible card. The M7 step names no message, so they stay as they are.
+- "Buttons are off" with no visibility: the held Save, Create task and Create project rows. Each now needs the buttons visible too.
+- Hold samples with no visible-text check: the Save conflict row. It now reads the visible page text, as its sibling rows do.
+- "Buttons are off" on one column where the step names the other buttons: the held Top row. It now covers every card on the board.
 
 ## Generalising check of round 4
 - Page-side recorders that read only the target of a mutation: `recordAnnouncements()` and `recordBoardChanges()`. Both now read added and removed nodes. No other helper has a MutationObserver.
