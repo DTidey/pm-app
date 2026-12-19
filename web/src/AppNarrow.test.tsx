@@ -37,6 +37,11 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
+// Round 7: the main links sit in a neutral wrapper, with no landmark role and no name, as on main.
+function mainLinks(): HTMLElement {
+  return document.querySelector(".main-links") as HTMLElement;
+}
+
 function signedIn(extra: Record<string, () => Response> = {}) {
   return stubApi({
     ...extra,
@@ -65,14 +70,15 @@ test("on a narrow screen the inbox link with its count shows while the Menu is c
   // One inbox link in the whole document.
   expect(document.querySelectorAll('a[href="/inbox"]')).toHaveLength(1);
   // The main navigation stays in the closed Menu.
-  expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+  expect(mainLinks().closest("[hidden]")).not.toBeNull();
 });
 
 test("on a wide screen the inbox link stays in the main navigation", async () => {
   stubViewport(false);
   signedIn();
   render(<App />);
-  const nav = await screen.findByRole("navigation", { name: "Main" });
+  await screen.findByRole("link", { name: "Projects" });
+  const nav = mainLinks();
   expect(await within(nav).findByRole("link", { name: "Inbox (3 unread)" })).toBeTruthy();
   expect(document.querySelectorAll('a[href="/inbox"]')).toHaveLength(1);
 });
@@ -224,7 +230,7 @@ test.each([
   const viewport = stubViewport(false);
   signedIn();
   render(<App />);
-  await screen.findByRole("navigation", { name: "Main" });
+  await screen.findByRole("link", { name: "Projects" });
   const focused = control();
   focused.focus();
   viewport.resize(true);
@@ -242,7 +248,7 @@ test("a resize to narrow with the focus on the page keeps the Menu closed", asyn
   const viewport = stubViewport(false);
   signedIn();
   render(<App />);
-  await screen.findByRole("navigation", { name: "Main" });
+  await screen.findByRole("link", { name: "Projects" });
   const refresh = await screen.findByRole("button", { name: "Refresh" });
   refresh.focus();
   viewport.resize(true);
@@ -358,7 +364,7 @@ test.each([["open"], ["closed"]])(
     menu.focus();
     viewport.resize(false);
     expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
-    const first = within(screen.getByRole("navigation", { name: "Main" })).getAllByRole("link")[0];
+    const first = mainLinks().querySelector("a") as HTMLElement;
     expect(first.closest("[hidden]")).toBeNull();
     expect(document.activeElement).toBe(first);
   },
@@ -404,4 +410,25 @@ test("Back to the search screen with a remembered term focuses the results headi
   await screen.findByText("Results for: relaunch");
   expect(menu.getAttribute("aria-expanded")).toBe("false");
   await waitFor(() => expect(document.activeElement).toBe(heading));
+});
+
+// ---- Round 7, finding 4: the landmarks of the signed-in shell are the landmarks of main ----
+test("the signed-in shell has the landmarks of main and no navigation landmark", async () => {
+  stubViewport(false);
+  signedIn();
+  render(<App />);
+  await screen.findByRole("heading", { name: "Projects" });
+  expect(screen.queryAllByRole("navigation")).toEqual([]);
+  expect(screen.queryAllByRole("banner")).toEqual([]);
+  expect(screen.queryAllByRole("complementary")).toEqual([]);
+  expect(screen.queryAllByRole("contentinfo")).toEqual([]);
+  expect(screen.getAllByRole("main")).toHaveLength(1);
+  expect(screen.getAllByRole("search")).toHaveLength(1);
+  expect(screen.getAllByRole("region").map((region) => region.getAttribute("aria-labelledby"))).toEqual([
+    "projects-heading",
+  ]);
+  const links = mainLinks();
+  expect(links.getAttribute("role")).toBeNull();
+  expect(links.getAttribute("aria-label")).toBeNull();
+  expect(links.tagName).toBe("DIV");
 });

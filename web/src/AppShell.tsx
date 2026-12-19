@@ -32,6 +32,9 @@ interface TopBarProps {
   // Round 3 (NT-03): on a narrow screen, the inbox link with its count, shown beside the Menu
   // button and outside the Menu. App passes it only on a narrow screen.
   inbox?: ReactNode;
+  // Round 7: the wrapper of the main links in the user bar. Its first link takes the focus when
+  // the layout widens with the focus on the Menu button.
+  mainLinks?: { current: HTMLElement | null };
   children?: ReactNode;
 }
 
@@ -56,7 +59,8 @@ const INBOX_LINK =
 // - Escape on the Menu button or in the panel closes it and focuses the button. Escape anywhere
 //   else in the top bar does nothing (round 5).
 // - a change to the narrow layout with the focus in the user bar opens the Menu (round 5).
-export function TopBar({ navigate, visit, hidden = false, inbox, children }: TopBarProps) {
+export function TopBar(props: TopBarProps) {
+  const { navigate, visit, hidden = false, inbox, mainLinks, children } = props;
   const narrow = useNarrowView();
   const [open, setOpen] = useState(false);
   const [seenVisit, setSeenVisit] = useState(visit);
@@ -95,8 +99,8 @@ export function TopBar({ navigate, visit, hidden = false, inbox, children }: Top
       return;
     }
     setFocusNav(false);
-    document.querySelector<HTMLElement>(`#${MENU_ID} nav a`)?.focus();
-  }, [focusNav]);
+    mainLinks?.current?.querySelector<HTMLElement>("a")?.focus();
+  }, [focusNav, mainLinks]);
   useRefocusMenuButton(refocus, () => setRefocus(false), trigger);
   // Round 5: a non-empty search from the open Menu closes it. The Search screen focuses its
   // heading, so the Menu button must not take the focus. The mark lasts for the render of this

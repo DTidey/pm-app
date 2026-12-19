@@ -103,6 +103,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const narrow = useNarrowView();
   // Packet 064, round 6: the unread count of the inbox link, from UnreadCountReader.
   const [unread, setUnread] = useState<number | null>(null);
+  // Round 7: the main links of the user bar, the focus target after a change to the wide layout.
+  const mainLinks = useRef<HTMLDivElement>(null);
   useInboxFocusAcrossLayouts(narrow);
   // Round 7 (DEC-29.5): the session epoch adds 1 when the user changes or the session ends. A
   // screen and a sign-out keep the epoch of their session. A late 401 or a late sign-out
@@ -529,10 +531,12 @@ export function App({ navigate = replaceLocation }: AppProps) {
         visit={visit}
         hidden={resuming}
         inbox={narrow ? inbox : undefined}
+        mainLinks={mainLinks}
       >
         {signedIn !== null && (
           <>
-            <nav aria-label="Main" className={NAV_LINKS}>
+            {/* Round 7: a neutral wrapper, as on main: no landmark role and no name. */}
+            <div ref={mainLinks} className={`main-links ${NAV_LINKS}`}>
               {/* Packet 024 (MY-01): My tasks for Contributors and administrators. */}
               {canWrite(signedIn.me.role) && (
                 <Link to={MY_TASKS_PATH} navigate={navigateRoute}>
@@ -551,7 +555,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
                   Administration
                 </Link>
               )}
-            </nav>
+            </div>
             <SearchForm
               key={`${signedIn.me.id}:${signedIn.me.role}`}
               readsTasks={canWrite(signedIn.me.role)}
