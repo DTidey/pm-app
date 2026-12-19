@@ -247,6 +247,7 @@ uv run --no-sync pytest api/tests/test_scale_load.py -k "autovacuum or retries o
 - The unpaced loops of `_Decision.examine()` held the event loop for 0.32 seconds with 50,000 subscriptions on pvectaidev.
   - A slower runner can stretch this past 0.5 seconds. AC11 no longer checks it.
   - Packet 059 owns `api/src/pm/live/`. Do you want a Follow-up there that paces these loops?
+  - Done in packet 062 (PM-157): the loops of `examine()` and `permitted_many()` take steps of one shared `Pacer`.
 
 ## Open risks
 - The AC11 integration test needs the examination to be still pending when the 1-second bound expires. Round 6: it has no unit count and no phase check.

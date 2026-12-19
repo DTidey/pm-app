@@ -59,6 +59,88 @@
 - The test plan credits `test_bound_fires_on_time_with_many_inboxes_and_changes` for AT-102 point 3.
 - Spec 058 and the CHANGELOG now say the same as "Open risks". The busy refusal is guaranteed for name-resolution and wrong-object errors after the identity check. Other rename or replace cases are best-effort.
 
+# Packet 062 (PM-157): pacing of the examination loops
+
+## Why one shared Pacer
+- Each loop had its own `Pacer` before. Short loops in a row with no await between them add their units in one loop turn. Three loops of 19,999 units each give about 60,000 units in one turn.
+- `examine()` now makes one `Pacer` and passes it to `permitted_many()`. The five loops over the subscriptions share its counter. So one turn holds at most 20,000 units of these loops.
+- `permitted_many()` makes its own `Pacer` when the caller gives none. The equivalence tests of packet 056 call it alone and stay unchanged.
+
+## Why the test counts list items, not Pacer steps
+- A count of `Pacer` steps cannot see a loop that has no step. Such a test passes with the pacing removed.
+- The test gives `examine()` counting lists: the entries, the pairs and the results. Each item that a loop takes counts in its loop turn.
+- Before the change: 300,000 items in 3 turns, at most 150,000 in one turn. After: 250,000 items in 13 turns, at most 20,000 in one turn. The old code took each list twice in two places, so it took more items.
+- With only the new `pacer.step()` lines removed: at most 150,000 items in one turn, and the test fails.
+
+## Why the hand-off test sets the deadline at the session step
+- The old test set the absolute deadline 0.5 s ahead before `hand_off()` started. The checkout, the backstop and the revision lock ran inside that window.
+- A wrapper of `lock_session()` now sets the deadline 2 s ahead and then runs the real session step. The database still measures the window.
+- The second frame waits on an event that nobody sets. Only the guard ends that wait, so no sleep decides the result. The test asserts exactly one sent frame.
+- No controlled loop clock. It also moves the timeouts of `asyncio` inside the hand-off.
+
+## What stays unpaced
+- The sort of the task and board IDs of one actor is one call. It took 0.055 s for 50,000 UUIDs on this host. A `Pacer` cannot split it. It is a Follow-up in spec 062, with `_entries()`, the `by_user` loop and `_apply()` of the watcher.
+
+# Packet 062, round 2 (Codex review of 87eebae)
+
+## Why one Pacer for the drain and refetch loops too
+- `examine()` built the drain input in one more pass, and `_frame_rows()` built its drain map in a comprehension. With all 50,000 subscriptions closed, one turn held 60,251 items.
+- The sort loop of `examine()` now builds the drain input. `_frame_rows()` and `_refetches()` take the `Pacer` of `examine()` as an optional argument.
+- A direct caller with no `Pacer` gets a new one. So `test_live_set_batches.py` and `test_live_set_stream.py` call them as before.
+- `_frame_rows()` now builds the list of subscriptions with frame events in its paced loop. The branch generator then yields a branch for each item, and `batched()` yields every 250 branches.
+
+## Why the old-scope test counts the sorted list
+- The argument build and the result loop iterate the sorted old scopes. The test replaces `sorted` in `set_checks` with a sort that returns a counting list.
+- `readable_tasks()` also calls `sorted`, but `_batches()` slices that list. Slices do not count.
+
+## Why the hand-off test moves a controlled guard
+- Round 1 still set a 2-second window before the first frame. The guard also ended within milliseconds of the 2-second idle backstop.
+- The guard check after the wait for the socket reads `Deadlines.guard`. The test replaces `Deadlines` with a class that lets it move the guard.
+- The armed timeout of the wait uses the guard of the database: 60 seconds. So the test cannot end the wait through that timeout. It ends the wait itself, and the check after the wait stops the frame.
+- The measured database time left is between 50 and 60 seconds in the test. `test_absolute_deadline` covers the real guard timer.
+
+# Packet 062, round 3 (Codex review of fe02e4a)
+
+## Why the all-close test counts subscription reads
+- The counts began at the argument of `_frame_rows()`. An unpaced pass in `examine()` that built that argument did not show.
+- The entries of the all-close test now count each read of `entry[1]` in a second counter. The pair loop and the sort loop each read it once for each entry.
+- With the unpaced pass back, one turn held 50,000 reads, and the test failed.
+
+## Why a role change from no profile
+- No fixture had an access change after the inbox cutoff, so `_refetches()` returned before its refetch loop.
+- The change `{user_id, from_role: null}` makes the state before read nothing. The contributor has a notification of an Intranet refresh task, so every inbox differs and refetches.
+- `inboxes_affected()` returns a list that counts each index read. The refetch loop reads one result for each pending inbox.
+
+## Why the hand-off test records the bound
+- The second `ready()` returned at once. A wait bound by the send deadline only still passed the test.
+- The send deadline is now 120 seconds, after the 60-second guard. A stand-in for `asyncio` in the hand-off module records the deadline of each `timeout_at()`.
+
+## The actor map step
+- No test fails without the step of the actor map in `_readable_old_scopes()`. The map has one item for each actor, at most 1,000, and the loop reads no list that a test can count.
+- The step stays, so the shared `Pacer` counts every unit of the examination.
+
+# Packet 062, round 4 (Codex review of bbe9d94)
+
+## Why the guard test has no clock margin
+- The test set the absolute deadline before the checkout and asserted more than 50 seconds left. A setup of 10 seconds failed it, also when the guard worked.
+- The session now has 3,600 seconds left, and the test asserts only `0 < left <= 3,600`. A slow setup makes `left` smaller, but not 0.
+- `test_live_deadlines.py::test_absolute_deadline` covers the guard from the database time.
+
+## Why ready() checks the open timeout
+- The recorded bounds also passed when the sender awaited `ready()` before it entered the timeout.
+- The stand-in for `asyncio` keeps the deadline of each open `timeout_at()` context. `ready` asserts one open context with the database guard as its bound.
+
+## The actor map step
+- Round 3 said that no test can show this step. A `Pacer` two units short of its budget shows it: one pair takes one unit, so only the actor map step can yield.
+
+# Packet 062, round 5 (Codex review of 2ed68bb, PM-161 A)
+
+## Why the guard test turns the backstop off
+- The hand-off transaction set the production backstop of 2 seconds. A host that paused the test for 2 seconds ended the transaction with `FAILED`, also when the guard worked.
+- The test sets `SET_BACKSTOP` to `SET LOCAL idle_in_transaction_session_timeout = 0`. The hand-off runs the constant as its first statement, so the change is local to that transaction.
+- `test_stall_past_backstop_then_sign_out` reads `2s` inside the hand-off and sees PostgreSQL end the backend. `test_statement_order` checks the statement. Both still cover the production backstop.
+- PM-161 A: further host-speed cases of this test are Follow-ups, not fixes.
+
 # Packet 064: design system (Tailwind CSS v4, shadcn/ui on Base UI, Studio)
 
 ## Why Base UI, and what `shadcn init` added that the packet removes

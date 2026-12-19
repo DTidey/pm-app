@@ -413,3 +413,5 @@ Release policy:
   - the reconciliation cadence test and the backstop sign-out test
   - the task debounce test of the web client.
 - One live test of the web client with about 3 seconds of real waits has its own time limit of 20 seconds (packet `058-ci-reliability`).
+- The access check of the live hub no longer holds the event loop while it pairs, checks and sorts every subscription. With 50,000 subscriptions, these loops ran in one loop turn. They now give the loop a turn after every 20,000 units, so the fail-closed bound fires on time. The check also paces the drain input, the refetch lists and the old-scope arguments (packet `062-live-examine-pacing`, AC-27 rule 18).
+- The hand-off test of the delivery guard no longer fails at random on a slow host. The session has 60 seconds left, and the test moves the guard when the second wait for the socket begins (packet `062-live-examine-pacing`, DEC-45.8).
