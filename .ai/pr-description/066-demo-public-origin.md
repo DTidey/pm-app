@@ -23,14 +23,23 @@
   - LOCAL-01 and sections 12.3, 12.8 and 19 of ARCHITECTURE.md. Both CRLF documents keep CRLF.
 
 - Round 2 (Codex review of `e7ee3f1`):
-  - Finding 1: with `PM_DEV_HTTPS_PORT=443` and the public origin, the include file added a second `listen 443` line. Nginx refused it, and the proxy did not start. The include now holds only the `server_name` line on port 443.
-  - Finding 2: the runbook started the LAN-bound proxy before the firewall rule. The new order is gate, `DOCKER-USER` rule, `dev.env`, certificate, start, LAN check, `dev-seed`, tunnel route.
+  - Point 1: with `PM_DEV_HTTPS_PORT=443` and the public origin, the include file added a second `listen 443` line. Nginx refused it, and the proxy did not start. The include now holds only the `server_name` line on port 443.
+  - Point 2: the runbook started the LAN-bound proxy before the firewall rule. The new order is gate, `DOCKER-USER` rule, `dev.env`, certificate, start, LAN check, `dev-seed`, tunnel route.
   - The runbook says that Docker publishes ports through its own iptables rules, so a ufw rule does not block them.
-  - Finding 3: Make expanded a command-line `PM_DEV_PUBLIC_HOST` as Make text before the check of `make dev-certs`. A target-specific `override export` with `$(value ...)` now passes the raw text.
-  - Finding 4: the test plan maps AT-40, the LOCAL-02 hand-over. `make e2e-dev` is the automated evidence, and the README walk-through is the manual evidence.
+  - Point 3: Make expanded a command-line `PM_DEV_PUBLIC_HOST` as Make text before the check of `make dev-certs`. A target-specific `override export` with `$(value ...)` now passes the raw text.
+  - Point 4: the test plan maps AT-40, the LOCAL-02 hand-over. `make e2e-dev` is the automated evidence, and the README walk-through is the manual evidence.
   - Not done, as decided in the brief: a production issuer allowlist and a browser test through the public host.
   - The spec has the generalising check: each value from the environment or the Make command line, its check and its collisions.
   - STE: no gendered words, shorter sentences, and one sentence for each bullet of the DEC-51 answer.
+- Round 3 (Codex review of `358c8da`):
+  - Point 1: round 2 sent `Host: pm.localhost` to Vite for every request, so Vite let every unknown host name in. A `map` now rewrites the configured public host only.
+  - Without the variables, `location /` includes the proxy snippet as before packet 066. A test runs the real Vite server behind the real proxy: an unknown host still gets 403.
+  - Point 2: the `DOCKER-USER` rule matches the bind address and the port with `--ctorigdst` and `--ctorigdstport`, on every interface. A systemd unit loads it before `docker.service`, because the proxy restarts after a reboot.
+  - The bind address is IPv4. Docker 29.10 on this host published an IPv4 host address with no IPv6 listener.
+  - Point 3: the validation section records the split results of `make test` as they are. The box is checked only for a passing full run.
+  - Point 4: `check_dev_public_origin()` replaces a parse error of `urlsplit()` with its own message, so a pasted password does not reach the operator output.
+  - Point 5: the runbook shows the tunnel on the stack host: `127.0.0.1`, no firewall step, and `https://127.0.0.1:8443` for the check and the route.
+  - The spec has the round 3 unset-case check: each change for the case without the variables, with the test that pins the old behaviour.
 
 ## Spec
 - Spec: `docs/specs/066-demo-public-origin.md`
@@ -42,7 +51,7 @@
   - DEC-51 (C): new. This packet records it and builds it.
 
 ## Acceptance Criteria
-- [x] AC1: `check_dev_public_origin()` accepts `https://demo.example.org`. It refuses `http`, a path, `/`, a query, a fragment and a port, also `:443`. It also refuses user information, an upper-case host, a wildcard, an IP address, a single-label host and a `localhost` host.
+- [x] AC1: `check_dev_public_origin()` accepts `https://demo.example.org`. It refuses `http`, a path, `/`, a query, a fragment and a port, also `:443`. It also refuses user information, an upper-case host, a wildcard, an IP address, a single-label host and a `localhost` host. Round 3: the error message never repeats the value.
 - [x] AC2: `IdentitySettings` without `PM_DEV_PUBLIC_ORIGIN` behaves as before. An empty value means "not set". With a valid value in development mode, it needs the issuer `<origin>/dex` and the callback `<origin>/auth/callback`, and `allowed_origin` is the public origin.
 - [x] AC3: `IdentitySettings` refuses `PM_DEV_PUBLIC_ORIGIN` in production and in test, and in development with Okta identity mode. It refuses a public origin with another issuer or another callback, also the `pm.localhost` ones.
 - [x] AC4: `development_issuers()` holds the `pm.localhost` issuer, and also `<origin>/dex` when the origin is set. `check_issuer()` refuses the public development issuer outside development mode. Production still refuses every `pm.localhost` issuer and `PM_DEV_PUBLIC_ORIGIN`.
@@ -50,9 +59,9 @@
 - [x] AC6: `OperatorSettings` refuses `PM_DEV_PUBLIC_ORIGIN` outside development and checks its form. `dev-seed` accepts `https://pm.localhost:<port>/dex` and, when set, `<origin>/dex`. It refuses every other issuer, also the public issuer without the setting and the issuer of another public origin.
 - [x] AC7: The Dex configuration renders the `pm.localhost` issuer and redirect URI without the variable or with an empty value. It renders `https://demo.example.org/dex` and `https://demo.example.org/auth/callback` with it. The real Dex image shows the public issuer in its discovery document.
 - [x] AC8: The Compose `dev` model without the new variables equals the model of `main`, apart from the new empty variables. With them, `api-dev` gets the public issuer and callback, `proxy-dev` gets the alias and the bind address, and no other profile names the variables. Compose refuses a bind address that is not an IP address.
-- [x] AC9: The development proxy without the variables passes `nginx -t` and has an empty include file. With valid values, it passes `nginx -t`, listens on 443 and on `PM_DEV_HTTPS_PORT`, and has the public `server_name`. It stops for a mismatch, for one variable alone and for a bad host. `location /` sends `Host: pm.localhost`. The server-scope headers stay. Round 2: with `PM_DEV_HTTPS_PORT=443` and the public origin, the proxy starts and has one listening socket on 443.
+- [x] AC9: The development proxy without the variables passes `nginx -t` and has an empty include file. With valid values, it passes `nginx -t`, listens on 443 and on `PM_DEV_HTTPS_PORT`, and has the public `server_name`. It stops for a mismatch, for one variable alone and for a bad host. The server-scope headers stay. Round 3: `location /` sends `Host: pm.localhost` to Vite for the public host only. Without the variables, `location /` equals the location before packet 066. Vite refuses an unknown host name in both cases. Round 2: with `PM_DEV_HTTPS_PORT=443` and the public origin, the proxy starts and has one listening socket on 443.
 - [x] AC10: `make dev-certs` adds `PM_DEV_PUBLIC_HOST` to the mkcert command when it is set, and refuses a value with other characters. Round 2: this also applies to the command-line form, for a value with `$(`.
-- [x] AC11: README has the published-demo runbook with `example.org` names. It names the access gate as the real protection, lists the variables and the steps in order, and explains the way back to `pm.localhost`. Round 2: the gate and a `DOCKER-USER` firewall rule come before the start with a LAN bind address. A LAN check follows the start. DEC-51 is in the decision register. LOCAL-01 and section 12.8 of ARCHITECTURE.md have dated revised notes. Both documents keep CRLF.
+- [x] AC11: README has the published-demo runbook with `example.org` names. It names the access gate as the real protection, lists the variables and the steps in order, and explains the way back to `pm.localhost`. Round 2: the gate and a `DOCKER-USER` firewall rule come before the start with a LAN bind address. A LAN check follows the start. Round 3: the rule matches the bind address and the port, and loads before Docker at boot. The runbook shows the tunnel on the stack host. DEC-51 is in the decision register. LOCAL-01 and section 12.8 of ARCHITECTURE.md have dated revised notes. Both documents keep CRLF.
 - [x] AC12: `make lint`, `make test`, `make security`, `make precommit` and `make e2e-dev` pass. The e2e stack runs without the new variables. No real host name or address of David is in the repository.
 
 ## Security Review
@@ -70,9 +79,19 @@
 
 ## Validation
 - [x] `make lint`
-- [x] `make test`
+- [x] `make test`: checked for the round 3 full run only. In rounds 1 and 2, no full run passed. Refer to the split results below.
 - [x] `make security`
-- Round 2 runs, on the round 2 commits:
+- Round 3 runs, on the round 3 commits:
+  - `make lint`: passed.
+  - First full `make test`: pytest failed 1 test and passed 4013. `test_packet_files_use_example_names` refused `evil.example.net`, a reserved example name in the new test plan text. Vitest did not run, because pytest failed first.
+  - The test now allows the reserved example domains of RFC 2606. The fix is in its own commit.
+  - Second full `UV_NO_SYNC=1 make test`: passed. pytest 4014 passed. Vitest 956 passed in 41 files. The build and the no-eval check passed. The load average was from 4 to 6.
+  - `make security`: passed. pip-audit and both npm audits found no vulnerability.
+  - `make precommit`: passed.
+  - `make e2e-dev` without the new variables: run `2b5055fdcb73` passed, 46 passed in 4.0 minutes. The runner removed every container, network, volume and image tag of the run.
+  - The Vite guard test made its own network and two containers. The test removed them, and none remains.
+  - Scratch runs, not committed: with the round 2 Vite behaviour, both cases of `test_dev_proxy_vite_host_guard` failed. Without the round 3 origin check, 2 of 4 cases of `test_public_origin_error_hides_the_value` failed.
+- Round 2 runs, on the round 2 commits. No full `make test` passed in this round:
   - `make lint`: passed.
   - `make test`: pytest 4007 passed. In the same run, Vitest failed 1 of 956 tests again. `scripts/eslint-config.test.mjs` timed out after 5 seconds, with a load average of about 10 from other jobs.
   - The test file alone passed 3 of 3 runs. The web steps of `make test` then passed: Vitest 956 passed in 41 files, the build and the no-eval check. This packet changes no file in `web/`.
@@ -81,7 +100,7 @@
   - `make e2e-dev` without the new variables: run `9de3ed5ad89e` passed, 46 passed in 3.5 minutes. The runner removed every container, network, volume and image tag of the run.
   - Scratch runs, not committed: without the change of `05-pm-check-dev-public-origin.sh`, both port-443 tests failed ("a duplicate listen 0.0.0.0:443"). Without the `override export` line, 3 of 7 command-line `make dev-certs` cases failed.
   - Rendered check: `docker compose --profile dev config` ran with the public origin on port 8443 and on port 443. Both give the public issuer and callback, the alias and the bind address `192.0.2.10`.
-- Round 1 runs:
+- Round 1 runs. No full `make test` passed in this round:
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree. `npm ci` filled `web/node_modules` and `e2e/node_modules` from the lock files. No dependency changed.
 - `make lint`: passed. Ruff found no issue. mypy found no issue in 365 source files. Import-linter kept 4 of 4 contracts. tsc and ESLint passed.
 - `make test`: pytest 3996 passed. In the same run, Vitest failed 1 of 956 tests: `scripts/eslint-config.test.mjs` hit its 5-second timeout under a machine load of 11. This packet changes no file in `web/`.
@@ -109,14 +128,15 @@ The real development stack was not started.
 ## What David needs to publish the demo
 In this order, with the real host name and LAN address in place of the examples:
 1. Set up Cloudflare Access for the host. Allow only named people.
-2. Before the stack listens on a LAN address, add a `DOCKER-USER` rule that lets only the tunnel host reach the published port. A ufw rule does not block a Docker port. Skip this step when `cloudflared` runs on the stack host and the bind address stays `127.0.0.1`.
-3. Add to `~/.config/pm-app/dev.env`: `PM_DEV_PUBLIC_ORIGIN=https://demo.example.org`, `PM_DEV_PUBLIC_HOST=demo.example.org` and `PM_DEV_BIND_ADDRESS=<LAN address of the stack host>`.
+2. Before the stack listens on a LAN address, install the `pm-demo-firewall.service` unit of the README. It loads a `DOCKER-USER` rule before `docker.service` at every boot. The rule lets only the tunnel host reach the bind address and port. A ufw rule does not block a Docker port.
+3. Add to `~/.config/pm-app/dev.env`: `PM_DEV_PUBLIC_ORIGIN=https://demo.example.org`, `PM_DEV_PUBLIC_HOST=demo.example.org` and `PM_DEV_BIND_ADDRESS=<IPv4 LAN address of the stack host>`.
 4. `make dev-certs PM_DEV_PUBLIC_HOST=demo.example.org`.
 5. Restart the stack: `down`, then `up --build`.
-6. Check from another LAN computer that the published port does not answer, and from the tunnel host that it answers.
+6. Check from another LAN computer that the published port does not answer, and from the tunnel host that it answers. Repeat the check after each reboot.
 7. Run `dev-seed` with `-e PM_ENVIRONMENT=development -e PM_DEV_PUBLIC_ORIGIN=https://demo.example.org -e PM_OIDC_ISSUER=https://demo.example.org/dex`.
 8. Route the tunnel to `https://<bind address>:8443`, with no TLS verification and the original `Host` header.
 9. Open the public origin. Cloudflare Access asks first, then Dex.
+With `cloudflared` on the stack host, leave `PM_DEV_BIND_ADDRESS` unset, skip step 2, and use `https://127.0.0.1:8443` in steps 6 and 8.
 The README runbook has the commands and the way back to `pm.localhost`.
 
 ## GitHub Checks
@@ -132,7 +152,7 @@ The README runbook has the commands and the way back to `pm.localhost`.
 
 ## Open Risks
 - The access gate is outside the repository. A tunnel route without the gate publishes public administrator credentials.
-- A bind address other than `127.0.0.1` without the `DOCKER-USER` rule opens the stack to the LAN without the gate. The rule does not stay after a host restart unless the operator makes it permanent.
+- A bind address other than `127.0.0.1` without the `DOCKER-USER` rule opens the stack to the LAN without the gate. The runbook loads the rule from a systemd unit before Docker. An unusual Docker setup without `DOCKER-USER` (the nftables firewall backend) needs an equivalent rule.
 - In production, an issuer `https://<any host>/dex` without `PM_DEV_PUBLIC_ORIGIN` looks like a real issuer. Production refuses only the known development values, as before.
 - The public issuer gives the synthetic users new profiles. On the current development database, the new `owner` and `viewer` do not get the fixture grants.
 - The 443 listener inside the container relies on the Docker default `net.ipv4.ip_unprivileged_port_start=0`. A daemon with another default stops the proxy with a clear bind error, only when the public origin is set.
