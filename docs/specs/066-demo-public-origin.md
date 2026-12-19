@@ -1,0 +1,228 @@
+# Demo public origin
+
+**Spec file:** `docs/specs/066-demo-public-origin.md`  
+**Spec slug:** demo-public-origin  
+**Status:** In Progress  
+**Owner:** Hermes (for David Tidey)  
+**Date:** 2026-12-19
+
+## Problem statement
+- David wants to publish the demo of the development stack through his own Cloudflare Tunnel, behind Cloudflare Access.
+- Today the development stack serves one origin only, `https://pm.localhost:<port>`. The Dex issuer, the callback, the browser origin check and the proxy all use that name.
+- A browser on the internet cannot reach `pm.localhost`. So the published demo needs one other HTTPS origin, for example `https://demo.example.org`.
+- Goal: the development stack serves one configured public origin as an alternative to `https://pm.localhost:<port>`. Without the setting, everything works as before. Production and test rules do not change.
+- David chose this packet on 2026-12-19. His decision is DEC-51 (refer to "Decision DEC-51").
+
+## Decision DEC-51
+David Tidey decided this on 2026-12-19. The approver is David Tidey. This packet records it in `docs/requirements/07-decision-register.md`, section 5.29. DEC-50 is reserved for packet 061.
+
+- In development mode only, the operator can set one extra public origin, `PM_DEV_PUBLIC_ORIGIN`, for example `https://demo.example.org`.
+- The value has no path and no query. It uses `https` and the default port only.
+- When it is set, the browser origin, the Dex issuer (`<origin>/dex`) and the callback (`<origin>/auth/callback`) all use it.
+- When it is not set, everything works as now on `https://pm.localhost:<port>`.
+- Production and test refuse `PM_DEV_PUBLIC_ORIGIN` at start-up. Production still refuses every development issuer.
+- The published demo runs only behind an access gate that the operator runs, for example Cloudflare Access.
+- The synthetic Dex users and their passwords are public in this repository. So the access gate is the real protection.
+- No real host name, IP address or Cloudflare detail of David goes into the repository. Documents and tests use `example.org` names.
+
+## Requirements covered
+
+| ID | Status (C/P/O) | Document | What this packet does |
+|---|---|---|---|
+| LOCAL-01 | C / P | ARCHITECTURE.md, section 12.8 | Adds the optional public origin of DEC-51. The issuer stays one exact issuer at a time. The production start-up checks stay. Revised note in the document |
+| LOCAL-02 | C / P | ARCHITECTURE.md, section 12.8 | Not changed. The clean-checkout start without the new variables works as before |
+| ID-01 | C | ARCHITECTURE.md, section 4 | Not changed. The same Authlib flow, token validation and profile mapping run with the public issuer |
+| CSP-01 | C | ARCHITECTURE.md, section 9.4 | Not changed. The development proxy keeps its headers. The production CSP does not change |
+| AC-01 | C | 03-access-control.md | Not changed. A user who signs in without `dev-seed` is a Portfolio viewer |
+| DEC-51 | C | 07-decision-register.md | New. This packet records it and builds it |
+
+## Scope
+In scope:
+- This spec, the test plan and the PR draft.
+- `api/src/pm/config.py`: the setting `PM_DEV_PUBLIC_ORIGIN`, its check, the development issuers and the issuer and callback rules.
+- `api/src/pm/operator/dev_seed.py` and `api/src/pm/operator/__main__.py`: `dev-seed` accepts the issuer of the configured public origin.
+- `deploy/dex/config.dev.yaml`: the issuer and the redirect URI come from the environment.
+- `deploy/compose/compose.yaml`, `dev` profile only: the new variables, the network alias and the bind address of the published port.
+- `deploy/nginx/dev.conf.template`, a new start-up check `deploy/nginx/05-pm-check-dev-public-origin.sh` and its `COPY` line in `Dockerfile`.
+- `Makefile`: `make dev-certs` adds the public host name to the mkcert certificate when it is set.
+- README: a section for the published demo, which is also the operator runbook for it. Updates of the variable table and of "Operator commands".
+- ARCHITECTURE.md (CRLF): LOCAL-01, section 12.3 and section 12.8, with dated revised notes. The change log of section 19.
+- 07-decision-register.md (CRLF): DEC-51.
+- Tests, a `CHANGELOG.md` entry and a log entry.
+
+Out of scope / non-goals:
+- Production identity (Okta, Entra), sessions in production and the CSP policy.
+- `web/src/`, `e2e/tests/`, `docs/design/`, migrations, `.github/` and new dependencies.
+- The tunnel and the access gate themselves. The operator sets them up outside this repository.
+- A list of origins, a wildcard origin or two origins at the same time.
+- Moving the access fixture and the demo data to the profiles of a new issuer. Refer to "Follow-ups".
+- Starting or changing the running demo stack of David.
+
+## Assumptions
+- Docker Compose cannot cut the scheme from a value. Compose interpolation has no prefix removal, so `${PM_DEV_PUBLIC_ORIGIN#https://}` is an error. The network alias of the proxy therefore needs the bare host name in its own variable, `PM_DEV_PUBLIC_HOST`. The proxy start-up check refuses a host that is not the host of `PM_DEV_PUBLIC_ORIGIN`.
+- The tunnel connects to `https://<LAN address of the stack host>:<port>` and does not verify the certificate. The mkcert certificate is therefore fine for the tunnel.
+- The API in `api-dev` verifies the issuer certificate with the mkcert root. So the mkcert certificate must also name the public host. `make dev-certs` adds it.
+- The Vite development server (8.4.2) refuses a request with an unknown `Host` header with status 403 ("Blocked request"). It allows `localhost`, `*.localhost` and IP addresses. The development proxy therefore sends `Host: pm.localhost` to Vite. For a `pm.localhost` request, this is the same value as before.
+- Docker sets `net.ipv4.ip_unprivileged_port_start=0` in a container by default. Then the Nginx user 101 can listen on port 443 inside the container. The value was `0` in the pinned Nginx image on this host.
+- The issuer is part of the identity of a user (ID-01). A new issuer gives the synthetic users new profiles, as a port change does. Refer to "Edge cases".
+
+## Proposed behavior / API
+### Public interface
+- New operator variables of the Compose `dev` profile:
+
+| Variable | Default | Use |
+|---|---|---|
+| `PM_DEV_PUBLIC_ORIGIN` | not set | The one public origin, `https://<host name>`. It replaces `https://pm.localhost:<port>` as the browser origin, the issuer base and the callback base |
+| `PM_DEV_PUBLIC_HOST` | not set | The host name of `PM_DEV_PUBLIC_ORIGIN`, for example `demo.example.org`. Set both or neither |
+| `PM_DEV_BIND_ADDRESS` | `127.0.0.1` | The host address of the published port of `proxy-dev`. Compose refuses a value that is not an IP address |
+
+- `pm.config`:
+  - `check_dev_public_origin(value)`: the DEC-51 form check.
+  - `development_issuers(public_origin)`: the known development issuers. They are the `pm.localhost` issuer and, when set, `<public origin>/dex`.
+  - `check_issuer(issuer, environment, mode, public_origin=None)`: uses `development_issuers()`.
+  - `IdentitySettings.dev_public_origin` and `OperatorSettings.dev_public_origin`, from `PM_DEV_PUBLIC_ORIGIN`. An empty value means "not set".
+- `pm.operator.dev_seed.is_dex_issuer(issuer, public_origin=None)`.
+- `deploy/nginx/05-pm-check-dev-public-origin.sh`: the proxy start-up check. It writes `/etc/nginx/conf.d/pm-dev-public.inc`.
+
+### The form of `PM_DEV_PUBLIC_ORIGIN`
+The value is accepted only when all these rules are true:
+- It passes `check_https_url()`: the scheme is `https`, it has a host, no user information, no fragment and no query.
+- It is exactly `https://<host>`. So it has no path, not even `/`, and no port, not even `:443`.
+- The host is a lower-case DNS name with at least two labels. Each label has 1 to 63 characters from `a-z`, `0-9` and `-`, and does not start or end with `-`.
+- The last label starts with a letter. So an IPv4 address is refused. An IPv6 address and a `*` wildcard fail the character rule.
+- The host is not `localhost` and does not end with `.localhost`.
+
+### The rules of the API (`IdentitySettings`)
+- Not set: no change.
+- Set: the API refuses to start unless all these rules are true:
+  - `PM_ENVIRONMENT=development` and `PM_IDENTITY_MODE=development`. Production and test refuse the variable.
+  - The value has the form above.
+  - `PM_OIDC_ISSUER` is exactly `<origin>/dex`.
+  - `PM_OIDC_REDIRECT_URI` is exactly `<origin>/auth/callback`.
+- The browser origin (`allowed_origin`) is the origin of the callback URL, as before. So the CSRF and Origin checks, the WebSocket Origin check and the `__Host-` cookie follow the public origin. The cookie has no `Domain` attribute, so it belongs to the public host only.
+- With the setting, `https://pm.localhost:<port>` is not a working sign-in origin. One issuer and one callback apply at a time.
+
+### The rules of `dev-seed` (`OperatorSettings`)
+- `OperatorSettings` refuses `PM_DEV_PUBLIC_ORIGIN` unless `PM_ENVIRONMENT=development`, and checks its form.
+- `dev-seed` accepts the issuer `https://pm.localhost:<port>/dex`, as before.
+- When `PM_DEV_PUBLIC_ORIGIN` is set, `dev-seed` also accepts exactly `<origin>/dex`. It refuses every other issuer.
+- The `operator` service does not forward `PM_DEV_PUBLIC_ORIGIN` from the env file. The operator passes it with `-e` to `dev-seed` only. So the other operator commands, which default to production, do not stop.
+
+### Dex
+- The issuer is `{{ getenv "PM_DEV_PUBLIC_ORIGIN" (print "https://pm.localhost:" (getenv "PM_DEV_HTTPS_PORT" "8443")) }}/dex`.
+- The redirect URI uses the same base with `/auth/callback`.
+- gomplate `getenv` returns the default for an unset or an empty variable. A run of the pinned Dex image showed this.
+
+### Compose, `dev` profile
+- `dex` gets `PM_DEV_PUBLIC_ORIGIN`, default empty.
+- `api-dev` gets `PM_DEV_PUBLIC_ORIGIN`, default empty. Its issuer is `${PM_DEV_PUBLIC_ORIGIN:-https://pm.localhost:${PM_DEV_HTTPS_PORT:-8443}}/dex`. Its callback uses the same base.
+- `proxy-dev` gets `PM_DEV_PUBLIC_ORIGIN` and `PM_DEV_PUBLIC_HOST`, default empty.
+- `proxy-dev` has the network alias `${PM_DEV_PUBLIC_HOST:-pm.localhost}` in addition to `pm.localhost`. Compose removes the duplicate when the variable is not set. So `api-dev` reaches the public issuer through the proxy on the Compose network, not through the internet.
+- The published port of `proxy-dev` uses `host_ip: ${PM_DEV_BIND_ADDRESS:-127.0.0.1}`.
+- No other profile gets the new variables.
+
+### Development proxy
+- The template gets one new line in the server block: `include /etc/nginx/conf.d/pm-dev-public.inc;`.
+- The start-up check `05-pm-check-dev-public-origin.sh` runs before the template step:
+  - Both variables empty: it writes an empty `pm-dev-public.inc`.
+  - Only one of the two set, a host that is not a valid public host name, or an origin that is not `https://<host>`: it writes a message and stops the proxy.
+  - Both valid: it writes `listen 443 ssl;` and `server_name <host>;` into `pm-dev-public.inc`.
+- The `listen 443` is in the container only. Compose does not publish it. `api-dev` uses it to reach `https://<host>/dex`.
+- `location /` sends `Host: pm.localhost` to Vite. The other locations keep `Host $host`, `X-Forwarded-Proto https` and `X-Forwarded-For $remote_addr` from `snippets/proxy.conf`.
+- The headers `X-Content-Type-Options` and `Referrer-Policy` stay at server scope. The development proxy has no HSTS and no CSP header now, and this packet adds none.
+
+### `make dev-certs`
+- `make dev-certs PM_DEV_PUBLIC_HOST=demo.example.org` adds the host name to the mkcert certificate.
+- Without the variable, the command is the same as before.
+- A value with a character outside `a-z`, `0-9`, `.` and `-` stops the target before mkcert runs.
+
+### Inputs / outputs
+- Inputs: the three new variables.
+- Outputs: the rendered Dex configuration, the rendered Compose model, the Nginx configuration and the API settings.
+- Error handling:
+  - The API and the operator commands raise a settings `ValueError`. The message names `PM_DEV_PUBLIC_ORIGIN`. Pydantic hides the input value (`hide_input_in_errors`).
+  - The proxy start-up check writes the variable names to standard error and exits with status 1.
+  - `make dev-certs` writes a message and stops with status 1.
+
+### Examples
+```text
+# dev.env, published demo
+PM_DEV_PUBLIC_ORIGIN=https://demo.example.org
+PM_DEV_PUBLIC_HOST=demo.example.org
+PM_DEV_BIND_ADDRESS=192.0.2.10
+```
+
+```bash
+make dev-certs PM_DEV_PUBLIC_HOST=demo.example.org
+docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env run --rm \
+  -e PM_ENVIRONMENT=development -e PM_DEV_PUBLIC_ORIGIN=https://demo.example.org \
+  -e PM_OIDC_ISSUER=https://demo.example.org/dex operator dev-seed
+```
+
+## Acceptance criteria
+- AC1: `check_dev_public_origin()` accepts `https://demo.example.org` and refuses each of these: `http`, a path, `/`, a query, a fragment, a port (also `:443`), user information, an upper-case host, a wildcard, an IPv4 or IPv6 address, a single-label host and a `localhost` host.
+- AC2: `IdentitySettings` without `PM_DEV_PUBLIC_ORIGIN` behaves as before. An empty value means "not set". With a valid value in development mode, it needs the issuer `<origin>/dex` and the callback `<origin>/auth/callback`, and `allowed_origin` is the public origin.
+- AC3: `IdentitySettings` refuses `PM_DEV_PUBLIC_ORIGIN` in production and in test, and in development with Okta identity mode. It refuses a public origin with another issuer or another callback, also the `pm.localhost` ones.
+- AC4: `development_issuers()` holds the `pm.localhost` issuer, and also `<origin>/dex` when the origin is set. `check_issuer()` refuses the public development issuer outside development mode. Production still refuses every `pm.localhost` issuer and `PM_DEV_PUBLIC_ORIGIN`.
+- AC5: The CSRF and Origin checks of the API accept the public origin and refuse `https://pm.localhost:8443` when the public origin is set. The sign-in callback sets the `__Host-` cookie without a `Domain` attribute.
+- AC6: `OperatorSettings` refuses `PM_DEV_PUBLIC_ORIGIN` outside development and checks its form. `dev-seed` accepts `https://pm.localhost:<port>/dex` and, when set, `<origin>/dex`. It refuses every other issuer, also the public issuer without the setting and the issuer of another public origin.
+- AC7: The Dex configuration renders the `pm.localhost` issuer and redirect URI without the variable or with an empty value. It renders `https://demo.example.org/dex` and `https://demo.example.org/auth/callback` with it. The real Dex image shows the public issuer in its discovery document.
+- AC8: The Compose `dev` model without the new variables equals the model of `main`, apart from the new empty variables. With them, `api-dev` gets the public issuer and callback, `proxy-dev` gets the alias and the bind address, and no other profile names the variables. Compose refuses a bind address that is not an IP address.
+- AC9: The development proxy without the variables passes `nginx -t` and has an empty include file. With valid values, it passes `nginx -t`, listens on 443 and on `PM_DEV_HTTPS_PORT`, and has the public `server_name`. It stops for a mismatch, for one variable alone and for a bad host. `location /` sends `Host: pm.localhost`. The server-scope headers stay.
+- AC10: `make dev-certs` adds `PM_DEV_PUBLIC_HOST` to the mkcert command when it is set, and refuses a value with other characters.
+- AC11: README has the published-demo runbook with `example.org` names. It names the access gate as the real protection, lists the variables and the steps in order, and explains the way back to `pm.localhost`. DEC-51 is in the decision register. LOCAL-01 and section 12.8 of ARCHITECTURE.md have dated revised notes. Both documents keep CRLF.
+- AC12: `make lint`, `make test`, `make security`, `make precommit` and `make e2e-dev` pass. The e2e stack runs without the new variables. No real host name or address of David is in the repository.
+
+## Security considerations
+- Auth/authz impact:
+  - The development stack can now be reachable from the internet. The synthetic Dex users and their passwords are public in this repository. Without an access gate, anyone can sign in as the service administrator of the demo.
+  - DEC-51 makes the access gate a rule. The README runbook sets up the gate first, before the tunnel route. The repository cannot enforce the gate.
+  - The API rules do not get weaker. One exact issuer, one exact callback and one browser origin apply at a time. There is no wildcard and no list.
+  - Production and test refuse the variable at start-up. Production still refuses the `pm.localhost` issuers, `localhost` hosts and development identity mode.
+- Input handling or injection risk:
+  - The host goes into the Nginx configuration through a shell `printf`. The start-up check accepts only `a-z`, `0-9`, `.` and `-`, with the label rules. So no Nginx syntax can reach the file.
+  - The origin goes into the Dex configuration through gomplate. The API refuses to start with a value that has another form, so the stack does not work with a bad value.
+  - Compose refuses a bind address that is not an IP address.
+- Secrets or credential handling: no new secret. The client secret and the passwords stay development-only values.
+- Data exposure or privacy impact:
+  - The demo holds synthetic data only. The development database of David also holds the data that earlier demos created.
+  - `PM_DEV_BIND_ADDRESS=0.0.0.0` or a LAN address opens the stack to the local network without the access gate. The runbook tells the operator to limit the port to the tunnel host with a host firewall, or to keep `127.0.0.1` when the tunnel runs on the stack host.
+- File system access impact: the proxy writes one file in `/etc/nginx/conf.d`, where the template step already writes.
+- Network or external service impact: `api-dev` reaches the public issuer through the Compose network alias, not through the internet. The tunnel is outside this repository.
+- Dependency or supply-chain impact: none. No new dependency and no new image.
+- Security notes for reviewers/testers:
+  - Check that no real host name, IP address or Cloudflare detail is in the diff.
+  - Open risk: in production, an issuer `https://<any host>/dex` without `PM_DEV_PUBLIC_ORIGIN` looks like a real issuer. Production refuses only the known development values. This is the same as before for any other host name.
+
+## Edge cases
+- Empty `PM_DEV_PUBLIC_ORIGIN`: "not set". Compose forwards an unset variable as an empty value.
+- `PM_DEV_PUBLIC_HOST` set and `PM_DEV_PUBLIC_ORIGIN` not set, or the reverse: the proxy stops.
+- `https://demo.example.org/`: refused (path `/`).
+- `https://demo.example.org:443`: refused (explicit port).
+- `https://Demo.example.org`: refused (upper case).
+- A new issuer gives the synthetic users new profiles. On a database that already holds the `pm.localhost` fixture, `dev-seed` makes new profiles. The access fixture and the demo data keep the old profiles. So the new `owner` and `viewer` lose their grants. The same applies to a port change today.
+- Back to `pm.localhost`: the old profiles still exist, so the old fixture works again.
+
+## Test guidance
+- AC1 -> `api/tests/test_dev_public_origin.py`: `test_public_origin_accepted`, `test_public_origin_refused`
+- AC2 -> `api/tests/test_dev_public_origin.py`: `test_unset_or_empty_keeps_local_origin`, `test_public_origin_sets_issuer_callback_and_origin`
+- AC3 -> `api/tests/test_dev_public_origin.py`: `test_public_origin_refused_outside_development`, `test_public_origin_needs_its_issuer_and_callback`
+- AC4 -> `api/tests/test_dev_public_origin.py`: `test_development_issuers`, `test_public_issuer_needs_development_mode`, `test_production_still_refuses_local_issuers`
+- AC5 -> `api/tests/test_dev_public_origin.py`: `test_csrf_follows_public_origin`, `test_session_cookie_has_no_domain`
+- AC6 -> `api/tests/test_dev_public_origin.py`: `test_operator_settings_public_origin`, `test_is_dex_issuer_public_origin`. `api/tests/test_operator.py`: `test_dev_seed_accepts_public_issuer`, `test_dev_seed_refuses_other_public_issuer`
+- AC7 -> `tests/test_dex_config.py`: `test_config_origin_template`, `test_discovery_issuer_public_origin`
+- AC8 -> `tests/test_compose_config.py`: `test_dev_public_origin_unset`, `test_dev_public_origin_set`, `test_dev_public_variables_only_in_dev`, `test_adversarial_dev_bind_address_not_an_ip`
+- AC9 -> `tests/test_nginx_config.py`: `test_dev_public_include_and_vite_host`. `tests/test_proxy_image.py`: `test_dev_proxy_public_origin`, `test_adversarial_dev_proxy_public_origin_refused`
+- AC10 -> `tests/test_repo_config.py`: `test_dev_certs_public_host`
+- AC11 -> `tests/test_workflow_docs.py`: `test_readme_publish_demo`. `tests/test_dex_config.py`: `test_readme_documents_dex`
+- AC12 -> the validation runs in the PR draft
+
+## Follow-ups
+- Move the access fixture and the demo data to the profiles of the current issuer, or document a fresh database for each issuer change. Refer to "Questions for David" in the PR draft.
+
+## Decision log
+- 2026-12-19: one variable for the origin and one for the bare host. Compose interpolation has no prefix removal, and the network alias needs the host. The proxy refuses a host that does not match the origin.
+- 2026-12-19: the proxy listens on 443 inside the container only when the public origin is set. A start-up check writes the include file, so the default configuration does not change.
+- 2026-12-19: `location /` sends `Host: pm.localhost` to Vite, not `server.allowedHosts` in `web/vite.config.ts`. This keeps `web/` unchanged, and the value equals the old value for `pm.localhost` requests.
+- 2026-12-19: the `operator` service does not forward `PM_DEV_PUBLIC_ORIGIN`. A forwarded value stops every operator command that runs with the default `PM_ENVIRONMENT=production`.
+- 2026-12-19: the public host must be a DNS name, not an IP address. A tunnel and an access gate need a host name, and the mkcert certificate names the host.
