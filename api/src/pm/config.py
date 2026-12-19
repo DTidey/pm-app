@@ -164,7 +164,14 @@ def runtime_role_allowed(role: str) -> bool:
 DEVELOPMENT_ISSUERS = frozenset({"https://pm.localhost:8443/dex"})
 DEVELOPMENT_CLIENT_SECRETS = frozenset({"dev-only-client-secret"})
 CALLBACK_PATH = "/auth/callback"
+DEX_PATH = "/dex"
 MIN_IDLE_SECONDS = 60
+PUBLIC_ORIGIN_NAME = "PM_DEV_PUBLIC_ORIGIN"
+# DEC-51: a lower-case DNS name with at least two labels. The last label starts with a letter,
+# so an IPv4 address does not match. The proxy start-up check uses the same label rules.
+PUBLIC_HOST = re.compile(
+    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?"
+)
 
 
 class IdentityMode(StrEnum):
@@ -224,12 +231,38 @@ def canonical_origin(value: str) -> str:
     return f"{scheme}://{host}:{port}"
 
 
-def check_issuer(issuer: str, environment: Environment, mode: IdentityMode) -> None:
+def check_dev_public_origin(value: str) -> str:
+    """DEC-51: exactly https://<public DNS name>, with no path, no query and no port."""
+    parts = check_https_url(PUBLIC_ORIGIN_NAME, value)
+    host = parts.hostname or ""
+    if value != f"https://{host}" or not PUBLIC_HOST.fullmatch(host) or _is_local_host(host):
+        raise ValueError(
+            f"{PUBLIC_ORIGIN_NAME} must be https://<host name>, lower case, with no path,"
+            " no port and no localhost host"
+        )
+    return value
+
+
+def development_issuers(public_origin: str | None = None) -> frozenset[str]:
+    """The known development issuers: Dex on pm.localhost, and Dex on the public origin."""
+    if public_origin is None:
+        return DEVELOPMENT_ISSUERS
+    return DEVELOPMENT_ISSUERS | {f"{public_origin}{DEX_PATH}"}
+
+
+def _check_public_origin_environment(public_origin: str | None, environment: Environment) -> None:
+    if public_origin is not None and environment is not Environment.DEVELOPMENT:
+        raise ValueError(f"{PUBLIC_ORIGIN_NAME} is allowed only with PM_ENVIRONMENT=development")
+
+
+def check_issuer(
+    issuer: str, environment: Environment, mode: IdentityMode, public_origin: str | None = None
+) -> None:
     """LOCAL-01: the issuer rules that the API and the operator commands share."""
     if not issuer:
         raise ValueError("PM_OIDC_ISSUER is not configured")
     parts = check_https_url("PM_OIDC_ISSUER", issuer)
-    development_value = issuer in DEVELOPMENT_ISSUERS
+    development_value = issuer in development_issuers(public_origin)
     if environment is Environment.PRODUCTION:
         if development_value or _is_local_host(parts.hostname or ""):
             raise ValueError("PM_OIDC_ISSUER is a development issuer, refused in production")
@@ -255,11 +288,13 @@ class IdentitySettings(BaseSettings):
     oidc_client_secret: SecretStr
     oidc_redirect_uri: str
     oidc_ca_file: str | None = None
+    # DEC-51: the one public origin of the development stack. None: https://pm.localhost:<port>.
+    dev_public_origin: str | None = None
     # DEC-09: 30 minutes idle and 8 hours absolute.
     session_idle_seconds: int = 1800
     session_absolute_seconds: int = 28800
 
-    _ca_file_empty_as_none = field_validator("oidc_ca_file", mode="before")(
+    _optional_empty_as_none = field_validator("oidc_ca_file", "dev_public_origin", mode="before")(
         lambda value: _empty_as_none(value)
     )
 
@@ -272,7 +307,8 @@ class IdentitySettings(BaseSettings):
     @model_validator(mode="after")
     def _validate(self) -> Self:
         self._check_mode()
-        check_issuer(self.oidc_issuer, self.environment, self.identity_mode)
+        self._check_public_origin()
+        check_issuer(self.oidc_issuer, self.environment, self.identity_mode, self.dev_public_origin)
         self._check_client()
         self._check_redirect_uri()
         self._check_session_limits()
@@ -284,6 +320,22 @@ class IdentitySettings(BaseSettings):
             raise ValueError("PM_IDENTITY_MODE=development is refused in production")
         if self.oidc_ca_file is not None and not development:
             raise ValueError("PM_OIDC_CA_FILE is allowed only with PM_IDENTITY_MODE=development")
+
+    def _check_public_origin(self) -> None:
+        """DEC-51: the issuer and the callback both use the public origin, in development only."""
+        origin = self.dev_public_origin
+        if origin is None:
+            return
+        _check_public_origin_environment(origin, self.environment)
+        if self.identity_mode is not IdentityMode.DEVELOPMENT:
+            raise ValueError(f"{PUBLIC_ORIGIN_NAME} needs PM_IDENTITY_MODE=development")
+        check_dev_public_origin(origin)
+        if self.oidc_issuer != f"{origin}{DEX_PATH}":
+            raise ValueError(f"PM_OIDC_ISSUER must be {PUBLIC_ORIGIN_NAME} followed by {DEX_PATH}")
+        if self.oidc_redirect_uri != f"{origin}{CALLBACK_PATH}":
+            raise ValueError(
+                f"PM_OIDC_REDIRECT_URI must be {PUBLIC_ORIGIN_NAME} followed by {CALLBACK_PATH}"
+            )
 
     def _check_client(self) -> None:
         if not self.oidc_client_id:
@@ -316,13 +368,20 @@ class OperatorSettings(MigrationSettings):
 
     oidc_issuer: str
     operator_account: str | None = None
+    # DEC-51: `dev-seed` also accepts the Dex issuer of this origin.
+    dev_public_origin: str | None = None
 
-    _account_empty_as_none = field_validator("operator_account", mode="before")(
-        lambda value: _empty_as_none(value)
-    )
+    _operator_empty_as_none = field_validator(
+        "operator_account", "dev_public_origin", mode="before"
+    )(lambda value: _empty_as_none(value))
 
     @model_validator(mode="after")
     def _validate_issuer(self) -> Self:
+        if self.dev_public_origin is not None:
+            _check_public_origin_environment(self.dev_public_origin, self.environment)
+            check_dev_public_origin(self.dev_public_origin)
         # The operator has no identity mode. The development issuer is refused in production.
-        check_issuer(self.oidc_issuer, self.environment, IdentityMode.DEVELOPMENT)
+        check_issuer(
+            self.oidc_issuer, self.environment, IdentityMode.DEVELOPMENT, self.dev_public_origin
+        )
         return self

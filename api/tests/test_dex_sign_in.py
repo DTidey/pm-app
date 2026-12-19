@@ -6,6 +6,9 @@ cookie and `/api/v1/me`. The API reaches Dex through a transport that sends the 
 `https://pm.localhost:8443/dex` to the container on loopback. Nothing else changes: the real
 discovery document, the real JWK set and the real signed ID tokens of Dex.
 
+Packet 066 (DEC-51): the same flow with a Dex that has the public origin
+`https://demo.example.org`, and an API whose issuer, callback and allowed origin use it.
+
 The Docker rule of packet 002 applies: skip without Docker, fail in CI without Docker.
 """
 
@@ -41,6 +44,9 @@ ROOT = Path(__file__).parents[2]
 DEX_CONFIG = ROOT / "deploy/dex/config.dev.yaml"
 COMPOSE_FILE = ROOT / "deploy/compose/compose.yaml"
 REDIRECT_URI = "https://pm.localhost:8443/auth/callback"
+PUBLIC_ORIGIN = "https://demo.example.org"
+PUBLIC_ISSUER = f"{PUBLIC_ORIGIN}/dex"
+PUBLIC_REDIRECT_URI = f"{PUBLIC_ORIGIN}/auth/callback"
 
 
 def _docker(*args: str, timeout: int = 600) -> str:
@@ -50,14 +56,13 @@ def _docker(*args: str, timeout: int = 600) -> str:
     return result.stdout
 
 
-@pytest.fixture(scope="module")
-def dex_port() -> Iterator[int]:
+def _run_dex(*environment: str) -> Iterator[int]:
     require_docker(os.environ)
     image = yaml.safe_load(COMPOSE_FILE.read_text(encoding="utf-8"))["services"]["dex"]["image"]
     name = f"pm-p007-test-dex-{uuid.uuid4().hex[:12]}"
     try:
         _docker(
-            *("run", "--detach", "--name", name, "--publish", "127.0.0.1::5556"),
+            *("run", "--detach", "--name", name, "--publish", "127.0.0.1::5556", *environment),
             *("--volume", f"{DEX_CONFIG}:/etc/dex/config.yaml:ro", image),
             *("dex", "serve", "/etc/dex/config.yaml"),
         )
@@ -68,6 +73,16 @@ def dex_port() -> Iterator[int]:
         subprocess.run(  # nosec B603 B607
             ["docker", "rm", "--force", "--volumes", name], capture_output=True, check=False
         )
+
+
+@pytest.fixture(scope="module")
+def dex_port() -> Iterator[int]:
+    yield from _run_dex()
+
+
+@pytest.fixture(scope="module")
+def public_dex_port() -> Iterator[int]:
+    yield from _run_dex("--env", f"PM_DEV_PUBLIC_ORIGIN={PUBLIC_ORIGIN}")
 
 
 def _get(port: int, path: str) -> http.client.HTTPResponse:
@@ -93,18 +108,19 @@ def _wait_for_discovery(port: int) -> None:
 class LoopbackTransport(httpx2.AsyncBaseTransport):
     """Sends requests for the Dex issuer URL to the Dex container on loopback."""
 
-    def __init__(self, port: int) -> None:
+    def __init__(self, port: int, issuer: str = DEX_ISSUER) -> None:
         self._port = port
+        self._issuer = issuer
         self._inner = httpx2.AsyncHTTPTransport()
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         url = str(request.url)
-        assert url.startswith(DEX_ISSUER + "/"), url
+        assert url.startswith(self._issuer + "/"), url
         await request.aread()
         headers = [(k, v) for k, v in request.headers.raw if k.lower() != b"host"]
         forwarded = httpx2.Request(
             request.method,
-            f"http://127.0.0.1:{self._port}/dex" + url.removeprefix(DEX_ISSUER),
+            f"http://127.0.0.1:{self._port}/dex" + url.removeprefix(self._issuer),
             headers=headers,
             content=request.content,
         )
@@ -119,7 +135,13 @@ def _local(location: str) -> str:
     return parts.path + (f"?{parts.query}" if parts.query else "")
 
 
-def dex_login(port: int, authorization_url: str, email: str, password: str) -> dict[str, str]:
+def dex_login(
+    port: int,
+    authorization_url: str,
+    email: str,
+    password: str,
+    redirect_uri: str = REDIRECT_URI,
+) -> dict[str, str]:
     """The browser part at Dex: open the login form, post it, return the callback parameters."""
     path = _local(authorization_url)
     for _ in range(5):
@@ -137,11 +159,11 @@ def dex_login(port: int, authorization_url: str, email: str, password: str) -> d
     response.read()
     location = response.getheader("location") or ""
     for _ in range(5):
-        if location.startswith(REDIRECT_URI):
+        if location.startswith(redirect_uri):
             break
         follow = _get(port, _local(location))
         location = follow.getheader("location") or ""
-    assert location.startswith(REDIRECT_URI), "Dex did not redirect to the callback"
+    assert location.startswith(redirect_uri), "Dex did not redirect to the callback"
     query = urlsplit(location).query
     return dict(item.split("=", 1) for item in query.split("&"))
 
@@ -227,3 +249,67 @@ async def test_wrong_password_gives_no_session(
         )
     assert scalar(clean_identity, 'SELECT count(*) FROM "user"') == 0
     assert scalar(clean_identity, "SELECT count(*) FROM session") == 0
+
+
+@pytest.fixture
+async def public_dex_app(
+    public_dex_port: int, identity_urls: tuple[str, str], clean_identity: Engine
+) -> AsyncIterator[FastAPI]:
+    identity = identity_settings(
+        environment="development",
+        identity_mode="development",
+        dev_public_origin=PUBLIC_ORIGIN,
+        oidc_issuer=PUBLIC_ISSUER,
+        oidc_client_id="pm-app-dev",
+        oidc_client_secret="dev-only-client-secret",
+        oidc_redirect_uri=PUBLIC_REDIRECT_URI,
+    )
+    assert identity.allowed_origin == PUBLIC_ORIGIN
+    app = create_app(RuntimeSettings(database_url=identity_urls[1]), identity)
+    app.state.oidc = OidcClient(
+        identity, transport=LoopbackTransport(public_dex_port, PUBLIC_ISSUER)
+    )
+    yield app
+    await app.state.engine.dispose()
+
+
+# Packet 066 AC5, AC6 (DEC-51): with the public origin, dev-seed accepts the public issuer, and
+# each synthetic user signs in through the public Dex issuer with the seeded role. The session
+# cookie is a __Host- cookie without Domain. The Origin check accepts the public origin only.
+async def test_sign_in_through_public_dex(
+    public_dex_app: FastAPI,
+    public_dex_port: int,
+    identity_urls: tuple[str, str],
+    clean_identity: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PM_MIGRATION_DATABASE_URL", identity_urls[0])
+    monkeypatch.setenv("PM_ENVIRONMENT", "development")
+    monkeypatch.setenv("PM_OIDC_ISSUER", PUBLIC_ISSUER)
+    monkeypatch.setenv("PM_DEV_PUBLIC_ORIGIN", PUBLIC_ORIGIN)
+    assert await asyncio.to_thread(main, ["dev-seed"]) == 0
+    for username, role in EXPECTED_ROLES.items():
+        browser = Browser(public_dex_app)
+        login = await browser.send("GET", "/auth/login")
+        location = login.header("location") or ""
+        assert location.startswith(f"{PUBLIC_ISSUER}/auth?")
+        assert "redirect_uri=https%3A%2F%2Fdemo.example.org%2Fauth%2Fcallback" in location
+        params = await asyncio.to_thread(
+            dex_login,
+            public_dex_port,
+            location,
+            f"{username}@example.invalid",
+            f"dev-only-{username}-password",
+            PUBLIC_REDIRECT_URI,
+        )
+        result = await callback(browser, params)
+        assert result.status == 303, result.body
+        cookie = result.set_cookies()["__Host-session"].lower()
+        assert "secure" in cookie and "path=/" in cookie and "domain" not in cookie
+        me = (await browser.me()).json()
+        assert (me["name"], me["role"]) == (username, role)
+        local = await browser.logout(me["csrf_token"], origin="https://pm.localhost:8443")
+        assert local.status == 403
+        assert (await browser.logout(me["csrf_token"], origin=PUBLIC_ORIGIN)).status == 204
+    issuers = scalar(clean_identity, "SELECT string_agg(DISTINCT okta_issuer, ',') FROM \"user\"")
+    assert issuers == PUBLIC_ISSUER
