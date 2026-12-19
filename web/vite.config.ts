@@ -41,6 +41,25 @@ async function notice(name: string, file: string, use: string): Promise<string> 
   return `\n## ${name} - ${data.version} (${data.license})\n\nUsed in ${use}.\n\n${text.trim()}\n`;
 }
 
+// Round 8: the bundled packages whose notice is missing. Vite writes a heading even without a
+// licence file, so each heading needs licence text below it: a copyright or a permission line.
+// The "Used in" line of an added notice is no licence text.
+export function missingNotices(text: string): string[] {
+  const sections = text.split("\n## ").slice(1);
+  return BUNDLED.filter((name) => {
+    const section = sections.find((part) => part.startsWith(`${name} - `));
+    if (section === undefined) {
+      return true;
+    }
+    const body = section
+      .split("\n")
+      .slice(1)
+      .filter((line) => !line.startsWith("Used in "))
+      .join("\n");
+    return !/copyright|permission/i.test(body);
+  });
+}
+
 function licenceNotices(): Plugin {
   return {
     name: "pm:licence-notices",
@@ -56,7 +75,7 @@ function licenceNotices(): Plugin {
         for (const extra of EXTRA_NOTICES) {
           text += await notice(extra.name, extra.file, extra.use);
         }
-        const missing = BUNDLED.filter((name) => !text.includes(`\n## ${name} - `));
+        const missing = missingNotices(text);
         if (missing.length > 0 || !text.includes("Copyright (c) Tailwind Labs")) {
           this.error(`licence notices missing: ${missing.join(", ") || "tailwindcss text"}`);
         }
