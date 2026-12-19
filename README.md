@@ -511,7 +511,7 @@ The examples use `demo.example.org`. Put your real host name only in your `dev.e
 |---|---|---|
 | `PM_DEV_PUBLIC_ORIGIN` | not set | The public origin, exactly `https://<host name>`. No path, no port, no query. Only `PM_ENVIRONMENT=development` accepts it. The browser origin, the Dex issuer `<origin>/dex` and the callback `<origin>/auth/callback` use it |
 | `PM_DEV_PUBLIC_HOST` | not set | The host name of `PM_DEV_PUBLIC_ORIGIN`, for example `demo.example.org`. Set both or neither. Compose needs the bare name for the network alias of the proxy |
-| `PM_DEV_BIND_ADDRESS` | `127.0.0.1` | The host address of the published port. Keep `127.0.0.1` when the tunnel runs on the stack host. Use the LAN address of the stack host when the tunnel runs on another computer |
+| `PM_DEV_BIND_ADDRESS` | `127.0.0.1` | The host address of the published port. Keep `127.0.0.1` when the tunnel runs on the stack host. Use the LAN address of the stack host when the tunnel runs on another computer, and only after the `DOCKER-USER` rule of step 2 |
 
 The rules:
 
@@ -521,10 +521,21 @@ The rules:
 - The API container reaches the public issuer through the proxy on the Compose network, not through the internet. Inside the container, the proxy listens on port 443 for this. Compose does not publish port 443.
 - With the public origin, `https://pm.localhost:<port>` is not a sign-in origin. One issuer and one callback apply at a time.
 
-Publish the demo in this order:
+Publish the demo in this order. Do not start the stack with a LAN bind address before step 2 is done:
 
 1. Set up the access gate for `demo.example.org`. Allow only the people who must see the demo.
-2. Add these lines to `~/.config/pm-app/dev.env`. Use your own host name and the LAN address of the stack host:
+2. Close the published port to the LAN, before the stack listens on a LAN address. Skip this step only when `PM_DEV_BIND_ADDRESS` stays `127.0.0.1`.
+   - Docker publishes a port through its own iptables rules. These rules come before the rules of a host firewall such as ufw. So a ufw rule does not block a published port.
+   - Put the rule in the `DOCKER-USER` chain, or use an equivalent Docker-aware rule. Docker keeps this chain for your own rules.
+   - This example lets only the tunnel host `192.0.2.20` reach port 8443 through the LAN interface `eth0`. Use your own interface, tunnel host and `PM_DEV_HTTPS_PORT`:
+
+   ```bash
+   sudo iptables -I DOCKER-USER -i eth0 -p tcp -m conntrack --ctorigdstport 8443 \
+     --ctdir ORIGINAL ! -s 192.0.2.20 -j DROP
+   ```
+
+   - The rule does not stay after a restart of the host. Make it permanent with the tools of your system before you publish the demo for a longer time.
+3. Add these lines to `~/.config/pm-app/dev.env`. Use your own host name and the LAN address of the stack host:
 
    ```text
    PM_DEV_PUBLIC_ORIGIN=https://demo.example.org
@@ -532,20 +543,28 @@ Publish the demo in this order:
    PM_DEV_BIND_ADDRESS=192.0.2.10
    ```
 
-3. Make a certificate that also names the public host. The API checks the issuer certificate with the mkcert root:
+4. Make a certificate that also names the public host. The API checks the issuer certificate with the mkcert root:
 
    ```bash
    make dev-certs PM_DEV_PUBLIC_HOST=demo.example.org
    ```
 
-4. Start the stack again:
+5. Start the stack again:
 
    ```bash
    docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev down
    docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env --profile dev up --build
    ```
 
-5. Run `dev-seed` for the public issuer:
+6. Check the firewall rule. From another computer on the LAN, the published port must not answer. From the tunnel host, it must answer:
+
+   ```bash
+   curl --insecure --max-time 5 --output /dev/null https://192.0.2.10:8443/   # another LAN computer: fails
+   curl --insecure --max-time 5 --output /dev/null https://192.0.2.10:8443/   # tunnel host: succeeds
+   ```
+
+   If another LAN computer gets an answer, stop the stack at once and correct the rule of step 2.
+7. Run `dev-seed` for the public issuer:
 
    ```bash
    docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.env run --rm \
@@ -553,11 +572,10 @@ Publish the demo in this order:
      -e PM_OIDC_ISSUER=https://demo.example.org/dex operator dev-seed
    ```
 
-6. If the tunnel runs on another computer, allow the published port from that computer only. Use the firewall of the stack host. Without this rule, every computer on the LAN reaches the demo without the access gate.
-7. Route the tunnel for `demo.example.org` to `https://192.0.2.10:8443`, that is the bind address and `PM_DEV_HTTPS_PORT`. The tunnel must not check the certificate, because the mkcert root is local. Keep the `Host` header of the browser request.
-8. Open `https://demo.example.org`. The access gate asks for your identity first. Then select "Sign in". Dex shows its login form.
+8. Route the tunnel for `demo.example.org` to `https://192.0.2.10:8443`, that is the bind address and `PM_DEV_HTTPS_PORT`. The tunnel must not check the certificate, because the mkcert root is local. Keep the `Host` header of the browser request.
+9. Open `https://demo.example.org`. The access gate asks for your identity first. Then select "Sign in". Dex shows its login form.
 
-The `operator` service does not read `PM_DEV_PUBLIC_ORIGIN` from `dev.env`. Pass it with `-e` to `dev-seed` only, as in step 5. The other operator commands run with the default `PM_ENVIRONMENT=production`, and production refuses the variable.
+The `operator` service does not read `PM_DEV_PUBLIC_ORIGIN` from `dev.env`. Pass it with `-e` to `dev-seed` only, as in step 7. The other operator commands run with the default `PM_ENVIRONMENT=production`, and production refuses the variable.
 
 The public issuer gives the synthetic users new identities, as a port change does (refer to "Profiles and optional variables"). On a database that already holds the sample data, `dev-seed` makes new profiles. The access fixture and the demo data keep the old profiles. So the new `owner` and `viewer` do not get their grants. Use a fresh database for the published demo when you need the full fixture.
 
@@ -565,10 +583,11 @@ Go back to `https://pm.localhost:<port>` in this order:
 
 1. Remove the tunnel route.
 2. Remove the three lines from `dev.env`.
-3. Start the stack again with the commands of step 4.
-4. Open `https://pm.localhost:8443`. The old profiles of the `pm.localhost` issuer still exist, so the old fixture works again.
+3. Start the stack again with the commands of step 5. The proxy then listens on `127.0.0.1` only.
+4. Remove the `DOCKER-USER` rule of step 2. Use the same command with `-D` instead of `-I`.
+5. Open `https://pm.localhost:8443`. The old profiles of the `pm.localhost` issuer still exist, so the old fixture works again.
 
-The certificate of step 3 still works for `pm.localhost`. Run `make dev-certs` without the variable to make a certificate without the public host.
+The certificate of step 4 still works for `pm.localhost`. Run `make dev-certs` without the variable to make a certificate without the public host.
 
 ## Browser smoke test
 

@@ -7,6 +7,7 @@ from pathlib import Path
 
 REGISTER = Path("docs/requirements/07-decision-register.md")
 ARCHITECTURE = Path("docs/ARCHITECTURE.md")
+README = Path("README.md")
 # Packet 066: only example names and documentation addresses go into the repository.
 PACKET_FILES = [
     Path("docs/specs/066-demo-public-origin.md"),
@@ -38,9 +39,10 @@ def test_register_records_dec51() -> None:
     for phrase in [
         "In development mode only, the operator can set one extra public origin,"
         " `PM_DEV_PUBLIC_ORIGIN`",
-        "The value has no path and no query. It uses `https` and the default port only.",
-        "Production and test refuse `PM_DEV_PUBLIC_ORIGIN` at start-up. Production still refuses"
-        " every development issuer.",
+        "<br>- The value has no path and no query.<br>",
+        "<br>- The value uses `https` and the default port only.<br>",
+        "<br>- Production and test refuse `PM_DEV_PUBLIC_ORIGIN` at start-up.<br>",
+        "<br>- Production still refuses every development issuer.<br>",
         "So the access gate is the real protection.",
         "Documents and tests use `example.org` names.",
         "DEC-50 is reserved for packet 061.",
@@ -67,6 +69,47 @@ def test_architecture_local01_revised() -> None:
     assert "| Packet 066, DEC-51 (2026-12-19) |" in text
 
 
+def _publish_steps() -> dict[int, str]:
+    """The numbered steps of the publish procedure in the README runbook, by number."""
+    text = README.read_text(encoding="utf-8")
+    section = text.split("### Publish the demo behind an access gate\n", 1)[1].split("\n## ", 1)[0]
+    publish = section.split("Publish the demo in this order", 1)[1].split("Go back to", 1)[0]
+    parts = re.split(r"^(\d+)\. ", publish, flags=re.M)
+    return {int(number): body for number, body in zip(parts[1::2], parts[2::2], strict=True)}
+
+
+def _step_of(steps: dict[int, str], phrase: str) -> int:
+    (number,) = [number for number, body in steps.items() if phrase in body]
+    return number
+
+
+# Packet 066 round 2 AC11 (Codex finding 2): the access gate and the Docker-aware firewall rule
+# come before the stack starts with a LAN bind address. A check from the LAN follows the start,
+# and the tunnel route comes last. The runbook says why a ufw rule does not help.
+def test_readme_firewall_before_lan_start() -> None:
+    steps = _publish_steps()
+    gate = _step_of(steps, "Set up the access gate")
+    firewall = _step_of(steps, "sudo iptables -I DOCKER-USER")
+    bind = _step_of(steps, "PM_DEV_BIND_ADDRESS=192.0.2.10")
+    start = _step_of(steps, "--profile dev up --build")
+    check = _step_of(steps, "another LAN computer: fails")
+    route = _step_of(steps, "Route the tunnel")
+    assert gate < firewall < bind < start < check < route, steps.keys()
+    assert "tunnel host: succeeds" in steps[check]
+    rule = steps[firewall]
+    for phrase in [
+        "Docker publishes a port through its own iptables rules.",
+        "So a ufw rule does not block a published port.",
+        "Put the rule in the `DOCKER-USER` chain, or use an equivalent Docker-aware rule.",
+        "! -s 192.0.2.20 -j DROP",
+    ]:
+        assert phrase in rule, phrase
+    readme = README.read_text(encoding="utf-8")
+    assert "Remove the `DOCKER-USER` rule of step 2." in readme
+    back = readme.split("Go back to `https://pm.localhost:<port>` in this order:", 1)[1]
+    assert back.index("listens on `127.0.0.1` only") < back.index("Remove the `DOCKER-USER` rule")
+
+
 # AC12: the packet files name no real host or address, only example names
 def test_packet_files_use_example_names() -> None:
     for path in PACKET_FILES:
@@ -79,4 +122,7 @@ def test_packet_files_use_example_names() -> None:
             "pm.example.org",
         }, (path, hosts)
         addresses = set(re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", text))
-        assert addresses <= {"127.0.0.1", "192.0.2.10", "0.0.0.0"}, (path, addresses)
+        assert addresses <= {"127.0.0.1", "192.0.2.10", "192.0.2.20", "0.0.0.0"}, (
+            path,
+            addresses,
+        )

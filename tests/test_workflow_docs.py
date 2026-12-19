@@ -704,18 +704,18 @@ def test_readme_publish_demo() -> None:
         "make dev-certs PM_DEV_PUBLIC_HOST=demo.example.org",
         "-e PM_ENVIRONMENT=development -e PM_DEV_PUBLIC_ORIGIN=https://demo.example.org",
         "-e PM_OIDC_ISSUER=https://demo.example.org/dex operator dev-seed",
-        "every computer on the LAN reaches the demo without the access gate",
+        "a ufw rule does not block a published port",
         "Go back to `https://pm.localhost:<port>` in this order:",
         "Remove the three lines from `dev.env`.",
     ]:
         assert phrase in section, phrase
     steps = re.findall(r"^(\d+)\. ", section, re.M)
-    assert steps == [str(n) for n in range(1, 9)] + [str(n) for n in range(1, 5)]
+    assert steps == [str(n) for n in range(1, 10)] + [str(n) for n in range(1, 6)]
     assert section.index("Set up the access gate") < section.index("Route the tunnel")
     hosts = set(re.findall(r"\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:org|com|net|io|dev)\b", section))
     assert hosts == {"demo.example.org"}, hosts
     addresses = set(re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", section))
-    assert addresses <= {"127.0.0.1", "192.0.2.10"}, addresses
+    assert addresses <= {"127.0.0.1", "192.0.2.10", "192.0.2.20"}, addresses
 
 
 # Packet 018 AC18: the README lists every administration route and every new problem type, and
