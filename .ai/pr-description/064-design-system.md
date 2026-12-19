@@ -58,6 +58,7 @@
 - Round 9 (Codex review of `fcc19f2`, approved by David on 2026-12-19, PM-168 A):
   - a count generation replaces the per-key clear of round 8. It adds 1 for every change of the user, the role or the session that `/me` confirms
   - each generation sends a fresh count request, and a count of an earlier generation never shows. That covers two role changes in one update and a new session of the same user and role.
+- Round 10 (CodeQL on PR #116, PM-175 A): the Studio mock-up accepts only known values and escapes every value in its markup. That closes the two `js/xss-through-dom` alerts in `docs/design/studio-mockup.html`. No app code changed.
 
 ## Spec
 - Spec: `docs/specs/064-design-system.md`
