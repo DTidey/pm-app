@@ -658,6 +658,8 @@ def test_makefile_targets() -> None:
             " exit 1; }",
             '@case "$${PM_DEV_PUBLIC_HOST:-}" in *[!a-z0-9.-]*) echo "PM_DEV_PUBLIC_HOST must be'
             ' a host name, for example demo.example.org." >&2; exit 1;; esac',
+            '@[ "$${#PM_DEV_PUBLIC_HOST}" -le 253 ] || { echo "PM_DEV_PUBLIC_HOST is longer than'
+            ' 253 characters." >&2; exit 1; }',
             "install -d -m 700 .dev-certs",
             "mkcert -cert-file .dev-certs/cert.pem -key-file .dev-certs/key.pem pm.localhost"
             " $${PM_DEV_PUBLIC_HOST:-}",
@@ -728,6 +730,8 @@ def _dev_certs(tmp_path: Path, host: str | None, *, command_line: bool = False) 
 
 
 MKCERT_ARGS = "-cert-file .dev-certs/cert.pem -key-file .dev-certs/key.pem pm.localhost"
+HOST_253 = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 61])
+HOST_254 = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 62])
 
 
 # Packet 066 AC10: `make dev-certs` adds PM_DEV_PUBLIC_HOST to the certificate when it is set. It
@@ -742,8 +746,20 @@ MKCERT_ARGS = "-cert-file .dev-certs/cert.pem -key-file .dev-certs/key.pem pm.lo
         ('x";touch pwned;"', 2, ""),
         ("$(touch pwned)", 2, ""),
         ("Demo.example.org", 2, ""),
+        (HOST_253, 0, f"{MKCERT_ARGS} {HOST_253}"),
+        (HOST_254, 2, ""),
     ],
-    ids=["unset", "empty", "set", "two-names", "quote", "command", "upper-case"],
+    ids=[
+        "unset",
+        "empty",
+        "set",
+        "two-names",
+        "quote",
+        "command",
+        "upper-case",
+        "total-253",
+        "total-254",
+    ],
 )
 def test_dev_certs_public_host(
     tmp_path: Path, host: str | None, status: int, arguments: str
@@ -765,8 +781,21 @@ def test_dev_certs_public_host(
         ("$(shell touch pwned)", 2, ""),
         ("$$(id)", 2, ""),
         ('x";touch pwned;"', 2, ""),
+        # Round 5 (Codex point 2): the DNS limit of 253 characters for the whole name.
+        (HOST_253, 0, f"{MKCERT_ARGS} {HOST_253}"),
+        (HOST_254, 2, ""),
     ],
-    ids=["set", "empty", "make-reference", "make-function", "make-shell", "escaped", "quote"],
+    ids=[
+        "set",
+        "empty",
+        "make-reference",
+        "make-function",
+        "make-shell",
+        "escaped",
+        "quote",
+        "total-253",
+        "total-254",
+    ],
 )
 def test_dev_certs_public_host_command_line(
     tmp_path: Path, host: str, status: int, arguments: str

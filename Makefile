@@ -45,6 +45,7 @@ dev-certs: override export PM_DEV_PUBLIC_HOST := $(value PM_DEV_PUBLIC_HOST)
 dev-certs:
 	@command -v mkcert >/dev/null || { echo "mkcert is not installed. See README.md." >&2; exit 1; }
 	@case "$${PM_DEV_PUBLIC_HOST:-}" in *[!a-z0-9.-]*) echo "PM_DEV_PUBLIC_HOST must be a host name, for example demo.example.org." >&2; exit 1;; esac
+	@[ "$${#PM_DEV_PUBLIC_HOST}" -le 253 ] || { echo "PM_DEV_PUBLIC_HOST is longer than 253 characters." >&2; exit 1; }
 	install -d -m 700 .dev-certs
 	mkcert -cert-file .dev-certs/cert.pem -key-file .dev-certs/key.pem pm.localhost $${PM_DEV_PUBLIC_HOST:-}
 	chmod 644 .dev-certs/key.pem

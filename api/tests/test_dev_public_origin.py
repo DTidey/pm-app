@@ -133,6 +133,29 @@ def test_public_origin_error_hides_the_value(
     assert PASTED not in printed.out + printed.err
 
 
+# Packet 066 round 5 (Codex point 2): the DNS limit of 253 characters for the whole host. A host
+# with three labels of 63 characters is valid. One character over the total is refused, and the
+# error does not repeat the value.
+HOST_253 = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 61])
+HOST_254 = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 62])
+HOST_LABELS_63 = ".".join(["a" * 63, "b" * 63, "c" * 63])
+
+
+def test_public_origin_total_length() -> None:
+    assert (len(HOST_253), len(HOST_254)) == (253, 254)
+    for host in (HOST_253, HOST_LABELS_63):
+        assert check_dev_public_origin(f"https://{host}") == f"https://{host}"
+    with pytest.raises(ValueError, match="at most 253 characters") as raised:
+        check_dev_public_origin(f"https://{HOST_254}")
+    assert HOST_254 not in str(raised.value) and "d" * 62 not in str(raised.value)
+    issuer = {"oidc_issuer": f"https://{HOST_253}/dex"}
+    callback = {"oidc_redirect_uri": f"https://{HOST_253}/auth/callback"}
+    settings = IdentitySettings(
+        **{**PUBLIC, "dev_public_origin": f"https://{HOST_253}", **issuer, **callback}
+    )
+    assert settings.allowed_origin == f"https://{HOST_253}"
+
+
 # AC2: unset and empty keep the local origin, exactly as before packet 066
 @pytest.mark.parametrize("value", [None, ""], ids=["unset", "empty"])
 def test_unset_or_empty_keeps_local_origin(

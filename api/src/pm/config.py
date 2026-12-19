@@ -167,6 +167,8 @@ CALLBACK_PATH = "/auth/callback"
 DEX_PATH = "/dex"
 MIN_IDLE_SECONDS = 60
 PUBLIC_ORIGIN_NAME = "PM_DEV_PUBLIC_ORIGIN"
+# DEC-51 round 5: the DNS limit for a whole host name (RFC 1035, without the final dot).
+MAX_HOST_LENGTH = 253
 # DEC-51: a lower-case DNS name with at least two labels. The last label starts with a letter,
 # so an IPv4 address does not match. The proxy start-up check uses the same label rules.
 PUBLIC_HOST = re.compile(
@@ -245,11 +247,15 @@ def check_dev_public_origin(value: str) -> str:
     # Raise outside the except block, so the new error has no __context__ with the value.
     if host is None:
         raise ValueError(f"{PUBLIC_ORIGIN_NAME} is not a valid https origin")
-    if value != f"https://{host}" or not PUBLIC_HOST.fullmatch(host) or _is_local_host(host):
+    # Round 5: the DNS limit of 253 characters for the whole name, as well as 63 per label.
+    too_long = len(host) > MAX_HOST_LENGTH
+    if value != f"https://{host}" or too_long or not PUBLIC_HOST.fullmatch(host):
         raise ValueError(
-            f"{PUBLIC_ORIGIN_NAME} must be https://<host name>, lower case, with no path,"
-            " no port and no localhost host"
+            f"{PUBLIC_ORIGIN_NAME} must be https://<host name>, lower case, at most"
+            f" {MAX_HOST_LENGTH} characters, with no path and no port"
         )
+    if _is_local_host(host):
+        raise ValueError(f"{PUBLIC_ORIGIN_NAME} must not be a localhost host")
     return value
 
 
