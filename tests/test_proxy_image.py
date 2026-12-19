@@ -96,6 +96,14 @@ def test_adversarial_dev_proxy_refuses_bad_port(
 
 PUBLIC_HOST = "demo.example.org"
 PUBLIC_ENV = {"PM_DEV_PUBLIC_ORIGIN": f"https://{PUBLIC_HOST}", "PM_DEV_PUBLIC_HOST": PUBLIC_HOST}
+# Round 5 (Codex point 1): the public host is an anchored regex with escaped dots, in the
+# server_name and in the Vite map. Regex names need no hash bucket, so a long name fits.
+PUBLIC_NAME = r"~^demo\.example\.org$"
+# Round 5 (Codex point 2): the longest host that the checks accept (253 characters), a host
+# with three labels of 63 characters, and one character over the total limit.
+HOST_253 = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 61])
+HOST_LABELS_63 = ".".join(["a" * 63, "b" * 63, "c" * 63])
+HOST_254 = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 62])
 
 
 def _dev_server(dump: str) -> str:
@@ -111,18 +119,18 @@ def _dev_server(dump: str) -> str:
     [
         ({}, ["8443 ssl"], ["pm.localhost"]),
         ({"PM_DEV_PUBLIC_ORIGIN": "", "PM_DEV_PUBLIC_HOST": ""}, ["8443 ssl"], ["pm.localhost"]),
-        (PUBLIC_ENV, ["8443 ssl", "443 ssl"], ["pm.localhost", PUBLIC_HOST]),
+        (PUBLIC_ENV, ["8443 ssl", "443 ssl"], ["pm.localhost", PUBLIC_NAME]),
         (
             {**PUBLIC_ENV, "PM_DEV_HTTPS_PORT": "18443"},
             ["18443 ssl", "443 ssl"],
-            ["pm.localhost", PUBLIC_HOST],
+            ["pm.localhost", PUBLIC_NAME],
         ),
         # Round 2 (Codex finding 1): the template already listens on 443. The include adds only
         # the server_name, so `nginx -t` passes and the proxy listens on 443 once.
         (
             {**PUBLIC_ENV, "PM_DEV_HTTPS_PORT": "443"},
             ["443 ssl"],
-            ["pm.localhost", PUBLIC_HOST],
+            ["pm.localhost", PUBLIC_NAME],
         ),
     ],
     ids=["unset", "empty", "public", "public-custom-port", "public-port-443"],
@@ -145,7 +153,7 @@ def test_dev_proxy_public_origin(
     # Round 3: the Vite location rewrites the Host of the public host only.
     vite = _dumped_file(dump.stdout, "/etc/nginx/conf.d/pm-dev-vite.inc")
     host_map = _dumped_file(dump.stdout, "/etc/nginx/conf.d/pm-dev-public-map.conf")
-    if PUBLIC_HOST not in names:
+    if PUBLIC_NAME not in names:
         assert vite.strip() == "include /etc/nginx/snippets/proxy.conf;"
         assert host_map is None
         assert "$pm_vite_host" not in dump.stdout
@@ -158,7 +166,7 @@ def test_dev_proxy_public_origin(
     assert [ln.strip() for ln in host_map.splitlines() if ln.strip()] == [
         "map $host $pm_vite_host {",
         "default $host;",
-        f"{PUBLIC_HOST} pm.localhost;",
+        f"{PUBLIC_NAME} pm.localhost;",
         "}",
     ]
 
@@ -202,7 +210,9 @@ for (const host of hosts) {
   request.end();
 }
 """
-GUARD_HOSTS = ["pm.localhost", PUBLIC_HOST, "evil.example.net"]
+# Round 5: demoxexample.org differs from the public host at the dot only. The map must not
+# treat the dot as any character, so Vite refuses it.
+GUARD_HOSTS = ["pm.localhost", PUBLIC_HOST, "evil.example.net", "demoxexample.org"]
 
 
 def _vite_answers(client: str, proxy: str) -> dict[str, list]:
@@ -308,6 +318,7 @@ BAD_PUBLIC_ENV = {
             "leading-hyphen": "-demo.example.org",
             "label-hyphen": "demo-.example.org",
             "long-label": f"{'a' * 64}.example.org",
+            "total-254": HOST_254,
         }.items()
     },
 }
@@ -321,6 +332,27 @@ def test_adversarial_dev_proxy_public_origin_refused(
     assert result.returncode != 0
     assert "05-pm-check-dev-public-origin.sh" in result.stderr
     assert "listen 443" not in result.stdout
+
+
+def _regex_name(host: str) -> str:
+    return "~^" + host.replace(".", "\\.") + "$"
+
+
+# Packet 066 round 5 AC9 (Codex points 1 and 2): the pinned proxy image runs the start-up check
+# and `nginx -t` with the longest host that the check accepts and with labels of 63 characters.
+# A plain name of this length is longer than the default hash bucket of `map` and `server_name`.
+@pytest.mark.parametrize("host", [HOST_253, HOST_LABELS_63], ids=["total-253", "labels-63"])
+def test_dev_proxy_long_public_host(images: dict[str, str], tls_dir: Path, host: str) -> None:
+    assert len(HOST_253) == 253 and len(HOST_254) == 254
+    env = {"PM_DEV_PUBLIC_ORIGIN": f"https://{host}", "PM_DEV_PUBLIC_HOST": host}
+    check = _nginx_test(images["proxy-dev"], tls_dir, [], env)
+    assert check.returncode == 0, check.stderr
+    dump = _nginx_dump(images["proxy-dev"], tls_dir, env)
+    assert dump.returncode == 0, dump.stderr
+    names = re.findall(r"^\s*server_name\s+([^;]+);", _dev_server(dump.stdout), re.M)
+    assert names == ["pm.localhost", _regex_name(host)]
+    host_map = _dumped_file(dump.stdout, "/etc/nginx/conf.d/pm-dev-public-map.conf") or ""
+    assert f"{_regex_name(host)} pm.localhost;" in host_map
 
 
 # AC9 adversarial: the production proxy refuses a missing or unsafe service host name

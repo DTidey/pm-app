@@ -62,15 +62,22 @@ esac
 for label in $(echo "$host" | tr '.' ' '); do
     [ "${#label}" -le 63 ] || fail "PM_DEV_PUBLIC_HOST has a label longer than 63 characters."
 done
+# Round 5: the DNS limit for the whole name.
+[ "${#host}" -le 253 ] || fail "PM_DEV_PUBLIC_HOST is longer than 253 characters."
 [ "$origin" = "https://$host" ] || fail "PM_DEV_PUBLIC_ORIGIN must be exactly https://$host."
 
+# Round 5: the host goes into server_name and into the map as an anchored regex with escaped
+# dots. Nginx puts plain names in hash tables with a default bucket of 64 bytes, so a long valid
+# name stops `nginx -t` ("could not build map_hash"). Regex names use no hash table. The labels
+# hold only a-z, 0-9 and "-", so the dot is the only character that needs an escape.
+name="~^$(printf '%s' "$host" | sed 's/\./\\./g')\$"
 # 05-pm-check-dev-port.sh runs first and has checked the port, so a plain comparison is safe.
 if [ "${PM_DEV_HTTPS_PORT:-}" = 443 ]; then
-    printf 'server_name %s;\n' "$host" > "$include"
+    printf 'server_name %s;\n' "$name" > "$include"
 else
-    printf 'listen 443 ssl;\nserver_name %s;\n' "$host" > "$include"
+    printf 'listen 443 ssl;\nserver_name %s;\n' "$name" > "$include"
 fi
-printf 'map $host $pm_vite_host {\n    default $host;\n    %s pm.localhost;\n}\n' "$host" > "$host_map"
+printf 'map $host $pm_vite_host {\n    default $host;\n    %s pm.localhost;\n}\n' "$name" > "$host_map"
 # The lines of snippets/proxy.conf, with the Host of the map.
 cat > "$vite" <<'EOF'
 proxy_http_version 1.1;
