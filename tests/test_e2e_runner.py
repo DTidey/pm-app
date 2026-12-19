@@ -68,6 +68,10 @@ PLAYWRIGHT_LOCK_ENTRIES = (
     "node_modules/playwright",
     "node_modules/playwright-core",
 )
+# Packet 063: the axe-core scans. @axe-core/playwright is pinned exactly on the 4.14 line, as
+# Playwright is on its line. axe-core comes with it (MPL-2.0, refer to spec 063).
+AXE_LINE = re.compile(r"4\.14\.(0|[1-9][0-9]*)")
+AXE_LOCK_ENTRIES = ("node_modules/@axe-core/playwright", "node_modules/axe-core")
 NODE_IMAGE = re.compile(r"node:22\.[0-9]+\.[0-9]+-trixie-slim@sha256:[0-9a-f]{64}")
 
 
@@ -248,6 +252,36 @@ def test_runner_command(tmp_path: Path) -> None:
     assert f"--volume {E2E / 'test-results'}:" not in text
     assert command[-1] == f"pm-app-e2e-playwright:e2e-{RUN_ID}"
     assert certificate_bypass_problems(text) == []
+
+
+# Packet 063: the arguments after `--` go to `playwright test`, after the image, as separate
+# list items. `make e2e-dev` gives none.
+def test_runner_command_passes_playwright_arguments(tmp_path: Path) -> None:
+    args = ("--project", "manual-sessions", "--repeat-each", "5")
+    command = runner.runner_command(runner.Run(RUN_ID, 18443, tmp_path, args), 1001, 1002)
+    image = f"pm-app-e2e-playwright:e2e-{RUN_ID}"
+    assert command[command.index(image) + 1 :] == list(args)
+    assert runner.runner_command(_run(tmp_path), 1001, 1002)[-1] == image
+
+
+def test_main_passes_playwright_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(runner, "smoke_test", lambda _environ, args: calls.append(args) or 0)
+    assert runner.main(["--", "--project", "manual-sessions"]) == 0
+    assert runner.main([]) == 0
+    assert calls == [["--project", "manual-sessions"], []]
+
+
+# Packet 063 adversarial: --clean refuses Playwright arguments, and an argument with shell text
+# stays one list item (no shell runs it)
+def test_adversarial_playwright_arguments(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(runner, "clean_all", lambda: 0)
+    with pytest.raises(SystemExit) as refused:
+        runner.main(["--clean", "--", "--project", "x"])
+    assert refused.value.code == 2
+    text = "-g=$(touch /tmp/p063); rm -rf /"
+    command = runner.runner_command(runner.Run(RUN_ID, 18443, tmp_path, (text,)), 1001, 1002)
+    assert command[-1] == text
 
 
 @pytest.fixture
@@ -475,19 +509,58 @@ def test_tests_use_roles_and_no_sleep() -> None:
 # DEC-11: Playwright is pinned exactly, with Chromium only, and the runner image is pinned
 def playwright_pin_problems(package: dict, lock: dict) -> list[str]:
     """Empty when Playwright is pinned exactly on the 1.65 line (DEC-38) and the lock file has
-    the same version. Packet 016 AC8: a Dependabot patch update on the 1.65 line passes."""
+    the same version. Packet 016 AC8: a Dependabot patch update on the 1.65 line passes.
+    Packet 063: @axe-core/playwright is the one other package, pinned exactly on the 4.14 line."""
     version = package.get("devDependencies", {}).get("@playwright/test", "")
+    axe = package.get("devDependencies", {}).get("@axe-core/playwright", "")
     problems = []
-    if list(package.get("devDependencies", {})) != ["@playwright/test"]:
+    if list(package.get("devDependencies", {})) != ["@axe-core/playwright", "@playwright/test"]:
         problems.append(f"devDependencies {package.get('devDependencies')}")
     if "dependencies" in package:
         problems.append("dependencies")
     if not PLAYWRIGHT_LINE.fullmatch(version):
         problems.append(f"@playwright/test {version!r} is not an exact 1.65 version")
+    if not AXE_LINE.fullmatch(axe):
+        problems.append(f"@axe-core/playwright {axe!r} is not an exact 4.14 version")
     versions = {name: lock[name].get("version") for name in lock if name}
-    if versions != {name: version for name in PLAYWRIGHT_LOCK_ENTRIES}:
+    expected = {name: version for name in PLAYWRIGHT_LOCK_ENTRIES}
+    expected[AXE_LOCK_ENTRIES[0]] = axe
+    # axe-core must meet the range that the locked @axe-core/playwright entry records (round 3).
+    core = str(versions.get(AXE_LOCK_ENTRIES[1]))
+    wanted = lock.get(AXE_LOCK_ENTRIES[0], {}).get("dependencies", {}).get("axe-core", "")
+    meets = AXE_LINE.fullmatch(core) is not None and satisfies(core, wanted)
+    expected[AXE_LOCK_ENTRIES[1]] = core if meets else f"a version in {wanted!r}"
+    if versions != expected:
         problems.append(f"lock file {versions}")
+    # Packet 063 round 2: the root entry of the lock file records the dev dependencies of
+    # package.json. npm ci refuses a lock file whose root disagrees, so the guard checks it too.
+    root = lock.get("", {})
+    if root.get("devDependencies") != package.get("devDependencies") or "dependencies" in root:
+        wanted = package.get("devDependencies")
+        problems.append(f"lock file root {root.get('devDependencies')} != {wanted}")
     return problems
+
+
+def _version(text: str) -> tuple[int, int, int] | None:
+    match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", text)
+    return None if match is None else (int(match[1]), int(match[2]), int(match[3]))
+
+
+def satisfies(version: str, wanted: str) -> bool:
+    """Packet 063 round 3: the npm range forms that the e2e lock file uses: an exact version,
+    `~x.y.z` (same major and minor, patch at least z) and `^x.y.z` (same major, at least x.y.z).
+    Any other form fails, so a new form needs a review."""
+    found = _version(version)
+    exact = _version(wanted)
+    if found is None:
+        return False
+    if exact is not None:
+        return found == exact
+    low = _version(wanted[1:])
+    if low is None or wanted[0] not in "~^":
+        return False
+    same = found[:2] == low[:2] if wanted[0] == "~" else found[0] == low[0]
+    return same and found >= low
 
 
 def _playwright_files() -> tuple[dict, dict]:
@@ -505,6 +578,7 @@ def test_playwright_pinned_exactly() -> None:
 
 def _set_playwright(package: dict, lock: dict, version: str, lock_version: str) -> None:
     package["devDependencies"]["@playwright/test"] = version
+    lock[""]["devDependencies"]["@playwright/test"] = version
     for name in PLAYWRIGHT_LOCK_ENTRIES:
         lock[name]["version"] = lock_version
 
@@ -535,6 +609,114 @@ def test_adversarial_playwright_pin_drift_detected(version: str, lock_version: s
     package, lock = _playwright_files()
     _set_playwright(package, lock, version, lock_version)
     assert playwright_pin_problems(package, lock) != []
+
+
+# Packet 063 adversarial: a range, another line, a lock file that disagrees, an unpinned
+# axe-core or a third package fails. Each case: the file, the entry and the new version (None
+# removes the entry).
+AXE = "@axe-core/playwright"
+AXE_LOCK = "node_modules/@axe-core/playwright"
+
+
+@pytest.mark.parametrize(
+    ("where", "entry", "version"),
+    [
+        ("package", AXE, "^4.14.1"),
+        ("package", AXE, "4.15.0"),
+        ("lock", AXE_LOCK, "4.14.0"),
+        ("lock", "node_modules/axe-core", "4.15.0"),
+        ("package", "axe-core", "4.14.1"),
+        ("lock", "node_modules/left-pad", "1.3.0"),
+        ("package", AXE, None),
+    ],
+    ids=["caret", "minor", "lock-behind", "core-minor", "third-package", "extra-lock", "missing"],
+)
+def test_adversarial_axe_pin_drift_detected(where: str, entry: str, version: str | None) -> None:
+    package, lock = _playwright_files()
+    if where == "package" and version is None:
+        package["devDependencies"].pop(entry)
+    elif where == "package":
+        package["devDependencies"][entry] = version
+    else:
+        lock[entry] = {**lock.get(entry, {}), "version": version}
+    assert playwright_pin_problems(package, lock) != []
+
+
+# Packet 063 round 2 adversarial: a root entry of the lock file that disagrees with package.json
+@pytest.mark.parametrize(
+    ("entry", "version"),
+    [
+        (AXE, "^4.14.1"),
+        (AXE, "4.14.0"),
+        ("@playwright/test", "1.65.1"),
+        (AXE, None),
+        ("axe-core", "4.14.1"),
+    ],
+    ids=["axe-range", "axe-older", "playwright-older", "axe-missing", "extra-package"],
+)
+def test_adversarial_lock_root_drift_detected(entry: str, version: str | None) -> None:
+    package, lock = _playwright_files()
+    root = lock[""]["devDependencies"]
+    if version is None:
+        root.pop(entry)
+    else:
+        root[entry] = version
+    assert playwright_pin_problems(package, lock) != []
+
+
+# Packet 063 round 3: the version check of axe-core against the recorded range
+@pytest.mark.parametrize(
+    ("version", "wanted", "result"),
+    [
+        ("4.14.1", "~4.14.1", True),
+        ("4.14.9", "~4.14.1", True),
+        ("4.14.0", "~4.14.1", False),
+        ("4.15.0", "~4.14.1", False),
+        ("4.15.0", "^4.14.1", True),
+        ("5.0.0", "^4.14.1", False),
+        ("4.14.1", "4.14.1", True),
+        ("4.14.2", "4.14.1", False),
+        ("4.14.1", ">=4.14.1", False),
+        ("4.14", "~4.14.1", False),
+    ],
+)
+def test_satisfies(version: str, wanted: str, result: bool) -> None:
+    assert satisfies(version, wanted) is result
+
+
+# Packet 063 round 3 adversarial: an axe-core under the minimum of the recorded range fails
+def test_adversarial_axe_core_below_range_detected() -> None:
+    package, lock = _axe_fixture("4.14.1", "~4.14.1", "4.14.0")
+    assert playwright_pin_problems(package, lock) != []
+
+
+# Packet 063 round 4: fixed metadata for the range logic, so the tests do not depend on the
+# versions of the live lock file. `test_playwright_pinned_exactly` checks the real lock file.
+def _axe_fixture(adapter: str, core_range: str, core: str) -> tuple[dict, dict]:
+    package = {"devDependencies": {"@axe-core/playwright": adapter, "@playwright/test": "1.65.2"}}
+    lock = {
+        "": {"devDependencies": dict(package["devDependencies"])},
+        "node_modules/@axe-core/playwright": {
+            "version": adapter,
+            "dependencies": {"axe-core": core_range},
+        },
+        "node_modules/axe-core": {"version": core},
+    }
+    for name in PLAYWRIGHT_LOCK_ENTRIES:
+        lock[name] = {"version": "1.65.2"}
+    return package, lock
+
+
+# Packet 063: a Dependabot patch update of @axe-core/playwright and axe-core passes
+def test_axe_pin_accepts_a_patch_update() -> None:
+    assert playwright_pin_problems(*_axe_fixture("4.14.2", "~4.14.1", "4.14.3")) == []
+
+
+# Packet 063 round 4: a patch of the adapter that raises the minimum of axe-core. The old
+# axe-core fails, and the axe-core that meets the new minimum passes.
+def test_adapter_patch_raises_the_axe_core_minimum() -> None:
+    assert playwright_pin_problems(*_axe_fixture("4.14.3", "~4.14.3", "4.14.1")) != []
+    assert playwright_pin_problems(*_axe_fixture("4.14.3", "~4.14.3", "4.14.3")) == []
 
 
 def runner_base_problems(dockerfile: str) -> list[str]:

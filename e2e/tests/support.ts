@@ -107,7 +107,35 @@ export async function signIn(page: Page, person: SyntheticUser): Promise<void> {
   await page.getByRole("textbox", { name: /email/i }).fill(person.email);
   await page.getByLabel("Password").fill(person.password);
   await page.getByRole("button", { name: "Login" }).click();
+  if (isNarrow(page)) {
+    await expectSignedInThroughMenu(page, person);
+    return;
+  }
   await expect(page.getByText(signedInText(person))).toBeVisible();
+}
+
+// The one breakpoint of the web client: NARROW_QUERY "(max-width: 60rem)" in
+// web/src/useNarrowView.ts. A media query reads rem from the initial font size, 16 px.
+const NARROW_MAX_WIDTH = 960;
+
+function isNarrow(page: Page): boolean {
+  const width = page.viewportSize()?.width;
+  return width !== undefined && width <= NARROW_MAX_WIDTH;
+}
+
+// Packet 064: a narrow screen puts the user bar in the collapsed Menu. Open it as a user taps it,
+// read the signed-in text, then tap Menu again to close it. The focus stays on the Menu button.
+async function expectSignedInThroughMenu(page: Page, person: SyntheticUser): Promise<void> {
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const text = page.getByText(signedInText(person));
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await expect(text).toBeVisible();
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(text).toBeHidden();
+  await expect(menu).toBeFocused();
 }
 
 // Select "Sign out" and land on the signed-out page of the API.

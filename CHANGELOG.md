@@ -362,6 +362,31 @@ Release policy:
   - review round 7: the unread count belongs to its session and role. The licence report holds the notices of Tailwind CSS, Vite and Rolldown. The shell has the landmarks of main.
   - review round 8: a role change and back shows no stale unread count. The licence guard needs licence text under each package heading.
   - review round 9: a count generation of the `/me` changes keys the unread count. Each change of the user, the role or the session sends a fresh count request.
+- The automated manual sessions of AT-31 and AT-136 (packet `063-manual-sessions-e2e`):
+  - Playwright project `manual-sessions`: M1 by keyboard only, with a check of the focus indicator
+  - M2 by single clicks, M3 at 375 CSS pixels and M4 with two users
+  - the five tables of M5, and M7: M1 and M2 again while another user changes the same board and task
+  - the M5 holds take 3 seconds. The 403 answers are stubbed in the browser. The access loss is a real role change
+  - Playwright project `axe`: axe-core scans of eight screens against WCAG 2.2 A and AA. All scans found 0 violations
+  - `@axe-core/playwright` 4.14.1 (MPL-2.0) as an exact dev dependency of `e2e/`
+  - `e2e/run_e2e.py` passes the arguments after `--` to `playwright test`. `make e2e-dev` does not change
+  - findings for David: a keyboard reorder loses the focus, and a `test.fixme` case holds the check. A native date field shows no focus outline of the page
+  - no application code changes
+  - review round 2: the denied writes stub every matching write and check the stored state of all six actions. The conflicts check the stale write and the 409 answer
+  - review round 2: focus on the page fails. Four focus losses of M1 and the missing second announcement of M4 are new `test.fixme` cases
+  - review round 2: M3 reaches each control with Tab. M7 checks the visible result of each change. The inbox scan waits for a real notification
+  - review round 2: the pin test compares the lock file root with `e2e/package.json`
+  - review round 3: recorders start before the first action, and the held cases count the writes after a reload
+  - review round 3: the access test checks that the card and the columns go away. M7 checks the focus after each update
+  - review round 3: the current title in the editor form after a Save conflict is a new `test.fixme` case. The tests use no demo data
+  - review round 3: `make e2e-clean` is a recovery step only, after a separate check that no other e2e run is active
+  - review round 4: the recorders read added and removed nodes, with negative controls. Each keyboard activation checks the focus at once
+  - review round 4: three more focus losses are `test.fixme` cases. M2 and M3 use the set-up layout of the manual script
+  - review round 5: the held and conflict rows read the visible screen text and all four columns. The conflict rows need the same enabled controls after the 409
+  - review round 5: the licence assessment of MPL-2.0 no longer cites ADR-0000, which approves no licence
+  - review round 6: "buttons are off" needs visible buttons on every card that the step names. The empty-state messages must be visible
+  - review round 7: the move notices name the acted-on card, and the M4 drag recorder covers the whole wait. Access loss proves enabled write controls with two cards.
+  - merge with packet 064: the sign-in check opens the narrow Menu at 375 CSS pixels. The contrast failure of the board at 375 CSS pixels came from a scan during the fade-in of the card controls. The axe scan now waits for running CSS transitions. No colour and no file in `web/` changed
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

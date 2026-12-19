@@ -44,6 +44,11 @@ export default defineConfig({
     { name: "live-task", testMatch: "live-task.spec.ts", dependencies: ["sign-in"] },
     // Packet 032: live notifications, and the polling fallback with a blocked socket.
     { name: "live-notifications", testMatch: "live-notifications.spec.ts", dependencies: ["sign-in"] },
+    // Packet 063: the manual sessions M1 to M5 and M7 of AT-31 and AT-136, automated. Each test
+    // builds its own project. The 3-second holds and the role change make it the longest project.
+    { name: "manual-sessions", testMatch: /manual-m[1-5]-[a-z0-9-]+\.spec\.ts$/, dependencies: ["sign-in"] },
+    // Packet 063: axe-core scans of the Increment 2 screens against WCAG 2.2 A and AA.
+    { name: "axe", testMatch: "axe-scan.spec.ts", dependencies: ["sign-in"] },
     // Review round 4: the negative control of the N-017 leak check, on static pages. The Back
     // test runs only when the control passes.
     { name: "leak-check", testMatch: "leak-check.spec.ts" },
