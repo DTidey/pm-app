@@ -167,7 +167,8 @@
 - `waitIdle()` waits until "Refresh" is enabled and not `aria-disabled`. It changes no behaviour of the application.
 
 ## Licence of axe-core
-- `@axe-core/playwright` 4.14.1 and `axe-core` 4.14.1 are MPL-2.0, a weak file-level copyleft licence. ADR-0000, must-have 10, accepts copyleft for unmodified internal use, with a confirmation by legal.
+- `@axe-core/playwright` 4.14.1 and `axe-core` 4.14.1 are MPL-2.0, a weak file-level copyleft licence, by the `license` field of both packages.
+- The repository has no licence rule for test tools. A confirmation by legal is a question for David. (Corrected in round 5 of packet 063: this item cited ADR-0000, must-have 10. That must-have belongs to the build-or-buy evaluation that DEC-20 withdrew, and it approves no licence.)
 - The files are unmodified and live only in the runner image of `make e2e-dev`. They are not in the application images, the web bundle or a release.
 
 ## Why the tests wait for the reload after an own live frame

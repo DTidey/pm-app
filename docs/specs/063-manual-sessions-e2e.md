@@ -91,12 +91,16 @@ Out of scope / non-goals:
 - Held requests (M5): `page.route` holds the write until the test releases it. The test samples the pending state for 3 seconds, then releases the write. The manual script holds 10 seconds. 3 seconds keep the run short.
   - Round 3: a recorder of the live regions starts before the first action. It must show no confirmation before the release.
   - Round 3: after the confirmation, the test loads the page again and checks that the page sent exactly one write.
+  - Round 5: during the hold, the visible page text must show no confirmation of the row. The patterns need a display ID or a fixed phrase, so no test data matches them.
+  - Round 5: in the board rows, all four columns must stay as before the action.
 - Stubbed 403 (M5): `page.route` answers every matching write with a 403 problem body, so no write reaches the server. The test checks that the page tried exactly one write and that the stored state did not change. This is a stubbed answer in the style of option D of `docs/reviews/increment-2-acceptance.md`, section 8, item 15. It is not a real denial.
 - Conflicts (M5): the test closes the live socket of B with `routeWebSocket`, so the board shows "Reconnecting.". Round 2:
   - The read recorder of B runs from the change of A until the write of B reaches the test. It must count no board read and no task read.
   - The write must carry the stale value: the revisions of the move, the column of the reorder or the `If-Match` revision of the save.
   - The server answer must have the status 409. After the conflict, the card controls are on again.
   - Save: the page heading shows the title of A, and the field keeps the draft of B. The "Current values" list of the form is for a live change only (packet 030).
+  - Round 5: the pending samples compare all four columns, and the visible page text shows no conflict message before the answer.
+  - Round 5: after the 409, each listed card keeps its control count. Its Move to buttons and its valid reorder buttons pass `toBeEnabled()`, which also fails on `aria-disabled`.
 - Pending state (M5, round 2): before the action the test counts the controls of the card. Each sample of the hold must show the same count, all visible and all disabled. A card with no controls never passes.
 - Access loss (M5): a real role change by the service administrator. A `finally` block sets the role back to Contributor.
   - Round 3: before the change, B shows the live board with its card and four columns. After the change, with no reload, the alert shows, and the card, the columns and the write controls are gone.
@@ -122,9 +126,11 @@ Out of scope / non-goals:
 
 ### Licence of the new dependency
 - `@axe-core/playwright` 4.14.1 and `axe-core` 4.14.1 use the Mozilla Public License 2.0 (MPL-2.0). The `license` field of both `package.json` files says so.
-- MPL-2.0 is a weak, file-level copyleft licence. ADR-0000, must-have 10, accepts copyleft licences for unmodified internal use and asks legal to confirm.
+- MPL-2.0 is a weak, file-level copyleft licence. Its conditions apply to the MPL files when someone distributes them, and to changes of those files.
 - The packet uses the files unmodified. They are in the runner image of `make e2e-dev` only. They are not in the application images, the web bundle or a release.
-- The repository has no other licence rule for test tools.
+- The repository has no licence rule for test tools.
+- Round 5: an earlier version of this section cited ADR-0000, must-have 10, as an approval of copyleft licences. That must-have is a criterion of the build-or-buy evaluation, which DEC-20 withdrew. It is not a licence approval, so this section no longer relies on it.
+- A confirmation by legal is open. Refer to "Questions for David".
 
 ## Mapping of the manual steps
 
@@ -160,10 +166,10 @@ Out of scope / non-goals:
   - the task page and back
   - the move and the reorder.
 - AC4: `manual-m4-live.spec.ts`. B holds a pointer drag, and the live frame of A reaches B. For 3 seconds after that frame, the board of B does not change, and B reads no board. After the drop, B shows both changes. The focus of B stays on its control after a remote change. The polite status holds "T-<n> moved down." and "Changed by owner.". Each is a new announcement in steps 4 and 5. The typed text and the focus stay in the editor. `manual-m4-reorder-focus.spec.ts` holds the focus check after the own reorder of B, and `manual-m4-announce.spec.ts` holds the second announcement of step 6. Both are `test.fixme`, with the reason. Round 3: a recorder of the board columns starts before the move of A and counts no change during the drag.
-- AC5: `manual-m5-held.spec.ts`. The actions are task page Save, Move to, the drag, Top, Create task and Create project. For each one, the pending state holds for 3 seconds with no confirmation. The card keeps its controls, and all are visible and disabled. A recorder that starts before the first action shows no confirmation before the release. Then the confirmation shows. The page sends exactly one write, also after a second drag during a held move and after a reload.
+- AC5: `manual-m5-held.spec.ts`. The actions are task page Save, Move to, the drag, Top, Create task and Create project. For each one, the pending state holds for 3 seconds with no confirmation. The card keeps its controls, and all are visible and disabled. A recorder that starts before the first action shows no confirmation before the release. Then the confirmation shows. The page sends exactly one write, also after a second drag during a held move and after a reload. Round 5: the visible page text shows no confirmation during the hold, and the board rows keep all four columns still.
 - AC6: `manual-m5-denied.spec.ts`: a stubbed 403 answers every matching write and gives the message of each of the six actions. The page tries exactly one write, also after the stored-state read. The stored state does not change, for each of the six actions. The "Create project" case reads its own seeded project in the list.
 - AC7: `manual-m5-access.spec.ts`: B shows the live board with its card and columns. A role change to Portfolio viewer closes the open board with "You do not have access to this board.", with no reload. The card, the columns and the write controls are gone. The role goes back to Contributor, and a reload shows the write controls.
-- AC8: `manual-m5-conflict.spec.ts`: the live socket of B is closed. B reads no board and no task between the change of A and its write, and the write carries the stale revision or column. The pending state holds for 3 seconds. For Save, it is "Saving." with Save and Cancel visible and off. No message shows before the answer. Then the server answers 409, and the exact conflict message shows for Save, Move to, the drag and Top. The controls are on again afterwards. `manual-m5-conflict-values.spec.ts` holds the current title in the editor form as `test.fixme`.
+- AC8: `manual-m5-conflict.spec.ts`: the live socket of B is closed. B reads no board and no task between the change of A and its write, and the write carries the stale revision or column. The pending state holds for 3 seconds. For Save, it is "Saving." with Save and Cancel visible and off. No message shows before the answer. Then the server answers 409, and the exact conflict message shows for Save, Move to, the drag and Top. The controls are on again afterwards. `manual-m5-conflict-values.spec.ts` holds the current title in the editor form as `test.fixme`. Round 5: after the 409, each card keeps its control count, and its Move to and valid reorder buttons are enabled.
 - AC9: `manual-m5-states.spec.ts` shows "No tasks.", "No tasks match the filters.", "The board could not be loaded. Try Refresh.", "You do not have access to this board." for a viewer, and "The search failed." with "Try again".
 - AC10: The M7 tests of M1 and M2 complete while A changes the same board and task. B shows the visible result of each change of A. After each visible update, the same element keeps the focus of B, in the keyboard and in the pointer flow. M7 of M2 uses four cards and ends with Bottom, then Up.
 - AC11: `axe-scan.spec.ts` scans the eight screens with the WCAG 2.2 A and AA tags. The inbox scan waits for a real assignment notification from another user. A violation fails the test. `EXCLUDED_RULES` is the one exclusion list, and this spec lists each entry.
@@ -265,6 +271,10 @@ The final runs scanned eight screens as `contributor`. Each scan found 0 violati
    - The round 2 brief reads the manual step as the current title in the editor form.
    - Options: A. a fix packet keeps the list of current values in the form after a conflict. B. accept the page heading as the current values. Recommendation: A, because the message points to the form.
    - `manual-m5-conflict-values.spec.ts` holds the check as `test.fixme`. A run without the fixme failed at its last check, the title of A in the form.
+6. **Legal confirmation of the MPL-2.0 licence (round 5).**
+   - Observation: `@axe-core/playwright` and `axe-core` are MPL-2.0. The repository has no licence rule for test tools, and ADR-0000 approves no licence.
+   - The files are unmodified and only in the runner image of `make e2e-dev`.
+   - Options: A. accept the test tool as it is. B. ask legal to confirm MPL-2.0 for test tools. Recommendation: A, unless your organisation asks for a review of each new licence.
 
 ## Follow-ups
 - A fix packet for question 1 removes the two `test.fixme` cases of `manual-m4-reorder-focus.spec.ts`. A fix for question 3 removes the four of `manual-m1-focus.spec.ts`.
@@ -287,3 +297,5 @@ The final runs scanned eight screens as `contributor`. Each scan found 0 violati
 - 2026-12-19: the validation recipe has no `make e2e-clean`. In round 2 it removed a live run of packet 066. It stays a recovery step after a separate check.
 - 2026-12-19 (round 4, Codex review of `b0dfbaa`): the spec commit moved to the start of the branch (AGENTS.md, spec first). The reorder kept the base `8eb6ac7` and the final tree.
 - 2026-12-19: three more focus losses became `test.fixme` cases. The main tests press across each one as a named boundary.
+- 2026-12-19 (round 5, Codex review of `c3bce95`): the branch moved onto `origin/main` `3073441` (packet 062). The 12-18 log keeps both packets, packet 062 first. The spec commit stays first.
+- 2026-12-19: the licence assessment no longer cites ADR-0000. It rests on the MPL-2.0 metadata, the unmodified files and the use in the runner only.

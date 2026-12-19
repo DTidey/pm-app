@@ -102,3 +102,24 @@
 
 ## A README edit that emptied the file for a moment
 - A script error emptied `README.md` before the write. The file had no other change, so it came back from HEAD before the edit ran again.
+
+# Packet 063, round 5 (Codex review of c3bce95)
+
+## Why the held rows read the visible page text
+- The manual step reads the screen. A confirmation can show in an element that is not a live region, so the live-region recorder alone does not prove "no confirmation".
+- The test reads `document.body.innerText`, which leaves out hidden text. The patterns need a display ID or a fixed phrase, such as "T-12 moved" or "Saved.". No title of the test data has that form.
+
+## Why the board rows compare all four columns
+- "The board stays still" is a claim about the whole board. A move can change two columns, so one column does not prove it.
+
+## Why the conflict rows name the buttons after the 409
+- A count of buttons with no native `disabled` accepts a card that lost buttons, or a button with `aria-disabled`.
+- The test now needs the count from before the action. It also needs the three Move to buttons and the reorder buttons that the position of the card allows. Each must pass `toBeEnabled()`.
+
+## Why the licence text changed
+- ADR-0000, must-have 10, is a criterion of the build-or-buy evaluation that DEC-20 withdrew. It approves no licence.
+- The assessment now rests on the MPL-2.0 metadata, the unmodified files and the use in the runner image only. A legal confirmation is question 6 for David.
+
+## The rebase onto packet 062
+- The local `origin/main` is `3073441`, with packet 062. The rebase stopped once, in `log/changelog-2026-12-18.md`. Both packets keep their entries, packet 062 first.
+- No other file conflicted, and main brought no dependency change. Every file of packet 063 kept its content, and the spec commit is still the first commit of the branch.

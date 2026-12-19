@@ -63,6 +63,7 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
 - AC5: `manual-m5-held.spec.ts`. Six tests. `holdRequest()` holds the write. `expectPending()` samples the page every 200 ms for 3 seconds. Each sample must be the pending state. Round 2: the card keeps the count of controls from before the action, and all are visible and disabled. The page sends exactly one write. Then the test releases the write and expects the confirmation. For Move to and the drag, the test also holds the reload, so "The move is saved." shows first.
   - Round 3: a recorder of the live regions starts before the first action. Before the release it must hold no confirmation.
   - Round 3: after the confirmation, the test loads the page again. The page sent exactly one write.
+  - Round 5: each sample also reads the visible page text for the confirmation patterns of `CONFIRMATIONS`. The board rows compare all four columns with a capture from before the action.
 - AC6: `manual-m5-denied.spec.ts`. Six tests. Round 2: the route answers every matching write with a 403 problem body, and `count()` must be 1. The test expects the message. Then it reads the stored state with the API for each of the six actions:
   - Save: the title and the detail revision
   - Move to and the drag: the status and the order of To Do
@@ -79,6 +80,8 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
   - Save: the page heading shows the title of A, and the field keeps the draft of B.
   - Round 3: Save checks "Saving." with Save and Cancel visible and off in each sample, and both on after the 409. A recorder that starts before the action shows no message before the answer.
   - Round 3: `manual-m5-conflict-values.spec.ts` (`test.fixme`) holds the current title of A in the editor form.
+  - Round 5: the pending samples compare all four columns and read the visible page text for the conflict messages.
+  - Round 5: after the 409, each listed card keeps its control count. Its three Move to buttons and its valid reorder buttons are visible and pass `toBeEnabled()`.
 - AC9: `manual-m5-states.spec.ts`. Four tests:
   - empty and no match
   - the loading failure, and a working Refresh afterwards
@@ -133,6 +136,11 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
 - Round 3: without the fixme, `manual-m5-conflict-values.spec.ts` fails at its last check, the title of A in the form.
 - Round 3: without the fixme, both cases of `manual-m4-reorder-focus.spec.ts` fail, at 1280 and at 375 CSS pixels.
 - Round 4: without the fixme, each of the three new cases fails at its focus check: the pending create, "Edit" and "Clear filters".
+
+## Generalising check of round 5
+- "No confirmation" checks that read only the live regions: the six held rows and the four conflict rows. Each now also reads the visible page text.
+- "The board stays still" checks that sample one column: the held rows Move to, drag and Top, and the three conflict board rows. Each now compares all four columns.
+- "The buttons are on again" checks that accept a lower count: the conflict rows. They now need the same count and enabled buttons by name. The held rows make no such claim.
 
 ## Generalising check of round 4
 - Page-side recorders that read only the target of a mutation: `recordAnnouncements()` and `recordBoardChanges()`. Both now read added and removed nodes. No other helper has a MutationObserver.
