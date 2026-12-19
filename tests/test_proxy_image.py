@@ -210,9 +210,9 @@ for (const host of hosts) {
   request.end();
 }
 """
-# Round 5: demoxexample.org differs from the public host at the dot only. The map must not
+# Round 5: demo.examplexorg differs from the public host at one dot only. The map must not
 # treat the dot as any character, so Vite refuses it.
-GUARD_HOSTS = ["pm.localhost", PUBLIC_HOST, "evil.example.net", "demoxexample.org"]
+GUARD_HOSTS = ["pm.localhost", PUBLIC_HOST, "evil.example.net", "demo.examplexorg"]
 
 
 def _vite_answers(client: str, proxy: str) -> dict[str, list]:
