@@ -154,6 +154,9 @@
   - the controls of the In Progress card in the board conflict rows
   - locators of the visible text for the M7 assignee checks.
 - Round 6 (Codex, non-blocking): the skipped case "Save on the task page keeps a visible focus" of `manual-m1-focus.spec.ts` presses "Edit" with no focus check before it reaches "Save". "Edit" is its own known gap. A fix packet for the Save focus can open the editor without that boundary, so the case isolates the Save focus.
+- Round 7 Codex findings that ask for more than the manual step, not coded (David's decision 2026-12-19: round 7 is the last round):
+  - `e2e/tests/manual-m5-conflict.spec.ts:229`: the Move to, drag and Top conflict rows count the matching writes. They do not make sure that each request path names the task that A changed.
+  - `e2e/tests/manual-m5-denied.spec.ts:62`: the stubbed Save denial does not make sure that "Saving." goes away after the 403.
 
 ## Open risks
 - The tests run in Chromium only (DEC-38). Firefox and Safari can handle the focus of a disabled button differently.
