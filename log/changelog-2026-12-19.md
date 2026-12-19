@@ -135,3 +135,18 @@
 
 ## Why the empty states need a visible message
 - `toContainText()` on a column also passes for hidden text. The test now finds each exact message in its column and needs it visible.
+
+# Packet 063, round 7 (Codex review of d623524)
+
+## Why the move notices name the acted-on card
+- The manual step expects "T-<n> moved to ..." for the card that B moved. A notice with any ID passed, also one for another card.
+- The held rows use the seeded display ID. M1 and M2 read the ID from the card before the move, because the journey creates that card.
+- The "created" notices name a new task. Nobody knows its ID before the action, so they keep the pattern.
+
+## Why the M4 recorder starts before the move of A
+- "No announcement interrupts it" covers the whole wait. A status sample after the move of A misses a message that shows and clears earlier.
+- The recorder now starts before A selects Blocked, and the log must stay empty until B drops.
+
+## Why access loss has two cards
+- With one card, every reorder control stays off, so "the board shows again with its write controls" passed with reorder off.
+- The second card gives an Up button that must be on. A Move to button must be on too.

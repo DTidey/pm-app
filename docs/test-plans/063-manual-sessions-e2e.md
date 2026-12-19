@@ -37,8 +37,10 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
     - "Save" of the task editor.
   - Round 4: `press()` checks the focus right after each activating key. `tabTo()` starts from the page only at a named boundary.
   - Round 4: `manual-m1-focus.spec.ts` adds two `test.fixme` cases: "Edit" opens the editor, and the pending create of a task.
+  - Round 7: the move notice of step 3 must name the card that moved, by the display ID that the card shows.
 - AC2: `manual-m2-pointer.spec.ts` "M2 (AT-31.2)". It clicks through M1 steps 1 to 3, then Up, Down, Top and Bottom on the third card of a board of the test. It checks each notice, each position and the final order. It expects no `dragstart` and at least one `pointerdown`. The team choice uses `selectOption()`, and that pointer part stays manual.
   - Round 4: the board has the set-up layout of the manual script. At the end, all four columns are in the set-up state.
+  - Round 7: the move notice of M1 step 3 by clicks names the card that moved.
 - AC3: `manual-m3-narrow.spec.ts`. Round 2: the test reaches each control with `tabTo()` and presses keys with `page.keyboard`. The ten steps of M3 at 375 by 812 CSS pixels:
   - one column region, and the selector options with counts
   - each column by the arrow keys
@@ -60,11 +62,13 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
   - `manual-m4-announce.spec.ts` (`test.fixme`) holds the check of a new announcement after the second change of A.
   - Round 3: a recorder of the board columns starts before the move of A in step 1. It must count no change during the drag.
   - Round 4: the recorders read added and removed nodes and old text values. `manual-m5-recorder.spec.ts` holds three negative controls on a static page.
+  - Round 7: `recordAnnouncements()` starts before A selects Blocked in step 1. Before the drop, the log holds no announcement.
 - AC5: `manual-m5-held.spec.ts`. Six tests. `holdRequest()` holds the write. `expectPending()` samples the page every 200 ms for 3 seconds. Each sample must be the pending state. Round 2: the card keeps the count of controls from before the action, and all are visible and disabled. The page sends exactly one write. Then the test releases the write and expects the confirmation. For Move to and the drag, the test also holds the reload, so "The move is saved." shows first.
   - Round 3: a recorder of the live regions starts before the first action. Before the release it must hold no confirmation.
   - Round 3: after the confirmation, the test loads the page again. The page sent exactly one write.
   - Round 5: each sample also reads the visible page text for the confirmation patterns of `CONFIRMATIONS`. The board rows compare all four columns with a capture from before the action.
   - Round 6: `offState()` samples each form button as visible and disabled, and `expectOff()` makes sure of it before the release. `boardControls()` samples every card of the Top row board.
+  - Round 7: the Move to, drag and Top notices match the seeded display ID of the acted-on card.
 - AC6: `manual-m5-denied.spec.ts`. Six tests. Round 2: the route answers every matching write with a 403 problem body, and `count()` must be 1. The test expects the message. Then it reads the stored state with the API for each of the six actions:
   - Save: the title and the detail revision
   - Move to and the drag: the status and the order of To Do
@@ -73,6 +77,7 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
   - Round 4: the count is checked again after the stored-state read. The "Create project" case finds its own seeded project in the list.
 - AC7: `manual-m5-access.spec.ts`. The administrator sets "Role for contributor" to Portfolio viewer. The board of B shows the access message, and no Move to group, no reorder group and no "Create task" stays. A `finally` block sets the role back. After a reload, the write controls show again.
   - Round 3: before the change, the live board shows its card and four columns. After the change, with no reload, the card, the columns and the write controls are gone, and the alert shows.
+  - Round 7: the board has two cards. Before the downgrade and after the reload, two buttons are visible and enabled: Move to of the first card and Up of the second card.
 - AC8: `manual-m5-conflict.spec.ts`. Four tests. The live socket of B is closed, and the board shows "Reconnecting.". Round 2:
   - The read recorder counts board and task reads of B from the change of A until the write of B reaches the test. The count must be 0.
   - The write carries the stale value. A move sends the old revisions, a reorder sends the column `todo`, and a save sends the old `If-Match` revision.
@@ -151,6 +156,12 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
 - "Buttons are off" with no visibility: the held Save, Create task and Create project rows. Each now needs the buttons visible too.
 - Hold samples with no visible-text check: the Save conflict row. It now reads the visible page text, as its sibling rows do.
 - "Buttons are off" on one column where the step names the other buttons: the held Top row. It now covers every card on the board.
+
+## Generalising check of round 7
+- Confirmation patterns with any task ID where the step names the acted-on card. The hits are the held Move to, drag and Top rows, and the move notices of M1 and M2. Each now matches the ID of that card.
+- The "created" notices name a new task, whose ID nobody knows before the action. They stay as they are.
+- "No announcement" made once at the end of a wait: M4 step 1. The held and conflict rows already start their recorders before the action.
+- "Controls return" on a fixture where a control can never be on: access loss, with one card. It now has two cards. The conflict rows expect no reorder for a card that is alone in its column.
 
 ## Generalising check of round 4
 - Page-side recorders that read only the target of a mutation: `recordAnnouncements()` and `recordBoardChanges()`. Both now read added and removed nodes. No other helper has a MutationObserver.
