@@ -1,7 +1,7 @@
 # feat(dev): serve the demo on one public origin (packet 066)
 
 ## Summary
-- David chose this packet on 2026-12-19. His decision is DEC-51. DEC-50 is reserved for packet 061.
+- David chose this packet on 2026-12-19. The decision is DEC-51. DEC-50 is reserved for packet 061.
 - The development stack can serve one configured public HTTPS origin instead of `https://pm.localhost:<port>`. The use is a demo through a tunnel, behind an access gate that the operator runs.
 - New variables of the `dev` profile:
   - `PM_DEV_PUBLIC_ORIGIN`, for example `https://demo.example.org`. The browser origin, the Dex issuer `<origin>/dex` and the callback `<origin>/auth/callback` use it.
@@ -22,6 +22,16 @@
   - DEC-51 in the decision register
   - LOCAL-01 and sections 12.3, 12.8 and 19 of ARCHITECTURE.md. Both CRLF documents keep CRLF.
 
+- Round 2 (Codex review of `e7ee3f1`):
+  - Finding 1: with `PM_DEV_HTTPS_PORT=443` and the public origin, the include file added a second `listen 443` line. Nginx refused it, and the proxy did not start. The include now holds only the `server_name` line on port 443.
+  - Finding 2: the runbook started the LAN-bound proxy before the firewall rule. The new order is gate, `DOCKER-USER` rule, `dev.env`, certificate, start, LAN check, `dev-seed`, tunnel route.
+  - The runbook says that Docker publishes ports through its own iptables rules, so a ufw rule does not block them.
+  - Finding 3: Make expanded a command-line `PM_DEV_PUBLIC_HOST` as Make text before the check of `make dev-certs`. A target-specific `override export` with `$(value ...)` now passes the raw text.
+  - Finding 4: the test plan maps AT-40, the LOCAL-02 hand-over. `make e2e-dev` is the automated evidence, and the README walk-through is the manual evidence.
+  - Not done, as decided in the brief: a production issuer allowlist and a browser test through the public host.
+  - The spec has the generalising check: each value from the environment or the Make command line, its check and its collisions.
+  - STE: no gendered words, shorter sentences, and one sentence for each bullet of the DEC-51 answer.
+
 ## Spec
 - Spec: `docs/specs/066-demo-public-origin.md`
 - Test plan: `docs/test-plans/066-demo-public-origin.md`
@@ -40,9 +50,9 @@
 - [x] AC6: `OperatorSettings` refuses `PM_DEV_PUBLIC_ORIGIN` outside development and checks its form. `dev-seed` accepts `https://pm.localhost:<port>/dex` and, when set, `<origin>/dex`. It refuses every other issuer, also the public issuer without the setting and the issuer of another public origin.
 - [x] AC7: The Dex configuration renders the `pm.localhost` issuer and redirect URI without the variable or with an empty value. It renders `https://demo.example.org/dex` and `https://demo.example.org/auth/callback` with it. The real Dex image shows the public issuer in its discovery document.
 - [x] AC8: The Compose `dev` model without the new variables equals the model of `main`, apart from the new empty variables. With them, `api-dev` gets the public issuer and callback, `proxy-dev` gets the alias and the bind address, and no other profile names the variables. Compose refuses a bind address that is not an IP address.
-- [x] AC9: The development proxy without the variables passes `nginx -t` and has an empty include file. With valid values, it passes `nginx -t`, listens on 443 and on `PM_DEV_HTTPS_PORT`, and has the public `server_name`. It stops for a mismatch, for one variable alone and for a bad host. `location /` sends `Host: pm.localhost`. The server-scope headers stay.
-- [x] AC10: `make dev-certs` adds `PM_DEV_PUBLIC_HOST` to the mkcert command when it is set, and refuses a value with other characters.
-- [x] AC11: README has the published-demo runbook with `example.org` names. It names the access gate as the real protection, lists the variables and the steps in order, and explains the way back to `pm.localhost`. DEC-51 is in the decision register. LOCAL-01 and section 12.8 of ARCHITECTURE.md have dated revised notes. Both documents keep CRLF.
+- [x] AC9: The development proxy without the variables passes `nginx -t` and has an empty include file. With valid values, it passes `nginx -t`, listens on 443 and on `PM_DEV_HTTPS_PORT`, and has the public `server_name`. It stops for a mismatch, for one variable alone and for a bad host. `location /` sends `Host: pm.localhost`. The server-scope headers stay. Round 2: with `PM_DEV_HTTPS_PORT=443` and the public origin, the proxy starts and has one listening socket on 443.
+- [x] AC10: `make dev-certs` adds `PM_DEV_PUBLIC_HOST` to the mkcert command when it is set, and refuses a value with other characters. Round 2: this also applies to the command-line form, for a value with `$(`.
+- [x] AC11: README has the published-demo runbook with `example.org` names. It names the access gate as the real protection, lists the variables and the steps in order, and explains the way back to `pm.localhost`. Round 2: the gate and a `DOCKER-USER` firewall rule come before the start with a LAN bind address. A LAN check follows the start. DEC-51 is in the decision register. LOCAL-01 and section 12.8 of ARCHITECTURE.md have dated revised notes. Both documents keep CRLF.
 - [x] AC12: `make lint`, `make test`, `make security`, `make precommit` and `make e2e-dev` pass. The e2e stack runs without the new variables. No real host name or address of David is in the repository.
 
 ## Security Review
@@ -86,15 +96,16 @@ The real development stack was not started.
 - API settings from the rendered `api-dev` environment: issuer, callback and allowed origin are the public values. With `PM_ENVIRONMENT=test`, the settings refuse `PM_DEV_PUBLIC_ORIGIN`. With `production`, they refuse development identity mode first.
 
 ## What David needs to publish the demo
-In this order, with his own host name and LAN address in place of the examples:
+In this order, with the real host name and LAN address in place of the examples:
 1. Set up Cloudflare Access for the host. Allow only named people.
-2. Add to `~/.config/pm-app/dev.env`: `PM_DEV_PUBLIC_ORIGIN=https://demo.example.org`, `PM_DEV_PUBLIC_HOST=demo.example.org` and `PM_DEV_BIND_ADDRESS=<LAN address of the stack host>`. Keep `127.0.0.1` when `cloudflared` runs on the stack host.
-3. `make dev-certs PM_DEV_PUBLIC_HOST=demo.example.org`.
-4. Restart the stack: `down`, then `up --build`.
-5. Run `dev-seed` with `-e PM_ENVIRONMENT=development -e PM_DEV_PUBLIC_ORIGIN=https://demo.example.org -e PM_OIDC_ISSUER=https://demo.example.org/dex`.
-6. Allow the published port from the tunnel host only, in the host firewall.
-7. Route the tunnel to `https://<bind address>:8443`, with no TLS verification and the original `Host` header.
-8. Open the public origin. Cloudflare Access asks first, then Dex.
+2. Before the stack listens on a LAN address, add a `DOCKER-USER` rule that lets only the tunnel host reach the published port. A ufw rule does not block a Docker port. Skip this step when `cloudflared` runs on the stack host and the bind address stays `127.0.0.1`.
+3. Add to `~/.config/pm-app/dev.env`: `PM_DEV_PUBLIC_ORIGIN=https://demo.example.org`, `PM_DEV_PUBLIC_HOST=demo.example.org` and `PM_DEV_BIND_ADDRESS=<LAN address of the stack host>`.
+4. `make dev-certs PM_DEV_PUBLIC_HOST=demo.example.org`.
+5. Restart the stack: `down`, then `up --build`.
+6. Check from another LAN computer that the published port does not answer, and from the tunnel host that it answers.
+7. Run `dev-seed` with `-e PM_ENVIRONMENT=development -e PM_DEV_PUBLIC_ORIGIN=https://demo.example.org -e PM_OIDC_ISSUER=https://demo.example.org/dex`.
+8. Route the tunnel to `https://<bind address>:8443`, with no TLS verification and the original `Host` header.
+9. Open the public origin. Cloudflare Access asks first, then Dex.
 The README runbook has the commands and the way back to `pm.localhost`.
 
 ## GitHub Checks
@@ -110,7 +121,7 @@ The README runbook has the commands and the way back to `pm.localhost`.
 
 ## Open Risks
 - The access gate is outside the repository. A tunnel route without the gate publishes public administrator credentials.
-- A bind address other than `127.0.0.1` without a firewall rule opens the stack to the LAN without the gate.
+- A bind address other than `127.0.0.1` without the `DOCKER-USER` rule opens the stack to the LAN without the gate. The rule does not stay after a host restart unless the operator makes it permanent.
 - In production, an issuer `https://<any host>/dex` without `PM_DEV_PUBLIC_ORIGIN` looks like a real issuer. Production refuses only the known development values, as before.
 - The public issuer gives the synthetic users new profiles. On the current development database, the new `owner` and `viewer` do not get the fixture grants.
 - The 443 listener inside the container relies on the Docker default `net.ipv4.ip_unprivileged_port_start=0`. A daemon with another default stops the proxy with a clear bind error, only when the public origin is set.

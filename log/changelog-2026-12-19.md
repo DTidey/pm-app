@@ -33,3 +33,19 @@
 ## New identities
 - The issuer is part of the identity key (ID-01). The public issuer gives the synthetic users new profiles, as a port change does.
 - On a database with the `pm.localhost` fixture, `dev-seed` creates new profiles. The access fixture and the demo data keep the old profiles. The README says this, and the PR draft asks David how to handle it.
+
+# Packet 066, round 2 (Codex review of e7ee3f1)
+
+## Why the include drops `listen 443` on port 443
+- With `PM_DEV_HTTPS_PORT=443`, the template line is already `listen 443 ssl;`. A second one in the same server block is an Nginx error ("a duplicate listen 0.0.0.0:443").
+- The check compares the port as text. `05-pm-check-dev-port.sh` runs first and has refused every other form, so `443` is the only spelling.
+
+## Why `override export` with `$(value ...)`
+- GNU Make expands a command-line variable as Make text when it exports it. `$(id)` became empty, and `demo$(shell echo x).example.org` became `demox.example.org`, a valid name.
+- `$(value PM_DEV_PUBLIC_HOST)` gives the raw text. A plain target-specific assignment does not apply, because a command-line value wins. `override` lets the line apply.
+- The environment form already passed raw text. The test covers both forms.
+
+## Why the runbook names `DOCKER-USER`
+- Docker writes its own iptables rules for a published port. A packet to the port goes through the `FORWARD` chain after Docker's DNAT, so the `INPUT` rules of ufw do not see it.
+- Docker keeps the `DOCKER-USER` chain for rules of the operator, and checks it first. The example matches the original port with `conntrack --ctorigdstport`, so it also works when the published port and the container port differ.
+- The order now closes the port before the stack listens on a LAN address. A check from a LAN computer comes before the tunnel route.

@@ -7,11 +7,16 @@
 **Date:** 2026-12-19
 
 ## Problem statement
-- David wants to publish the demo of the development stack through his own Cloudflare Tunnel, behind Cloudflare Access.
+- David wants to publish the demo of the development stack through a Cloudflare Tunnel that David runs, behind Cloudflare Access.
 - Today the development stack serves one origin only, `https://pm.localhost:<port>`. The Dex issuer, the callback, the browser origin check and the proxy all use that name.
 - A browser on the internet cannot reach `pm.localhost`. So the published demo needs one other HTTPS origin, for example `https://demo.example.org`.
 - Goal: the development stack serves one configured public origin as an alternative to `https://pm.localhost:<port>`. Without the setting, everything works as before. Production and test rules do not change.
-- David chose this packet on 2026-12-19. His decision is DEC-51 (refer to "Decision DEC-51").
+- David chose this packet on 2026-12-19. The decision is DEC-51 (refer to "Decision DEC-51").
+- Round 2 (Codex review of `e7ee3f1`):
+  - Finding 1: with `PM_DEV_HTTPS_PORT=443` and the public origin, the proxy got two `listen 443` lines and did not start.
+  - Finding 2: the runbook started the LAN-bound proxy before the firewall rule. A ufw rule also does not block a Docker port.
+  - Finding 3: Make expanded a command-line `PM_DEV_PUBLIC_HOST` as Make text before the check of `make dev-certs`.
+  - Finding 4: the test plan did not map AT-40.
 
 ## Decision DEC-51
 David Tidey decided this on 2026-12-19. The approver is David Tidey. This packet records it in `docs/requirements/07-decision-register.md`, section 5.29. DEC-50 is reserved for packet 061.
@@ -125,8 +130,12 @@ The value is accepted only when all these rules are true:
 - The template gets one new line in the server block: `include /etc/nginx/conf.d/pm-dev-public.inc;`.
 - The start-up check `05-pm-check-dev-public-origin.sh` runs before the template step:
   - Both variables empty: it writes an empty `pm-dev-public.inc`.
-  - Only one of the two set, a host that is not a valid public host name, or an origin that is not `https://<host>`: it writes a message and stops the proxy.
+  - The check stops the proxy with a message in these cases:
+    - Only one of the two variables is set.
+    - The host is not a valid public host name.
+    - The origin is not `https://<host>`.
   - Both valid: it writes `listen 443 ssl;` and `server_name <host>;` into `pm-dev-public.inc`.
+  - Round 2: with `PM_DEV_HTTPS_PORT=443`, the template already listens on 443. The file then holds only the `server_name` line.
 - The `listen 443` is in the container only. Compose does not publish it. `api-dev` uses it to reach `https://<host>/dex`.
 - `location /` sends `Host: pm.localhost` to Vite. The other locations keep `Host $host`, `X-Forwarded-Proto https` and `X-Forwarded-For $remote_addr` from `snippets/proxy.conf`.
 - The headers `X-Content-Type-Options` and `Referrer-Policy` stay at server scope. The development proxy has no HSTS and no CSP header now, and this packet adds none.
@@ -135,6 +144,7 @@ The value is accepted only when all these rules are true:
 - `make dev-certs PM_DEV_PUBLIC_HOST=demo.example.org` adds the host name to the mkcert certificate.
 - Without the variable, the command is the same as before.
 - A value with a character outside `a-z`, `0-9`, `.` and `-` stops the target before mkcert runs.
+- Round 2: a target-specific `override export` passes the raw command-line text to the recipe. Make does not expand `$(...)` in the value first.
 
 ### Inputs / outputs
 - Inputs: the three new variables.
@@ -168,9 +178,9 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 - AC6: `OperatorSettings` refuses `PM_DEV_PUBLIC_ORIGIN` outside development and checks its form. `dev-seed` accepts `https://pm.localhost:<port>/dex` and, when set, `<origin>/dex`. It refuses every other issuer, also the public issuer without the setting and the issuer of another public origin.
 - AC7: The Dex configuration renders the `pm.localhost` issuer and redirect URI without the variable or with an empty value. It renders `https://demo.example.org/dex` and `https://demo.example.org/auth/callback` with it. The real Dex image shows the public issuer in its discovery document.
 - AC8: The Compose `dev` model without the new variables equals the model of `main`, apart from the new empty variables. With them, `api-dev` gets the public issuer and callback, `proxy-dev` gets the alias and the bind address, and no other profile names the variables. Compose refuses a bind address that is not an IP address.
-- AC9: The development proxy without the variables passes `nginx -t` and has an empty include file. With valid values, it passes `nginx -t`, listens on 443 and on `PM_DEV_HTTPS_PORT`, and has the public `server_name`. It stops for a mismatch, for one variable alone and for a bad host. `location /` sends `Host: pm.localhost`. The server-scope headers stay.
-- AC10: `make dev-certs` adds `PM_DEV_PUBLIC_HOST` to the mkcert command when it is set, and refuses a value with other characters.
-- AC11: README has the published-demo runbook with `example.org` names. It names the access gate as the real protection, lists the variables and the steps in order, and explains the way back to `pm.localhost`. DEC-51 is in the decision register. LOCAL-01 and section 12.8 of ARCHITECTURE.md have dated revised notes. Both documents keep CRLF.
+- AC9: The development proxy without the variables passes `nginx -t` and has an empty include file. With valid values, it passes `nginx -t`, listens on 443 and on `PM_DEV_HTTPS_PORT`, and has the public `server_name`. It stops for a mismatch, for one variable alone and for a bad host. `location /` sends `Host: pm.localhost`. The server-scope headers stay. Round 2: with `PM_DEV_HTTPS_PORT=443` and the public origin, the proxy starts and has one listening socket on 443.
+- AC10: `make dev-certs` adds `PM_DEV_PUBLIC_HOST` to the mkcert command when it is set, and refuses a value with other characters. Round 2: this also applies to the command-line form, for a value with `$(`.
+- AC11: README has the published-demo runbook with `example.org` names. It names the access gate as the real protection, lists the variables and the steps in order, and explains the way back to `pm.localhost`. Round 2: the gate and a `DOCKER-USER` firewall rule come before the start with a LAN bind address. A LAN check follows the start. DEC-51 is in the decision register. LOCAL-01 and section 12.8 of ARCHITECTURE.md have dated revised notes. Both documents keep CRLF.
 - AC12: `make lint`, `make test`, `make security`, `make precommit` and `make e2e-dev` pass. The e2e stack runs without the new variables. No real host name or address of David is in the repository.
 
 ## Security considerations
@@ -186,7 +196,8 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 - Secrets or credential handling: no new secret. The client secret and the passwords stay development-only values.
 - Data exposure or privacy impact:
   - The demo holds synthetic data only. The development database of David also holds the data that earlier demos created.
-  - `PM_DEV_BIND_ADDRESS=0.0.0.0` or a LAN address opens the stack to the local network without the access gate. The runbook tells the operator to limit the port to the tunnel host with a host firewall. When the tunnel runs on the stack host, the operator keeps `127.0.0.1`.
+  - `PM_DEV_BIND_ADDRESS=0.0.0.0` or a LAN address opens the stack to the local network without the access gate. When the tunnel runs on the stack host, the operator keeps `127.0.0.1`.
+  - Round 2: Docker publishes a port through its own iptables rules, before the rules of ufw. The runbook therefore puts a rule in the `DOCKER-USER` chain before the stack starts on a LAN address. A check from another LAN computer follows the start.
 - File system access impact: the proxy writes one file in `/etc/nginx/conf.d`, where the template step already writes.
 - Network or external service impact: `api-dev` reaches the public issuer through the Compose network alias, not through the internet. The tunnel is outside this repository.
 - Dependency or supply-chain impact: none. No new dependency and no new image.
@@ -212,10 +223,27 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 - AC6 -> `api/tests/test_dev_public_origin.py`: `test_operator_settings_public_origin`, `test_is_dex_issuer_public_origin`. `api/tests/test_operator.py`: `test_dev_seed_accepts_public_issuer`, `test_dev_seed_refuses_other_public_issuer`
 - AC7 -> `tests/test_dex_config.py`: `test_config_origin_template`, `test_discovery_issuer_public_origin`
 - AC8 -> `tests/test_compose_config.py`: `test_dev_public_origin_unset`, `test_dev_public_origin_set`, `test_dev_public_variables_only_in_dev`, `test_adversarial_dev_bind_address_not_an_ip`
-- AC9 -> `tests/test_nginx_config.py`: `test_dev_public_include_and_vite_host`. `tests/test_proxy_image.py`: `test_dev_proxy_public_origin`, `test_adversarial_dev_proxy_public_origin_refused`
-- AC10 -> `tests/test_repo_config.py`: `test_dev_certs_public_host`
-- AC11 -> `tests/test_workflow_docs.py`: `test_readme_publish_demo`. `tests/test_dex_config.py`: `test_readme_documents_dex`
+- AC9 -> `tests/test_nginx_config.py`: `test_dev_public_include_and_vite_host`. `tests/test_proxy_image.py`: `test_dev_proxy_public_origin`, `test_dev_proxy_public_origin_starts`, `test_adversarial_dev_proxy_public_origin_refused`
+- AC10 -> `tests/test_repo_config.py`: `test_dev_certs_public_host`, `test_dev_certs_public_host_command_line`, `test_makefile_targets`
+- AC11 -> `tests/test_workflow_docs.py`: `test_readme_publish_demo`. `tests/test_demo_public_origin_docs.py`: `test_readme_firewall_before_lan_start`. `tests/test_dex_config.py`: `test_readme_documents_dex`
 - AC12 -> the validation runs in the PR draft
+
+## Round 2 generalising check
+Each place where a value from the environment or the Make command line reaches Nginx, Dex, Compose or a shell command:
+
+| Value | Where it goes | Check | Collision with another setting |
+|---|---|---|---|
+| `PM_DEV_HTTPS_PORT` | Nginx `listen` (envsubst), Compose `target` and `published`, the Dex issuer and redirect URI (gomplate), the `api-dev` issuer and callback | Compose long port syntax refuses a value that is not one integer. `05-pm-check-dev-port.sh` refuses empty, 0, more than 65535 and a leading zero. The API checks the port of the issuer URL | Port 443 with the public origin gave two `listen 443` lines. Round 2 fixes it. A port that another host service uses stops Docker at start, with a bind error |
+| `PM_DEV_PUBLIC_ORIGIN` | Dex issuer and redirect URI (gomplate), `api-dev` issuer and callback (Compose interpolation), the proxy check, `dev-seed` with `-e` | The API refuses a value outside `https://<host>` and an issuer or callback on another base. `OperatorSettings` does the same for `dev-seed`. The proxy needs exactly `https://$host`. Dex has no own check, so a bad value stops the API and the stack does not work | With the origin set, the issuer ignores `PM_DEV_HTTPS_PORT`. This is the DEC-51 rule. An origin that does not match `PM_DEV_PUBLIC_HOST` stops the proxy |
+| `PM_DEV_PUBLIC_HOST` | Compose network alias, Nginx `server_name` through `printf` in `05-pm-check-dev-public-origin.sh`, the `mkcert` argument of `make dev-certs` | The proxy check: lower-case DNS labels, at least one dot, no IP address, no `localhost`, and equal to the host of the origin. `make dev-certs`: only `a-z`, `0-9`, `.` and `-`, read as raw text (round 2) | The dot rule keeps the alias apart from the Compose service names (`dex`, `api-dev`, `web-dev`, `proxy-dev`). A host equal to `pm.localhost` is refused. Compose drops an alias that repeats `pm.localhost` |
+| `PM_DEV_BIND_ADDRESS` | Compose `host_ip` of the published port | Compose refuses a value that is not an IP address | Any address other than `127.0.0.1` opens the port to that network. Docker rules come before ufw rules, so the runbook puts the `DOCKER-USER` rule first (round 2) |
+
+Each operator procedure of this packet in README.md, in order:
+
+- "Publish the demo behind an access gate". The gate (step 1) and the `DOCKER-USER` rule (step 2) come first. The LAN bind address (step 3) and the start (step 5) follow. A check from the LAN (step 6) comes before the tunnel route (step 8).
+- With `PM_DEV_BIND_ADDRESS=127.0.0.1`, no LAN computer reaches the port, and step 2 does not apply.
+- The way back: the tunnel route goes first. The `DOCKER-USER` rule goes only after the proxy listens on `127.0.0.1` again.
+- "Sign in as each synthetic role" and "Operator commands": `dev-seed` with `-e PM_DEV_PUBLIC_ORIGIN` exposes nothing. It writes to the database only.
 
 ## Follow-ups
 - Move the access fixture and the demo data to the profiles of the current issuer, or document a fresh database for each issuer change. Refer to "Questions for David" in the PR draft.
@@ -226,3 +254,7 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 - 2026-12-19: `location /` sends `Host: pm.localhost` to Vite, not `server.allowedHosts` in `web/vite.config.ts`. This keeps `web/` unchanged, and the value equals the old value for `pm.localhost` requests.
 - 2026-12-19: the `operator` service does not forward `PM_DEV_PUBLIC_ORIGIN`. A forwarded value stops every operator command that runs with the default `PM_ENVIRONMENT=production`.
 - 2026-12-19: the public host must be a DNS name, not an IP address. A tunnel and an access gate need a host name, and the mkcert certificate names the host.
+- 2026-12-19, round 2: with `PM_DEV_HTTPS_PORT=443`, the include file holds only the `server_name` line. The template line already listens on 443.
+- 2026-12-19, round 2: `make dev-certs` uses `override export` with `$(value ...)`. Without `override`, a command-line value wins over the target-specific line.
+- 2026-12-19, round 2: the runbook names `DOCKER-USER`, not ufw. Docker inserts its own rules, and a ufw rule does not stop a published port.
+- 2026-12-19, round 2: Codex also asked for a production issuer allowlist and a browser test through the public host. Both are out of scope: production identity and `e2e/tests/` stay unchanged.
