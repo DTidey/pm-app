@@ -359,6 +359,7 @@ Release policy:
   - review round 4: long unbroken user text wraps, so no screen scrolls sideways at 320 px.
   - review round 5: one focus rule for the narrow Menu. No change of route, layout or Menu state hides the focused element. Escape works on the Menu button and in the Menu only.
   - review round 6: a resize starts no inbox count request. A blank search from the Menu focuses the Menu button. A table box is a focusable region only while the table overflows.
+  - review round 7: the unread count belongs to its session and role. The licence report holds the notices of Tailwind CSS, Vite and Rolldown. The shell has the landmarks of main.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

@@ -47,6 +47,11 @@
   - a blank search from the open Menu closes it and focuses the Menu button, also on the search screen
   - the table box is a named region with a Tab stop only while the table overflows (PM-165 A)
   - the focus invariant names screens that move the focus on arrival, as the Search results heading does.
+- Round 7 (Codex review of `6967ac0`, round approved by David on 2026-12-19):
+  - the unread count belongs to the session and role that read it, so a sign-out or an account switch never shows the old count
+  - the licence report also holds the notices of Tailwind CSS, Vite and Rolldown, and the build fails without a notice
+  - a click on Menu that closes it focuses the Menu button, because Safari does not focus a button on click
+  - the main links sit in a neutral wrapper, so the shell has the landmarks of main.
 
 ## Spec
 - Spec: `docs/specs/064-design-system.md`
@@ -63,7 +68,7 @@
 - [x] AC2: Tailwind CSS v4 builds the styles. `main.tsx` imports `./styles/index.css`, the only stylesheet import. `web/src/styles.css` does not exist. The source has no inline style and no `<style>` element.
 - [x] AC3: `web/src/styles/theme.css` defines the tokens of the token table with `@theme`. Each pair of the contrast table meets its ratio, computed from the file.
 - [x] AC4: `web/src/components/ui/` holds Button, Input, Textarea, NativeSelect, Label, Badge, Card and Collapsible from the shadcn/ui CLI, style `base-nova`. They use the tokens. They import no Radix package and use no `asChild`. `web/components.json` names the style `base-nova`.
-- [x] AC5: The signed-in top bar shows the mark, the wordmark link to the project list, the navigation, search, inbox, the signed-in text and Sign out. The `<h1>` text stays "pm-app". `brand.ts` is the one place of the name. `index.html` links the favicon. While the session loads and while a resumed tab waits for `/me`, the top bar has no link to the project list.
+- [x] AC5: The signed-in top bar shows the mark, the wordmark link to the project list, the navigation, search, inbox, the signed-in text and Sign out. The `<h1>` text stays "pm-app". `brand.ts` is the one place of the name. `index.html` links the favicon. While the session loads and while a resumed tab waits for `/me`, the top bar has no link to the project list. Round 7: the main links sit in a neutral wrapper with no landmark role and no name. The landmarks of the signed-in shell are the landmarks of main: `main`, `search` and the screen regions.
 - [x] AC6: On a narrow viewport, a Menu button with `aria-expanded` controls the navigation. One invariant holds for the focus: no change of route, layout or Menu state hides the element that has the focus. If the Menu closes while it holds the focus, the focus goes to the Menu button. A screen that moves the focus itself on arrival, as on main, keeps that focus. The cases:
 - [x] AC7: On a wide viewport with hover and no coarse pointer, the card controls show on `:hover` and `:focus-within` only. The query is `(hover: hover) and (not (any-pointer: coarse)) and (width > 60rem)`. On every other device, for example a narrow viewport, `(hover: none)` or a touch laptop with a mouse, they always show. The controls stay in the DOM and in the Tab order on every viewport.
 - [x] AC8: Every existing Vitest test passes. Two existing test files gain checks: `App.test.tsx` and `ProjectList.test.tsx`. No existing assertion is removed or relaxed.
@@ -73,8 +78,8 @@
 - [x] AC12: Each `ul` and `ol` keeps its list role: it has visible markers or `role="list"`.
 - [x] AC13: No screen scrolls sideways at the page level at 320 px or 375 px. This holds with 200-character unbroken user text, for example a project name, a task title or a description. A wide table scrolls inside its own box. The box is a named region with a Tab stop only while the table overflows it. This is the one role and focus exception of the packet. The reason: a keyboard user must reach and scroll a box that scrolls (WCAG 1.4.10 and 2.1.1). A table that fits keeps the roles and the Tab order of main.
 - [x] AC14: The built app shows no CSP violation under the production policy of `security-headers.inc.template`. The built `index.html` has no inline style, and the favicon is a separate file.
-- [x] AC15: `npm run build` writes `web/dist/third-party-licenses.md` with the licence text of every bundled package.
-- [x] AC16: On a narrow viewport the inbox link with its unread count shows outside the closed Menu and takes the focus by Tab. One inbox link exists. When the viewport crosses the breakpoint, a focus on the inbox link moves to the new inbox link. A resize starts no count request and keeps the count, also while a resumed tab waits for `/me`.
+- [x] AC15: `npm run build` writes `web/dist/third-party-licenses.md` with the licence text of every bundled package. That includes Tailwind CSS, Vite and Rolldown, whose code is in the bundle. The build fails when a notice is missing.
+- [x] AC16: On a narrow viewport the inbox link with its unread count shows outside the closed Menu and takes the focus by Tab. One inbox link exists. When the viewport crosses the breakpoint, a focus on the inbox link moves to the new inbox link. A resize starts no count request and keeps the count, also while a resumed tab waits for `/me`. The count belongs to the session and role that read it. A sign-out, an expiry or an account switch never shows the old count.
 - [x] AC17: A focused control is never hidden under the top bar. The top bar is sticky on a wide viewport only, and the page keeps a focused control below it.
 - [x] AC18: A dragged card keeps full opacity. Its drag border has 3:1 or more against the column.
 
@@ -108,7 +113,7 @@
 - Every added package comes from an approved package. A script read the `dependencies` and `optionalDependencies` of each lock entry to check this.
 - `npm ci` with npm 9.2 succeeds in this worktree and leaves the lock unchanged.
 
-### Licence notices (round 3)
+### Licence notices (rounds 3 and 7)
 - `web/vite.config.ts` sets the Vite 8 option `build.license` with `fileName: "third-party-licenses.md"`. The Vite type definitions document the option.
 - `npm run build` writes `web/dist/third-party-licenses.md` (11.09 kB). The Dockerfile copies `web/dist/` whole into the proxy image, so the image carries the file. The Dockerfile and Nginx do not change.
 - The file lists each bundled package with its licence text:
@@ -116,6 +121,13 @@
   - `lucide-react` 1.94.0 (ISC), with the MIT notice of Feather and the list of the icons that come from Feather
   - `react` 19.3.1, `react-dom` 19.3.1 and `scheduler` 0.28.0 (MIT).
 - `tests/test_design_tokens.py::test_build_emits_the_licence_notices` checks the option.
+
+- Round 7: the Vite report reads only the JS chunks. A build plugin in `web/vite.config.ts` adds three more notices, because their code is in the bundle too:
+  - `tailwindcss` 4.3.5 (MIT): Preflight and the utilities in the CSS bundle, with the copyright of Tailwind Labs
+  - `vite` 8.4.2 (MIT): the module preload polyfill in the JS bundle, with the Vite core licence
+  - `rolldown` 1.4.0 (MIT): the runtime helpers in the JS bundle.
+- Round 7: an unminified build lists the source of each bundled module. It shows only these eleven packages and the application source. The plugin fails the build when one of the eleven notices is missing.
+- Round 7: the Docker `web-build` stage built the report with all eleven packages. The check image had a unique tag and was removed.
 
 ## Contrast ratios (computed from `theme.css`)
 - Text: foreground on background 15.44:1, on card 16.55:1. Muted text 5.30:1, 5.68:1 and 4.85:1 on muted. Links (primary) 6.26:1 on card and 5.84:1 on background. White on primary 6.36:1.
@@ -171,15 +183,15 @@ The runner image has no Segoe UI, so the screenshots show the `system-ui` fallba
 - [x] `make test`
 - [x] `make security`
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree and left the shared `.venv` unchanged.
-- Round 6 `make lint`: passed. Ruff, mypy (no issue in 363 source files), import-linter (4 of 4 contracts kept), tsc and ESLint.
-- Round 6 `make test`: passed. pytest 3923 passed in 18.4 minutes. Vitest 993 passed in 43 files. The build, with the licence file, and the no-eval check passed.
-- Round 6 `make security`: passed. Bandit found no issue. pip-audit and `npm audit` in `web/` and in `e2e/` found no vulnerability.
-- Round 6 `make precommit`: passed.
-- Round 6 `make e2e-dev`: 46 passed in 3.6 minutes, with the unchanged E2E tests. Run id `fed1890cf0d9`. The run removed its own resources. A check by run id found nothing left, so nothing needed removal. The temporary driver ran as `7f6b413a7c2b` and `020d974c8035`, and a check by run id found nothing left for either. `make e2e-clean` did not run.
+- Round 7 `make lint`: passed. Ruff, mypy (no issue in 363 source files), import-linter (4 of 4 contracts kept), tsc and ESLint.
+- Round 7 `make test`: passed. pytest 3924 passed in 20.7 minutes. Vitest 997 passed in 43 files. The build wrote the licence report with all eleven notices (14.87 kB), and the no-eval check passed.
+- Round 7 `make security`: passed. Bandit found no issue. pip-audit and `npm audit` in `web/` and in `e2e/` found no vulnerability.
+- Round 7 `make precommit`: passed.
+- Round 7 `make e2e-dev`: 46 passed in 4.0 minutes, with the unchanged E2E tests. Run id `69b0759c0b33`. The run removed its own resources. A check by run id found nothing left, so nothing needed removal. `make e2e-clean` did not run.
 - `.github/scripts/validate_pr.py` passes on this draft as the PR body.
 - Reviewers: run `UV_NO_SYNC=1 make e2e-dev` only. Do not run `make e2e-clean`, because it removes every e2e run on the machine. Remove only the resources that carry the run id of your run, if any are left.
 
-### Focus in the narrow Menu (rounds 5 and 6, AC6)
+### Focus in the narrow Menu (rounds 5 to 7, AC6)
 The invariant: no change of route, layout or Menu state hides the element that has the focus. If the Menu closes while it holds the focus, the focus goes to the Menu button. A screen that moves the focus itself on arrival, as on main, keeps that focus.
 
 | Change | Focus ends on | Visible |
@@ -193,6 +205,7 @@ The invariant: no change of route, layout or Menu state hides the element that h
 | Resize with the inbox count shown, also while a resumed tab waits for `/me` | No change of focus. No count request, and the count stays | Yes |
 | Table that fits | No region, no name, no Tab stop, as on main | Not focusable |
 | Table that overflows its box | The box is a named region with a Tab stop. A Tab reaches it | Yes |
+| Click on Menu with the focus in the Menu search box (round 7) | Menu button. The Menu closes. This also covers Safari, which does not focus a button on click. No Safari run took place | Yes |
 | Back or Forward with the focus in the Menu, the search box included | Menu button | Yes |
 | Escape on the Menu button or in the panel | Menu button | Yes |
 | Escape outside the panel, for example on the inbox link | Stays there | Yes |
@@ -206,6 +219,10 @@ The invariant: no change of route, layout or Menu state hides the element that h
 | Resumed tab waits for `/me` | As on main. The user bar is hidden until `/me` answers | As on main |
 
 The test plan names the test of each row.
+
+### Landmarks (round 7, AC5)
+- Main has no navigation landmark in the shell. The main links now sit in a `div` with no role and no name. A ref to it is the focus target after a widening.
+- On the signed-in project list the landmarks are one `main`, one `search` and the region of the screen, as on main. A test checks it.
 
 ### Layout changes (round 6 generalising check)
 - `App.tsx`: the inbox link is the one element that moves between two parents when the layout changes. That holds for the link with the count and for the plain link of a denied inbox. Both are plain links with no state and no request. The count reader stays in one place.
@@ -284,6 +301,9 @@ Text that shows user data, at 320 px:
 - The task page leaves a gap under the main panel when the facts panel is taller, because Activity is outside the grid. A DOM move fixes it, but changes the reading order.
 - The CSP check is a manual driver outside the repository. It is not part of `make e2e-dev` or CI, because `proxy-dev` sends no CSP and `e2e/` belongs to packet 063.
 - A table box that overflows is a focusable region, so it adds one Tab stop on the project list and the administration screens. A table that fits adds none. This is the one role and focus exception of the packet (PM-165 A).
+
+## Follow-ups
+- Codex finding 5 of round 7: after a round trip between the wide and the narrow layout, the Menu opens again. The focus stays visible on Refresh. David made it a follow-up on 2026-12-19. New focus edge cases in the narrow Menu or on resize are follow-ups, not blockers. The condition: the focus stays visible, and the e2e and focus tests pass.
 
 ## GitHub Checks
 - Required checks for `main`:

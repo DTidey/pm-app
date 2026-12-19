@@ -89,6 +89,7 @@ The invariant: no change of route, layout or Menu state hides the element that h
 | Blank search from the open Menu, on another route | Menu button | Yes | `AppNarrow.test.tsx` "an empty search from the open Menu focuses the Menu button" |
 | Blank search from the open Menu, on the search screen (round 6) | Menu button. The Menu closes, the route stays | Yes | `AppNarrow.test.tsx` "a blank search from the open Menu on the search screen focuses the Menu button" |
 | Back to the search screen with a remembered term (round 6) | Search results heading, as on main. The Menu closes | Yes | `AppNarrow.test.tsx` "Back to the search screen with a remembered term focuses the results heading" |
+| Click on Menu with the focus in the Menu search box (round 7) | Menu button. The Menu closes | Yes | `AppNarrow.test.tsx` "a click on Menu with the focus in the Menu search box focuses the Menu button" |
 | Resize narrow to wide, focus on the Menu button, Menu open or closed (round 6) | First link of the main navigation | Yes | `AppNarrow.test.tsx` "a resize to wide with the focus on the Menu button (Menu open)" and "(Menu closed)" |
 | Resize with the inbox count shown (round 6) | No change of focus. No count request, the count stays | Yes | `AppNarrow.test.tsx` "a resize across the breakpoint sends no count request and keeps the count" |
 | Resize while a resumed tab waits for `/me` (round 6) | No count request. The count shows after `/me` answers | As on main | `AppNarrow.test.tsx` "a resize while a resumed tab waits for /me sends no count request" |
@@ -114,6 +115,12 @@ The invariant: no change of route, layout or Menu state hides the element that h
 - Result: on all 12 measurements `scrollWidth` equals `innerWidth`, so no screen scrolls sideways. No CSP message came up.
 - Negative control: the same walk with the round 3 build failed. The board measured 2452 px, the task page 2190 px and My tasks 1618 px.
 - `.ai/screenshots/064/reflow-report.json` and `reflow-negative-control.json` hold the numbers. `reflow-<screen>-<width>.png` shows each screen.
+
+## Round 7 checks
+- Safari: Safari does not focus a native button on click. jsdom does not either, so the round 7 click test models that case. No Safari run took place, because Safari is not available on this machine.
+- Landmarks (AC5): `AppNarrow.test.tsx` "the signed-in shell has the landmarks of main and no navigation landmark". On the project list the shell has one `main`, one `search` and the region of the screen. It has no `navigation`, `banner`, `complementary` or `contentinfo` landmark, as on main. The main links sit in a `div` with no role and no name.
+- Unread count (AC16): "after an account switch the old unread count never renders for the next user" switches the account through a resumed tab. The count request of the new user does not answer, and the link shows the plain label "Inbox". Without the session key the test showed "Inbox (3 unread)". "a sign-out drops the unread count" checks the sign-out.
+- Licence notices (AC15): `tests/test_design_tokens.py::test_build_adds_and_requires_every_bundled_notice` checks the plugin. A build without the Tailwind notice failed with "licence notices missing". The Docker `web-build` stage builds the report with all eleven packages.
 
 ## Table box (AC13, round 6)
 - Rule (PM-165 A): the box of a table is a named region with a Tab stop only while the table is wider than the box.

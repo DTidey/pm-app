@@ -107,6 +107,12 @@ This packet also does not keep `class-variance-authority` 0.7.1 (Apache-2.0). Da
 - `web/vite.config.ts` sets the Vite 8 option `build.license` with `fileName: "third-party-licenses.md"`. The Vite type definitions document the option and its default path `.vite/license.md`.
 - `npm run build` writes `web/dist/third-party-licenses.md`. It lists each bundled package with its version, its licence name and its licence text.
 - The file lists `@base-ui/react`, `@base-ui/utils`, `@floating-ui/utils`, `cn`, `lucide-react` with the Feather notice, `react`, `react-dom` and `scheduler`.
+- Round 7: the Vite report reads only the JS chunks. Three more packages ship code in the bundle, so a build plugin in `web/vite.config.ts` adds their notices:
+  - `tailwindcss` 4.3.5 (MIT): Preflight and the utilities in the CSS bundle
+  - `vite` 8.4.2 (MIT): the module preload polyfill in the JS bundle. The report holds the Vite core licence only, because the bundle holds no other part of Vite.
+  - `rolldown` 1.4.0 (MIT): the runtime helpers in the JS bundle.
+- Round 7: the plugin fails the build when a notice of one of the eleven bundled packages is missing. It also fails without the Tailwind copyright line.
+- Round 7: an unminified build lists the source of each bundled module. It shows only these eleven packages and the source of the application.
 - The Dockerfile copies `web/dist/` whole into the proxy image (`COPY --from=web-build /web/dist/ /srv/pm-web/`). The Dockerfile and the Nginx configuration do not change.
 
 ### Lock file metadata (round 3)
@@ -233,10 +239,11 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 - AC2: Tailwind CSS v4 builds the styles. `main.tsx` imports `./styles/index.css`, the only stylesheet import. `web/src/styles.css` does not exist. The source has no inline style and no `<style>` element.
 - AC3: `web/src/styles/theme.css` defines the tokens of the token table with `@theme`. Each pair of the contrast table meets its ratio, computed from the file.
 - AC4: `web/src/components/ui/` holds Button, Input, Textarea, NativeSelect, Label, Badge, Card and Collapsible from the shadcn/ui CLI, style `base-nova`. They use the tokens. They import no Radix package and use no `asChild`. `web/components.json` names the style `base-nova`.
-- AC5: The signed-in top bar shows the mark, the wordmark link to the project list, the navigation, search, inbox, the signed-in text and Sign out. The `<h1>` text stays "pm-app". `brand.ts` is the one place of the name. `index.html` links the favicon. While the session loads and while a resumed tab waits for `/me`, the top bar has no link to the project list.
+- AC5: The signed-in top bar shows the mark, the wordmark link to the project list, the navigation, search, inbox, the signed-in text and Sign out. The `<h1>` text stays "pm-app". `brand.ts` is the one place of the name. `index.html` links the favicon. While the session loads and while a resumed tab waits for `/me`, the top bar has no link to the project list. Round 7: the main links sit in a neutral wrapper with no landmark role and no name. The landmarks of the signed-in shell are the landmarks of main: `main`, `search` and the screen regions.
 - AC6: On a narrow viewport, a Menu button with `aria-expanded` controls the navigation. One invariant holds for the focus: no change of route, layout or Menu state hides the element that has the focus. If the Menu closes while it holds the focus, the focus goes to the Menu button. A screen that moves the focus itself on arrival, as on main, keeps that focus. The cases:
   - Enter on a link in the open Menu closes the Menu and focuses the Menu button. Back or Forward with the focus in the Menu does the same.
   - A non-empty search submitted from the open Menu closes it, also on the search screen. The Search results heading takes the focus once, as on main. A blank search closes the Menu and focuses the Menu button on every route, also on the search screen.
+  - A click on the Menu button that closes the Menu moves the focus to the button when the focus was in the Menu. Safari does not focus a button on click.
   - Escape on the Menu button or in the panel closes the Menu and focuses the button. Escape anywhere else, for example on the narrow inbox link, does nothing.
   - A change to the narrow layout with the focus in the user bar opens the Menu, so the focused control stays visible. A change to the wide layout keeps the focus.
   - A change to the wide layout with the focus on the Menu button moves the focus to the first link of the main navigation. The Menu button exists on the narrow layout only.
@@ -250,8 +257,8 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 - AC12: Each `ul` and `ol` keeps its list role: it has visible markers or `role="list"`.
 - AC13: No screen scrolls sideways at the page level at 320 px or 375 px. This holds with 200-character unbroken user text, for example a project name, a task title or a description. A wide table scrolls inside its own box. The box is a named region with a Tab stop only while the table overflows it. This is the one role and focus exception of the packet. The reason: a keyboard user must reach and scroll a box that scrolls (WCAG 1.4.10 and 2.1.1). A table that fits keeps the roles and the Tab order of main.
 - AC14: The built app shows no CSP violation under the production policy of `security-headers.inc.template`. The built `index.html` has no inline style, and the favicon is a separate file.
-- AC15: `npm run build` writes `web/dist/third-party-licenses.md` with the licence text of every bundled package.
-- AC16: On a narrow viewport the inbox link with its unread count shows outside the closed Menu and takes the focus by Tab. One inbox link exists. When the viewport crosses the breakpoint, a focus on the inbox link moves to the new inbox link. A resize starts no count request and keeps the count, also while a resumed tab waits for `/me`.
+- AC15: `npm run build` writes `web/dist/third-party-licenses.md` with the licence text of every bundled package. That includes Tailwind CSS, Vite and Rolldown, whose code is in the bundle. The build fails when a notice is missing.
+- AC16: On a narrow viewport the inbox link with its unread count shows outside the closed Menu and takes the focus by Tab. One inbox link exists. When the viewport crosses the breakpoint, a focus on the inbox link moves to the new inbox link. A resize starts no count request and keeps the count, also while a resumed tab waits for `/me`. The count belongs to the session and role that read it. A sign-out, an expiry or an account switch never shows the old count.
 - AC17: A focused control is never hidden under the top bar. The top bar is sticky on a wide viewport only, and the page keeps a focused control below it.
 - AC18: A dragged card keeps full opacity. Its drag border has 3:1 or more against the column.
 
@@ -281,8 +288,8 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 - AC2 -> `tests/test_web_config.py::test_web_source_renders_text_only`, `test_adversarial_web_source_problem_detected`, `tests/test_design_tokens.py::test_tailwind_builds_the_styles`, `test_stylesheets_load_nothing_remote`
 - AC3 -> `tests/test_design_tokens.py::test_tokens_match_the_studio_values`, `test_contrast_pairs_meet_wcag_aa`, `test_adversarial_low_contrast_detected`
 - AC4 -> `tests/test_design_tokens.py::test_ui_components_present_and_themed`, `test_components_json_names_base_ui`
-- AC5 -> `web/src/AppShell.test.tsx`, the resume tests of `web/src/App.test.tsx`, `tests/test_design_tokens.py::test_index_links_the_favicon`, `test_brand_name_in_one_place`
-- AC6 -> `web/src/AppShell.test.tsx`. It includes "a keyboard navigation from the open narrow menu moves the focus to the Menu button". It also includes "a navigation from a page link with the narrow menu open does not focus the Menu button". `web/src/AppNarrow.test.tsx` checks the search from the open narrow menu (round 4). Round 5: `web/src/AppNarrow.test.tsx` checks Back with the focus in the search box, a second search and an empty search. It also checks a resize with the focus in the user bar, Escape on the inbox link, the Menu button and a failed sign-out. Round 6: the widening, blank search and Back to the search screen tests.
+- AC5 -> `web/src/AppShell.test.tsx`, the resume tests of `web/src/App.test.tsx`, `tests/test_design_tokens.py::test_index_links_the_favicon`, `test_brand_name_in_one_place` Round 7: `AppNarrow.test.tsx` "the signed-in shell has the landmarks of main and no navigation landmark".
+- AC6 -> `web/src/AppShell.test.tsx`. It includes "a keyboard navigation from the open narrow menu moves the focus to the Menu button". It also includes "a navigation from a page link with the narrow menu open does not focus the Menu button". `web/src/AppNarrow.test.tsx` checks the search from the open narrow menu (round 4). Round 5: `web/src/AppNarrow.test.tsx` checks Back with the focus in the search box, a second search and an empty search. It also checks a resize with the focus in the user bar, Escape on the inbox link, the Menu button and a failed sign-out. Round 6: the widening, blank search and Back to the search screen tests. Round 7: the click on Menu with the focus in the search box.
 - AC7 -> `tests/test_design_tokens.py::test_card_controls_show_on_hover_or_focus`, `test_breakpoints_follow_the_narrow_query`, the existing board keyboard tests in `web/src/BoardNarrow.test.tsx` and `web/src/BoardOrder.test.tsx`
 - AC8 -> the full Vitest suite
 - AC9 -> `tests/test_design_tokens.py::test_focus_outline_and_reduced_motion`, `test_disabled_buttons_keep_a_full_strength_focus_outline`, `test_adversarial_faded_outline_detected`
@@ -291,8 +298,8 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 - AC12 -> the list check of `web/src/testSetup.ts` (every list that a Vitest test renders), `tests/test_design_tokens.py::test_lists_keep_markers_or_role`
 - AC13 -> the reflow walk of the temporary driver, with 200-character text on six screens at 320 px and 375 px. Also `tests/test_design_tokens.py::test_long_user_text_wraps` and `web/src/ProjectList.test.tsx` ("the project table sits in a focusable scroll region named Projects table") and `tests/test_design_tokens.py::test_tables_scroll_in_their_own_box`. The CSP driver also checks the page width at 320 px and 375 px. Round 6: `web/src/ProjectList.test.tsx` checks a table that fits and one that overflows, and the Chromium driver checks both widths.
 - AC14 -> the static check of `web/dist` and the CSP driver (manual, recorded in the PR draft)
-- AC15 -> `tests/test_design_tokens.py::test_build_emits_the_licence_notices` and a check of `web/dist` after `npm run build`
-- AC16 -> `web/src/AppNarrow.test.tsx`, including the resize tests of round 4 Round 6: the count request tests with and without a resumed tab.
+- AC15 -> `tests/test_design_tokens.py::test_build_emits_the_licence_notices` and a check of `web/dist` after `npm run build` Round 7: `test_build_adds_and_requires_every_bundled_notice`, and the build itself fails without a notice.
+- AC16 -> `web/src/AppNarrow.test.tsx`, including the resize tests of round 4 Round 6: the count request tests with and without a resumed tab. Round 7: the account-switch and sign-out tests of the count.
 - AC17 -> `tests/test_design_tokens.py::test_sticky_top_bar_never_covers_the_focus` and the Tab and Shift+Tab walk of the temporary driver in Chromium
 - AC18 -> `tests/test_design_tokens.py::test_dragged_card_keeps_full_opacity` and the pair primary on muted of `test_contrast_pairs_meet_wcag_aa`
 
@@ -317,4 +324,6 @@ Each swapped control keeps its `type`, `id`, label, `disabled`, `aria-disabled` 
 - 2026-12-19, round 6: the count reader moved out of the inbox link, so the layout can move the link without a new request. Main sends no count request on a resize.
 - 2026-12-19, round 6 (PM-165 A): the table box is a region with a Tab stop only while it overflows. A box that always took the focus added a landmark and a Tab stop that main does not have.
 - 2026-12-19, round 6: the invariant names screens that move the focus on arrival. The Search screen focuses its heading after a search and after Back with a remembered term, as on main.
+- 2026-12-19, round 7: David made new focus edge cases in the narrow Menu or on resize follow-ups, not blockers. The condition: the focus stays visible, and the e2e and focus tests pass.
+- 2026-12-19, round 7: the plugin reads the licence files from `node_modules` at build time. The web package has no Node type definitions, so the plugin loads `node:fs` through a dynamic import.
 - 2026-12-18: The task page keeps its DOM order. Only the CSS grid places the facts panel on the right, so the reading and Tab order do not change.
