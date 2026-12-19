@@ -29,8 +29,14 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
   - `tabTo()` presses Tab until the named control has the focus. After each Tab, the focused element must match `:focus-visible` with an outline of at least 2 pixels. The date fields are the exception, with a `[focus]` record.
   - The test chooses the team by type-ahead on the focused select.
   - `countInput()` counts `pointerdown` and `dragstart`. The test expects 0 and 0, and a page that did not load again.
-- AC2: `manual-m2-pointer.spec.ts` "M2 (AT-31.2)". It clicks through M1 steps 1 to 3, then Up, Down, Top and Bottom on the third card of a board of the test. It checks each notice, each position and the final order. It expects no `dragstart` and at least one `pointerdown`.
-- AC3: `manual-m3-narrow.spec.ts`. The ten steps of M3 at 375 by 812 CSS pixels:
+  - Round 2: `tabTo()` fails when the focus lands on the page, except after the last element of the page. `focusAfterAction()` fails when the focus is on the page.
+  - Round 2: `manual-m1-focus.spec.ts` holds four `test.fixme` cases, one for each known focus loss:
+    - "Create project" opens the form
+    - "Create" of the project form
+    - a "Move to" that changes the column
+    - "Save" of the task editor.
+- AC2: `manual-m2-pointer.spec.ts` "M2 (AT-31.2)". It clicks through M1 steps 1 to 3, then Up, Down, Top and Bottom on the third card of a board of the test. It checks each notice, each position and the final order. It expects no `dragstart` and at least one `pointerdown`. The team choice uses `selectOption()`, and that pointer part stays manual.
+- AC3: `manual-m3-narrow.spec.ts`. Round 2: the test reaches each control with `tabTo()` and presses keys with `page.keyboard`. The ten steps of M3 at 375 by 812 CSS pixels:
   - one column region, and the selector options with counts
   - each column by the arrow keys
   - create, then the team filter Data and Clear filters
@@ -39,23 +45,34 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
   - four columns at 1280 CSS pixels.
 - AC4: `manual-m4-live.spec.ts`.
   - Step 1: B holds a pointer drag. A moves a card. The column frame reaches B. For 3 seconds after it, the board and the status of B stay the same. B reads no board, and the card keeps the class `dragging`.
-  - Step 2: after the drop, B shows the drop and the move of A. The focus of B is the same as before the drop.
+  - Step 2: after the drop, B shows the drop and the move of A. The pointer press left the focus on the page, and it stays there after the drop.
   - Step 3: the focus of B stays on "Down" when the change of A reaches the board.
-  - Step 4: the polite status says "T-<n> moved down.". The run records the focus.
-  - Steps 5 and 6: the typed text and the focus stay in the editor, and "Changed by owner." shows in a role=status region without `aria-live="assertive"`.
+  - Step 4: the polite status says "T-<n> moved down.". A MutationObserver proves a new announcement.
+  - Step 5: the typed text and the focus stay in the editor. "Changed by owner." is a new announcement in a role=status region with no `aria-live` or with `aria-live="polite"`.
+  - Step 6: the text and the focus stay, and the polite region still holds the notice.
   - `manual-m4-reorder-focus.spec.ts` (`test.fixme`) holds the check of the focus after each keyboard reorder.
-- AC5: `manual-m5-held.spec.ts`. Six tests. `holdRequest()` holds the write. `expectPending()` samples the page every 200 ms for 3 seconds. Each sample must be the pending state. Then the test releases the write and expects the confirmation. For Move to and the drag, the test also holds the reload, so "The move is saved." shows first.
-- AC6: `manual-m5-denied.spec.ts`. Six tests. The route answers the write with a 403 problem body. The test expects the message. Then it reads the server state with the API. The task status, the task title, the order or the project list did not change.
+  - `manual-m4-announce.spec.ts` (`test.fixme`) holds the check of a new announcement after the second change of A.
+- AC5: `manual-m5-held.spec.ts`. Six tests. `holdRequest()` holds the write. `expectPending()` samples the page every 200 ms for 3 seconds. Each sample must be the pending state. Round 2: the card keeps the count of controls from before the action, and all are visible and disabled. The page sends exactly one write. Then the test releases the write and expects the confirmation. For Move to and the drag, the test also holds the reload, so "The move is saved." shows first.
+- AC6: `manual-m5-denied.spec.ts`. Six tests. Round 2: the route answers every matching write with a 403 problem body, and `count()` must be 1. The test expects the message. Then it reads the stored state with the API for each of the six actions:
+  - Save: the title and the detail revision
+  - Move to and the drag: the status and the order of To Do
+  - Top and Create task: the order of To Do
+  - Create project: every page of the project list.
 - AC7: `manual-m5-access.spec.ts`. The administrator sets "Role for contributor" to Portfolio viewer. The board of B shows the access message, and no Move to group, no reorder group and no "Create task" stays. A `finally` block sets the role back. After a reload, the write controls show again.
-- AC8: `manual-m5-conflict.spec.ts`. Four tests. The live socket of B is closed, and the board shows "Reconnecting.". `staleAfter()` checks that B still shows the old card and read no board after the change of A. The pending state holds for 3 seconds with no alert. Then the exact conflict message shows.
+- AC8: `manual-m5-conflict.spec.ts`. Four tests. The live socket of B is closed, and the board shows "Reconnecting.". Round 2:
+  - The read recorder counts board and task reads of B from the change of A until the write of B reaches the test. The count must be 0.
+  - The write carries the stale value. A move sends the old revisions, a reorder sends the column `todo`, and a save sends the old `If-Match` revision.
+  - The pending state holds for 3 seconds with the same control count, all disabled, and no alert.
+  - The answer has the status 409, and the exact conflict message shows. The page tried exactly one write. The controls are on again.
+  - Save: the page heading shows the title of A, and the field keeps the draft of B.
 - AC9: `manual-m5-states.spec.ts`. Four tests:
   - empty and no match
   - the loading failure, and a working Refresh afterwards
   - the viewer denial
   - the search failure, and a working "Try again" afterwards.
-- AC10: the two "M7 (AT-136.9)" tests. `liveChanges()` lets A create and move a card on the board of B and change the task of B. The test waits until B shows each change and checks that the focus of B did not change. In the M2 variant, A moves a card in another column or changes the assignees of the reordered task after each reorder. B must read the board again each time.
-- AC11: `axe-scan.spec.ts`. Six tests scan eight screens. `scan()` attaches the violations and fails on any violation.
-- AC12: `tests/test_e2e_runner.py::test_playwright_pinned_exactly`, `test_axe_pin_accepts_a_patch_update` and `test_adversarial_axe_pin_drift_detected`.
+- AC10: the two "M7 (AT-136.9)" tests. `liveChanges()` lets A create and move a card on the board of B and change the task of B. The test waits until B shows each change and checks that the focus of B did not change. In the M2 variant, A moves a card in another column or changes the assignees of the reordered task after each reorder. Round 2: B must show each result: the moved card in its column, or the assignee on the card. The button that B clicked must stay the same element. The keyboard variant also needs a visible focus on the same element before and after each change.
+- AC11: `axe-scan.spec.ts`. Six tests scan eight screens. `scan()` attaches the violations and fails on any violation. Round 2: the owner assigns a new task to the Contributor user, and the inbox scan waits until that notification shows.
+- AC12: `tests/test_e2e_runner.py::test_playwright_pinned_exactly`, `test_axe_pin_accepts_a_patch_update`, `test_adversarial_axe_pin_drift_detected` and `test_adversarial_lock_root_drift_detected` (round 2).
 - AC13: `tests/test_e2e_runner.py::test_runner_command_passes_playwright_arguments`, `test_main_passes_playwright_arguments` and `test_adversarial_playwright_arguments`.
 - AC14: review of `docs/reviews/increment-2-manual-sessions.md`.
 - AC15: the runs below.
@@ -71,6 +88,9 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
    - a third package, an extra lock entry or a missing axe package.
 6. The runner refuses `--clean` with Playwright arguments, and passes shell text as one list item.
 7. The input counter detects a page that loaded again, so a full page load cannot hide a pointer press.
+8. Round 2: a second matching write during a stub gets the same answer, and `count()` shows it. No write passes the stub.
+9. Round 2: a card with no controls never counts as pending, because the empty list gives false.
+10. Round 2: the lock file root that disagrees with `e2e/package.json` fails the pin test.
 
 ## Edge cases
 - A Tab past the end of the page puts the focus on the page body for one step. `tabTo()` goes on.
@@ -79,7 +99,10 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
 - The notice of a reorder can show before the column reload ends. The tests poll the order.
 
 ## Mutations checked during the packet
-- Without the fixme, `manual-m4-reorder-focus.spec.ts` fails after each of the four reorders, at 1280 CSS pixels. M3 records the same at 375 CSS pixels.
+- Without the fixme, `manual-m4-reorder-focus.spec.ts` fails after each of the four reorders, at 1280 CSS pixels. Round 1 of M3 recorded the same at 375 CSS pixels.
+- Round 2: without the fixme, each of the four cases of `manual-m1-focus.spec.ts` fails with "an element has the focus", the focus on the page.
+- Round 2: without the fixme, `manual-m4-announce.spec.ts` fails at the second announcement. The first announcement passes.
+- Round 2: the first version of the Save conflict check looked for the "Current values" list after the 409 and failed. The page shows the title of A in its heading instead.
 - An inexact label match ("Column", "Role for contributor") resolved to two elements and failed the tests. The tests now match exactly.
 
 ## Commands

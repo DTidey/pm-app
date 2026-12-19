@@ -352,7 +352,11 @@ Release policy:
   - `@axe-core/playwright` 4.14.1 (MPL-2.0) as an exact dev dependency of `e2e/`
   - `e2e/run_e2e.py` passes the arguments after `--` to `playwright test`. `make e2e-dev` does not change
   - findings for David: a keyboard reorder loses the focus, and a `test.fixme` case holds the check. A native date field shows no focus outline of the page
-  - no application code changes.
+  - no application code changes
+  - review round 2: the denied writes stub every matching write and check the stored state of all six actions. The conflicts check the stale write and the 409 answer
+  - review round 2: focus on the page fails. Four focus losses of M1 and the missing second announcement of M4 are new `test.fixme` cases
+  - review round 2: M3 reaches each control with Tab. M7 checks the visible result of each change. The inbox scan waits for a real notification
+  - review round 2: the pin test compares the lock file root with `e2e/package.json`.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

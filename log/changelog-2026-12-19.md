@@ -1,0 +1,36 @@
+# Packet 063, round 2 (Codex review of db19ee3)
+
+## Why a stub answers every matching write
+- `holdRequest()` held the first matching request and passed later ones to the server. So a second write of a denied action reached the server, and the comment of `deny()` was false.
+- Every matching request now gets the same answer, and `count()` counts them. Each test that expects one write checks that `count()` is 1. The denied tests then read the stored state of all six actions.
+
+## Why the conflict tests read the write itself
+- The alert text alone does not prove a conflict. A 403 or a network failure gives other texts, but a later change of the messages can hide the cause.
+- The tests now check the stale value in the write and the status 409 of the answer. The stale value is the old revisions, the column `todo` or the old `If-Match`.
+- The read recorder runs until the write reaches the test. A read of B before its write makes the card current, and then the attempt is not stale.
+
+## Why the pending check counts the controls
+- `every()` returns true for an empty list. A card that lost all its buttons during the write passed as "all disabled".
+- The test counts the buttons before the action. Each sample must keep that count, and all buttons must be visible and disabled.
+
+## Why focus on the page fails and the losses are test.fixme
+- Manual M1 says "The focus is always visible" and "The focus stays visible". A check that only notes a focus on the page is weaker than the manual step.
+- `focusAfterAction()` and `tabTo()` now fail on the page. `tabTo()` accepts the page only when the focus leaves the page after its last element.
+- Four known losses need application code. Each one is a separate `test.fixme` case in `manual-m1-focus.spec.ts`. A run without the fixme failed each one.
+
+## Why the second announcement is test.fixme
+- The status region of the editor shows "Changed by owner." after the first change of A. The second change of the same user keeps that text, so the region does not change.
+- A MutationObserver in the page found no change of any status region after the second change. A screen reader announces a live region only when its content changes.
+- `manual-m4-announce.spec.ts` holds the check as `test.fixme`. The main M4 test keeps the politeness, text and focus checks of step 6.
+
+## Why the Save conflict reads the page heading
+- After a 409, the editor sets its base to the current task, and the page reloads the task. So the "Current values" list of the form, which lists differences from the base, stays empty.
+- The page heading shows the title of A, and the field keeps the draft of B. This meets "The current values are shown. Your changes are kept."
+
+## Why the pointer flow of M7 checks the clicked element
+- In the pointer flow, a script focus after a click does not match `:focus-visible`. So the keyboard rule "a visible focus" does not apply.
+- The test records the control of each click in the page. After each change of A, that control must still be the same element in the document.
+- The own reorder of B disables its buttons and loses the focus (the known gap), so the focus itself is not the check there.
+
+## Where the pytest folders go
+- The brief asks for a `--basetemp` under the worktree. `.pytest_cache/` is ignored by git, so the runs use `.pytest_cache/p063/<run>`.

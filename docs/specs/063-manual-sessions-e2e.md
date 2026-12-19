@@ -39,13 +39,15 @@ In scope:
   - `manual-m3-narrow.spec.ts`: M3.
   - `manual-m4-live.spec.ts`: M4, which is also the M4 part of M7.
   - `manual-m4-reorder-focus.spec.ts`: the focus after a keyboard reorder, as `test.fixme`. Refer to "Questions for David".
+  - Round 2: `manual-m1-focus.spec.ts`: four known focus losses of M1, each as `test.fixme`.
+  - Round 2: `manual-m4-announce.spec.ts`: the announcement of a second change, as `test.fixme`.
   - `manual-m5-held.spec.ts`, `manual-m5-denied.spec.ts`, `manual-m5-access.spec.ts`, `manual-m5-conflict.spec.ts` and `manual-m5-states.spec.ts`: the five tables of M5.
   - `axe-scan.spec.ts`: the axe-core scans.
-- Shared helpers: `manual-support.ts`, `manual-input.ts`, `manual-live.ts` and `axe.ts`.
+- Shared helpers: `manual-support.ts`, `manual-input.ts`, `manual-live.ts`, `manual-announce.ts` (round 2) and `axe.ts`.
 - Two Playwright projects in `e2e/playwright.config.ts`: `manual-sessions` and `axe`. Both depend on `sign-in`.
 - `@axe-core/playwright` 4.14.1 as an exact dev dependency in `e2e/package.json` and `e2e/package-lock.json`.
 - `e2e/run_e2e.py`: arguments after `--` go to `playwright test` unchanged. `make e2e-dev` passes none.
-- `tests/test_e2e_runner.py`: the pin check accepts the new package, and new runner tests.
+- `tests/test_e2e_runner.py`: the pin check accepts the new package, and new runner tests. Round 2: the pin check also compares the root entry of the lock file with `e2e/package.json`.
 - `docs/reviews/increment-2-manual-sessions.md`: a new section "Automated coverage (packet 063)".
 - This spec, `docs/test-plans/063-manual-sessions-e2e.md`, `.ai/pr-description/063-manual-sessions-e2e.md`, `CHANGELOG.md`, `README.md` and `log/changelog-2026-12-18.md`.
 
@@ -75,15 +77,23 @@ Out of scope / non-goals:
   - Exception: a native date field. Chromium moves the focus to a segment in its own shadow tree and draws its own segment highlight. The field does not match `:focus-visible`, so the outline of the page does not show. The test records a `[focus]` line for it. Refer to "Questions for David".
 - No pointer and no drag (M1, M2): an init script counts `pointerdown` and `dragstart` events. M1 expects 0 and 0. M2 expects 0 drag starts.
 - Native selects: M1 and M3 choose an option by type-ahead on the focused select. M2 uses `selectOption()`, because headless Chromium draws no option list for a click.
-- M3 sends each key press to the control (`locator.press()`), with no pointer. M1 alone checks the Tab order.
+- Round 2: M1, M3 and the keyboard steps of M4 reach each control with Tab or Shift+Tab (`tabTo()`) and press keys with `page.keyboard`. They use no `locator.press()`, `locator.focus()` or `locator.click()`. A control outside the Tab order fails.
+- Round 2: `tabTo()` accepts the focus on the page only when the focus leaves the page at its end. The element before must be the last element of the page in the Tab order.
 - Observation windows: a negative check, for example "the board does not change during the drag", samples the page every 200 ms for a fixed window. The window starts after the trigger is proven, for example after the live frame reached B. `observeFor()` in `manual-support.ts` holds the one implementation.
 - Held requests (M5): `page.route` holds the write until the test releases it. The test samples the pending state for 3 seconds, then releases the write. The manual script holds 10 seconds. 3 seconds keep the run short.
-- Stubbed 403 (M5): `page.route` answers the write with a 403 problem body. The server never gets the write, and the test checks that. This is a stubbed answer in the style of option D of `docs/reviews/increment-2-acceptance.md`, section 8, item 15. It is not a real denial.
-- Conflicts (M5): the test closes the live socket of B with `routeWebSocket`, so the board shows "Reconnecting.". It checks that B read no board between the change of A and the action of B.
+- Stubbed 403 (M5): `page.route` answers every matching write with a 403 problem body, so no write reaches the server. The test checks that the page tried exactly one write and that the stored state did not change. This is a stubbed answer in the style of option D of `docs/reviews/increment-2-acceptance.md`, section 8, item 15. It is not a real denial.
+- Conflicts (M5): the test closes the live socket of B with `routeWebSocket`, so the board shows "Reconnecting.". Round 2:
+  - The read recorder of B runs from the change of A until the write of B reaches the test. It must count no board read and no task read.
+  - The write must carry the stale value: the revisions of the move, the column of the reorder or the `If-Match` revision of the save.
+  - The server answer must have the status 409. After the conflict, the card controls are on again.
+  - Save: the page heading shows the title of A, and the field keeps the draft of B. The "Current values" list of the form is for a live change only (packet 030).
+- Pending state (M5, round 2): before the action the test counts the controls of the card. Each sample of the hold must show the same count, all visible and all disabled. A card with no controls never passes.
 - Access loss (M5): a real role change by the service administrator. A `finally` block sets the role back to Contributor.
 - Failures (M5): `page.route` aborts the board read or the search read. No container stops.
-- Some actions remove or disable the focused control, for example a closed form, a moved card or a reorder. The run output records the focus after them in `[focus]` lines. A focused element must show its indicator.
-- Idle board: during background work the board controls keep the focus but ignore an action (packet 029). A test acts on a board control only when "Refresh" is enabled and not `aria-disabled` (`waitIdle()`).
+- Round 2: after an action that removes or replaces the focused control, the focus must be on an element with a visible indicator. Focus on the page fails. Each known focus loss is a separate `test.fixme` case, and the main tests skip only that one check.
+- Live changes (M7, round 2): after each change of A, B must show the visible result, for example the moved card or the new assignee. In the keyboard flow, the same element keeps a visible focus. In the pointer flow, the same element keeps the focus, and the control that B clicked stays the same element.
+- Announcements (M4, round 2): a polite region has `role="status"` with no `aria-live` or with `aria-live="polite"`. A MutationObserver in the page records each change of a status region. A new record after the change of A proves a new announcement.
+- Idle board: during background work the board controls keep the focus but ignore an action (packet 029). A test acts on a board control only when "Refresh" is enabled and has no `aria-disabled` (`waitIdle()`).
 
 ### axe-core scans
 - Tags of `AxeBuilder`: `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa`.
@@ -105,11 +115,11 @@ Out of scope / non-goals:
 
 | Session and step | Automated test | Notes |
 |---|---|---|
-| M1 steps 1 to 4 | `manual-m1-keyboard.spec.ts` "M1 (AT-31.1)" | Tab order and focus indicator on every Tab |
-| M2 step 1 | `manual-m2-pointer.spec.ts` "M2 (AT-31.2)" | M1 steps 1 to 3 by clicks |
+| M1 steps 1 to 4 | `manual-m1-keyboard.spec.ts` "M1 (AT-31.1)" | Tab order and focus indicator on every Tab. Gaps: four focus losses, `manual-m1-focus.spec.ts` (`test.fixme`) |
+| M2 step 1 | `manual-m2-pointer.spec.ts` "M2 (AT-31.2)" | M1 steps 1 to 3 by clicks. The choice of the team in the native select by pointer stays manual. The test uses `selectOption()` |
 | M2 steps 2 to 5 | the same test | A board of the test with three cards in To Do |
-| M3 steps 1 to 10 | `manual-m3-narrow.spec.ts` | 375 by 812 CSS pixels, then 1280 by 900. Step 9 records the focus after each reorder |
-| M4 steps 1 to 7 | `manual-m4-live.spec.ts` | The polite live regions and the focus. A real screen reader stays manual. Step 4 records the focus. `manual-m4-reorder-focus.spec.ts` holds the focus check as `test.fixme` |
+| M3 steps 1 to 10 | `manual-m3-narrow.spec.ts` | 375 by 812 CSS pixels, then 1280 by 900. Gap: the focus after a keyboard reorder, `manual-m4-reorder-focus.spec.ts` (`test.fixme`) |
+| M4 steps 1 to 7 | `manual-m4-live.spec.ts` | The polite live regions, the new announcement and the focus. A real screen reader stays manual. Gaps: the focus after Down (`manual-m4-reorder-focus.spec.ts`) and the second announcement (`manual-m4-announce.spec.ts`), both `test.fixme` |
 | M5 held requests, six rows | `manual-m5-held.spec.ts` | 3-second holds |
 | M5 denied writes, six rows | `manual-m5-denied.spec.ts` | Stubbed 403 |
 | M5 access loss, steps 1 to 3 | `manual-m5-access.spec.ts` | A real role change |
@@ -127,24 +137,24 @@ Out of scope / non-goals:
 - The pending state as a person sees it: the board has no separate pending indicator (AT-136.2, AT-136.20 and AT-136.24 are Gap). The tests check the disabled controls and the card that stays in place.
 
 ## Acceptance criteria
-- AC1: `manual-m1-keyboard.spec.ts` completes M1 by keyboard only. Every element that gets the focus on a Tab shows the focus indicator. A native date field is the one exception, and the run records it. The pointer and drag counters stay at 0.
-- AC2: `manual-m2-pointer.spec.ts` completes M2 with single clicks. Up, Down, Top and Bottom give the expected order and announcement. No drag starts.
-- AC3: `manual-m3-narrow.spec.ts` completes M3 at 375 CSS pixels, by keyboard. At 1280 CSS pixels the board shows four columns. The steps at 375 CSS pixels:
+- AC1: `manual-m1-keyboard.spec.ts` completes M1 by keyboard only. Every element that gets the focus on a Tab shows the focus indicator. A native date field is the one exception, and the run records it. The pointer and drag counters stay at 0. Round 2: focus on the page fails. `manual-m1-focus.spec.ts` holds each of the four known focus losses as `test.fixme`.
+- AC2: `manual-m2-pointer.spec.ts` completes M2 with single clicks. Up, Down, Top and Bottom give the expected order and announcement. No drag starts. The choice of the team by pointer stays manual.
+- AC3: `manual-m3-narrow.spec.ts` completes M3 at 375 CSS pixels, by keyboard. It reaches each control with Tab. At 1280 CSS pixels the board shows four columns. The steps at 375 CSS pixels:
   - one column, and the column selector with counts
   - create, filter and clear
   - the task page and back
   - the move and the reorder.
-- AC4: `manual-m4-live.spec.ts`. B holds a pointer drag, and the live frame of A reaches B. For 3 seconds after that frame, the board of B does not change, and B reads no board. After the drop, B shows both changes. The focus of B stays on its control after a remote change. The polite status holds "T-<n> moved down." and "Changed by owner.". The typed text and the focus stay in the editor. The run records the focus after the own reorder of B. `manual-m4-reorder-focus.spec.ts` holds that check as `test.fixme`, with the reason.
-- AC5: `manual-m5-held.spec.ts`. The actions are task page Save, Move to, the drag, Top, Create task and Create project. For each one, the pending state holds for 3 seconds with no confirmation. Then the confirmation shows. A second drag during a held move sends no request.
-- AC6: `manual-m5-denied.spec.ts`: a stubbed 403 gives the message of each of the six actions. The server state does not change.
+- AC4: `manual-m4-live.spec.ts`. B holds a pointer drag, and the live frame of A reaches B. For 3 seconds after that frame, the board of B does not change, and B reads no board. After the drop, B shows both changes. The focus of B stays on its control after a remote change. The polite status holds "T-<n> moved down." and "Changed by owner.". Each is a new announcement after the change. The typed text and the focus stay in the editor. `manual-m4-reorder-focus.spec.ts` holds the focus check after the own reorder of B, and `manual-m4-announce.spec.ts` holds the second announcement. Both are `test.fixme`, with the reason.
+- AC5: `manual-m5-held.spec.ts`. The actions are task page Save, Move to, the drag, Top, Create task and Create project. For each one, the pending state holds for 3 seconds with no confirmation. The card keeps its controls, and all are visible and disabled. Then the confirmation shows. The page sends exactly one write, also after a second drag during a held move.
+- AC6: `manual-m5-denied.spec.ts`: a stubbed 403 answers every matching write and gives the message of each of the six actions. The page tries exactly one write. The stored state does not change, for each of the six actions.
 - AC7: `manual-m5-access.spec.ts`: a role change to Portfolio viewer closes the open board with "You do not have access to this board." and no write control. The role goes back to Contributor, and a reload shows the write controls.
-- AC8: `manual-m5-conflict.spec.ts`: with the live socket closed and no board read of B after the change of A, the pending state holds for 3 seconds. Then the exact conflict message shows for Save, Move to, the drag and Top.
+- AC8: `manual-m5-conflict.spec.ts`: the live socket of B is closed. B reads no board and no task between the change of A and its write, and the write carries the stale revision or column. The pending state holds for 3 seconds. Then the server answers 409, and the exact conflict message shows for Save, Move to, the drag and Top. The controls are on again afterwards.
 - AC9: `manual-m5-states.spec.ts` shows "No tasks.", "No tasks match the filters.", "The board could not be loaded. Try Refresh.", "You do not have access to this board." for a viewer, and "The search failed." with "Try again".
-- AC10: The M7 tests of M1 and M2 complete while A changes the same board and task. Each change of A reaches B live, and the focus of B does not move.
-- AC11: `axe-scan.spec.ts` scans the eight screens with the WCAG 2.2 A and AA tags. A violation fails the test. `EXCLUDED_RULES` is the one exclusion list, and this spec lists each entry.
-- AC12: `@axe-core/playwright` is pinned exactly at 4.14.1 in `e2e/package.json` and `e2e/package-lock.json`. The repository pin test accepts exactly this package and a patch update on the 4.14 line. It refuses a range, another line, a lock file that disagrees and a third package. The licence is recorded.
+- AC10: The M7 tests of M1 and M2 complete while A changes the same board and task. B shows the visible result of each change of A. The same element keeps the focus of B, and in the pointer flow the clicked control stays the same element.
+- AC11: `axe-scan.spec.ts` scans the eight screens with the WCAG 2.2 A and AA tags. The inbox scan waits for a real assignment notification from another user. A violation fails the test. `EXCLUDED_RULES` is the one exclusion list, and this spec lists each entry.
+- AC12: `@axe-core/playwright` is pinned exactly at 4.14.1 in `e2e/package.json` and `e2e/package-lock.json`. The repository pin test accepts exactly this package and a patch update on the 4.14 line. It refuses a range, another line, a lock file that disagrees and a third package. Round 2: it also refuses a root entry of the lock file that disagrees with `e2e/package.json`. The licence is recorded.
 - AC13: `e2e/run_e2e.py` passes the arguments after `--` to `playwright test` as separate list items. `make e2e-dev` passes none. `--clean` with arguments stops with exit code 2.
-- AC14: `docs/reviews/increment-2-manual-sessions.md` has the section "Automated coverage (packet 063)", which maps each session to its test file. No verdict changes.
+- AC14: `docs/reviews/increment-2-manual-sessions.md` has the section "Automated coverage (packet 063)", which maps each session to its test file and lists each gap with its `test.fixme` case. No verdict changes.
 - AC15: `make lint`, `make test`, `make security`, `make precommit` and `make e2e-dev` pass. The new specs pass 5 runs in a row. The PR draft reports the run time of `make e2e-dev` before and after.
 
 ## Security considerations
@@ -158,17 +168,18 @@ Out of scope / non-goals:
 - Security notes for reviewers/testers: the stubbed 403 is a browser-side answer. It proves the messages, not the server rule. The API tests prove the server rule.
 
 ## Edge cases
-- A Tab that leaves the page at its end: the focus is on the page body for one step. `tabTo()` goes on, and the next Tab enters the page again.
-- A focused control that the action removes, for example a closed form: the test records where the focus went.
+- A Tab that leaves the page at its end: the focus is on the page body for one step. `tabTo()` accepts it only after the last element of the page.
+- A focused control that the action removes, for example a closed form: focus on the page fails. A `test.fixme` case holds each known loss.
+- A second matching write during a stub: it gets the same answer, and the count shows it.
 - The access-loss test fails between the two role changes: the `finally` block still sets the role back.
 - A second drag during a held move: the board queue sends no second request.
 - A live frame that reaches B during a drag: the board defers its reload until the drop.
 
 ## Test guidance
-- AC1 -> `manual-m1-keyboard.spec.ts` "M1 (AT-31.1)"
+- AC1 -> `manual-m1-keyboard.spec.ts` "M1 (AT-31.1)", and `manual-m1-focus.spec.ts` (`test.fixme`)
 - AC2 -> `manual-m2-pointer.spec.ts` "M2 (AT-31.2)"
 - AC3 -> `manual-m3-narrow.spec.ts`
-- AC4 -> `manual-m4-live.spec.ts`, and `manual-m4-reorder-focus.spec.ts` (`test.fixme`)
+- AC4 -> `manual-m4-live.spec.ts`, and `manual-m4-reorder-focus.spec.ts` and `manual-m4-announce.spec.ts` (`test.fixme`)
 - AC5 -> `manual-m5-held.spec.ts`
 - AC6 -> `manual-m5-denied.spec.ts`
 - AC7 -> `manual-m5-access.spec.ts`
@@ -176,7 +187,7 @@ Out of scope / non-goals:
 - AC9 -> `manual-m5-states.spec.ts`
 - AC10 -> the two "M7 (AT-136.9)" tests
 - AC11 -> `axe-scan.spec.ts`
-- AC12 -> `tests/test_e2e_runner.py::test_playwright_pinned_exactly`, `test_axe_pin_accepts_a_patch_update`, `test_adversarial_axe_pin_drift_detected`
+- AC12 -> `tests/test_e2e_runner.py::test_playwright_pinned_exactly`, `test_axe_pin_accepts_a_patch_update`, `test_adversarial_axe_pin_drift_detected`, `test_adversarial_lock_root_drift_detected`
 - AC13 -> `tests/test_e2e_runner.py::test_runner_command_passes_playwright_arguments`, `test_main_passes_playwright_arguments`, `test_adversarial_playwright_arguments`
 - AC14 -> review of the document
 - AC15 -> the runs in the PR draft
@@ -193,9 +204,9 @@ The final runs scanned eight screens as `contributor`. Each scan found 0 violati
 | Task page | 0 | 28 |
 | My tasks | 0 | 25 |
 | Search | 0 | 24 |
-| Inbox | 0 | 23 to 27 |
+| Inbox, with one assignment notification | 0 | 27 |
 
-- The number of rules for the inbox depends on its content. An empty inbox has fewer elements, so fewer rules apply.
+- Round 2: the inbox scan waits for a real notification, so it scans an inbox with an item. An empty inbox gave 23 rules in round 1.
 - Exclusions: none. `EXCLUDED_RULES` in `e2e/tests/axe.ts` is empty.
 - An automated scan finds only a part of the WCAG faults. A scan with 0 violations does not prove conformance. The keyboard, focus and live region checks of M1 to M4 add to it.
 
@@ -211,18 +222,26 @@ The final runs scanned eight screens as `contributor`. Each scan found 0 violati
 2. **A native date field shows the browser highlight, not the page outline (AT-31.1).**
    - Observation: "Start date (optional)" and "Target date (optional)" of the project form do not match `:focus-visible` in Chromium, so the 3-pixel outline of `web/src/styles.css` does not show. The browser shows its own highlight on the focused segment.
    - Options: A. accept the browser highlight as the focus indicator. B. a fix packet adds an outline for `input[type="date"]:focus-within`. Recommendation: B, because it costs one CSS rule and gives one indicator style on every control.
-3. **The focus goes to the page after some actions (AT-31.1).**
+3. **The focus goes to the page after some actions (AT-31.1 steps 1, 3 and 4).**
    - Observation: the focus is on the page after these actions:
+     - "Create project", which opens the form
      - "Create" of the project form
-     - a "Move to" that moves the card
+     - a "Move to" that moves the card to another column
      - "Save" of the task editor.
-   - Result: the next Tab starts at the start of the page.
-   - The task create form gives the focus back to "Create task" (KX-09).
-   - WCAG 2.2 does not require a focus position here. The manual run passed these steps.
-   - Options: A. accept it. B. a fix packet moves the focus to a defined control, as the task create form does. Recommendation: B for the project form, as a small consistency change.
+   - Result: the next Tab starts at the start of the page. Manual M1 says "The focus is always visible" and "The focus stays visible".
+   - The task create form gives the focus to its title field and back to "Create task" (KX-09).
+   - The manual run passed these steps.
+   - Options: A. accept it. B. a fix packet moves the focus to a defined control, as the task create form does. Recommendation: B, because the manual steps ask for a visible focus.
+   - Round 2: `manual-m1-focus.spec.ts` holds each of the four checks as `test.fixme`. A run without the fixme failed each one with the focus on the page.
+4. **A second change of the same user is not announced again (AT-31.7 step 6).**
+   - Observation: B types in the editor. A moves the task, and "Changed by owner." is announced. A then changes the title. The text stays "Changed by owner.", so the status region does not change.
+   - A screen reader announces a live region when its content changes. So B gets no announcement of the second change.
+   - The manual script expects "the same outcome as step 5". The manual run passed step 6.
+   - Options: A. a fix packet makes each change produce a new announcement, for example by naming the change or by clearing the region first. B. accept one announcement for a series of changes. Recommendation: A, because step 6 of M4 asks for it.
+   - `manual-m4-announce.spec.ts` holds the check as `test.fixme`. A run without the fixme failed at the second announcement. The first announcement passed.
 
 ## Follow-ups
-- A fix packet for question 1 removes the `test.fixme` of `manual-m4-reorder-focus.spec.ts`.
+- A fix packet for question 1 removes the `test.fixme` of `manual-m4-reorder-focus.spec.ts`. A fix for question 3 removes the four of `manual-m1-focus.spec.ts`. A fix for question 4 removes the one of `manual-m4-announce.spec.ts`.
 - A docs packet can cite the packet 063 tests in the run record `docs/reviews/increment-2-catalogue-run.md` for AT-31 and AT-136. This packet changes no other review or acceptance file.
 - The tests run as `contributor` only. Scans as `viewer` and `admin` can follow if David wants them.
 
@@ -233,3 +252,6 @@ The final runs scanned eight screens as `contributor`. Each scan found 0 violati
 - 2026-12-18: the runner passes arguments after `--` to Playwright, so the new specs can run alone and 5 times in a row. `make e2e-dev` does not change.
 - 2026-12-18: the focus loss after a keyboard reorder needs an application change. The main tests record it, and a separate `test.fixme` case holds the check, so the other checks of M3 and M4 keep running.
 - 2026-12-18: the date field is an exception of the focus check, with a `[focus]` record. The page cannot style the shadow tree of the browser.
+- 2026-12-19 (round 2, Codex review of `db19ee3`): focus on the page fails. Each known focus loss and the missing second announcement become separate `test.fixme` cases, so no check is weaker than its manual step.
+- 2026-12-19: after a 409 of Save, the test reads the current title in the page heading. The form shows its "Current values" list for a live change only, and the page reloads the task after the 409.
+- 2026-12-19: the choice of the team by pointer stays manual. The team list is a native select, and headless Chromium draws no option list.

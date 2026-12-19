@@ -218,10 +218,10 @@ The automated tests are repeatable evidence. They do not replace this manual rec
 
 | Session | Test file in `e2e/tests/` | What stays manual |
 |---|---|---|
-| M1 (AT-31.1) | `manual-m1-keyboard.spec.ts`, test "M1 (AT-31.1)" | Nothing |
-| M2 (AT-31.2) | `manual-m2-pointer.spec.ts`, test "M2 (AT-31.2)" | Nothing |
-| M3 (AT-31.4) | `manual-m3-narrow.spec.ts` | Nothing |
-| M4 (AT-31.7) | `manual-m4-live.spec.ts` | The screen reader. The test checks the polite live regions, the focus and the typed text, not the speech |
+| M1 (AT-31.1) | `manual-m1-keyboard.spec.ts`, test "M1 (AT-31.1)" | Nothing. Four known focus losses are `test.fixme` cases in `manual-m1-focus.spec.ts` (gaps, refer to the list below) |
+| M2 (AT-31.2) | `manual-m2-pointer.spec.ts`, test "M2 (AT-31.2)" | The choice of the team in the native select by pointer. The test chooses it with `selectOption()`, because headless Chromium draws no option list |
+| M3 (AT-31.4) | `manual-m3-narrow.spec.ts` | Nothing. The focus after a keyboard reorder is a gap, refer to the list below |
+| M4 (AT-31.7) | `manual-m4-live.spec.ts` | The screen reader. The test checks the polite live regions, a new announcement after each change, the focus and the typed text, not the speech. The focus after Down in step 4 is a gap, refer to the list below |
 | M5 held requests (AT-136.1) | `manual-m5-held.spec.ts` | The hold takes 3 seconds, not 10 seconds |
 | M5 denied writes (AT-136.1) | `manual-m5-denied.spec.ts` | A real denial. The test uses a stubbed 403 in the browser, as in option D of `docs/reviews/increment-2-acceptance.md`, section 8, item 15 |
 | M5 access loss (AT-136.1) | `manual-m5-access.spec.ts` | Nothing |
@@ -234,9 +234,17 @@ The automated tests are repeatable evidence. They do not replace this manual rec
 
 The axe-core scans of the Playwright project `axe` (`axe-scan.spec.ts`) check the screens of M8 against WCAG 2.2 A and AA. They do not replace the comparison of M8 with the shared design-system components.
 
-The packet 063 runs recorded two focus observations. Spec 063, "Questions for David", gives the details:
-- After a keyboard reorder (Up, Down, Top or Bottom), the focus goes to the page. This affects M3 step 9 and M4 step 4. The case `manual-m4-reorder-focus.spec.ts` holds the check as `test.fixme`.
-- A native date field of the project form shows the segment highlight of the browser, not the focus outline of the page.
+The packet 063 runs found these gaps. Each one needs an application change. A `test.fixme` case holds each check until a fix packet removes the fixme. Spec 063, "Questions for David", gives the details:
+
+| Gap | Manual step | `test.fixme` case in `e2e/tests/` |
+|---|---|---|
+| After a keyboard reorder (Up, Down, Top or Bottom), the focus goes to the page | M3 step 9, M4 step 4 | `manual-m4-reorder-focus.spec.ts` |
+| "Create project" opens the form, and the focus goes to the page | M1 step 1 | `manual-m1-focus.spec.ts` |
+| After "Create" of the project form, the focus goes to the page | M1 step 1 | `manual-m1-focus.spec.ts` |
+| After a "Move to" that moves the card to another column, the focus goes to the page | M1 step 3 | `manual-m1-focus.spec.ts` |
+| After "Save" of the task editor, the focus goes to the page | M1 step 4 | `manual-m1-focus.spec.ts` |
+
+A native date field of the project form shows the segment highlight of the browser, not the focus outline of the page. The M1 test records it and does not fail on it.
 
 ## After the sessions
 
