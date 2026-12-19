@@ -160,7 +160,7 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 ```
 
 ## Acceptance criteria
-- AC1: `check_dev_public_origin()` accepts `https://demo.example.org` and refuses each of these: `http`, a path, `/`, a query, a fragment, a port (also `:443`), user information, an upper-case host, a wildcard, an IPv4 or IPv6 address, a single-label host and a `localhost` host.
+- AC1: `check_dev_public_origin()` accepts `https://demo.example.org`. It refuses `http`, a path, `/`, a query, a fragment and a port, also `:443`. It also refuses user information, an upper-case host, a wildcard, an IP address, a single-label host and a `localhost` host.
 - AC2: `IdentitySettings` without `PM_DEV_PUBLIC_ORIGIN` behaves as before. An empty value means "not set". With a valid value in development mode, it needs the issuer `<origin>/dex` and the callback `<origin>/auth/callback`, and `allowed_origin` is the public origin.
 - AC3: `IdentitySettings` refuses `PM_DEV_PUBLIC_ORIGIN` in production and in test, and in development with Okta identity mode. It refuses a public origin with another issuer or another callback, also the `pm.localhost` ones.
 - AC4: `development_issuers()` holds the `pm.localhost` issuer, and also `<origin>/dex` when the origin is set. `check_issuer()` refuses the public development issuer outside development mode. Production still refuses every `pm.localhost` issuer and `PM_DEV_PUBLIC_ORIGIN`.
@@ -186,7 +186,7 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 - Secrets or credential handling: no new secret. The client secret and the passwords stay development-only values.
 - Data exposure or privacy impact:
   - The demo holds synthetic data only. The development database of David also holds the data that earlier demos created.
-  - `PM_DEV_BIND_ADDRESS=0.0.0.0` or a LAN address opens the stack to the local network without the access gate. The runbook tells the operator to limit the port to the tunnel host with a host firewall, or to keep `127.0.0.1` when the tunnel runs on the stack host.
+  - `PM_DEV_BIND_ADDRESS=0.0.0.0` or a LAN address opens the stack to the local network without the access gate. The runbook tells the operator to limit the port to the tunnel host with a host firewall. When the tunnel runs on the stack host, the operator keeps `127.0.0.1`.
 - File system access impact: the proxy writes one file in `/etc/nginx/conf.d`, where the template step already writes.
 - Network or external service impact: `api-dev` reaches the public issuer through the Compose network alias, not through the internet. The tunnel is outside this repository.
 - Dependency or supply-chain impact: none. No new dependency and no new image.

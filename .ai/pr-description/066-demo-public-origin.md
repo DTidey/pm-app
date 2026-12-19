@@ -17,7 +17,10 @@
   - The 443 listener is inside the container only. `api-dev` reaches the public issuer through the Compose network alias, not through the internet.
   - `location /` sends `Host: pm.localhost` to Vite. Vite 8.4.2 refuses an unknown host with `403 Blocked request`.
 - `make dev-certs PM_DEV_PUBLIC_HOST=<host>` adds the host to the mkcert certificate. The API checks the issuer certificate with the mkcert root.
-- Documents: the README runbook "Publish the demo behind an access gate", DEC-51 in the decision register, and LOCAL-01 and sections 12.3, 12.8 and 19 of ARCHITECTURE.md. Both CRLF documents keep CRLF.
+- Documents:
+  - the README runbook "Publish the demo behind an access gate"
+  - DEC-51 in the decision register
+  - LOCAL-01 and sections 12.3, 12.8 and 19 of ARCHITECTURE.md. Both CRLF documents keep CRLF.
 
 ## Spec
 - Spec: `docs/specs/066-demo-public-origin.md`
@@ -29,7 +32,7 @@
   - DEC-51 (C): new. This packet records it and builds it.
 
 ## Acceptance Criteria
-- [x] AC1: `check_dev_public_origin()` accepts `https://demo.example.org` and refuses each of these: `http`, a path, `/`, a query, a fragment, a port (also `:443`), user information, an upper-case host, a wildcard, an IPv4 or IPv6 address, a single-label host and a `localhost` host.
+- [x] AC1: `check_dev_public_origin()` accepts `https://demo.example.org`. It refuses `http`, a path, `/`, a query, a fragment and a port, also `:443`. It also refuses user information, an upper-case host, a wildcard, an IP address, a single-label host and a `localhost` host.
 - [x] AC2: `IdentitySettings` without `PM_DEV_PUBLIC_ORIGIN` behaves as before. An empty value means "not set". With a valid value in development mode, it needs the issuer `<origin>/dex` and the callback `<origin>/auth/callback`, and `allowed_origin` is the public origin.
 - [x] AC3: `IdentitySettings` refuses `PM_DEV_PUBLIC_ORIGIN` in production and in test, and in development with Okta identity mode. It refuses a public origin with another issuer or another callback, also the `pm.localhost` ones.
 - [x] AC4: `development_issuers()` holds the `pm.localhost` issuer, and also `<origin>/dex` when the origin is set. `check_issuer()` refuses the public development issuer outside development mode. Production still refuses every `pm.localhost` issuer and `PM_DEV_PUBLIC_ORIGIN`.
