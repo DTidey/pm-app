@@ -101,8 +101,10 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const [resuming, setResuming] = useState(false);
   // Packet 064, round 3: the inbox link sits outside the Menu on a narrow screen.
   const narrow = useNarrowView();
-  // Packet 064, round 6: the unread count of the inbox link, from UnreadCountReader.
-  const [unread, setUnread] = useState<number | null>(null);
+  // Packet 064, round 6: the unread count of the inbox link, from UnreadCountReader. Round 7
+  // (AC-29, DEC-29.5): the count keeps the key of the session and role that read it. Only that
+  // session shows it, and an end of access drops it.
+  const [unread, setUnread] = useState<{ key: string; count: number | null } | null>(null);
   // Round 7: the main links of the user bar, the focus target after a change to the wide layout.
   const mainLinks = useRef<HTMLDivElement>(null);
   useInboxFocusAcrossLayouts(narrow);
@@ -443,6 +445,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // subscribes while it renders and polls only while it shows (spec 025 section f).
   const inboxIndicator = session.status === "signed-in" && canWrite(session.me.role) && !inboxDenied;
   const inboxIndicatorShown = inboxIndicator && !resuming;
+  // Packet 064, round 7: an end of access (sign-out, expiry, a role without the inbox) drops the
+  // count, so no state of the old session stays in memory.
+  useEffect(() => {
+    if (!inboxIndicator) {
+      setUnread(null);
+    }
+  }, [inboxIndicator]);
 
   // Round 5: the request gate of adminRequest(). It sends only while the admin screens are
   // available, and it binds each 401 and 403 to the session that sent the request.
@@ -496,6 +505,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
   };
 
   const signedIn = session.status === "signed-in" ? session : null;
+  const countKey = signedIn && `${signedIn.me.id}:${signedIn.me.role}:${signedIn.epoch}`;
+  const unreadShown = unread !== null && unread.key === countKey ? unread.count : null;
   const inbox = signedIn !== null && (
     <>
       {/* Packet 031 (NT-01, AC-21): the inbox with its unread count. The key holds the
@@ -506,7 +517,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
           Inbox
         </Link>
       )}
-      {inboxIndicator && <InboxLink unread={unread} navigate={navigateRoute} />}
+      {inboxIndicator && <InboxLink unread={unreadShown} navigate={navigateRoute} />}
     </>
   );
   return (
@@ -516,13 +527,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
           so an account switch or a role change reads the count again (DEC-29.5). */}
       {signedIn !== null && inboxIndicator && (
         <UnreadCountReader
-          key={`${signedIn.me.id}:${signedIn.me.role}:${signedIn.epoch}`}
+          key={countKey ?? ""}
           refresh={inboxRefresh}
           liveRefresh={feedRefresh}
           liveStart={feedMayStart}
           onSignedOut={screenSignedOut}
           onAccessLost={inboxAccessLost}
-          onCount={setUnread}
+          onCount={(count) => setUnread({ key: countKey ?? "", count })}
         />
       )}
       {/* Packet 064: the top bar holds the page heading and, when signed in, the user bar. */}

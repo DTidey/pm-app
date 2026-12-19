@@ -20,8 +20,8 @@ interface UnreadCountReaderProps {
   onSignedOut: () => void;
   // Round 5 (PM-51 B): a count 403 goes to the shell denial, as every inbox 403 does.
   onAccessLost?: () => void;
-  // The count, or null for the plain label. The reader reports null when it mounts, so a new
-  // session or role (a new key) never shows the count of the old one.
+  // The count, or null for the plain label. Round 7: App keeps the count with the key of the
+  // session and role that read it, so a new session never shows the count of the old one.
   onCount: (unread: number | null) => void;
 }
 
@@ -43,9 +43,6 @@ export function UnreadCountReader(props: UnreadCountReaderProps) {
   useLayoutEffect(() => {
     count.current = onCount;
   });
-  useLayoutEffect(() => {
-    count.current(null);
-  }, []);
   const requests = useRef(0);
   const signedOut = useRef(onSignedOut);
   const accessLost = useRef(onAccessLost);

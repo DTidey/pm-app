@@ -447,3 +447,39 @@ test("a click on Menu with the focus in the Menu search box focuses the Menu but
   expect(menu.getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(menu);
 });
+
+// ---- Round 7, finding 1 (AC16, AC-29): the count belongs to one session and role ----
+test("after an account switch the old unread count never renders for the next user", async () => {
+  stubViewport(false);
+  const resumeMe = deferred();
+  const neverAnswers = deferred();
+  let meCalls = 0;
+  let countCalls = 0;
+  stubApi({
+    "GET /api/v1/me": () => (++meCalls === 1 ? json(ME) : (resumeMe.promise as Promise<Response>)),
+    [LIST]: () => json(PROJECTS),
+    [UNREAD_COUNT]: () => (++countCalls === 1 ? json({ unread: 3 }) : (neverAnswers.promise as Promise<Response>)),
+  });
+  render(<App />);
+  await screen.findByRole("link", { name: "Inbox (3 unread)" });
+  setVisibility("hidden");
+  setVisibility("visible");
+  await waitFor(() => expect(meCalls).toBe(2));
+  await act(async () => {
+    resumeMe.resolve(json({ ...ME, id: "0190-other", name: "Bea Byte", email: "bea@example.invalid" }));
+  });
+  await screen.findByText("Bea Byte");
+  expect(countCalls).toBe(2);
+  expect(screen.queryByText(/3 unread/)).toBeNull();
+  expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+});
+
+test("a sign-out drops the unread count", async () => {
+  stubViewport(false);
+  signedIn({ "POST /auth/logout": () => new Response(null, { status: 204 }) });
+  render(<App />);
+  await screen.findByRole("link", { name: "Inbox (3 unread)" });
+  pressEnter(screen.getByRole("button", { name: "Sign out" }));
+  await waitFor(() => expect(screen.queryByRole("link", { name: /Inbox/ })).toBeNull());
+  expect(screen.queryByText(/3 unread/)).toBeNull();
+});
