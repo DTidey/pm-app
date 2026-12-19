@@ -183,3 +183,23 @@
 
 ## e2e cleanup instructions
 - The test plan still said "then `make e2e-clean`". Reviewers now remove only the resources of their own run id.
+
+# Packet 064, round 6 (Codex review of b910dda)
+
+## Inbox count reader
+- React mounts an element again when it moves to another parent. The inbox link moved between the main navigation and the narrow top bar. Each resize reset the count and sent a new count request. Main sends no request on a resize.
+- `UnreadCountReader` now holds the count, the polling and the live refresh. App mounts it once, outside the layout. Its key keeps the DEC-29.5 rule: a new session or role reads the count again. The reader reports null when it mounts, so the old count never shows for a new session.
+
+## Menu button on a change to the wide layout
+- The Menu button exists on the narrow layout only. The render that sees the wide layout still has the button in the DOM, so it can tell that the button has the focus. After the commit the first navigation link gets it.
+
+## Blank search
+- A blank search on the search screen starts no visit, so the visit rule did not close the Menu. The submit capture now closes the Menu and focuses the Menu button for a blank search on every route.
+- The visit rule now only sets the refocus mark and never clears it, because the submit capture can set it in the same event.
+
+## Table box (PM-165 A)
+- A box that always took the focus added a landmark and a Tab stop that main does not have. The box now takes the role, the name and the Tab stop only while `scrollWidth` is greater than `clientWidth`.
+- The Chromium check ran twice. In the first run the reflow walk on the same stack added a project with a 200-character name. The project table then overflowed at 1280 px too. That is the rule. The second run used a fresh stack.
+
+## Invariant wording
+- The Search screen focuses its heading after a search and after Back with a remembered term, as on main. The invariant now says that a screen that moves the focus on arrival keeps that focus.

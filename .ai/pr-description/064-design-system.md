@@ -41,6 +41,12 @@
   - a change to the narrow layout with the focus in the user bar opens the Menu
   - Escape works on the Menu button and in the Menu panel only
   - the test plan no longer tells a reviewer to run `make e2e-clean`.
+- Round 6 (Codex review of `b910dda`):
+  - the unread count reader stays mounted in one place, so a resize starts no count request and keeps the count
+  - a change to the wide layout with the focus on the Menu button focuses the first navigation link
+  - a blank search from the open Menu closes it and focuses the Menu button, also on the search screen
+  - the table box is a named region with a Tab stop only while the table overflows (PM-165 A)
+  - the focus invariant names screens that move the focus on arrival, as the Search results heading does.
 
 ## Spec
 - Spec: `docs/specs/064-design-system.md`
@@ -58,17 +64,17 @@
 - [x] AC3: `web/src/styles/theme.css` defines the tokens of the token table with `@theme`. Each pair of the contrast table meets its ratio, computed from the file.
 - [x] AC4: `web/src/components/ui/` holds Button, Input, Textarea, NativeSelect, Label, Badge, Card and Collapsible from the shadcn/ui CLI, style `base-nova`. They use the tokens. They import no Radix package and use no `asChild`. `web/components.json` names the style `base-nova`.
 - [x] AC5: The signed-in top bar shows the mark, the wordmark link to the project list, the navigation, search, inbox, the signed-in text and Sign out. The `<h1>` text stays "pm-app". `brand.ts` is the one place of the name. `index.html` links the favicon. While the session loads and while a resumed tab waits for `/me`, the top bar has no link to the project list.
-- [x] AC6: On a narrow viewport, a Menu button with `aria-expanded` controls the navigation. One invariant holds for the focus: no change of route, layout or Menu state hides the element that has the focus. If the Menu closes while it holds the focus, the focus goes to the Menu button. A search submission is the one exception: there the Search results heading takes the focus. The cases:
+- [x] AC6: On a narrow viewport, a Menu button with `aria-expanded` controls the navigation. One invariant holds for the focus: no change of route, layout or Menu state hides the element that has the focus. If the Menu closes while it holds the focus, the focus goes to the Menu button. A screen that moves the focus itself on arrival, as on main, keeps that focus. The cases:
 - [x] AC7: On a wide viewport with hover and no coarse pointer, the card controls show on `:hover` and `:focus-within` only. The query is `(hover: hover) and (not (any-pointer: coarse)) and (width > 60rem)`. On every other device, for example a narrow viewport, `(hover: none)` or a touch laptop with a mouse, they always show. The controls stay in the DOM and in the Tab order on every viewport.
 - [x] AC8: Every existing Vitest test passes. Two existing test files gain checks: `App.test.tsx` and `ProjectList.test.tsx`. No existing assertion is removed or relaxed.
 - [x] AC9: The focus indicator is a 3 px outline in the ring colour. It keeps 3:1 or more, also on a disabled or `aria-disabled` button. Transitions change only opacity and colour. `prefers-reduced-motion: reduce` turns them off.
 - [x] AC10: `make e2e-dev` passes with the unchanged E2E tests. After the run, only the resources that carry the run id of this run are removed, if any are left. `make e2e-clean` does not run, because it removes every e2e run on the machine.
 - [x] AC11: ARCHITECTURE.md records that packet 064 brought Tailwind CSS v4 and shadcn/ui. It names Base UI, not Radix, for the component primitives, with the reason. The old text stays in "Superseded by packet 064" notes. The file keeps CRLF line endings.
 - [x] AC12: Each `ul` and `ol` keeps its list role: it has visible markers or `role="list"`.
-- [x] AC13: No screen scrolls sideways at the page level at 320 px or 375 px. This holds with 200-character unbroken user text, for example a project name, a task title or a description. A wide table scrolls inside a named, focusable box.
+- [x] AC13: No screen scrolls sideways at the page level at 320 px or 375 px. This holds with 200-character unbroken user text, for example a project name, a task title or a description. A wide table scrolls inside its own box. The box is a named region with a Tab stop only while the table overflows it. This is the one role and focus exception of the packet. The reason: a keyboard user must reach and scroll a box that scrolls (WCAG 1.4.10 and 2.1.1). A table that fits keeps the roles and the Tab order of main.
 - [x] AC14: The built app shows no CSP violation under the production policy of `security-headers.inc.template`. The built `index.html` has no inline style, and the favicon is a separate file.
 - [x] AC15: `npm run build` writes `web/dist/third-party-licenses.md` with the licence text of every bundled package.
-- [x] AC16: On a narrow viewport the inbox link with its unread count shows outside the closed Menu and takes the focus by Tab. One inbox link exists. When the viewport crosses the breakpoint, a focus on the inbox link moves to the new inbox link.
+- [x] AC16: On a narrow viewport the inbox link with its unread count shows outside the closed Menu and takes the focus by Tab. One inbox link exists. When the viewport crosses the breakpoint, a focus on the inbox link moves to the new inbox link. A resize starts no count request and keeps the count, also while a resumed tab waits for `/me`.
 - [x] AC17: A focused control is never hidden under the top bar. The top bar is sticky on a wide viewport only, and the page keeps a focused control below it.
 - [x] AC18: A dragged card keeps full opacity. Its drag border has 3:1 or more against the column.
 
@@ -165,23 +171,28 @@ The runner image has no Segoe UI, so the screenshots show the `system-ui` fallba
 - [x] `make test`
 - [x] `make security`
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree and left the shared `.venv` unchanged.
-- Round 5 `make lint`: passed. Ruff, mypy (no issue in 363 source files), import-linter (4 of 4 contracts kept), tsc and ESLint.
-- Round 5 `make test`: passed. pytest 3923 passed in 18.7 minutes. Vitest 986 passed in 43 files. The build, with the licence file, and the no-eval check passed.
-- Round 5 `make security`: passed. Bandit found no issue. pip-audit and `npm audit` in `web/` and in `e2e/` found no vulnerability.
-- Round 5 `make precommit`: passed.
-- Round 5 `make e2e-dev`: 46 passed in 3.6 minutes, with the unchanged E2E tests. Run id `4ce6e95ec2a9`. The run removed its own resources. A check by run id found no container, network, volume or image tag left, so nothing needed removal. `make e2e-clean` did not run.
+- Round 6 `make lint`: passed. Ruff, mypy (no issue in 363 source files), import-linter (4 of 4 contracts kept), tsc and ESLint.
+- Round 6 `make test`: passed. pytest 3923 passed in 18.4 minutes. Vitest 993 passed in 43 files. The build, with the licence file, and the no-eval check passed.
+- Round 6 `make security`: passed. Bandit found no issue. pip-audit and `npm audit` in `web/` and in `e2e/` found no vulnerability.
+- Round 6 `make precommit`: passed.
+- Round 6 `make e2e-dev`: 46 passed in 3.6 minutes, with the unchanged E2E tests. Run id `fed1890cf0d9`. The run removed its own resources. A check by run id found nothing left, so nothing needed removal. The temporary driver ran as `7f6b413a7c2b` and `020d974c8035`, and a check by run id found nothing left for either. `make e2e-clean` did not run.
 - `.github/scripts/validate_pr.py` passes on this draft as the PR body.
 - Reviewers: run `UV_NO_SYNC=1 make e2e-dev` only. Do not run `make e2e-clean`, because it removes every e2e run on the machine. Remove only the resources that carry the run id of your run, if any are left.
 
-### Focus in the narrow Menu (round 5, AC6)
-The invariant: no change of route, layout or Menu state hides the element that has the focus. If the Menu closes while it holds the focus, the focus goes to the Menu button. A search submission is the one exception: there the Search results heading takes the focus.
+### Focus in the narrow Menu (rounds 5 and 6, AC6)
+The invariant: no change of route, layout or Menu state hides the element that has the focus. If the Menu closes while it holds the focus, the focus goes to the Menu button. A screen that moves the focus itself on arrival, as on main, keeps that focus.
 
 | Change | Focus ends on | Visible |
 |---|---|---|
 | Enter on a link in the open Menu | Menu button | Yes |
 | Enter on a page link with the Menu open | Where the new screen puts it, as on main | Yes |
 | Non-empty search from the open Menu, also on the search screen | Search results heading, once. The Menu closes | Yes |
-| Empty search from the open Menu | Menu button | Yes |
+| Blank search from the open Menu, on any route, the search screen included | Menu button. The Menu closes | Yes |
+| Back to the search screen with a remembered term | Search results heading, as on main. The Menu closes | Yes |
+| Resize narrow to wide with the focus on the Menu button, Menu open or closed | First link of the main navigation | Yes |
+| Resize with the inbox count shown, also while a resumed tab waits for `/me` | No change of focus. No count request, and the count stays | Yes |
+| Table that fits | No region, no name, no Tab stop, as on main | Not focusable |
+| Table that overflows its box | The box is a named region with a Tab stop. A Tab reaches it | Yes |
 | Back or Forward with the focus in the Menu, the search box included | Menu button | Yes |
 | Escape on the Menu button or in the panel | Menu button | Yes |
 | Escape outside the panel, for example on the inbox link | Stays there | Yes |
@@ -195,6 +206,17 @@ The invariant: no change of route, layout or Menu state hides the element that h
 | Resumed tab waits for `/me` | As on main. The user bar is hidden until `/me` answers | As on main |
 
 The test plan names the test of each row.
+
+### Layout changes (round 6 generalising check)
+- `App.tsx`: the inbox link is the one element that moves between two parents when the layout changes. That holds for the link with the count and for the plain link of a denied inbox. Both are plain links with no state and no request. The count reader stays in one place.
+- `AppShell.tsx`: the Menu button mounts on the narrow layout only. It has no state of its own. The focus rule moves its focus to the first navigation link on a change to the wide layout.
+- Every other part of the top bar stays mounted in one parent. That holds for the wordmark, the main navigation, the search form with its draft, the user text and Sign out.
+- The board column selector of packet 047 mounts on the narrow layout only, as on main.
+- The table box keeps its element. Only its role, name and Tab stop change with the overflow.
+
+### Table box (round 6, AC13)
+- In Chromium under the production CSP, the project table and the user table have no region and no Tab stop at 1280 px. At 320 px each box is a named region with `tabindex="0"`. Back at 1280 px both go again.
+- `.ai/screenshots/064/table-report.json` holds the numbers. The reflow walk passed again on the round 6 build.
 
 ### E2E cleanup (round 3 incident, round 4 method)
 - Round 3: `make e2e-clean` ran after the smoke test. Another job had an active e2e run (`46af70f15ebe`) on the host at that time. The check before the command counted its 6 containers but did not stop. `make e2e-clean` removed that run too, its Playwright container included. Its owner must run it again.
@@ -261,7 +283,7 @@ Text that shows user data, at 320 px:
 - `class-variance-authority`, `tw-animate-css`, `shadcn` and the Geist font are left out (accepted by David in round 2). A later shadcn `add` of a component that imports `class-variance-authority` needs a decision. The npm override to `cn` needs npm 10 for `make sync`.
 - The task page leaves a gap under the main panel when the facts panel is taller, because Activity is outside the grid. A DOM move fixes it, but changes the reading order.
 - The CSP check is a manual driver outside the repository. It is not part of `make e2e-dev` or CI, because `proxy-dev` sends no CSP and `e2e/` belongs to packet 063.
-- Each table box is a new focusable region, so it adds one Tab stop on the project list and the administration screens.
+- A table box that overflows is a focusable region, so it adds one Tab stop on the project list and the administration screens. A table that fits adds none. This is the one role and focus exception of the packet (PM-165 A).
 
 ## GitHub Checks
 - Required checks for `main`:

@@ -45,7 +45,7 @@ Path: `docs/test-plans/064-design-system.md`
 - AC10: `make e2e-dev` with the unchanged E2E tests.
 - AC11: `tests/test_design_tokens.py::test_architecture_records_packet_064`. It also checks CRLF.
 - AC12: `web/src/testSetup.ts` watches every `ul` and `ol` that a Vitest test renders, in all 42 test files. Each one needs `role="list"`, or no class, so the base rule gives it markers. A negative check without `role="list"` on the cards failed 22 board tests. `tests/test_design_tokens.py::test_lists_keep_markers_or_role` checks the rule and the source.
-- AC13: `web/src/ProjectList.test.tsx` checks the named, focusable scroll region. `tests/test_design_tokens.py::test_tables_scroll_in_their_own_box` checks every table. The CSP driver measures the page width at 320 px and 375 px on each screen.
+- AC13: `web/src/ProjectList.test.tsx` (round 6) checks that a table that fits has no region and no Tab stop. A table that overflows, with stubbed `scrollWidth` and `clientWidth`, has the named region and the Tab stop. `tests/test_design_tokens.py::test_tables_scroll_in_their_own_box` checks every table. The CSP driver measures the page width at 320 px and 375 px on each screen.
 - AC13, round 4: `tests/test_design_tokens.py::test_long_user_text_wraps` checks the wrap rule and the `min-width: 0` rule. "Reflow" below gives the browser check.
 - AC14: a static check of the built `web/dist`, and the CSP driver. "CSP check" below gives the method.
 
@@ -78,7 +78,7 @@ Path: `docs/test-plans/064-design-system.md`
 - `.ai/screenshots/064/focus-report.json` holds the steps. `focus-1280-menu-none.png`, `focus-375-menu-closed.png` and `focus-375-menu-open.png` show the end of each walk.
 
 ## Focus in the narrow Menu (AC6, round 5)
-The invariant: no change of route, layout or Menu state hides the element that has the focus. If the Menu closes while it holds the focus, the focus goes to the Menu button. A search submission is the one exception: there the Search results heading takes the focus.
+The invariant: no change of route, layout or Menu state hides the element that has the focus. If the Menu closes while it holds the focus, the focus goes to the Menu button. A screen that moves the focus itself on arrival, as on main, keeps that focus.
 
 | Change | Where the focus ends | Visible | Test |
 |---|---|---|---|
@@ -86,7 +86,12 @@ The invariant: no change of route, layout or Menu state hides the element that h
 | Enter on a page link with the Menu open | Where the new screen puts it, as on main. Not the Menu button | Yes | `AppShell.test.tsx` "a navigation from a page link with the narrow menu open does not focus the Menu button" |
 | Non-empty search from the open Menu | Search results heading, once | Yes | `AppNarrow.test.tsx` "a search from the open narrow Menu focuses the results heading, not the Menu button" |
 | Second search on the search screen | Search results heading, the Menu closes | Yes | `AppNarrow.test.tsx` "a second search from the open Menu on the search screen closes it and focuses the heading" |
-| Empty search from the open Menu | Menu button | Yes | `AppNarrow.test.tsx` "an empty search from the open Menu focuses the Menu button" |
+| Blank search from the open Menu, on another route | Menu button | Yes | `AppNarrow.test.tsx` "an empty search from the open Menu focuses the Menu button" |
+| Blank search from the open Menu, on the search screen (round 6) | Menu button. The Menu closes, the route stays | Yes | `AppNarrow.test.tsx` "a blank search from the open Menu on the search screen focuses the Menu button" |
+| Back to the search screen with a remembered term (round 6) | Search results heading, as on main. The Menu closes | Yes | `AppNarrow.test.tsx` "Back to the search screen with a remembered term focuses the results heading" |
+| Resize narrow to wide, focus on the Menu button, Menu open or closed (round 6) | First link of the main navigation | Yes | `AppNarrow.test.tsx` "a resize to wide with the focus on the Menu button (Menu open)" and "(Menu closed)" |
+| Resize with the inbox count shown (round 6) | No change of focus. No count request, the count stays | Yes | `AppNarrow.test.tsx` "a resize across the breakpoint sends no count request and keeps the count" |
+| Resize while a resumed tab waits for `/me` (round 6) | No count request. The count shows after `/me` answers | As on main | `AppNarrow.test.tsx` "a resize while a resumed tab waits for /me sends no count request" |
 | Back or Forward with the focus in the Menu search box | Menu button | Yes | `AppNarrow.test.tsx` "Back with the focus in the Menu search box closes the Menu and focuses the Menu button" |
 | Escape on the Menu button | Menu button | Yes | `AppShell.test.tsx` "Escape on the Menu button closes the open menu" |
 | Escape in the panel | Menu button | Yes | `AppShell.test.tsx` "Escape in the open menu closes it and focuses the Menu button" |
@@ -109,6 +114,15 @@ The invariant: no change of route, layout or Menu state hides the element that h
 - Result: on all 12 measurements `scrollWidth` equals `innerWidth`, so no screen scrolls sideways. No CSP message came up.
 - Negative control: the same walk with the round 3 build failed. The board measured 2452 px, the task page 2190 px and My tasks 1618 px.
 - `.ai/screenshots/064/reflow-report.json` and `reflow-negative-control.json` hold the numbers. `reflow-<screen>-<width>.png` shows each screen.
+
+## Table box (AC13, round 6)
+- Rule (PM-165 A): the box of a table is a named region with a Tab stop only while the table is wider than the box.
+- Method: the temporary driver ran the built app under the production CSP on a fresh throwaway stack. It opened the project list as the contributor and the user list as the service administrator.
+- It read the role, the name and the `tabindex` of the box at 1280 px, then at 320 px, then at 1280 px again.
+- Result for both tables: at 1280 px the box has no role, no name and no `tabindex`. At 320 px it is the region "Projects table" or "Users table" with `tabindex="0"`. Back at 1280 px the region and the Tab stop go again.
+- The first run of the check also ran the reflow walk on the same stack. The 200-character project name of that walk made the project table overflow at 1280 px too, so the box was a region there. That is the rule, so the check ran again on a fresh stack.
+- The reflow walk of round 4 passed again on the round 6 build: 12 measurements, no sideways scroll, no CSP message.
+- `.ai/screenshots/064/table-report.json` holds the numbers.
 
 ## CSP check (AC14)
 - Static: in the built `web/dist`, the favicon is a separate SVG file. `index.html` has no `<style>` element, no `style` attribute and no `data:` address. The CSS has no `url()`, no `@font-face`, no `@import` and no `data:` address. The JS has no `createElement("style")`, no `insertRule`, no `data:image` and no `eval`.
