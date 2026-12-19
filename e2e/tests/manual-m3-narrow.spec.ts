@@ -61,6 +61,8 @@ async function createByKeyboard(page: Page, title: string): Promise<void> {
   await expect(form.getByRole("button", { name: "Create", exact: true })).toBeEnabled();
   await activate(page, form.getByRole("button", { name: "Create", exact: true }));
   await expect(notice(page, /^Task T-\d+ created\.$/)).toBeVisible();
+  // KX-09: Create task gets the focus back when the form closes, also in the narrow view.
+  expect((await expectVisibleFocus(page, "the create form closed")).name).toBe("Create task");
 }
 
 test("M3 (AT-31.4): the 375 px view with the Column selector works by keyboard, and 1280 px shows four columns", async ({

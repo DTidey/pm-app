@@ -27,6 +27,7 @@ import {
   titlesOf,
   waitIdle,
 } from "./manual-support";
+import { announcements, recordAnnouncements } from "./manual-announce";
 import { USERS, card, column, openJson } from "./support";
 
 const SAVE_CONFLICT =
@@ -77,9 +78,13 @@ async function expectBoardPending(page: Page, locator: Locator, count: number, t
   expect(new Set(seen), "the pending state during the hold").toEqual(new Set([pending]));
 }
 
-// After the hold: the server answers 409, the message replaces the pending state, and the page
+// After the hold: nothing showed in a status or alert region since the action (the recorder started
+// before it). Then the server answers 409, the message replaces the pending state, and the page
 // tried exactly one write.
 async function expectConflict(page: Page, held: Held, sent: Request, message: string, alert: Locator): Promise<void> {
+  // "Saving." is the pending state of the editor, not a message about the write.
+  const shown = (await announcements(page)).filter((text) => text !== "" && text !== "Saving.");
+  expect(shown, "no message before the answer").toEqual([]);
   held.release();
   const response = await sent.response();
   expect(response?.status(), "the status of the answer to the write of B").toBe(409);
@@ -142,18 +147,33 @@ test.describe("M5 conflicts (AT-136.1)", () => {
     await renameTask(a.page, task, "Title of A");
     expect((await revisions(task)).detail_revision, "the change of A raised the revision").toBeGreaterThan(before.detail_revision);
     const held = await holdRequest(b.page, request("PATCH", new RegExp(`/tasks/${task}$`)));
+    await recordAnnouncements(b.page);
     await form.getByRole("button", { name: "Save" }).click();
     const sent = await staleWrite(held, reads);
     expect(sent.headers()["if-match"], "the write of B carries the revision that B saw").toBe(`"${before.detail_revision}"`);
-    const seen = await observeFor(3_000, async () => `${await form.getByText("Saving.", { exact: true }).isVisible()}`);
-    expect(new Set(seen), "Saving. during the hold").toEqual(new Set(["true"]));
+    const save = form.getByRole("button", { name: "Save" });
+    const cancel = form.getByRole("button", { name: "Cancel" });
+    const sample = async () =>
+      JSON.stringify({
+        saving: await form.getByText("Saving.", { exact: true }).isVisible(),
+        save: [await save.isVisible(), await save.isDisabled()],
+        cancel: [await cancel.isVisible(), await cancel.isDisabled()],
+      });
+    const seen = await observeFor(3_000, sample);
+    const pending = JSON.stringify({ saving: true, save: [true, true], cancel: [true, true] });
+    expect(new Set(seen), "Saving. with Save and Cancel visible and off, during the hold").toEqual(new Set([pending]));
     await expectConflict(b.page, held, sent, SAVE_CONFLICT, form.getByRole("alert"));
     await expect(form.getByText("Saving.", { exact: true })).toHaveCount(0);
     await expect(form.getByLabel("Title")).toHaveValue("Title of B");
     // "The current values are shown": the page reloads the task, so its heading shows the title of
     // A next to the draft of B. The "Current values" list of the form is for a live change only.
     await expect(b.page.getByRole("heading", { level: 2, name: /^Title of A \(T-\d+\)$/ })).toBeVisible();
-    await expect(form.getByRole("button", { name: "Save" })).toBeEnabled();
+    // The form itself does not show the title of A after the 409: that check is the test.fixme
+    // case of manual-m5-conflict-values.spec.ts (spec 063, Questions for David).
+    await expect(save).toBeVisible();
+    await expect(save).toBeEnabled();
+    await expect(cancel).toBeVisible();
+    await expect(cancel).toBeEnabled();
   });
 
   test("Move to on a stale card: the pending state, then This task changed. The board is reloaded.", async () => {
@@ -163,6 +183,7 @@ test.describe("M5 conflicts (AT-136.1)", () => {
     const locator = card(column(b.page, "To Do"), titles[2]);
     const count = await readyControls(locator);
     const held = await holdRequest(b.page, request("POST", /\/move$/));
+    await recordAnnouncements(b.page);
     await moveButton(b.page, "To Do", titles[2], "In Progress").click();
     const sent = await staleWrite(held, reads);
     expect(sent.postDataJSON(), "the write of B carries the revisions that B saw").toEqual(
@@ -182,6 +203,7 @@ test.describe("M5 conflicts (AT-136.1)", () => {
     const locator = card(column(b.page, "To Do"), titles[2]);
     const count = await readyControls(locator);
     const held = await holdRequest(b.page, request("POST", /\/move$/));
+    await recordAnnouncements(b.page);
     await locator.dragTo(column(b.page, "Blocked"));
     const sent = await staleWrite(held, reads);
     expect(sent.postDataJSON(), "the write of B carries the revisions that B saw").toEqual(
@@ -199,6 +221,7 @@ test.describe("M5 conflicts (AT-136.1)", () => {
     const locator = card(column(b.page, "To Do"), titles[2]);
     const count = await readyControls(locator);
     const held = await holdRequest(b.page, request("POST", /\/reorder$/));
+    await recordAnnouncements(b.page);
     await reorderButton(b.page, "To Do", titles[2], "to top").click();
     const sent = await staleWrite(held, reads);
     // A reorder sends no revision. It sends the column that B saw, which is stale.

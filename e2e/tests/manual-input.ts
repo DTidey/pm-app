@@ -140,16 +140,6 @@ export async function countInput(context: BrowserContext): Promise<void> {
     (window as unknown as { pmInput: typeof counts }).pmInput = counts;
     window.addEventListener("pointerdown", () => (counts.pointer += 1), true);
     window.addEventListener("dragstart", () => (counts.drag += 1), true);
-    // The control of the last click, for the pointer flows of M2 and M7.
-    window.addEventListener(
-      "click",
-      (event) => {
-        const target = event.target as Element | null;
-        (window as unknown as { pmLastClicked: Element | null }).pmLastClicked =
-          target?.closest("button, a, input, select, textarea") ?? target;
-      },
-      true,
-    );
   });
 }
 

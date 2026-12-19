@@ -5,7 +5,7 @@
 // check (spec 063): the test cannot hear what the screen reader says.
 import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
-import { announcements, expectNewAnnouncement, expectPolite, recordAnnouncements } from "./manual-announce";
+import { announcements, boardChanges, expectNewAnnouncement, expectPolite, recordAnnouncements, recordBoardChanges } from "./manual-announce";
 import { focusOf, tabTo } from "./manual-input";
 import { WIDE, moveButton, observeFor, openBoard, recordBoardReads, seedProject, settledPage, signedInPage, stamp, statusText, titlesOf, waitIdle } from "./manual-support";
 import { USERS, card, column, escapeRegExp } from "./support";
@@ -75,11 +75,15 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
     await expect(dragged).toHaveClass(/dragging/);
     const before = await boardState(b.page);
     const [framesBefore, readsBefore] = [frames(), reads.count()];
+    // Round 3: a recorder of the board columns starts before the move of A, so a short change
+    // between the move and the start of the window still counts.
+    await recordBoardChanges(b.page);
     await moveByA("To Do", agree, "Blocked");
     await expect.poll(() => frames(), { message: "the column frame reached B" }).toBeGreaterThan(framesBefore);
     const seen = await observeFor(3_000, () => boardState(b.page));
     expect(new Set(seen), "the board and the status of B during the drag").toEqual(new Set([before]));
     expect(reads.count(), "no board read of B during the drag").toBe(readsBefore);
+    expect(await boardChanges(b.page), "no change of the board columns of B during the drag").toBe(0);
     await expect(dragged).toHaveClass(/dragging/);
   });
 

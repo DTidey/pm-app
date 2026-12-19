@@ -49,14 +49,16 @@ test.describe("M5 board and search states (AT-136.1)", () => {
 
   test("search failure: The search failed. with Try again", async ({ browser }) => {
     const b = await signedInPage(browser, USERS.contributor);
+    const word = stamp();
+    const project = await seedProject(b.page, `Search check ${word}`, { todo: [`Agree list ${word}`] });
     const isSearch = request("GET", /\/api\/v1\/search$/);
     await b.page.route("**/api/v1/**", (route) => (isSearch(route.request()) ? route.abort() : route.fallback()));
-    await b.page.getByRole("searchbox", { name: "Search projects and tasks" }).fill("Website");
+    await b.page.getByRole("searchbox", { name: "Search projects and tasks" }).fill(project.name);
     await b.page.getByRole("button", { name: "Search", exact: true }).click();
     await expect(b.page.getByRole("alert")).toHaveText("The search failed.");
     await b.page.unrouteAll();
     await b.page.getByRole("button", { name: "Try again" }).click();
-    await expect(b.page.getByRole("link", { name: "Website relaunch" })).toBeVisible();
+    await expect(b.page.getByRole("link", { name: project.name, exact: true })).toBeVisible();
     await b.context.close();
   });
 });

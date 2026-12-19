@@ -23,9 +23,9 @@ async function setUp(page: Page): Promise<{ project: Project; word: string }> {
 test.describe("axe-core scans, WCAG 2.2 A and AA (packet 063)", () => {
   test("the project list and the project form", async ({ browser }) => {
     const b = await signedInPage(browser, USERS.contributor);
-    await setUp(b.page);
+    const { project } = await setUp(b.page);
     await b.page.goto("/projects");
-    await expect(b.page.getByRole("link", { name: "Website relaunch" })).toBeVisible();
+    await expect(b.page.getByRole("link", { name: project.name, exact: true })).toBeVisible();
     await scan(b.page, "project list");
     await b.page.getByRole("button", { name: "Create project" }).click();
     await expect(b.page.getByRole("form", { name: "Create project" })).toBeVisible();

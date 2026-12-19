@@ -10,30 +10,32 @@
 import { expect, test } from "@playwright/test";
 
 import { note, tabTo } from "./manual-input";
-import { openBoard, reorderButton, seedProject, signedInPage, stamp, titlesOf, waitIdle } from "./manual-support";
+import { PHONE, WIDE, openBoard, reorderButton, seedProject, signedInPage, stamp, titlesOf, waitIdle } from "./manual-support";
 import { USERS } from "./support";
 
-test.fixme("Up, Down, Top and Bottom by keyboard keep the focus on the reorder control (AT-31.4, AT-31.7)", async ({ browser }) => {
-  const word = stamp();
-  const [first, second, third] = [`First focus ${word}`, `Second focus ${word}`, `Third focus ${word}`];
-  const b = await signedInPage(browser, USERS.contributor);
-  const project = await seedProject(b.page, `Focus check ${word}`, { todo: [first, second, third] });
-  await openBoard(b.page, project);
-  const steps = [
-    ["down", [first, third, second]],
-    ["up", [first, second, third]],
-    ["to top", [second, first, third]],
-    ["to bottom", [first, third, second]],
-  ] as const;
-  for (const [action, order] of steps) {
-    const button = reorderButton(b.page, "To Do", second, action);
-    await waitIdle(b.page);
-    await tabTo(b.page, button);
-    await b.page.keyboard.press("Enter");
-    await expect.poll(() => titlesOf(b.page, "To Do")).toEqual(order);
-    const focused = await button.evaluate((element) => element === document.activeElement);
-    note(`1280 px, after ${action}: ${focused ? "the focus stays on the button" : "the focus is lost"}`);
-    expect.soft(focused, `the focus after ${action}`).toBe(true);
-  }
-  await b.context.close();
-});
+for (const [label, viewport] of [["1280", WIDE], ["375", PHONE]] as const) {
+  test.fixme(`Up, Down, Top and Bottom by keyboard keep the focus on the reorder control at ${label} CSS pixels (AT-31.4, AT-31.7)`, async ({ browser }) => {
+    const word = stamp();
+    const [first, second, third] = [`First focus ${word}`, `Second focus ${word}`, `Third focus ${word}`];
+    const b = await signedInPage(browser, USERS.contributor, viewport);
+    const project = await seedProject(b.page, `Focus check ${word}`, { todo: [first, second, third] });
+    await openBoard(b.page, project);
+    const steps = [
+      ["down", [first, third, second]],
+      ["up", [first, second, third]],
+      ["to top", [second, first, third]],
+      ["to bottom", [first, third, second]],
+    ] as const;
+    for (const [action, order] of steps) {
+      const button = reorderButton(b.page, "To Do", second, action);
+      await waitIdle(b.page);
+      await tabTo(b.page, button);
+      await b.page.keyboard.press("Enter");
+      await expect.poll(() => titlesOf(b.page, "To Do")).toEqual(order);
+      const focused = await button.evaluate((element) => element === document.activeElement);
+      note(`${label} px, after ${action}: ${focused ? "the focus stays on the button" : "the focus is lost"}`);
+      expect.soft(focused, `the focus after ${action}`).toBe(true);
+    }
+    await b.context.close();
+  });
+}

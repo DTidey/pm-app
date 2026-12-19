@@ -5,7 +5,11 @@
 import { type Page, expect, test } from "@playwright/test";
 
 import { openBoard, seedProject, signedInPage, stamp } from "./manual-support";
-import { USERS } from "./support";
+import { USERS, card, column } from "./support";
+
+function columnRegions(page: Page) {
+  return page.getByRole("region", { name: /^(To Do|In Progress|Blocked|Done) \(\d+\)$/ });
+}
 
 async function setRole(admin: Page, role: string): Promise<void> {
   await admin.goto("/admin/users");
@@ -22,17 +26,26 @@ async function setRole(admin: Page, role: string): Promise<void> {
 test("M5 access loss (AT-136.1): a role change to Portfolio viewer closes the open board of the user", async ({ browser }) => {
   const word = stamp();
   const a = await signedInPage(browser, USERS.owner);
-  const project = await seedProject(a.page, `Access check ${word}`, { todo: [`Agree list ${word}`] });
+  const title = `Agree list ${word}`;
+  const project = await seedProject(a.page, `Access check ${word}`, { todo: [title] });
   const b = await signedInPage(browser, USERS.contributor);
   const c = await signedInPage(browser, USERS.admin);
   await openBoard(b.page, project);
+  // Before the change: the board of B is live, with the four columns, the card and its controls.
+  await expect(b.page.getByText("Live", { exact: true })).toBeVisible();
+  await expect(columnRegions(b.page)).toHaveCount(4);
+  await expect(card(column(b.page, "To Do"), title)).toBeVisible();
   await expect(b.page.getByRole("group", { name: /^Move T-\d+ to$/ })).toBeVisible();
   try {
     await test.step("step 1: the administrator sets the role to Portfolio viewer", async () => {
       await setRole(c.page, "Portfolio viewer");
     });
     await test.step("step 2: the board of the user closes with the access message and no write control", async () => {
+      // No reload: the open board itself must close. The alert is the positive check, and the card,
+      // the columns and the write controls that showed before are gone.
       await expect(b.page.getByRole("alert")).toHaveText("You do not have access to this board.");
+      await expect(b.page.getByText(title)).toHaveCount(0);
+      await expect(columnRegions(b.page)).toHaveCount(0);
       await expect(b.page.getByRole("group", { name: /^Move T-\d+ to$/ })).toHaveCount(0);
       await expect(b.page.getByRole("group", { name: /^Reorder T-\d+$/ })).toHaveCount(0);
       await expect(b.page.getByRole("button", { name: "Create task" })).toHaveCount(0);
@@ -44,6 +57,7 @@ test("M5 access loss (AT-136.1): a role change to Portfolio viewer closes the op
   }
   await test.step("step 3: after a reload, the board shows again with its write controls", async () => {
     await b.page.reload();
+    await expect(card(column(b.page, "To Do"), title)).toBeVisible();
     await expect(b.page.getByRole("group", { name: /^Move T-\d+ to$/ })).toBeVisible();
     await expect(b.page.getByRole("button", { name: "Create task" })).toBeVisible();
   });
