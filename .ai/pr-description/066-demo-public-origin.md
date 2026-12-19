@@ -62,7 +62,16 @@
 - [x] `make lint`
 - [x] `make test`
 - [x] `make security`
-- VALIDATION_PLACEHOLDER
+- Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree. `npm ci` filled `web/node_modules` and `e2e/node_modules` from the lock files. No dependency changed.
+- `make lint`: passed. Ruff found no issue. mypy found no issue in 365 source files. Import-linter kept 4 of 4 contracts. tsc and ESLint passed.
+- `make test`: pytest 3996 passed. In the same run, Vitest failed 1 of 956 tests: `scripts/eslint-config.test.mjs` hit its 5-second timeout under a machine load of 11. This packet changes no file in `web/`.
+- The web steps of `make test` ran again: Vitest 956 passed in 41 files. The build and the no-eval check passed.
+- The first `make test` run found one inventory gap: `ENV_NAMES` in `tests/test_web_config.py` needed `PM_DEV_PUBLIC_ORIGIN`. The fix is in its own commit.
+- `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
+- `make precommit`: passed.
+- `make e2e-dev` without the new variables: run `63d7ba5128e8` passed, 46 passed in 3.4 minutes. The runner removed every container, network, volume and image tag of the run.
+- An earlier `make e2e-dev` run, `7c40ad963a40`, stopped after 44 passed tests. Docker sent SIGKILL to all six containers of the run in the same second, from outside the runner. Another job on the host possibly ran `make e2e-clean`. The runner then removed what was left of its run.
+- `.github/scripts/validate_pr.py` passed on this PR draft as the PR body.
 
 ## Rendered check with `PM_DEV_PUBLIC_ORIGIN=https://demo.example.org`
 The real development stack was not started.

@@ -2,7 +2,7 @@
 
 **Spec file:** `docs/specs/066-demo-public-origin.md`  
 **Spec slug:** demo-public-origin  
-**Status:** In Progress  
+**Status:** Done  
 **Owner:** Hermes (for David Tidey)  
 **Date:** 2026-12-19
 
