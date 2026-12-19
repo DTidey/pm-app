@@ -55,6 +55,9 @@
 - Round 8 (Codex review of `dc5ab4c`, a tightly scoped round approved by David on 2026-12-19):
   - App drops the stored unread count when `/me` confirms another user, role or session, so a role change and back never shows a stale count
   - the licence guard needs licence text under each of the eleven package headings, not the heading alone.
+- Round 9 (Codex review of `fcc19f2`, approved by David on 2026-12-19, PM-168 A):
+  - a count generation replaces the per-key clear of round 8. It adds 1 for every change of the user, the role or the session that `/me` confirms
+  - each generation sends a fresh count request, and a count of an earlier generation never shows. That covers two role changes in one update and a new session of the same user and role.
 
 ## Spec
 - Spec: `docs/specs/064-design-system.md`
@@ -82,7 +85,7 @@
 - [x] AC13: No screen scrolls sideways at the page level at 320 px or 375 px. This holds with 200-character unbroken user text, for example a project name, a task title or a description. A wide table scrolls inside its own box. The box is a named region with a Tab stop only while the table overflows it. This is the one role and focus exception of the packet. The reason: a keyboard user must reach and scroll a box that scrolls (WCAG 1.4.10 and 2.1.1). A table that fits keeps the roles and the Tab order of main.
 - [x] AC14: The built app shows no CSP violation under the production policy of `security-headers.inc.template`. The built `index.html` has no inline style, and the favicon is a separate file.
 - [x] AC15: `npm run build` writes `web/dist/third-party-licenses.md` with the licence text of every bundled package. That includes Tailwind CSS, Vite and Rolldown, whose code is in the bundle. The build fails when a notice is missing. Round 8: a heading without licence text below it counts as missing.
-- [x] AC16: On a narrow viewport the inbox link with its unread count shows outside the closed Menu and takes the focus by Tab. One inbox link exists. When the viewport crosses the breakpoint, a focus on the inbox link moves to the new inbox link. A resize starts no count request and keeps the count, also while a resumed tab waits for `/me`. The count belongs to the session and role that read it. A sign-out, an expiry or an account switch never shows the old count.
+- [x] AC16: On a narrow viewport the inbox link with its unread count shows outside the closed Menu and takes the focus by Tab. One inbox link exists. When the viewport crosses the breakpoint, a focus on the inbox link moves to the new inbox link. A resize starts no count request and keeps the count, also while a resumed tab waits for `/me`. The count belongs to the session and role that read it. A sign-out, an expiry or an account switch never shows the old count. Round 9: every change of the user, the role or the session that `/me` confirms starts a new count generation with a fresh count request. A count of an earlier generation never shows.
 - [x] AC17: A focused control is never hidden under the top bar. The top bar is sticky on a wide viewport only, and the page keeps a focused control below it.
 - [x] AC18: A dragged card keeps full opacity. Its drag border has 3:1 or more against the column.
 
@@ -186,15 +189,15 @@ The runner image has no Segoe UI, so the screenshots show the `system-ui` fallba
 - [x] `make test`
 - [x] `make security`
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree and left the shared `.venv` unchanged.
-- Round 8 `make lint`: passed. Ruff, mypy (no issue in 363 source files), import-linter (4 of 4 contracts kept), tsc and ESLint.
-- Round 8 `make test`: passed. pytest 3924 passed in 20.5 minutes. Vitest 1002 passed in 44 files. The build passed the stricter licence guard (14.87 kB report), and the no-eval check passed.
-- Round 8 `make security`: passed. Bandit found no issue. pip-audit and `npm audit` in `web/` and in `e2e/` found no vulnerability.
-- Round 8 `make precommit`: passed.
-- Round 8 `make e2e-dev`: 46 passed in 3.7 minutes, with the unchanged E2E tests. Run id `42638346ba37`. The run removed its own resources. A check by run id found nothing left, so nothing needed removal. `make e2e-clean` did not run.
+- Round 9 `make lint`: passed. Ruff, mypy (no issue in 363 source files), import-linter (4 of 4 contracts kept), tsc and ESLint.
+- Round 9 `make test`: passed. pytest 3924 passed in 19.4 minutes. Vitest 1005 passed in 44 files. The build with the licence guard and the no-eval check passed.
+- Round 9 `make security`: passed. Bandit found no issue. pip-audit and `npm audit` in `web/` and in `e2e/` found no vulnerability.
+- Round 9 `make precommit`: passed.
+- Round 9 `make e2e-dev`: 46 passed in 5.1 minutes, with the unchanged E2E tests. Run id `34ef135d6f4d`. The run removed its own resources. A check by run id found nothing left, so nothing needed removal. `make e2e-clean` did not run.
 - `.github/scripts/validate_pr.py` passes on this draft as the PR body.
 - Reviewers: run `UV_NO_SYNC=1 make e2e-dev` only. Do not run `make e2e-clean`, because it removes every e2e run on the machine. Remove only the resources that carry the run id of your run, if any are left.
 
-### Focus in the narrow Menu (rounds 5 to 8, AC6)
+### Focus in the narrow Menu (rounds 5 to 9, AC6)
 The invariant: no change of route, layout or Menu state hides the element that has the focus. If the Menu closes while it holds the focus, the focus goes to the Menu button. A screen that moves the focus itself on arrival, as on main, keeps that focus.
 
 | Change | Focus ends on | Visible |
@@ -210,6 +213,7 @@ The invariant: no change of route, layout or Menu state hides the element that h
 | Table that overflows its box | The box is a named region with a Tab stop. A Tab reaches it | Yes |
 | Click on Menu with the focus in the Menu search box (round 7) | Menu button. The Menu closes. This also covers Safari, which does not focus a button on click. No Safari run took place | Yes |
 | Role change and back while the fresh count requests wait (round 8) | No change of focus. No count shows until a fresh count arrives | Yes |
+| Two role changes in one update, or a new session of the same user and role (round 9) | No change of focus. A fresh count request starts, and no old count shows | Yes |
 | Back or Forward with the focus in the Menu, the search box included | Menu button | Yes |
 | Escape on the Menu button or in the panel | Menu button | Yes |
 | Escape outside the panel, for example on the inbox link | Stays there | Yes |
@@ -311,6 +315,8 @@ Text that shows user data, at 320 px:
 
 - Codex finding 3 of round 7 and round 8: the behavioural checks in existing web test files stay where they are. AC8 allows added checks.
 - `scripts/eslint-config.test.mjs` (packet 003) has a 5-second limit. It timed out in a Vitest run of round 8 at a host load of about 11, as in earlier rounds. A later packet can raise the limit.
+
+- Codex licence point of round 9: the guard accepts a copyright line with no licence terms below it. David made it a follow-up. The guard stays as in round 8.
 
 ## GitHub Checks
 - Required checks for `main`:

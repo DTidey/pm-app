@@ -128,6 +128,14 @@ The invariant: no change of route, layout or Menu state hides the element that h
 - The same test removes the text under the `react` heading, replaces the Tailwind text with its use line only, and removes the `cn` heading. The guard names the package each time.
 - `npm run build` runs the same guard on the real report, and the build passes.
 
+## Round 9 checks (AC16)
+- The count generation adds 1 for every change of the user, the role or the session token that `/me` confirms. The count reader is keyed by it, and the stored count keeps its generation.
+- `AppNarrow.test.tsx` "two role changes in one update that end on the first role start a fresh count" uses two focus reads. They answer in one React update, first as service administrator, then as Contributor again. A fresh count request starts, and the old count does not show.
+- "a new session of the same user and role starts a fresh count" uses one focus read. It answers with the same user and role and a new CSRF token. A fresh count request starts, and the old count does not show.
+- "a count answer of an earlier generation is ignored": the first count request stays open across a role change. Its late answer of 7 does not show. The answer of the new generation shows "Inbox (2 unread)".
+- Before the fix the first two tests failed. No second count request started, and the old count showed.
+- The round 8 test of a role change and back through two resumed tabs still passes.
+
 ## Table box (AC13, round 6)
 - Rule (PM-165 A): the box of a table is a named region with a Tab stop only while the table is wider than the box.
 - Method: the temporary driver ran the built app under the production CSP on a fresh throwaway stack. It opened the project list as the contributor and the user list as the service administrator.

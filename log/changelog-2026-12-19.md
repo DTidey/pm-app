@@ -24,3 +24,12 @@
 ## Licence guard
 - Vite writes `## <name> - <version>` for each bundled package and adds the licence text only when it finds a licence file. The guard checked the heading only.
 - `missingNotices()` now needs a copyright or permission line below each heading. The "Used in" line of an added notice does not count. The test builds the complete report from the real licence files through `?raw` imports.
+
+# Packet 064, round 9 (Codex review of fcc19f2)
+
+## Why a count generation replaces the key
+- The round 8 key held the user, the role and the session epoch. Two role changes in one React update that end on the first role give the same key, so no new request started.
+- The epoch changes only with the user or a session end. A new session of the same user and role kept the key too.
+- The cause is that the key describes a state, not a change. A counter that adds 1 for each confirmed change cannot return to an earlier value.
+- The `/me` apply step adds 1 when the user, the role or the CSRF token changes. The CSRF token comes from the session token, so it is new for each session and stable within one.
+- The reader is keyed by the generation, so each generation sends a fresh request. An answer of an unmounted reader does not report. The stored count keeps its generation, and App shows it only for the current one.

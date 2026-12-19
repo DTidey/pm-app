@@ -361,6 +361,7 @@ Release policy:
   - review round 6: a resize starts no inbox count request. A blank search from the Menu focuses the Menu button. A table box is a focusable region only while the table overflows.
   - review round 7: the unread count belongs to its session and role. The licence report holds the notices of Tailwind CSS, Vite and Rolldown. The shell has the landmarks of main.
   - review round 8: a role change and back shows no stale unread count. The licence guard needs licence text under each package heading.
+  - review round 9: a count generation of the `/me` changes keys the unread count. Each change of the user, the role or the session sends a fresh count request.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
