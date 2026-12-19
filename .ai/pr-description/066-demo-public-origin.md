@@ -83,8 +83,14 @@
 
 ## Validation
 - [x] `make lint`
-- [x] `make test`: checked for the round 3 full run only. In rounds 1 and 2, no full run passed. Refer to the split results below.
+- [x] `make test`: checked for the full runs of rounds 3 and 4. In rounds 1 and 2, no full run passed. Refer to the split results below.
 - [x] `make security`
+- Round 4 runs, on the round 4 commits:
+  - `make lint`: passed.
+  - Full `UV_NO_SYNC=1 make test`: passed. pytest 4014 passed. Vitest 956 passed in 41 files. The build and the no-eval check passed.
+  - `make security`: passed. pip-audit and both npm audits found no vulnerability.
+  - `make precommit`: passed.
+  - `make e2e-dev` without the new variables: run `966461b7baae` passed, 46 passed in 3.9 minutes. The runner removed every container, network, volume and image tag of the run.
 - Round 3 runs, on the round 3 commits:
   - `make lint`: passed.
   - First full `make test`: pytest failed 1 test and passed 4013. `test_packet_files_use_example_names` refused `evil.example.net`, a reserved example name in the new test plan text. Vitest did not run, because pytest failed first.
