@@ -1,0 +1,142 @@
+{
+  "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' wss://pm.localhost:54785; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none';",
+  "violations": [
+    "console [positive control https://pm.localhost:54785/ :3]: Applying inline style violates the following Content Security Policy directive 'style-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-XeYlw2NVzOfB1UCIJqCyGr+0n7bA4fFslFpvKu84IAw='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked."
+  ],
+  "widths": [
+    {
+      "screen": "My tasks",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "screen": "My tasks",
+      "width": 375,
+      "overflow": 0
+    },
+    {
+      "screen": "Project list",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "screen": "Project list",
+      "width": 375,
+      "overflow": 0
+    },
+    {
+      "screen": "Project form",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "screen": "Project form",
+      "width": 375,
+      "overflow": 0
+    },
+    {
+      "screen": "Board with filters",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "screen": "Board with filters",
+      "width": 375,
+      "overflow": 0
+    },
+    {
+      "screen": "Task page",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "screen": "Task page",
+      "width": 375,
+      "overflow": 0
+    },
+    {
+      "screen": "Task edit form",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "screen": "Task edit form",
+      "width": 375,
+      "overflow": 0
+    },
+    {
+      "screen": "Search",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "screen": "Search",
+      "width": 375,
+      "overflow": 0
+    },
+    {
+      "screen": "Inbox",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "screen": "Inbox",
+      "width": 375,
+      "overflow": 0
+    },
+    {
+      "screen": "Board",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "screen": "Board",
+      "width": 375,
+      "overflow": 0
+    },
+    {
+      "screen": "Administration users",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "screen": "Administration users",
+      "width": 375,
+      "overflow": 0
+    },
+    {
+      "screen": "Administration teams",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "screen": "Administration teams",
+      "width": 375,
+      "overflow": 0
+    },
+    {
+      "screen": "Administration team members",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "screen": "Administration team members",
+      "width": 375,
+      "overflow": 0
+    },
+    {
+      "screen": "Signed out",
+      "width": 320,
+      "overflow": 0
+    },
+    {
+      "screen": "Signed out",
+      "width": 375,
+      "overflow": 0
+    }
+  ],
+  "menuFocusAfterEnter": "Menu button",
+  "positiveControl": [
+    "style-src-elem blocked=inline at :4"
+  ]
+}

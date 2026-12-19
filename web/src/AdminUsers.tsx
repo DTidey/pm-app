@@ -1,12 +1,16 @@
 // Packet 018: the user screen (AC-16). Change the role, suspend and reactivate.
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
+
 import { type AdminUser, changeRole, listUsers, reactivateUser, suspendUser } from "./adminApi";
 import { AdminNav } from "./AdminNav";
 import { type Me, ROLE_LABELS, type Role } from "./api";
 import type { Navigate } from "./route";
 import { type AdminWrite, useAdminWrite } from "./useAdminWrite";
 import { useApiData } from "./useApiData";
+import { TableScroll } from "./TableScroll";
 
 const ROLES = Object.keys(ROLE_LABELS) as Role[];
 
@@ -34,28 +38,30 @@ export function AdminUsers({ me, navigate, onSignedOut, onSessionChanged }: Admi
         <p role="alert">The users could not be loaded. Reload the page.</p>
       )}
       {result?.kind === "ok" && (
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Email</th>
-              <th scope="col">Role</th>
-              <th scope="col">Status</th>
-              <th scope="col">Access</th>
-            </tr>
-          </thead>
-          <tbody>
-            {result.data.map((user) => (
-              // The key holds the role, so a reload with a new role resets the select.
-              <UserRow
-                key={`${user.id}:${user.role}`}
-                user={user}
-                me={me}
-                writes={writes}
-              />
-            ))}
-          </tbody>
-        </table>
+        <TableScroll label="Users table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Email</th>
+                <th scope="col">Role</th>
+                <th scope="col">Status</th>
+                <th scope="col">Access</th>
+              </tr>
+            </thead>
+            <tbody>
+              {result.data.map((user) => (
+                // The key holds the role, so a reload with a new role resets the select.
+                <UserRow
+                  key={`${user.id}:${user.role}`}
+                  user={user}
+                  me={me}
+                  writes={writes}
+                />
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
     </section>
   );
@@ -105,7 +111,7 @@ function UserRow({ user, me, writes }: UserRowProps) {
       <td>{user.email ?? ""}</td>
       <td>
         <div className="actions">
-          <select
+          <NativeSelect
             aria-label={`Role for ${name}`}
             value={role}
             disabled={writes.pending}
@@ -116,37 +122,40 @@ function UserRow({ user, me, writes }: UserRowProps) {
                 {ROLE_LABELS[value]}
               </option>
             ))}
-          </select>
-          <button
+          </NativeSelect>
+          <Button
+            variant="outline"
             type="button"
             aria-label={`Save role for ${name}`}
             disabled={writes.pending || role === user.role}
             onClick={() => void saveRole()}
           >
             Save role
-          </button>
+          </Button>
         </div>
       </td>
       <td>{user.suspended ? "Suspended" : "Active"}</td>
       <td>
         {user.suspended ? (
-          <button
+          <Button
+            variant="outline"
             type="button"
             aria-label={`Reactivate ${name}`}
             disabled={writes.pending}
             onClick={() => void reactivate()}
           >
             Reactivate
-          </button>
+          </Button>
         ) : (
-          <button
+          <Button
+            variant="outline"
             type="button"
             aria-label={`Suspend ${name}`}
             disabled={writes.pending}
             onClick={() => void suspend()}
           >
             Suspend
-          </button>
+          </Button>
         )}
       </td>
     </tr>

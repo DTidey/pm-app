@@ -3,6 +3,11 @@
 // before save.
 import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+
 import { type ApiResult, type Interaction, type SessionHandle, currentSession, isCurrentSession } from "./api";
 import { type Person, createTask, listEligiblePeople } from "./boardApi";
 import { FORM_LEVEL, type FieldErrors, fieldErrors } from "./fieldErrors";
@@ -216,7 +221,7 @@ export function TaskForm(props: TaskFormProps) {
       <FieldError id="task-form-error" messages={errors[FORM_LEVEL]} />
       <div className="field">
         <label htmlFor="task-title">Title</label>
-        <input
+        <Input
           id="task-title"
           value={title}
           required
@@ -227,7 +232,7 @@ export function TaskForm(props: TaskFormProps) {
       </div>
       <div className="field">
         <label htmlFor="task-description">Description (optional)</label>
-        <textarea
+        <Textarea
           id="task-description"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
@@ -237,7 +242,7 @@ export function TaskForm(props: TaskFormProps) {
       </div>
       <div className="field">
         <label htmlFor="task-team">Responsible team</label>
-        <select
+        <NativeSelect
           id="task-team"
           value={teamId}
           required
@@ -250,7 +255,7 @@ export function TaskForm(props: TaskFormProps) {
               {team.name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
         <FieldError id="task-team-error" messages={errors.team_id} />
         {teamsData.result !== null && teamsData.result.kind !== "ok" && (
           <p role="alert">The teams could not be loaded.</p>
@@ -268,20 +273,20 @@ export function TaskForm(props: TaskFormProps) {
       {projectData.result !== null && projectData.result.kind !== "ok" && (
         <div className="actions">
           <p role="alert">The owner and visibility notes failed to load. Create waits for them.</p>
-          <button type="button" onClick={() => void projectData.reload("user")}>
+          <Button variant="outline" type="button" onClick={() => void projectData.reload("user")}>
             Try again
-          </button>
+          </Button>
         </div>
       )}
       <div className="actions">
         {/* KX-06: the notes show before the user saves, so Create waits for them. */}
-        <button type="submit" disabled={pending || project === null}>
+        <Button type="submit" disabled={pending || project === null}>
           Create
-        </button>
+        </Button>
         {/* Round 2: a pending create keeps its form, so a late answer cannot close a newer one. */}
-        <button type="button" onClick={onCancel} disabled={pending}>
+        <Button variant="outline" type="button" onClick={onCancel} disabled={pending}>
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   );

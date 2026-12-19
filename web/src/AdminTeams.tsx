@@ -2,6 +2,8 @@
 // restore a retired team: no rule defines it.
 import { useCallback, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+
 import { type AdminTeam, listTeams, retireTeam } from "./adminApi";
 import { AdminNav } from "./AdminNav";
 import { type Me, type SessionHandle, isCurrentSession } from "./api";
@@ -10,6 +12,7 @@ import { type Navigate, adminTeamPath } from "./route";
 import { TeamForm } from "./TeamForm";
 import { type AdminWrite, useAdminWrite } from "./useAdminWrite";
 import { useApiData } from "./useApiData";
+import { TableScroll } from "./TableScroll";
 
 // The open form or confirmation: one at a time. Round 2: each panel has its own number, so a
 // completion closes only the panel that started the write.
@@ -61,9 +64,9 @@ export function AdminTeams({ me, navigate, onSignedOut, onSessionChanged }: Admi
       <AdminNav navigate={navigate} />
       <div className="actions">
         {panel.kind !== "create" && (
-          <button type="button" disabled={busy} onClick={() => open({ kind: "create" })}>
+          <Button variant="outline" type="button" disabled={busy} onClick={() => open({ kind: "create" })}>
             Create team
-          </button>
+          </Button>
         )}
       </div>
       <p role="status">{saved || writes.notice}</p>
@@ -92,51 +95,57 @@ export function AdminTeams({ me, navigate, onSignedOut, onSessionChanged }: Admi
         <p role="alert">The teams could not be loaded. Reload the page.</p>
       )}
       {result?.kind === "ok" && (
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Description</th>
-              <th scope="col">Status</th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {result.data.map((team) => (
-              <tr key={team.id}>
-                <td>
-                  <Link to={adminTeamPath(team.id)} navigate={navigate}>
-                    {team.name}
-                  </Link>
-                </td>
-                <td>{team.description ?? ""}</td>
-                <td>{team.retired ? "Retired" : "Active"}</td>
-                <td>
-                  {!team.retired && (
-                    <div className="actions">
-                      <button
-                        type="button"
-                        aria-label={`Edit ${team.name}`}
-                        disabled={busy}
-                        onClick={() => open({ kind: "edit", team })}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Retire ${team.name}`}
-                        disabled={busy}
-                        onClick={() => open({ kind: "retire", team })}
-                      >
-                        Retire
-                      </button>
-                    </div>
-                  )}
-                </td>
+        <TableScroll label="Teams table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Description</th>
+                <th scope="col">Status</th>
+                <th scope="col">Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {result.data.map((team) => (
+                <tr key={team.id}>
+                  <td>
+                    <Link to={adminTeamPath(team.id)} navigate={navigate}>
+                      {team.name}
+                    </Link>
+                  </td>
+                  <td>{team.description ?? ""}</td>
+                  <td>{team.retired ? "Retired" : "Active"}</td>
+                  <td>
+                    {!team.retired && (
+                      <div className="actions">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          aria-label={`Edit ${team.name}`}
+                          disabled={busy}
+                          onClick={() => open({ kind: "edit", team })}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          aria-label={`Retire ${team.name}`}
+                          disabled={busy}
+                          onClick={() => open({ kind: "retire", team })}
+                        >
+                          Retire
+                        </Button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
     </section>
   );
@@ -164,12 +173,12 @@ function RetireConfirmation({ team, csrfToken, writes, onClose }: RetireConfirma
       <h3 id="retire-heading">Retire team {team.name}?</h3>
       <p>Members lose access through this team at once. A retired team cannot be restored.</p>
       <div className="actions">
-        <button type="button" disabled={writes.pending} onClick={() => void confirm()}>
+        <Button variant="outline" type="button" disabled={writes.pending} onClick={() => void confirm()}>
           Retire team
-        </button>
-        <button type="button" disabled={writes.pending} onClick={onClose}>
+        </Button>
+        <Button variant="outline" type="button" disabled={writes.pending} onClick={onClose}>
           Cancel
-        </button>
+        </Button>
       </div>
     </div>
   );

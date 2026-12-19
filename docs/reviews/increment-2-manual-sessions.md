@@ -210,6 +210,47 @@ M6 needs participants other than David. If no participant is available, write "N
 |---|---|---|---|---|---|
 | M9 | AT-136.29 | | The record states the number of participants of M6 | | |
 
+## Automated coverage (packet 063)
+
+Packet 063 (`docs/specs/063-manual-sessions-e2e.md`) runs the checks of M1 to M5 and M7 in Playwright on every `make e2e-dev` and in the `E2E` workflow. The Playwright project is `manual-sessions`. Each test builds its own project, so it does not use the set-up state or reset R.
+
+The automated tests are repeatable evidence. They do not replace this manual record, and they change no verdict.
+
+| Session | Test file in `e2e/tests/` | What stays manual |
+|---|---|---|
+| M1 (AT-31.1) | `manual-m1-keyboard.spec.ts`, test "M1 (AT-31.1)" | Nothing. Six known focus losses are `test.fixme` cases in `manual-m1-focus.spec.ts` (gaps, refer to the list that follows) |
+| M2 (AT-31.2) | `manual-m2-pointer.spec.ts`, test "M2 (AT-31.2)" | The choice of the team in the native select by pointer. The test chooses it with `selectOption()`, because headless Chromium draws no option list |
+| M3 (AT-31.4) | `manual-m3-narrow.spec.ts` | Nothing. The focus after a keyboard reorder, after the create and after "Clear filters" are gaps, refer to the list that follows |
+| M4 (AT-31.7) | `manual-m4-live.spec.ts` | The screen reader. The test checks the polite live regions, the focus and the typed text, not the speech. It checks a new announcement after step 4 and after the first change of A in step 5. The second announcement in step 6 and the focus after Down in step 4 are gaps, refer to the list that follows |
+| M5 held requests (AT-136.1) | `manual-m5-held.spec.ts` | The hold takes 3 seconds, not 10 seconds. During the hold, the test reads the visible screen text and all four columns of the board. The buttons that the step names are visible and off |
+| M5 denied writes (AT-136.1) | `manual-m5-denied.spec.ts` | A real denial. The test uses a stubbed 403 in the browser, as in option D of `docs/reviews/increment-2-acceptance.md`, section 8, item 15 |
+| M5 access loss (AT-136.1) | `manual-m5-access.spec.ts` | Nothing. Two cards make sure that a reorder control is on before the downgrade and after the reload |
+| M5 conflicts (AT-136.1) | `manual-m5-conflict.spec.ts` | Nothing. The test closes the live socket of B, and A and B are separate browser contexts, so no focus refresh runs. The current title in the editor form after a Save conflict is a gap, refer to the list that follows |
+| M5 board and search states (AT-136.1) | `manual-m5-states.spec.ts` | Nothing. The failures come from an aborted request, not from a stopped container |
+| M6 (AT-136.8) | None | The whole session. It needs first-time participants |
+| M7 (AT-136.9) | the "M7 (AT-136.9)" tests of `manual-m1-keyboard.spec.ts` and `manual-m2-pointer.spec.ts`, and `manual-m4-live.spec.ts` | The screen reader |
+| M8 (AT-136.10) | None | The whole session. It needs design judgement |
+| M9 (AT-136.29) | None | The whole session. It counts the participants of M6 |
+
+The axe-core scans of the Playwright project `axe` (`axe-scan.spec.ts`) check the screens of M8 against WCAG 2.2 A and AA. They do not replace the comparison of M8 with the shared design-system components.
+
+The packet 063 runs found these gaps. Each one needs an application change. A `test.fixme` case holds each check until a fix packet removes the fixme. Spec 063, "Questions for David", gives the details:
+
+| Gap | Manual step | `test.fixme` case in `e2e/tests/` |
+|---|---|---|
+| After a keyboard reorder (Up, Down, Top or Bottom), the focus goes to the page, at 1280 and at 375 CSS pixels | M3 step 9, M4 step 4 | `manual-m4-reorder-focus.spec.ts`, one case for each width |
+| The second change of the same user gives no new announcement in the editor | M4 step 6 | `manual-m4-announce.spec.ts` |
+| After a Save conflict, the editor form does not show the current title of A. The page heading shows it | M5 conflicts, task page "Save" | `manual-m5-conflict-values.spec.ts` |
+| "Create project" opens the form, and the focus goes to the page | M1 step 1 | `manual-m1-focus.spec.ts` |
+| After "Create" of the project form, the focus goes to the page | M1 step 1 | `manual-m1-focus.spec.ts` |
+| After a "Move to" that moves the card to another column, the focus goes to the page | M1 step 3 | `manual-m1-focus.spec.ts` |
+| After "Save" of the task editor, the focus goes to the page | M1 step 4 | `manual-m1-focus.spec.ts` |
+| "Edit" opens the task editor, and the focus goes to the page | M1 step 4 | `manual-m1-focus.spec.ts` |
+| While the create of a task runs, the focused "Create" button is off, and the focus goes to the page | M1 step 2, M3 step 3 | `manual-m1-focus.spec.ts` |
+| "Clear filters" removes its own button, and the focus goes to the page | M3 step 4 | `manual-m3-focus.spec.ts` |
+
+A native date field of the project form shows the segment highlight of the browser, not the focus outline of the page. The M1 test records it and does not fail on it.
+
 ## After the sessions
 
 - Enter the verdicts and evidence in `docs/reviews/live-acceptance-measurement.md`, section 8.

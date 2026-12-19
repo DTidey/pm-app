@@ -10,9 +10,11 @@ interface LinkProps {
   children: ReactNode;
   // Packet 019: the history state of the new entry (IDs and sort keys only, DEC-29.5).
   state?: BoardReturn;
+  // Packet 064: the look of the link only.
+  className?: string;
 }
 
-export function Link({ to, navigate, children, state }: LinkProps) {
+export function Link({ to, navigate, children, state, className }: LinkProps) {
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
     const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
     if (event.defaultPrevented || event.button !== 0 || modified) {
@@ -26,7 +28,7 @@ export function Link({ to, navigate, children, state }: LinkProps) {
     }
   };
   return (
-    <a href={to} onClick={onClick}>
+    <a href={to} className={className} onClick={onClick}>
       {children}
     </a>
   );

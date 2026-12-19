@@ -2,6 +2,9 @@
 // goes to the app memory only, never into the address (DEC-29.5).
 import { type FormEvent, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
 import { TERM_MAX } from "./searchApi";
 
 interface SearchFormProps {
@@ -25,14 +28,16 @@ export function SearchForm({ readsTasks, initial, onSearch }: SearchFormProps) {
     <form role="search" className="search-form" onSubmit={submit}>
       <label>
         {searchLabel(readsTasks)}{" "}
-        <input
+        <Input
           type="search"
           value={text}
           maxLength={TERM_MAX}
           onChange={(event) => setText(event.target.value)}
         />
       </label>
-      <button type="submit">Search</button>
+      <Button variant="outline" type="submit">
+        Search
+      </Button>
     </form>
   );
 }

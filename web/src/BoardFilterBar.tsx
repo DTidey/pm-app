@@ -4,6 +4,10 @@
 // text, which applies with Apply or Enter. The server checks every value.
 import { type FormEvent, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+
 import type { Person } from "./boardApi";
 import {
   ASSIGNMENT_LABELS,
@@ -67,13 +71,13 @@ export function BoardFilterBar({ filters, onChange, options, open, onToggle }: B
     <div className="board-filters">
       <p className="filter-summary">{filterSummary(filters, options.people, options.teams)}</p>
       <div className="actions">
-        <button type="button" aria-expanded={open} aria-controls="board-filter-controls" onClick={onToggle}>
+        <Button variant="outline" type="button" aria-expanded={open} aria-controls="board-filter-controls" onClick={onToggle}>
           {open ? "Hide filters" : "Show filters"}
-        </button>
+        </Button>
         {isFiltered(filters) && (
-          <button type="button" onClick={clear}>
+          <Button variant="outline" type="button" onClick={clear}>
             Clear filters
-          </button>
+          </Button>
         )}
       </div>
       {open && (
@@ -81,24 +85,24 @@ export function BoardFilterBar({ filters, onChange, options, open, onToggle }: B
           <form className="filter-text" onSubmit={applyText}>
             <label>
               Title or ID{" "}
-              <input
+              <Input
                 type="search"
                 value={text}
                 maxLength={TEXT_MAX}
                 onChange={(event) => setText(event.target.value)}
               />
             </label>
-            <button type="submit">Apply</button>
+            <Button type="submit">Apply</Button>
           </form>
           <label>
             Assigned to{" "}
-            <select value={mode} onChange={(event) => changeMode(event.target.value as AssignmentMode)}>
+            <NativeSelect value={mode} onChange={(event) => changeMode(event.target.value as AssignmentMode)}>
               {MODES.map((value) => (
                 <option key={value} value={value}>
                   {ASSIGNMENT_LABELS[value]}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
           {mode === "people" && (
             <Choices

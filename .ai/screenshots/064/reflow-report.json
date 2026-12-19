@@ -1,0 +1,89 @@
+{
+  "results": [
+    {
+      "screen": "project-list",
+      "width": 320,
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "wide": []
+    },
+    {
+      "screen": "project-list",
+      "width": 375,
+      "scrollWidth": 375,
+      "innerWidth": 375,
+      "wide": []
+    },
+    {
+      "screen": "board",
+      "width": 320,
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "wide": []
+    },
+    {
+      "screen": "board",
+      "width": 375,
+      "scrollWidth": 375,
+      "innerWidth": 375,
+      "wide": []
+    },
+    {
+      "screen": "task",
+      "width": 320,
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "wide": []
+    },
+    {
+      "screen": "task",
+      "width": 375,
+      "scrollWidth": 375,
+      "innerWidth": 375,
+      "wide": []
+    },
+    {
+      "screen": "my-tasks",
+      "width": 320,
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "wide": []
+    },
+    {
+      "screen": "my-tasks",
+      "width": 375,
+      "scrollWidth": 375,
+      "innerWidth": 375,
+      "wide": []
+    },
+    {
+      "screen": "search",
+      "width": 320,
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "wide": []
+    },
+    {
+      "screen": "search",
+      "width": 375,
+      "scrollWidth": 375,
+      "innerWidth": 375,
+      "wide": []
+    },
+    {
+      "screen": "inbox",
+      "width": 320,
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "wide": []
+    },
+    {
+      "screen": "inbox",
+      "width": 375,
+      "scrollWidth": 375,
+      "innerWidth": 375,
+      "wide": []
+    }
+  ],
+  "cspConsole": []
+}

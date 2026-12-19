@@ -1,5 +1,7 @@
 // Packet 017: the non-drag reorder actions of a card (KX-10, WCAG 2.5.7). Real buttons, so they
 // work by keyboard (Tab, then Enter or Space) and by a simple tap.
+import { Button } from "@/components/ui/button";
+
 import type { TaskCard } from "./boardApi";
 import type { ReorderAction } from "./placement";
 
@@ -34,7 +36,9 @@ export function ReorderControls(props: ReorderControlsProps) {
     <div className="reorder" role="group" aria-label={`Reorder ${card.display_id}`}>
       <span aria-hidden="true">Order:</span>
       {ACTIONS.map(({ action, text, name }) => (
-        <button
+        <Button
+          variant="ghost"
+          size="xs"
           key={action}
           type="button"
           aria-label={`Move ${card.display_id} ${name}`}
@@ -49,7 +53,7 @@ export function ReorderControls(props: ReorderControlsProps) {
           }}
         >
           {text}
-        </button>
+        </Button>
       ))}
     </div>
   );

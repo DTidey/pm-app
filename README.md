@@ -642,6 +642,8 @@ The certificate of step 4 still works for `pm.localhost`. Run `make dev-certs` w
   - session expiry. The run sets the idle limit of its stack to 60 seconds, the minimum of the API. The case waits up to 150 seconds for the server to end the session.
   - a tab that the server evicted with 4003. A sign-out in another tab clears it with no focus, through the session signal between tabs (packet 029)
   - a screen 401 and the `/me` 401 in both orders, with the same purge of the history state and the browser storage. This case routes the live connection to a silent mock, so the tab learns of the session end at its focus
+- The manual sessions M1 to M5 and M7 of `docs/reviews/increment-2-manual-sessions.md` (packet 063, Playwright project `manual-sessions`). Each test builds its own project. The section "Automated coverage (packet 063)" of that document maps each session to its test file.
+- axe-core scans of the Increment 2 screens against WCAG 2.2 A and AA (packet 063, Playwright project `axe`). A violation fails the test.
 
 `make test` and the `CI` workflow do not run it. The `E2E` workflow runs `make e2e-dev` on every push to `main`, and on a manual start in the Actions tab. It does not run on pull requests, and it is not a required check. After a failure, the workflow run has the artifact `e2e-failure-<run id>-<attempt>` for 7 days. It holds `run.log`, `stack.log` and the screenshots. The Playwright traces stay out of the artifact, because they hold cookies. To read a trace, run `make e2e-dev` locally.
 
@@ -657,7 +659,19 @@ The smoke test does not need mkcert, `make dev-certs`, Node on the host or your 
 ```bash
 make e2e-dev
 PM_E2E_HTTPS_PORT=18443 make e2e-dev   # optional: a fixed port instead of a free port
-make e2e-clean                         # only after an interrupted run
+```
+
+`make e2e-clean` is a recovery step only, never a routine last step after `make e2e-dev`. It removes every `pm-app-e2e-*` project on the host, also a live run of another job. Before you run it:
+
+1. Run a separate check of the running e2e stacks, for example `docker ps -a --format '{{.Names}}' | grep pm-app-e2e`.
+2. Read the result. Run `make e2e-clean` only when the check lists no stack of another run.
+   - The check can miss a run that still builds its images and has no container yet. So run the global clean only on a host where no other job runs.
+3. Another run is active, and your run left a stack? Then remove only the containers, networks and image tags with the unique name of your run.
+
+To run a part of the tests, give arguments for `playwright test` after `--` (packet 063). The run starts the same throwaway stack. A project with dependencies also runs them.
+
+```bash
+uv run python e2e/run_e2e.py -- --project manual-sessions --repeat-each 5
 ```
 
 The run does these steps:

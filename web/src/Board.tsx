@@ -20,6 +20,8 @@
 // and queues the column reloads in the useBoard() queue. The indicator shows Live or Reconnecting.
 import { useEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+
 import { type ApiResult, type Me, type SessionHandle, canWrite, isCurrentSession } from "./api";
 import type { BoardColumn as Column, DoneScope, DoneWindow, Placement, TaskCard } from "./boardApi";
 import { BoardColumn } from "./BoardColumn";
@@ -195,11 +197,12 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
       {result !== null && result.kind !== "signed-out" && (
         <div className="actions">
           {writer && result.kind === "ok" && !formOpen && (
-            <button type="button" ref={createButton} onClick={() => setFormOpen(true)}>
+            <Button type="button" ref={createButton} onClick={() => setFormOpen(true)}>
               Create task
-            </button>
+            </Button>
           )}
-          <button
+          <Button
+            variant="outline"
             type="button"
             ref={refreshButton}
             disabled={busy}
@@ -213,7 +216,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
             }}
           >
             Refresh
-          </button>
+          </Button>
           {result.kind === "ok" && <SortControl order={order} onChange={changeOrder} />}
         </div>
       )}

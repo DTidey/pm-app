@@ -31,7 +31,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -98,6 +98,9 @@ class Run:
     run_id: str
     port: int
     folder: Path
+    # Packet 063: the arguments after `--` go to `playwright test` unchanged, for example
+    # `-- --project manual-sessions --repeat-each 5`. `make e2e-dev` gives none.
+    playwright_args: tuple[str, ...] = ()
 
     @property
     def project(self) -> str:
@@ -268,6 +271,7 @@ def runner_command(run: Run, uid: int, gid: int) -> list[str]:
         *("--volume", f"{run.ca_file}:/run/pm-e2e/ca.pem:ro"),
         *("--volume", f"{run.results}:/e2e/test-results"),
         run.runner_image,
+        *run.playwright_args,
     ]
 
 
@@ -826,10 +830,10 @@ def report(status: int, remaining: Sequence[str], results: Path) -> int:
     return status
 
 
-def smoke_test(environ: Mapping[str, str]) -> int:
+def smoke_test(environ: Mapping[str, str], playwright_args: Sequence[str] = ()) -> int:
     check_tools()
     signal.signal(signal.SIGTERM, _terminate)
-    run = new_run(environ)
+    run = replace(new_run(environ), playwright_args=tuple(playwright_args))
     status = 1
     try:
         status = run_steps(run)
@@ -849,9 +853,19 @@ def smoke_test(environ: Mapping[str, str]) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--clean", action="store_true", help="remove earlier smoke test runs")
+    parser.add_argument(
+        "playwright_args",
+        nargs="*",
+        metavar="PLAYWRIGHT_ARG",
+        help="after --, arguments of `playwright test`, for example -- --project manual-sessions",
+    )
     arguments = parser.parse_args(argv)
+    if arguments.clean and arguments.playwright_args:
+        parser.error("--clean takes no Playwright arguments")
     try:
-        return clean_all() if arguments.clean else smoke_test(os.environ)
+        if arguments.clean:
+            return clean_all()
+        return smoke_test(os.environ, arguments.playwright_args)
     except STEP_ERRORS as error:
         log(f"error: {error}")
         return 2

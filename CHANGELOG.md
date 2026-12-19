@@ -343,6 +343,50 @@ Release policy:
   - review round 3: 13 more rows became Gap (closure clocks, two-tab setups, AT-108 order and scenario checks, the browser purge check). The parent counts cover the Increment 2 parts only
   - review round 4 (PM-148 B): 5 more rows became Gap. The 403 cells of M5 are not reachable on the demo stack, and the conflict rows keep the focus in the window of B
   - the manual session script `docs/reviews/increment-2-manual-sessions.md` for the AT-31 and AT-136 manual cases. Documentation only. No requirement, test or code changes.
+- The design system and the Studio look (packet `064-design-system`, UX-01, DEC-15):
+  - Tailwind CSS v4 with its Vite plugin builds the one stylesheet, `web/src/styles/index.css`. The tokens of the Studio direction are in `web/src/styles/theme.css` (`@theme`). `web/src/styles.css` is gone
+  - shadcn/ui on Base UI (David's choice, 2026-12-18): Button, Input, Textarea, NativeSelect, Label, Badge, Card and Collapsible in `web/src/components/ui/`, with `@base-ui/react`, `cn` and `lucide-react`
+  - a top bar with the logo mark "Moving card", the wordmark "pm·app" and the favicon. On a narrow screen a Menu button opens the navigation
+  - every screen restyled. The card controls show on hover and on keyboard focus on a wide screen, and always on a narrow screen or a touch screen
+  - the task page has a main panel and a facts side panel. The status shows as a coloured chip
+  - no behaviour, text, route or accessible name changes. WCAG 2.2 AA contrast for each main colour pair.
+  - review round 2: no wordmark link while a resumed tab waits for `/me`. The focus goes to the Menu button after a navigation from the open narrow menu
+  - review round 2: disabled buttons dim by colour, not opacity. Lists keep their markers or get `role="list"`. Wide tables scroll in their own box
+  - review round 2: the lock file keeps the resolutions of main for unrelated packages. The built app shows no violation under the production CSP.
+  - review round 3: the build writes `web/dist/third-party-licenses.md` with the licence notices of the bundled packages. On a narrow screen the inbox count stays outside the Menu
+  - review round 3: the top bar is sticky on a wide screen only, and the focus stays clear of it. A dragged card keeps full opacity. The lock keeps the `libc` fields of main.
+  - review round 4: the card controls always show on a device with a coarse pointer. A search from the narrow Menu focuses only the results heading. The inbox link keeps the focus across the breakpoint
+  - review round 4: long unbroken user text wraps, so no screen scrolls sideways at 320 px.
+  - review round 5: one focus rule for the narrow Menu. No change of route, layout or Menu state hides the focused element. Escape works on the Menu button and in the Menu only.
+  - review round 6: a resize starts no inbox count request. A blank search from the Menu focuses the Menu button. A table box is a focusable region only while the table overflows.
+  - review round 7: the unread count belongs to its session and role. The licence report holds the notices of Tailwind CSS, Vite and Rolldown. The shell has the landmarks of main.
+  - review round 8: a role change and back shows no stale unread count. The licence guard needs licence text under each package heading.
+  - review round 9: a count generation of the `/me` changes keys the unread count. Each change of the user, the role or the session sends a fresh count request.
+- The automated manual sessions of AT-31 and AT-136 (packet `063-manual-sessions-e2e`):
+  - Playwright project `manual-sessions`: M1 by keyboard only, with a check of the focus indicator
+  - M2 by single clicks, M3 at 375 CSS pixels and M4 with two users
+  - the five tables of M5, and M7: M1 and M2 again while another user changes the same board and task
+  - the M5 holds take 3 seconds. The 403 answers are stubbed in the browser. The access loss is a real role change
+  - Playwright project `axe`: axe-core scans of eight screens against WCAG 2.2 A and AA. All scans found 0 violations
+  - `@axe-core/playwright` 4.14.1 (MPL-2.0) as an exact dev dependency of `e2e/`
+  - `e2e/run_e2e.py` passes the arguments after `--` to `playwright test`. `make e2e-dev` does not change
+  - findings for David: a keyboard reorder loses the focus, and a `test.fixme` case holds the check. A native date field shows no focus outline of the page
+  - no application code changes
+  - review round 2: the denied writes stub every matching write and check the stored state of all six actions. The conflicts check the stale write and the 409 answer
+  - review round 2: focus on the page fails. Four focus losses of M1 and the missing second announcement of M4 are new `test.fixme` cases
+  - review round 2: M3 reaches each control with Tab. M7 checks the visible result of each change. The inbox scan waits for a real notification
+  - review round 2: the pin test compares the lock file root with `e2e/package.json`
+  - review round 3: recorders start before the first action, and the held cases count the writes after a reload
+  - review round 3: the access test checks that the card and the columns go away. M7 checks the focus after each update
+  - review round 3: the current title in the editor form after a Save conflict is a new `test.fixme` case. The tests use no demo data
+  - review round 3: `make e2e-clean` is a recovery step only, after a separate check that no other e2e run is active
+  - review round 4: the recorders read added and removed nodes, with negative controls. Each keyboard activation checks the focus at once
+  - review round 4: three more focus losses are `test.fixme` cases. M2 and M3 use the set-up layout of the manual script
+  - review round 5: the held and conflict rows read the visible screen text and all four columns. The conflict rows need the same enabled controls after the 409
+  - review round 5: the licence assessment of MPL-2.0 no longer cites ADR-0000, which approves no licence
+  - review round 6: "buttons are off" needs visible buttons on every card that the step names. The empty-state messages must be visible
+  - review round 7: the move notices name the acted-on card, and the M4 drag recorder covers the whole wait. Access loss proves enabled write controls with two cards.
+  - merge with packet 064: the sign-in check opens the narrow Menu at 375 CSS pixels. The contrast failure of the board at 375 CSS pixels came from a scan during the fade-in of the card controls. The axe scan now waits for running CSS transitions. No colour and no file in `web/` changed
 - One optional public origin for the development stack, for a demo behind an access gate that the operator runs (packet `066-demo-public-origin`, DEC-51, LOCAL-01):
   - `PM_DEV_PUBLIC_ORIGIN`, for example `https://demo.example.org`, replaces `https://pm.localhost:<port>` as the browser origin, the Dex issuer base and the callback base. Production and test refuse it
   - `PM_DEV_PUBLIC_HOST` gives the network alias and the `server_name` of the development proxy. `PM_DEV_BIND_ADDRESS` sets the host address of the published port, default `127.0.0.1`
