@@ -4,7 +4,18 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
-import { PROJECT_ID, UNREAD_COUNT, board, card, json, pressEnter, stubApi, stubViewport } from "./testSupport";
+import {
+  PROJECT_ID,
+  UNREAD_COUNT,
+  board,
+  callsTo,
+  card,
+  deferred,
+  json,
+  pressEnter,
+  stubApi,
+  stubViewport,
+} from "./testSupport";
 
 const ME = {
   id: "0190-user",
@@ -279,4 +290,59 @@ test("a failed sign-out from the open Menu keeps the Menu open and the focus on 
   await screen.findByText("Sign-out failed. Try again.");
   expect(menu.getAttribute("aria-expanded")).toBe("true");
   expect(document.activeElement).toBe(signOut);
+});
+
+// ---- Round 6, finding 1 (AC16): a resize starts no count request and keeps the count ----
+
+test("a resize across the breakpoint sends no count request and keeps the count", async () => {
+  const viewport = stubViewport(false);
+  const mock = signedIn();
+  render(<App />);
+  await screen.findByRole("link", { name: "Inbox (3 unread)" });
+  const before = callsTo(mock, UNREAD_COUNT).length;
+  viewport.resize(true);
+  expect(screen.getByRole("link", { name: "Inbox (3 unread)" }).closest("#app-menu")).toBeNull();
+  viewport.resize(false);
+  expect(screen.getByRole("link", { name: "Inbox (3 unread)" }).closest("#app-menu")).not.toBeNull();
+  await act(async () => undefined);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before);
+});
+
+// The tests control document.visibilityState, which jsdom keeps at "visible".
+let visibility: DocumentVisibilityState = "visible";
+Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+afterEach(() => {
+  visibility = "visible";
+});
+
+function setVisibility(state: DocumentVisibilityState) {
+  visibility = state;
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+test("a resize while a resumed tab waits for /me sends no count request", async () => {
+  const viewport = stubViewport(false);
+  const resumeMe = deferred();
+  let meCalls = 0;
+  const mock = stubApi({
+    "GET /api/v1/me": () => (++meCalls === 1 ? json(ME) : (resumeMe.promise as Promise<Response>)),
+    [LIST]: () => json(PROJECTS),
+    [UNREAD_COUNT]: () => json({ unread: 3 }),
+  });
+  render(<App />);
+  await screen.findByRole("link", { name: "Inbox (3 unread)" });
+  setVisibility("hidden");
+  setVisibility("visible");
+  await waitFor(() => expect(meCalls).toBe(2));
+  const before = callsTo(mock, UNREAD_COUNT).length;
+  viewport.resize(true);
+  viewport.resize(false);
+  await act(async () => undefined);
+  expect(callsTo(mock, UNREAD_COUNT)).toHaveLength(before);
+  await act(async () => {
+    resumeMe.resolve(json(ME));
+  });
+  expect(await screen.findByRole("link", { name: "Inbox (3 unread)" })).toBeTruthy();
 });

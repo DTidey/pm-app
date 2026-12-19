@@ -24,7 +24,7 @@ import { TopBar } from "./AppShell";
 import { Board, type TextMemory } from "./Board";
 import { dropForeignColumns } from "./columnChoice";
 import { Inbox } from "./Inbox";
-import { InboxLink } from "./InboxLink";
+import { InboxLink, UnreadCountReader } from "./InboxLink";
 import { Link } from "./Link";
 import { LiveContext, type LiveSignals, useLiveSession } from "./liveContext";
 import { MyTasks } from "./MyTasks";
@@ -101,6 +101,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const [resuming, setResuming] = useState(false);
   // Packet 064, round 3: the inbox link sits outside the Menu on a narrow screen.
   const narrow = useNarrowView();
+  // Packet 064, round 6: the unread count of the inbox link, from UnreadCountReader.
+  const [unread, setUnread] = useState<number | null>(null);
   useInboxFocusAcrossLayouts(narrow);
   // Round 7 (DEC-29.5): the session epoch adds 1 when the user changes or the session ends. A
   // screen and a sign-out keep the epoch of their session. A late 401 or a late sign-out
@@ -502,21 +504,25 @@ export function App({ navigate = replaceLocation }: AppProps) {
           Inbox
         </Link>
       )}
-      {inboxIndicator && (
-        <InboxLink
-          key={`${signedIn.me.id}:${signedIn.me.role}:${signedIn.epoch}`}
-          refresh={inboxRefresh}
-          liveRefresh={feedRefresh}
-          liveStart={feedMayStart}
-          navigate={navigateRoute}
-          onSignedOut={screenSignedOut}
-          onAccessLost={inboxAccessLost}
-        />
-      )}
+      {inboxIndicator && <InboxLink unread={unread} navigate={navigateRoute} />}
     </>
   );
   return (
     <main className="min-h-screen">
+      {/* Packet 064, round 6 (AC16): the count reader stays here whatever the layout, so a
+          resize starts no request and keeps the count. Its key holds the session and the role,
+          so an account switch or a role change reads the count again (DEC-29.5). */}
+      {signedIn !== null && inboxIndicator && (
+        <UnreadCountReader
+          key={`${signedIn.me.id}:${signedIn.me.role}:${signedIn.epoch}`}
+          refresh={inboxRefresh}
+          liveRefresh={feedRefresh}
+          liveStart={feedMayStart}
+          onSignedOut={screenSignedOut}
+          onAccessLost={inboxAccessLost}
+          onCount={setUnread}
+        />
+      )}
       {/* Packet 064: the top bar holds the page heading and, when signed in, the user bar. */}
       <TopBar
         navigate={signedIn && navigateRoute}
