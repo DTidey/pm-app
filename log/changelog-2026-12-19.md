@@ -34,3 +34,13 @@
 
 ## Where the pytest folders go
 - The brief asks for a `--basetemp` under the worktree. `.pytest_cache/` is ignored by git, so the runs use `.pytest_cache/p063/<run>`.
+
+## Run time of round 2
+- The final `make e2e-dev` took 9.6 minutes of Playwright, against 3.6 minutes before the packet. The increase of 6.0 minutes is above the 5-minute limit of the brief.
+- The host ran parallel e2e jobs at the same time, with a load average of 8 to 11. The unchanged tests took 4.92 minutes, against 3.44 minutes before the packet.
+- The new projects took 4.37 minutes, against 2.95 minutes in round 1. Round 2 adds a second user to the inbox scan, Tab navigation in M3 and more API reads.
+
+## A live run of packet 066 removed by this packet
+- The final `make e2e-clean` of round 2 went out in the same tool batch as the check of running containers. So the clean did not wait for the check.
+- The check listed a live run of the packet 066 worktree (`7c40ad963a40`), and the clean removed it. Packet 066 must rerun that `make e2e-dev`.
+- From now on, the check runs on its own, and the clean runs only after a check that lists no other run.

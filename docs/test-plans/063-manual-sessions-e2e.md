@@ -117,12 +117,17 @@ UV_NO_SYNC=1 make e2e-clean
 ```
 
 ## Results
-- `UV_NO_SYNC=1 make lint`: pass. Ruff, ruff format (669 files), mypy (363 files), import-linter (4 contracts kept), tsc and ESLint.
-- `UV_NO_SYNC=1 make test`: pass. Pytest 3876 passed. Vitest 956 passed in 41 files. The web build and the no-eval check pass.
+Round 2 (Codex review of `db19ee3`):
+- `UV_NO_SYNC=1 make lint`: pass. Ruff, ruff format (671 files), mypy (363 files), import-linter (4 contracts kept), tsc and ESLint.
+- `UV_NO_SYNC=1 make test`: pass. Pytest 3881 passed. Vitest 956 passed in 41 files. The web build and the no-eval check pass.
 - `UV_NO_SYNC=1 make security`: pass. Bandit reports no issue, pip-audit no known vulnerability, and `npm audit` 0 vulnerabilities in `web/` and `e2e/`.
 - `UV_NO_SYNC=1 make precommit`: pass.
-- `UV_NO_SYNC=1 make e2e-dev`, final run: 79 passed, 1 skipped (the `test.fixme` case). Playwright 7.3 minutes, the whole run 8 min 23 s.
-- Before the packet: 46 passed, Playwright 3.6 minutes, the whole run 6 min 13 s. The new specs add 3.7 minutes of Playwright time.
-- 5 runs in a row of the projects `manual-sessions` and `axe`: 169 passed, 5 skipped, 0 failed, 0 flaky. Retries are 0.
+- `UV_NO_SYNC=1 make e2e-dev`, final run: 79 passed, 6 skipped (the six `test.fixme` cases). Playwright 9.6 minutes, the whole run 10 min 30 s.
+- Before the packet: 46 passed, Playwright 3.6 minutes, the whole run 6 min 13 s.
+  - The measured increase is 6.0 minutes, above the 5-minute limit of the brief. The host ran parallel e2e jobs (load average 8 to 11).
+  - The unchanged tests took 4.92 minutes in this run and 3.44 minutes before the packet. The new projects took 4.37 minutes, and 2.95 minutes in round 1.
+- 5 runs in a row of the projects `manual-sessions` and `axe`: 169 passed, 30 skipped (six `test.fixme` cases, 5 times), 0 failed, 0 flaky. Retries are 0.
 - axe-core: 0 violations on each of the eight screens, in the final run and in each of the 40 scans of the repeat run.
-- `UV_NO_SYNC=1 make e2e-clean`: nothing remains.
+- `UV_NO_SYNC=1 make e2e-clean`: nothing remains. It also removed a live run of the packet 066 worktree, because the container check and the clean went out in one batch.
+
+Round 1: `make e2e-dev` 79 passed and 1 skipped in 7.3 minutes of Playwright. 5 runs in a row: 169 passed, 5 skipped, 0 failed, 0 flaky.
