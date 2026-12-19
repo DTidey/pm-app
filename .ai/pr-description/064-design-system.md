@@ -52,6 +52,9 @@
   - the licence report also holds the notices of Tailwind CSS, Vite and Rolldown, and the build fails without a notice
   - a click on Menu that closes it focuses the Menu button, because Safari does not focus a button on click
   - the main links sit in a neutral wrapper, so the shell has the landmarks of main.
+- Round 8 (Codex review of `dc5ab4c`, a tightly scoped round approved by David on 2026-12-19):
+  - App drops the stored unread count when `/me` confirms another user, role or session, so a role change and back never shows a stale count
+  - the licence guard needs licence text under each of the eleven package headings, not the heading alone.
 
 ## Spec
 - Spec: `docs/specs/064-design-system.md`
@@ -78,7 +81,7 @@
 - [x] AC12: Each `ul` and `ol` keeps its list role: it has visible markers or `role="list"`.
 - [x] AC13: No screen scrolls sideways at the page level at 320 px or 375 px. This holds with 200-character unbroken user text, for example a project name, a task title or a description. A wide table scrolls inside its own box. The box is a named region with a Tab stop only while the table overflows it. This is the one role and focus exception of the packet. The reason: a keyboard user must reach and scroll a box that scrolls (WCAG 1.4.10 and 2.1.1). A table that fits keeps the roles and the Tab order of main.
 - [x] AC14: The built app shows no CSP violation under the production policy of `security-headers.inc.template`. The built `index.html` has no inline style, and the favicon is a separate file.
-- [x] AC15: `npm run build` writes `web/dist/third-party-licenses.md` with the licence text of every bundled package. That includes Tailwind CSS, Vite and Rolldown, whose code is in the bundle. The build fails when a notice is missing.
+- [x] AC15: `npm run build` writes `web/dist/third-party-licenses.md` with the licence text of every bundled package. That includes Tailwind CSS, Vite and Rolldown, whose code is in the bundle. The build fails when a notice is missing. Round 8: a heading without licence text below it counts as missing.
 - [x] AC16: On a narrow viewport the inbox link with its unread count shows outside the closed Menu and takes the focus by Tab. One inbox link exists. When the viewport crosses the breakpoint, a focus on the inbox link moves to the new inbox link. A resize starts no count request and keeps the count, also while a resumed tab waits for `/me`. The count belongs to the session and role that read it. A sign-out, an expiry or an account switch never shows the old count.
 - [x] AC17: A focused control is never hidden under the top bar. The top bar is sticky on a wide viewport only, and the page keeps a focused control below it.
 - [x] AC18: A dragged card keeps full opacity. Its drag border has 3:1 or more against the column.
@@ -183,15 +186,15 @@ The runner image has no Segoe UI, so the screenshots show the `system-ui` fallba
 - [x] `make test`
 - [x] `make security`
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree and left the shared `.venv` unchanged.
-- Round 7 `make lint`: passed. Ruff, mypy (no issue in 363 source files), import-linter (4 of 4 contracts kept), tsc and ESLint.
-- Round 7 `make test`: passed. pytest 3924 passed in 20.7 minutes. Vitest 997 passed in 43 files. The build wrote the licence report with all eleven notices (14.87 kB), and the no-eval check passed.
-- Round 7 `make security`: passed. Bandit found no issue. pip-audit and `npm audit` in `web/` and in `e2e/` found no vulnerability.
-- Round 7 `make precommit`: passed.
-- Round 7 `make e2e-dev`: 46 passed in 4.0 minutes, with the unchanged E2E tests. Run id `69b0759c0b33`. The run removed its own resources. A check by run id found nothing left, so nothing needed removal. `make e2e-clean` did not run.
+- Round 8 `make lint`: passed. Ruff, mypy (no issue in 363 source files), import-linter (4 of 4 contracts kept), tsc and ESLint.
+- Round 8 `make test`: passed. pytest 3924 passed in 20.5 minutes. Vitest 1002 passed in 44 files. The build passed the stricter licence guard (14.87 kB report), and the no-eval check passed.
+- Round 8 `make security`: passed. Bandit found no issue. pip-audit and `npm audit` in `web/` and in `e2e/` found no vulnerability.
+- Round 8 `make precommit`: passed.
+- Round 8 `make e2e-dev`: 46 passed in 3.7 minutes, with the unchanged E2E tests. Run id `42638346ba37`. The run removed its own resources. A check by run id found nothing left, so nothing needed removal. `make e2e-clean` did not run.
 - `.github/scripts/validate_pr.py` passes on this draft as the PR body.
 - Reviewers: run `UV_NO_SYNC=1 make e2e-dev` only. Do not run `make e2e-clean`, because it removes every e2e run on the machine. Remove only the resources that carry the run id of your run, if any are left.
 
-### Focus in the narrow Menu (rounds 5 to 7, AC6)
+### Focus in the narrow Menu (rounds 5 to 8, AC6)
 The invariant: no change of route, layout or Menu state hides the element that has the focus. If the Menu closes while it holds the focus, the focus goes to the Menu button. A screen that moves the focus itself on arrival, as on main, keeps that focus.
 
 | Change | Focus ends on | Visible |
@@ -206,6 +209,7 @@ The invariant: no change of route, layout or Menu state hides the element that h
 | Table that fits | No region, no name, no Tab stop, as on main | Not focusable |
 | Table that overflows its box | The box is a named region with a Tab stop. A Tab reaches it | Yes |
 | Click on Menu with the focus in the Menu search box (round 7) | Menu button. The Menu closes. This also covers Safari, which does not focus a button on click. No Safari run took place | Yes |
+| Role change and back while the fresh count requests wait (round 8) | No change of focus. No count shows until a fresh count arrives | Yes |
 | Back or Forward with the focus in the Menu, the search box included | Menu button | Yes |
 | Escape on the Menu button or in the panel | Menu button | Yes |
 | Escape outside the panel, for example on the inbox link | Stays there | Yes |
@@ -304,6 +308,9 @@ Text that shows user data, at 320 px:
 
 ## Follow-ups
 - Codex finding 5 of round 7: after a round trip between the wide and the narrow layout, the Menu opens again. The focus stays visible on Refresh. David made it a follow-up on 2026-12-19. New focus edge cases in the narrow Menu or on resize are follow-ups, not blockers. The condition: the focus stays visible, and the e2e and focus tests pass.
+
+- Codex finding 3 of round 7 and round 8: the behavioural checks in existing web test files stay where they are. AC8 allows added checks.
+- `scripts/eslint-config.test.mjs` (packet 003) has a 5-second limit. It timed out in a Vitest run of round 8 at a host load of about 11, as in earlier rounds. A later packet can raise the limit.
 
 ## GitHub Checks
 - Required checks for `main`:

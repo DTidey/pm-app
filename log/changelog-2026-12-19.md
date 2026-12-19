@@ -14,3 +14,13 @@
 
 ## Landmarks
 - Main renders the user bar links in a plain element. Packet 064 had added a `nav` named "Main". The links now sit in a `div`, and a ref replaces the CSS selector of the widening focus rule.
+
+# Packet 064, round 8 (Codex review of dc5ab4c)
+
+## Stale count after a role round trip
+- The key of the stored count holds the user, the role and the session epoch. A role change and back gives the old key again, so the old count matched before a fresh count arrived.
+- App now drops the stored count in the render where `/me` confirms another key. The new key then starts with no count.
+
+## Licence guard
+- Vite writes `## <name> - <version>` for each bundled package and adds the licence text only when it finds a licence file. The guard checked the heading only.
+- `missingNotices()` now needs a copyright or permission line below each heading. The "Used in" line of an added notice does not count. The test builds the complete report from the real licence files through `?raw` imports.
