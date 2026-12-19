@@ -10,7 +10,9 @@ import { type BrowserContext, type Locator, type Page, type Request, expect, tes
 
 import {
   type Held,
+  CONFLICT_MESSAGES,
   WIDE,
+  boardColumns,
   controlsOf,
   holdRequest,
   moveButton,
@@ -25,6 +27,7 @@ import {
   signedInPage,
   stamp,
   titlesOf,
+  visibleMatches,
   waitIdle,
 } from "./manual-support";
 import { announcements, recordAnnouncements } from "./manual-announce";
@@ -68,13 +71,18 @@ async function staleWrite(held: Held, reads: () => number): Promise<Request> {
   return sent;
 }
 
-// The pending state holds for 3 seconds: the card stays, it keeps its controls and all are
-// disabled. No alert shows.
-async function expectBoardPending(page: Page, locator: Locator, count: number, todo: string[]): Promise<void> {
+// The pending state holds for 3 seconds: the whole board stays as before the action (round 5),
+// the card keeps its controls and all are disabled. No alert and no conflict message shows.
+async function expectBoardPending(page: Page, locator: Locator, count: number, still: string[][]): Promise<void> {
   const sample = async () =>
-    JSON.stringify({ todo: await titlesOf(page, "To Do"), controls: await controlsOf(locator), alerts: await page.getByRole("alert").count() });
+    JSON.stringify({
+      board: await boardColumns(page),
+      controls: await controlsOf(locator),
+      alerts: await page.getByRole("alert").count(),
+      shown: await visibleMatches(page, CONFLICT_MESSAGES),
+    });
   const seen = await observeFor(3_000, sample);
-  const pending = JSON.stringify({ todo, controls: { count, visible: true, disabled: true }, alerts: 0 });
+  const pending = JSON.stringify({ board: still, controls: { count, visible: true, disabled: true }, alerts: 0, shown: [] });
   expect(new Set(seen), "the pending state during the hold").toEqual(new Set([pending]));
 }
 
@@ -84,7 +92,8 @@ async function expectBoardPending(page: Page, locator: Locator, count: number, t
 async function expectConflict(page: Page, held: Held, sent: Request, message: string, alert: Locator): Promise<void> {
   // "Saving." is the pending state of the editor, not a message about the write.
   const shown = (await announcements(page)).filter((text) => text !== "" && text !== "Saving.");
-  expect(shown, "no message before the answer").toEqual([]);
+  expect(shown, "no message in a live region before the answer").toEqual([]);
+  expect(await visibleMatches(page, CONFLICT_MESSAGES), "no conflict message on the screen before the answer").toEqual([]);
   held.release();
   const response = await sent.response();
   expect(response?.status(), "the status of the answer to the write of B").toBe(409);
@@ -93,12 +102,42 @@ async function expectConflict(page: Page, held: Held, sent: Request, message: st
   await held.stop();
 }
 
-// After the conflict, the card controls work again: every card of the list has visible controls
-// and none is disabled.
-async function expectControlsBack(page: Page, cards: Locator[]): Promise<void> {
+const STATUS_LABELS = ["To Do", "In Progress", "Blocked", "Done"];
+// The reorder actions that a card can take at its position in a complete column.
+const VALID_REORDERS = {
+  first: ["down", "to bottom"],
+  middle: ["up", "down", "to top", "to bottom"],
+  last: ["up", "to top"],
+  only: [],
+} as const;
+
+interface Back {
+  locator: Locator;
+  // The control count of the card before the action of B.
+  count: number;
+  // The column of the card after the conflict.
+  status: string;
+  position: keyof typeof VALID_REORDERS;
+}
+
+// Round 5: after the conflict, the buttons are on again. Each card has the same control count as
+// before the action. Its three Move to buttons and its valid reorder buttons are visible and pass
+// toBeEnabled(), which also fails on aria-disabled.
+async function expectControlsBack(page: Page, cards: Back[]): Promise<void> {
   await waitIdle(page);
   for (const each of cards) {
-    await readyControls(each);
+    expect((await controlsOf(each.locator)).count, "the control count of the card after the conflict").toBe(each.count);
+    const group = each.locator.getByRole("group", { name: /^Move T-\d+ to$/ });
+    for (const label of STATUS_LABELS.filter((name) => name !== each.status)) {
+      const button = group.getByRole("button", { name: label, exact: true });
+      await expect(button).toBeVisible();
+      await expect(button).toBeEnabled();
+    }
+    for (const action of VALID_REORDERS[each.position]) {
+      const button = each.locator.getByRole("button", { name: new RegExp(`^Move T-\\d+ ${action}$`) });
+      await expect(button).toBeVisible();
+      await expect(button).toBeEnabled();
+    }
   }
 }
 
@@ -182,6 +221,9 @@ test.describe("M5 conflicts (AT-136.1)", () => {
     const reads = await staleAfter(() => moveTask(a.page, task, "done"));
     const locator = card(column(b.page, "To Do"), titles[2]);
     const count = await readyControls(locator);
+    const firstCount = await readyControls(card(column(b.page, "To Do"), titles[0]));
+    const secondCount = await readyControls(card(column(b.page, "To Do"), titles[1]));
+    const still = await boardColumns(b.page);
     const held = await holdRequest(b.page, request("POST", /\/move$/));
     await recordAnnouncements(b.page);
     await moveButton(b.page, "To Do", titles[2], "In Progress").click();
@@ -190,10 +232,14 @@ test.describe("M5 conflicts (AT-136.1)", () => {
       expect.objectContaining({ status: "in_progress", expected_workflow_revision: before.workflow_revision, expected_scope_revision: before.scope_revision }),
     );
     expect((await revisions(task)).workflow_revision, "the stored revision is newer").toBeGreaterThan(before.workflow_revision);
-    await expectBoardPending(b.page, locator, count, titles);
+    await expectBoardPending(b.page, locator, count, still);
     await expectConflict(b.page, held, sent, "This task changed. The board is reloaded.", b.page.getByRole("alert"));
     await expect(card(column(b.page, "Done"), titles[2])).toBeVisible();
-    await expectControlsBack(b.page, [card(column(b.page, "Done"), titles[2]), card(column(b.page, "To Do"), titles[0])]);
+    await expectControlsBack(b.page, [
+      { locator: card(column(b.page, "Done"), titles[2]), count, status: "Done", position: "only" },
+      { locator: card(column(b.page, "To Do"), titles[0]), count: firstCount, status: "To Do", position: "first" },
+      { locator: card(column(b.page, "To Do"), titles[1]), count: secondCount, status: "To Do", position: "last" },
+    ]);
   });
 
   test("drag of a stale card: the pending state, then This task changed. The board is reloaded.", async () => {
@@ -202,6 +248,9 @@ test.describe("M5 conflicts (AT-136.1)", () => {
     const reads = await staleAfter(() => moveTask(a.page, task, "done"));
     const locator = card(column(b.page, "To Do"), titles[2]);
     const count = await readyControls(locator);
+    const firstCount = await readyControls(card(column(b.page, "To Do"), titles[0]));
+    const secondCount = await readyControls(card(column(b.page, "To Do"), titles[1]));
+    const still = await boardColumns(b.page);
     const held = await holdRequest(b.page, request("POST", /\/move$/));
     await recordAnnouncements(b.page);
     await locator.dragTo(column(b.page, "Blocked"));
@@ -209,10 +258,14 @@ test.describe("M5 conflicts (AT-136.1)", () => {
     expect(sent.postDataJSON(), "the write of B carries the revisions that B saw").toEqual(
       expect.objectContaining({ status: "blocked", expected_workflow_revision: before.workflow_revision, expected_scope_revision: before.scope_revision }),
     );
-    await expectBoardPending(b.page, locator, count, titles);
+    await expectBoardPending(b.page, locator, count, still);
     await expectConflict(b.page, held, sent, "This task changed. The board is reloaded.", b.page.getByRole("alert"));
     await expect(card(column(b.page, "Done"), titles[2])).toBeVisible();
-    await expectControlsBack(b.page, [card(column(b.page, "Done"), titles[2]), card(column(b.page, "To Do"), titles[0])]);
+    await expectControlsBack(b.page, [
+      { locator: card(column(b.page, "Done"), titles[2]), count, status: "Done", position: "only" },
+      { locator: card(column(b.page, "To Do"), titles[0]), count: firstCount, status: "To Do", position: "first" },
+      { locator: card(column(b.page, "To Do"), titles[1]), count: secondCount, status: "To Do", position: "last" },
+    ]);
   });
 
   test("Top on a stale card: the pending state, then This card moved. The column is reloaded.", async () => {
@@ -220,6 +273,9 @@ test.describe("M5 conflicts (AT-136.1)", () => {
     const reads = await staleAfter(() => moveTask(a.page, task, "blocked"));
     const locator = card(column(b.page, "To Do"), titles[2]);
     const count = await readyControls(locator);
+    const firstCount = await readyControls(card(column(b.page, "To Do"), titles[0]));
+    const secondCount = await readyControls(card(column(b.page, "To Do"), titles[1]));
+    const still = await boardColumns(b.page);
     const held = await holdRequest(b.page, request("POST", /\/reorder$/));
     await recordAnnouncements(b.page);
     await reorderButton(b.page, "To Do", titles[2], "to top").click();
@@ -227,9 +283,12 @@ test.describe("M5 conflicts (AT-136.1)", () => {
     // A reorder sends no revision. It sends the column that B saw, which is stale.
     expect(sent.postDataJSON(), "the write of B carries the column that B saw").toEqual(expect.objectContaining({ board: "project", column: "todo" }));
     expect((await revisions(task)).status, "the stored column").toBe("blocked");
-    await expectBoardPending(b.page, locator, count, titles);
+    await expectBoardPending(b.page, locator, count, still);
     await expectConflict(b.page, held, sent, "This card moved. The column is reloaded.", b.page.getByRole("alert"));
     await expect(card(column(b.page, "To Do"), titles[2])).toHaveCount(0);
-    await expectControlsBack(b.page, [card(column(b.page, "To Do"), titles[0]), card(column(b.page, "To Do"), titles[1])]);
+    await expectControlsBack(b.page, [
+      { locator: card(column(b.page, "To Do"), titles[0]), count: firstCount, status: "To Do", position: "first" },
+      { locator: card(column(b.page, "To Do"), titles[1]), count: secondCount, status: "To Do", position: "last" },
+    ]);
   });
 });

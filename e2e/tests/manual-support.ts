@@ -222,6 +222,24 @@ export async function storedProjectNames(page: Page): Promise<string[]> {
   return names;
 }
 
+// Round 5: the card titles of all four columns, in board order. "The board stays still" compares
+// the whole board, not one column.
+export function boardColumns(page: Page): Promise<string[][]> {
+  return Promise.all(["To Do", "In Progress", "Blocked", "Done"].map((label) => titlesOf(page, label)));
+}
+
+// Round 5: the messages that confirm a write, as they show on the screen. Each pattern needs a
+// display ID or a fixed phrase, so a task title or a project name of the test data cannot match.
+export const CONFIRMATIONS = [/\bSaved\./, /The move is saved\./, /\bT-\d+ moved\b/, /\bTask T-\d+ created\./, /\bProject P-\d+ created:/];
+// The conflict messages of M5, for the conflict rows.
+export const CONFLICT_MESSAGES = [/This task changed\./, /This card moved\./, /This task changed while you edited it\./];
+
+// Round 5: the patterns that match the visible text of the page (innerText leaves out hidden text).
+export async function visibleMatches(page: Page, patterns: RegExp[]): Promise<string[]> {
+  const text = await page.evaluate(() => document.body.innerText);
+  return patterns.filter((pattern) => pattern.test(text)).map(String);
+}
+
 // Every text of the role=status regions of the page, joined. A confirmation shows here.
 export async function statusText(page: Page): Promise<string> {
   return (await page.getByRole("status").allInnerTexts()).join(" | ");

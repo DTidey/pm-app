@@ -8,6 +8,8 @@ import { type Page, expect, test } from "@playwright/test";
 import {
   type Held,
   type Project,
+  CONFIRMATIONS,
+  boardColumns,
   controlsOf,
   holdRequest,
   moveButton,
@@ -22,6 +24,7 @@ import {
   stamp,
   statusText,
   titlesOf,
+  visibleMatches,
 } from "./manual-support";
 import { announcements, recordAnnouncements } from "./manual-announce";
 import { USERS, card, column, escapeRegExp } from "./support";
@@ -63,7 +66,9 @@ async function startConfirmations(page: Page): Promise<void> {
 
 async function expectNoConfirmationYet(page: Page): Promise<void> {
   const seen = await announcements(page);
-  expect(seen.filter(moved), "no confirmation before the release of the write").toEqual([]);
+  expect(seen.filter(moved), "no confirmation in a live region before the release of the write").toEqual([]);
+  // Round 5: the manual step reads the screen, so the visible page text must hold no confirmation.
+  expect(await visibleMatches(page, CONFIRMATIONS), "no confirmation on the screen before the release").toEqual([]);
 }
 
 // After the confirmation, a reload of the page: the page still sent exactly one write.
@@ -105,7 +110,8 @@ test.describe("M5 held requests (AT-136.1)", () => {
       save: await form.getByRole("button", { name: "Save" }).isDisabled(),
       cancel: await form.getByRole("button", { name: "Cancel" }).isDisabled(),
       saved: (await statusText(b.page)).includes("Saved."),
-    }), { saving: true, save: true, cancel: true, saved: false });
+      shown: await visibleMatches(b.page, CONFIRMATIONS),
+    }), { saving: true, save: true, cancel: true, saved: false, shown: [] });
     expect(held.count(), "one save request").toBe(1);
     await expectNoConfirmationYet(b.page);
     held.release();
@@ -120,14 +126,17 @@ test.describe("M5 held requests (AT-136.1)", () => {
     const b = await signedInPage(browser, USERS.contributor);
     const { titles } = await boardSetUp(b.page, stamp());
     const count = await readyControls(cardOf(b.page, titles[2]));
+    // Round 5: the whole board before the action. During the hold, every column stays still.
+    const still = await boardColumns(b.page);
     const held = await holdRequest(b.page, request("POST", /\/move$/));
     await startConfirmations(b.page);
     await moveButton(b.page, "To Do", titles[2], "Blocked").click();
     await expectPending(held, async () => ({
-      todo: await titlesOf(b.page, "To Do"),
+      board: await boardColumns(b.page),
       controls: await controlsOf(cardOf(b.page, titles[2])),
       message: moved(await statusText(b.page)),
-    }), { todo: titles, controls: pendingControls(count), message: false });
+      shown: await visibleMatches(b.page, CONFIRMATIONS),
+    }), { board: still, controls: pendingControls(count), message: false, shown: [] });
     expect(held.count(), "one move request").toBe(1);
     await expectNoConfirmationYet(b.page);
     await confirmMove(b.page, held, titles[2], "Blocked");
@@ -139,6 +148,8 @@ test.describe("M5 held requests (AT-136.1)", () => {
     const b = await signedInPage(browser, USERS.contributor);
     const { titles } = await boardSetUp(b.page, stamp());
     const count = await readyControls(cardOf(b.page, titles[2]));
+    // Round 5: the whole board before the action. During the hold, every column stays still.
+    const still = await boardColumns(b.page);
     const held = await holdRequest(b.page, request("POST", /\/move$/));
     await startConfirmations(b.page);
     await card(column(b.page, "To Do"), titles[2]).dragTo(column(b.page, "In Progress"));
@@ -146,10 +157,11 @@ test.describe("M5 held requests (AT-136.1)", () => {
     // A second drag during the hold sends nothing (the board queue rule).
     await card(column(b.page, "To Do"), titles[0]).dragTo(column(b.page, "Blocked"));
     await expectPending(held, async () => ({
-      todo: await titlesOf(b.page, "To Do"),
+      board: await boardColumns(b.page),
       controls: await controlsOf(cardOf(b.page, titles[2])),
       message: moved(await statusText(b.page)),
-    }), { todo: titles, controls: pendingControls(count), message: false });
+      shown: await visibleMatches(b.page, CONFIRMATIONS),
+    }), { board: still, controls: pendingControls(count), message: false, shown: [] });
     expect(held.count(), "one move request").toBe(1);
     await expectNoConfirmationYet(b.page);
     await confirmMove(b.page, held, titles[2], "In Progress");
@@ -165,14 +177,16 @@ test.describe("M5 held requests (AT-136.1)", () => {
     for (const title of titles) {
       counts.push(await readyControls(cardOf(b.page, title)));
     }
+    const still = await boardColumns(b.page);
     const held = await holdRequest(b.page, request("POST", /\/reorder$/));
     await startConfirmations(b.page);
     await reorderButton(b.page, "To Do", titles[2], "to top").click();
     await expectPending(held, async () => ({
-      todo: await titlesOf(b.page, "To Do"),
+      board: await boardColumns(b.page),
       controls: await Promise.all(titles.map((title) => controlsOf(cardOf(b.page, title)))),
       message: moved(await statusText(b.page)),
-    }), { todo: titles, controls: counts.map(pendingControls), message: false });
+      shown: await visibleMatches(b.page, CONFIRMATIONS),
+    }), { board: still, controls: counts.map(pendingControls), message: false, shown: [] });
     expect(held.count(), "one reorder request").toBe(1);
     await expectNoConfirmationYet(b.page);
     held.release();
@@ -198,7 +212,8 @@ test.describe("M5 held requests (AT-136.1)", () => {
       create: await form.getByRole("button", { name: "Create", exact: true }).isDisabled(),
       cancel: await form.getByRole("button", { name: "Cancel" }).isDisabled(),
       message: moved(await statusText(b.page)),
-    }), { create: true, cancel: true, message: false });
+      shown: await visibleMatches(b.page, CONFIRMATIONS),
+    }), { create: true, cancel: true, message: false, shown: [] });
     expect(held.count(), "one create request").toBe(1);
     await expectNoConfirmationYet(b.page);
     held.release();
@@ -221,7 +236,8 @@ test.describe("M5 held requests (AT-136.1)", () => {
       create: await form.getByRole("button", { name: "Create", exact: true }).isDisabled(),
       cancel: await form.getByRole("button", { name: "Cancel" }).isDisabled(),
       message: moved(await statusText(b.page)),
-    }), { create: true, cancel: true, message: false });
+      shown: await visibleMatches(b.page, CONFIRMATIONS),
+    }), { create: true, cancel: true, message: false, shown: [] });
     expect(held.count(), "one create request").toBe(1);
     await expectNoConfirmationYet(b.page);
     held.release();
