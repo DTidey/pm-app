@@ -529,13 +529,13 @@ The smoke test does not need mkcert, `make dev-certs`, Node on the host or your 
 ```bash
 make e2e-dev
 PM_E2E_HTTPS_PORT=18443 make e2e-dev   # optional: a fixed port instead of a free port
-make e2e-clean                         # recovery only, after the check that follows
 ```
 
 `make e2e-clean` is a recovery step only, never a routine last step after `make e2e-dev`. It removes every `pm-app-e2e-*` project on the host, also a live run of another job. Before you run it:
 
 1. Run a separate check of the running e2e stacks, for example `docker ps -a --format '{{.Names}}' | grep pm-app-e2e`.
 2. Read the result. Run `make e2e-clean` only when the check lists no stack of another run.
+   - The check can miss a run that still builds its images and has no container yet. So run the global clean only on a host where no other job runs.
 3. Another run is active, and your run left a stack? Then remove only the containers, networks and image tags with the unique name of your run.
 
 To run a part of the tests, give arguments for `playwright test` after `--` (packet 063). The run starts the same throwaway stack. A project with dependencies also runs them.

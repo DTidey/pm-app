@@ -35,7 +35,10 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
     - "Create" of the project form
     - a "Move to" that changes the column
     - "Save" of the task editor.
+  - Round 4: `press()` checks the focus right after each activating key. `tabTo()` starts from the page only at a named boundary.
+  - Round 4: `manual-m1-focus.spec.ts` adds two `test.fixme` cases: "Edit" opens the editor, and the pending create of a task.
 - AC2: `manual-m2-pointer.spec.ts` "M2 (AT-31.2)". It clicks through M1 steps 1 to 3, then Up, Down, Top and Bottom on the third card of a board of the test. It checks each notice, each position and the final order. It expects no `dragstart` and at least one `pointerdown`. The team choice uses `selectOption()`, and that pointer part stays manual.
+  - Round 4: the board has the set-up layout of the manual script. At the end, all four columns are in the set-up state.
 - AC3: `manual-m3-narrow.spec.ts`. Round 2: the test reaches each control with `tabTo()` and presses keys with `page.keyboard`. The ten steps of M3 at 375 by 812 CSS pixels:
   - one column region, and the selector options with counts
   - each column by the arrow keys
@@ -44,6 +47,8 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
   - Move to and back, and the four reorders
   - four columns at 1280 CSS pixels.
   - Round 3: after "Create", the focus must be back on "Create task". Each write waits for its own live reload.
+  - Round 4: the set-up layout gives "Done (1)", and the filter Data gives "Blocked (1)". The team option must exist before the typing.
+  - Round 4: `manual-m3-focus.spec.ts` (`test.fixme`) holds the focus after "Clear filters".
 - AC4: `manual-m4-live.spec.ts`.
   - Step 1: B holds a pointer drag. A moves a card. The column frame reaches B. For 3 seconds after it, the board and the status of B stay the same. B reads no board, and the card keeps the class `dragging`.
   - Step 2: after the drop, B shows the drop and the move of A. The pointer press left the focus on the page, and it stays there after the drop.
@@ -54,6 +59,7 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
   - `manual-m4-reorder-focus.spec.ts` (`test.fixme`) holds the check of the focus after each keyboard reorder.
   - `manual-m4-announce.spec.ts` (`test.fixme`) holds the check of a new announcement after the second change of A.
   - Round 3: a recorder of the board columns starts before the move of A in step 1. It must count no change during the drag.
+  - Round 4: the recorders read added and removed nodes and old text values. `manual-m5-recorder.spec.ts` holds three negative controls on a static page.
 - AC5: `manual-m5-held.spec.ts`. Six tests. `holdRequest()` holds the write. `expectPending()` samples the page every 200 ms for 3 seconds. Each sample must be the pending state. Round 2: the card keeps the count of controls from before the action, and all are visible and disabled. The page sends exactly one write. Then the test releases the write and expects the confirmation. For Move to and the drag, the test also holds the reload, so "The move is saved." shows first.
   - Round 3: a recorder of the live regions starts before the first action. Before the release it must hold no confirmation.
   - Round 3: after the confirmation, the test loads the page again. The page sent exactly one write.
@@ -62,6 +68,7 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
   - Move to and the drag: the status and the order of To Do
   - Top and Create task: the order of To Do
   - Create project: every page of the project list.
+  - Round 4: the count is checked again after the stored-state read. The "Create project" case finds its own seeded project in the list.
 - AC7: `manual-m5-access.spec.ts`. The administrator sets "Role for contributor" to Portfolio viewer. The board of B shows the access message, and no Move to group, no reorder group and no "Create task" stays. A `finally` block sets the role back. After a reload, the write controls show again.
   - Round 3: before the change, the live board shows its card and four columns. After the change, with no reload, the card, the columns and the write controls are gone, and the alert shows.
 - AC8: `manual-m5-conflict.spec.ts`. Four tests. The live socket of B is closed, and the board shows "Reconnecting.". Round 2:
@@ -86,7 +93,9 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
   - Round 3: the project-list scan waits for its own project, not the demo data.
 - AC12: `tests/test_e2e_runner.py::test_playwright_pinned_exactly`, `test_axe_pin_accepts_a_patch_update`, `test_adversarial_axe_pin_drift_detected` and `test_adversarial_lock_root_drift_detected` (round 2).
   - Round 3: `satisfies()` checks the locked `axe-core` version against the range of the locked adapter entry. `test_adversarial_axe_core_below_range_detected` refuses 4.14.0.
+  - Round 4: the range tests use fixed metadata. `test_adapter_patch_raises_the_axe_core_minimum` covers a patch that raises the minimum.
 - AC13: `tests/test_e2e_runner.py::test_runner_command_passes_playwright_arguments`, `test_main_passes_playwright_arguments` and `test_adversarial_playwright_arguments`.
+  - Round 4: the README command block has no `make e2e-clean`. The recovery text says that the check can miss a run that still builds its images.
 - AC14: review of `docs/reviews/increment-2-manual-sessions.md`.
 - AC15: the runs in "Results".
 
@@ -107,6 +116,8 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
 11. Round 3: an `axe-core` version under the minimum of the recorded range fails the pin test.
 12. Round 3: a short confirmation between two actions of a held case still fails, because the recorder starts before the first action.
 13. Round 3: a duplicate write after the confirmation fails, because the count follows a reload.
+14. Round 4: a status region that the page inserts and removes in one batch is recorded (`manual-m5-recorder.spec.ts`).
+15. Round 4: a focus loss right after an activation fails, also when the next Tab finds the next control.
 
 ## Edge cases
 - A Tab past the end of the page puts the focus on the page body for one step. `tabTo()` goes on.
@@ -121,6 +132,11 @@ Path: `docs/test-plans/063-manual-sessions-e2e.md`
 - Round 2: the first version of the Save conflict check looked for the "Current values" list after the 409 and failed. The page shows the title of A in its heading instead.
 - Round 3: without the fixme, `manual-m5-conflict-values.spec.ts` fails at its last check, the title of A in the form.
 - Round 3: without the fixme, both cases of `manual-m4-reorder-focus.spec.ts` fail, at 1280 and at 375 CSS pixels.
+- Round 4: without the fixme, each of the three new cases fails at its focus check: the pending create, "Edit" and "Clear filters".
+
+## Generalising check of round 4
+- Page-side recorders that read only the target of a mutation: `recordAnnouncements()` and `recordBoardChanges()`. Both now read added and removed nodes. No other helper has a MutationObserver.
+- `tabTo()` calls after an activation that start from the page with no named boundary: `tabTo()` now fails on them. The first run found three: the pending create (M1, M3), "Edit" (M1) and "Clear filters" (M3).
 
 ## Generalising check of round 3
 The search covered the new tests and the documents. These are the hits and what changed:
@@ -149,6 +165,7 @@ Round 3: the routine recipe has no `make e2e-clean`. A normal run of `make e2e-d
 
 1. Run a separate check of the running e2e stacks, for example `docker ps -a --format '{{.Names}}' | grep pm-app-e2e`.
 2. Read the result. Run `make e2e-clean` only when the check lists no stack of another run.
+   - The check can miss a run that still builds its images and has no container yet. So run the global clean only on a host where no other job runs.
 3. Another run is active, and your run left a stack? Then remove only the containers, networks and image tags with the unique name of your run.
 
 ## Results

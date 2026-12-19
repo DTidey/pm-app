@@ -218,9 +218,9 @@ The automated tests are repeatable evidence. They do not replace this manual rec
 
 | Session | Test file in `e2e/tests/` | What stays manual |
 |---|---|---|
-| M1 (AT-31.1) | `manual-m1-keyboard.spec.ts`, test "M1 (AT-31.1)" | Nothing. Four known focus losses are `test.fixme` cases in `manual-m1-focus.spec.ts` (gaps, refer to the list that follows) |
+| M1 (AT-31.1) | `manual-m1-keyboard.spec.ts`, test "M1 (AT-31.1)" | Nothing. Six known focus losses are `test.fixme` cases in `manual-m1-focus.spec.ts` (gaps, refer to the list that follows) |
 | M2 (AT-31.2) | `manual-m2-pointer.spec.ts`, test "M2 (AT-31.2)" | The choice of the team in the native select by pointer. The test chooses it with `selectOption()`, because headless Chromium draws no option list |
-| M3 (AT-31.4) | `manual-m3-narrow.spec.ts` | Nothing. The focus after a keyboard reorder is a gap, refer to the list that follows |
+| M3 (AT-31.4) | `manual-m3-narrow.spec.ts` | Nothing. The focus after a keyboard reorder, after the create and after "Clear filters" are gaps, refer to the list that follows |
 | M4 (AT-31.7) | `manual-m4-live.spec.ts` | The screen reader. The test checks the polite live regions, the focus and the typed text, not the speech. It checks a new announcement after step 4 and after the first change of A in step 5. The second announcement in step 6 and the focus after Down in step 4 are gaps, refer to the list that follows |
 | M5 held requests (AT-136.1) | `manual-m5-held.spec.ts` | The hold takes 3 seconds, not 10 seconds |
 | M5 denied writes (AT-136.1) | `manual-m5-denied.spec.ts` | A real denial. The test uses a stubbed 403 in the browser, as in option D of `docs/reviews/increment-2-acceptance.md`, section 8, item 15 |
@@ -245,6 +245,9 @@ The packet 063 runs found these gaps. Each one needs an application change. A `t
 | After "Create" of the project form, the focus goes to the page | M1 step 1 | `manual-m1-focus.spec.ts` |
 | After a "Move to" that moves the card to another column, the focus goes to the page | M1 step 3 | `manual-m1-focus.spec.ts` |
 | After "Save" of the task editor, the focus goes to the page | M1 step 4 | `manual-m1-focus.spec.ts` |
+| "Edit" opens the task editor, and the focus goes to the page | M1 step 4 | `manual-m1-focus.spec.ts` |
+| While the create of a task runs, the focused "Create" button is off, and the focus goes to the page | M1 step 2, M3 step 3 | `manual-m1-focus.spec.ts` |
+| "Clear filters" removes its own button, and the focus goes to the page | M3 step 4 | `manual-m3-focus.spec.ts` |
 
 A native date field of the project form shows the segment highlight of the browser, not the focus outline of the page. The M1 test records it and does not fail on it.
 

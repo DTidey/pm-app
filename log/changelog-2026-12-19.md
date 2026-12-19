@@ -78,3 +78,27 @@
 ## Run time of round 3
 - A watcher listed the running e2e stacks every 30 seconds. During the final runs, only the stack of this packet ran.
 - The final `make e2e-dev` took 6.7 minutes of Playwright. The projects `manual-sessions` and `axe` alone took 2.96 minutes.
+
+# Packet 063, round 4 (Codex review of b0dfbaa)
+
+## Why the spec commit moved without a new base
+- AGENTS.md asks for the spec first. The spec commit came after the dependency, runner and test commits.
+- `origin/main` moved to `3073441` (packet 062). A rebase onto it changes the base too, and packet 062 changed the same log file. The brief allows only the reorder.
+- So the reorder kept the base `8eb6ac7`. The tree of the final commit stayed the same (`d5b069f`), with no conflict.
+
+## Why the recorders read added and removed nodes
+- A new status region has its parent as the mutation target. The old recorder looked only at the target, so it missed the insertion.
+- A detached node keeps its text. So the recorder reads each added and removed node, and the old value of changed text. A message that shows and goes in one batch is still recorded.
+- Three negative controls on a static page prove each case.
+
+## Why each activation checks the focus at once
+- A focus loss after an activation passed when the next Tab found the next control from the page. `press()` now checks the focus right after the key.
+- `tabTo()` starts from the page only at a named boundary: a page load, a navigation or a known gap. The first run found three new gaps.
+- The pending create has the cause of question 1. A write disables the focused button, and Chromium takes the focus away.
+
+## Why M2 and M3 use the set-up layout
+- The manual script starts M2 and M3 from the set-up board, with In Progress, Blocked, Done and two Data cards. The tests now seed that layout.
+- M2 checks every column at the end. M3 checks the Done count and the Blocked count under the filter Data.
+
+## A README edit that emptied the file for a moment
+- A script error emptied `README.md` before the write. The file had no other change, so it came back from HEAD before the edit ran again.

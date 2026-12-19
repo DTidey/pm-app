@@ -360,7 +360,9 @@ Release policy:
   - review round 3: recorders start before the first action, and the held cases count the writes after a reload
   - review round 3: the access test checks that the card and the columns go away. M7 checks the focus after each update
   - review round 3: the current title in the editor form after a Save conflict is a new `test.fixme` case. The tests use no demo data
-  - review round 3: `make e2e-clean` is a recovery step only, after a separate check that no other e2e run is active.
+  - review round 3: `make e2e-clean` is a recovery step only, after a separate check that no other e2e run is active
+  - review round 4: the recorders read added and removed nodes, with negative controls. Each keyboard activation checks the focus at once
+  - review round 4: three more focus losses are `test.fixme` cases. M2 and M3 use the set-up layout of the manual script.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
