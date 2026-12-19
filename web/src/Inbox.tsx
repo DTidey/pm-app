@@ -4,6 +4,9 @@
 // change of `liveRefresh` (a live event, a reconnect or a poll) refreshes the rows from the top.
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
+
 import type { ApiResult, Me } from "./api";
 import { Link } from "./Link";
 import type { InboxItem, InboxPage, InboxState } from "./notificationsApi";
@@ -36,14 +39,14 @@ export function Inbox(props: InboxProps) {
       <div className="actions">
         <label>
           Show{" "}
-          <select value={state} onChange={(event) => setState(event.target.value as InboxState)}>
+          <NativeSelect value={state} onChange={(event) => setState(event.target.value as InboxState)}>
             <option value="all">{STATE_LABELS.all}</option>
             <option value="unread">{STATE_LABELS.unread}</option>
-          </select>
+          </NativeSelect>
         </label>
-        <button type="button" onClick={() => void data.markAll()}>
+        <Button variant="outline" type="button" onClick={() => void data.markAll()}>
           Mark all read
-        </button>
+        </Button>
       </div>
       {data.markFailed && <p role="alert">The notification could not be marked read. Try again.</p>}
       <InboxList
@@ -87,9 +90,9 @@ function InboxList(props: InboxListProps) {
     return (
       <div className="actions">
         <p role="alert">{text}</p>
-        <button type="button" onClick={onRetry}>
+        <Button variant="outline" type="button" onClick={onRetry}>
           Try again
-        </button>
+        </Button>
       </div>
     );
   }
@@ -103,7 +106,7 @@ function InboxList(props: InboxListProps) {
       <p>
         {items.length} of {total} shown
       </p>
-      <ul className="inbox">
+      <ul className="inbox" role="list">
         {items.map((item) => (
           <InboxRow
             key={item.id}
@@ -115,9 +118,9 @@ function InboxList(props: InboxListProps) {
         ))}
       </ul>
       {next !== null && (
-        <button type="button" className="load-more" disabled={busy} onClick={onMore}>
+        <Button variant="outline" type="button" className="load-more" disabled={busy} onClick={onMore}>
           Load more
-        </button>
+        </Button>
       )}
     </>
   );
@@ -146,14 +149,15 @@ function InboxRow({ item, pending, onMark, navigate }: InboxRowProps) {
         <time dateTime={item.created_at}>{serverTime(item.created_at)}</time>
       </p>
       {!item.read && (
-        <button
+        <Button
+          variant="outline"
           type="button"
           disabled={pending}
           aria-label={`Mark read: ${item.task.display_id} ${item.task.title}`}
           onClick={() => onMark(item.id)}
         >
           Mark read
-        </button>
+        </Button>
       )}
     </li>
   );

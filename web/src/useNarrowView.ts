@@ -1,5 +1,5 @@
 // Packet 047 (KX-09): true on a narrow viewport, where the board shows one column at a time.
-// The query is the only board breakpoint: styles.css follows the `board-narrow` class. Below
+// The query is the only breakpoint: styles/index.css follows it (packet 064). Below
 // 60rem, four 14rem columns, their gaps and the page padding do not fit side by side. 200% zoom
 // on a 1280 px screen is also narrow.
 import { useSyncExternalStore } from "react";

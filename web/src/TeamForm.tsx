@@ -1,6 +1,10 @@
 // Packet 018: Create team and Edit team (AC-16). The server checks every value.
 import { type FormEvent, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+
 import { type AdminTeam, createTeam, updateTeam } from "./adminApi";
 import { conflictMessage, failureMessage } from "./adminMessages";
 import { type ApiResult, type SessionHandle, currentSession } from "./api";
@@ -87,7 +91,7 @@ export function TeamForm({
       <FieldError id={`${prefix}-error`} messages={errors[FORM_LEVEL]} />
       <div className="field">
         <label htmlFor={`${prefix}-name`}>Name</label>
-        <input
+        <Input
           id={`${prefix}-name`}
           value={name}
           required
@@ -98,7 +102,7 @@ export function TeamForm({
       </div>
       <div className="field">
         <label htmlFor={`${prefix}-description`}>Description (optional)</label>
-        <textarea
+        <Textarea
           id={`${prefix}-description`}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
@@ -107,12 +111,12 @@ export function TeamForm({
         <FieldError id={`${prefix}-description-error`} messages={errors.description} />
       </div>
       <div className="actions">
-        <button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending}>
           {team === undefined ? "Create" : "Save"}
-        </button>
-        <button type="button" onClick={onCancel} disabled={pending}>
+        </Button>
+        <Button variant="outline" type="button" onClick={onCancel} disabled={pending}>
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   );

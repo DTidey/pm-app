@@ -1,0 +1,59 @@
+{
+  "results": [
+    {
+      "name": "Projects table",
+      "width": 1280,
+      "role": null,
+      "label": null,
+      "tabindex": null,
+      "scrollWidth": 1232,
+      "clientWidth": 1232
+    },
+    {
+      "name": "Projects table",
+      "width": 320,
+      "role": "region",
+      "label": "Projects table",
+      "tabindex": "0",
+      "scrollWidth": 563,
+      "clientWidth": 296
+    },
+    {
+      "name": "Projects table",
+      "width": 1280,
+      "role": null,
+      "label": null,
+      "tabindex": null,
+      "scrollWidth": 1232,
+      "clientWidth": 1232
+    },
+    {
+      "name": "Users table",
+      "width": 1280,
+      "role": null,
+      "label": null,
+      "tabindex": null,
+      "scrollWidth": 1232,
+      "clientWidth": 1232
+    },
+    {
+      "name": "Users table",
+      "width": 320,
+      "role": "region",
+      "label": "Users table",
+      "tabindex": "0",
+      "scrollWidth": 789,
+      "clientWidth": 296
+    },
+    {
+      "name": "Users table",
+      "width": 1280,
+      "role": null,
+      "label": null,
+      "tabindex": null,
+      "scrollWidth": 1232,
+      "clientWidth": 1232
+    }
+  ],
+  "cspConsole": []
+}

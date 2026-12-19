@@ -1,6 +1,11 @@
 // Packet 013: Create project (PR-02 C fields that packet 012 accepts, AC-05).
 import { type FormEvent, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+
 import { FORM_LEVEL, type FieldErrors, fieldErrors } from "./fieldErrors";
 import { FieldError, describedBy } from "./FieldError";
 import {
@@ -94,7 +99,7 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
       <FieldError id="project-form-error" messages={errors[FORM_LEVEL]} />
       <div className="field">
         <label htmlFor="project-name">Name</label>
-        <input
+        <Input
           id="project-name"
           value={values.name}
           required
@@ -105,7 +110,7 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
       </div>
       <div className="field">
         <label htmlFor="project-description">Description (optional)</label>
-        <textarea
+        <Textarea
           id="project-description"
           value={values.description}
           onChange={(e) => set("description", e.target.value)}
@@ -115,7 +120,7 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
       </div>
       <div className="field">
         <label htmlFor="project-start">Start date (optional)</label>
-        <input
+        <Input
           id="project-start"
           type="date"
           value={values.start_date}
@@ -126,7 +131,7 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
       </div>
       <div className="field">
         <label htmlFor="project-target">Target date (optional)</label>
-        <input
+        <Input
           id="project-target"
           type="date"
           value={values.target_date}
@@ -137,7 +142,7 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
       </div>
       <div className="field">
         <label htmlFor="project-priority">Priority</label>
-        <select
+        <NativeSelect
           id="project-priority"
           value={values.priority}
           onChange={(e) => set("priority", e.target.value as Priority)}
@@ -148,12 +153,12 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
               {label}
             </option>
           ))}
-        </select>
+        </NativeSelect>
         <FieldError id="project-priority-error" messages={errors.priority} />
       </div>
       <div className="field">
         <label htmlFor="project-visibility">Visibility</label>
-        <select
+        <NativeSelect
           id="project-visibility"
           value={values.visibility}
           onChange={(e) => set("visibility", e.target.value as Visibility)}
@@ -164,17 +169,17 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
               {label}
             </option>
           ))}
-        </select>
+        </NativeSelect>
         <FieldError id="project-visibility-error" messages={errors.visibility} />
       </div>
       <div className="actions">
-        <button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending}>
           Create
-        </button>
+        </Button>
         {/* Round 2: a pending create keeps its form, so a late answer cannot close a newer one. */}
-        <button type="button" onClick={onCancel} disabled={pending}>
+        <Button variant="outline" type="button" onClick={onCancel} disabled={pending}>
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   );

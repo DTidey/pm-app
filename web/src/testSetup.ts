@@ -16,7 +16,33 @@ globalThis.WebSocket = InertSocket as unknown as typeof WebSocket;
 
 let restoreGate: () => void = () => undefined;
 
+// Packet 064, round 2: every ul and ol that a test renders keeps its list role in Safari. It has
+// role="list" (no markers on purpose), or it has no class, so the base rule of styles/index.css
+// gives it markers. tests/test_design_tokens.py checks that rule.
+const unmarkedLists: string[] = [];
+// The script tests run in Node, with no DOM and no MutationObserver.
+const listWatch =
+  typeof MutationObserver === "undefined" ? null : new MutationObserver((records) => checkLists(records));
+
+function checkLists(records: MutationRecord[]) {
+  for (const record of records) {
+    for (const node of record.addedNodes) {
+      if (!(node instanceof Element)) {
+        continue;
+      }
+      const lists = [...(node.matches("ul, ol") ? [node] : []), ...node.querySelectorAll("ul, ol")];
+      for (const list of lists) {
+        if (list.getAttribute("role") !== "list" && list.getAttribute("class") !== null) {
+          unmarkedLists.push(`${list.tagName.toLowerCase()} class="${list.getAttribute("class") ?? ""}"`);
+        }
+      }
+    }
+  }
+}
+
 beforeEach(() => {
+  unmarkedLists.length = 0;
+  listWatch?.observe(document.body, { childList: true, subtree: true });
   setSessionToken(CONTRIBUTOR.csrf_token);
   testGate.lost.mockReset();
   testGate.signedOut.mockReset();
@@ -28,6 +54,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  checkLists(listWatch?.takeRecords() ?? []);
+  listWatch?.disconnect();
+  expect(unmarkedLists, "lists without role=list or markers").toEqual([]);
   restoreGate();
   setSessionToken(null);
   expect(takeUnexpectedRequests(), "requests without a stub handler").toEqual([]);

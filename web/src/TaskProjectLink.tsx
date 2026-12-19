@@ -6,6 +6,9 @@
 // user confirms, the form shows the destination audience and what becomes visible to it.
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
+
 import { type ApiResult, currentSession, isCurrentSession } from "./api";
 import {
   type LinkDestination,
@@ -173,7 +176,8 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
 
   if (!open) {
     return (
-      <button
+      <Button
+        variant="outline"
         type="button"
         disabled={busy}
         onClick={() => {
@@ -182,7 +186,7 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
         }}
       >
         Change project
-      </button>
+      </Button>
     );
   }
   return (
@@ -190,7 +194,7 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
       {pending && <p role="status">Moving the task.</p>}
       <div className="field">
         <label htmlFor="link-destination">Move to</label>
-        <select
+        <NativeSelect
           id="link-destination"
           value={chosen}
           disabled={pending}
@@ -203,7 +207,7 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
               {item.project.name} ({item.project.display_id})
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
       {options.total > choices.length && (
         <p>The list shows the first {choices.length} of {options.total} projects.</p>
@@ -211,12 +215,12 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
       {!current && <p role="status">The choices are being refreshed.</p>}
       {valid && current && <Preview task={task} options={options} chosen={chosen} />}
       <div className="actions">
-        <button type="submit" disabled={pending || busy || !valid || !current}>
+        <Button type="submit" disabled={pending || busy || !valid || !current}>
           Move task
-        </button>
-        <button type="button" disabled={pending} onClick={close}>
+        </Button>
+        <Button variant="outline" type="button" disabled={pending} onClick={close}>
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   );
