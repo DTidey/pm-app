@@ -686,20 +686,37 @@ def test_satisfies(version: str, wanted: str, result: bool) -> None:
 
 # Packet 063 round 3 adversarial: an axe-core under the minimum of the recorded range fails
 def test_adversarial_axe_core_below_range_detected() -> None:
-    package, lock = _playwright_files()
-    assert lock["node_modules/@axe-core/playwright"]["dependencies"]["axe-core"] == "~4.14.1"
-    lock["node_modules/axe-core"]["version"] = "4.14.0"
+    package, lock = _axe_fixture("4.14.1", "~4.14.1", "4.14.0")
     assert playwright_pin_problems(package, lock) != []
+
+
+# Packet 063 round 4: fixed metadata for the range logic, so the tests do not depend on the
+# versions of the live lock file. `test_playwright_pinned_exactly` checks the real lock file.
+def _axe_fixture(adapter: str, core_range: str, core: str) -> tuple[dict, dict]:
+    package = {"devDependencies": {"@axe-core/playwright": adapter, "@playwright/test": "1.65.2"}}
+    lock = {
+        "": {"devDependencies": dict(package["devDependencies"])},
+        "node_modules/@axe-core/playwright": {
+            "version": adapter,
+            "dependencies": {"axe-core": core_range},
+        },
+        "node_modules/axe-core": {"version": core},
+    }
+    for name in PLAYWRIGHT_LOCK_ENTRIES:
+        lock[name] = {"version": "1.65.2"}
+    return package, lock
 
 
 # Packet 063: a Dependabot patch update of @axe-core/playwright and axe-core passes
 def test_axe_pin_accepts_a_patch_update() -> None:
-    package, lock = _playwright_files()
-    package["devDependencies"]["@axe-core/playwright"] = "4.14.2"
-    lock[""]["devDependencies"]["@axe-core/playwright"] = "4.14.2"
-    lock["node_modules/@axe-core/playwright"]["version"] = "4.14.2"
-    lock["node_modules/axe-core"]["version"] = "4.14.3"
-    assert playwright_pin_problems(package, lock) == []
+    assert playwright_pin_problems(*_axe_fixture("4.14.2", "~4.14.1", "4.14.3")) == []
+
+
+# Packet 063 round 4: a patch of the adapter that raises the minimum of axe-core. The old
+# axe-core fails, and the axe-core that meets the new minimum passes.
+def test_adapter_patch_raises_the_axe_core_minimum() -> None:
+    assert playwright_pin_problems(*_axe_fixture("4.14.3", "~4.14.3", "4.14.1")) != []
+    assert playwright_pin_problems(*_axe_fixture("4.14.3", "~4.14.3", "4.14.3")) == []
 
 
 def runner_base_problems(dockerfile: str) -> list[str]:
