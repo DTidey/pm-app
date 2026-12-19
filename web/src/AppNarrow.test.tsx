@@ -432,3 +432,18 @@ test("the signed-in shell has the landmarks of main and no navigation landmark",
   expect(links.getAttribute("aria-label")).toBeNull();
   expect(links.tagName).toBe("DIV");
 });
+
+// ---- Round 7, finding 3: a click on Menu that does not focus the button (Safari) ----
+// Safari does not focus a native button on click. jsdom does not either, so this test starts with
+// the focus in the Menu search box and clicks Menu. The panel closes and the button takes the
+// focus. A real Safari run is not part of this check.
+test("a click on Menu with the focus in the Menu search box focuses the Menu button", async () => {
+  stubViewport(true);
+  signedIn();
+  render(<App />);
+  const menu = await openNarrowMenu();
+  searchBox().focus();
+  fireEvent.click(menu);
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(menu);
+});

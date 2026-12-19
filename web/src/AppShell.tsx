@@ -124,6 +124,14 @@ export function TopBar(props: TopBarProps) {
     }, 0);
     setOpen(false);
   };
+  // Round 7: Safari does not focus a native button on click. When the Menu button closes the
+  // panel with the focus inside it, the button takes the focus explicitly.
+  const changeOpen = (next: boolean) => {
+    if (!next && focusInMenu()) {
+      trigger.current?.focus();
+    }
+    setOpen(next);
+  };
   const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
     if (narrow && open && event.key === "Escape") {
       event.preventDefault();
@@ -139,7 +147,7 @@ export function TopBar(props: TopBarProps) {
     <div ref={bar} className="z-10 border-b border-border bg-card wide:sticky wide:top-0">
       <Collapsible
         open={!narrow || open}
-        onOpenChange={setOpen}
+        onOpenChange={changeOpen}
         className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-5 gap-y-2 px-5 py-2 narrow:px-3"
       >
         <h1 className="text-base font-bold tracking-[0.01em]">
