@@ -13,10 +13,16 @@
 - Goal: the development stack serves one configured public origin as an alternative to `https://pm.localhost:<port>`. Without the setting, everything works as before. Production and test rules do not change.
 - David chose this packet on 2026-12-19. The decision is DEC-51 (refer to "Decision DEC-51").
 - Round 2 (Codex review of `e7ee3f1`):
-  - Finding 1: with `PM_DEV_HTTPS_PORT=443` and the public origin, the proxy got two `listen 443` lines and did not start.
-  - Finding 2: the runbook started the LAN-bound proxy before the firewall rule. A ufw rule also does not block a Docker port.
-  - Finding 3: Make expanded a command-line `PM_DEV_PUBLIC_HOST` as Make text before the check of `make dev-certs`.
-  - Finding 4: the test plan did not map AT-40.
+  - Point 1: with `PM_DEV_HTTPS_PORT=443` and the public origin, the proxy got two `listen 443` lines and did not start.
+  - Point 2: the runbook started the LAN-bound proxy before the firewall rule. A ufw rule also does not block a Docker port.
+  - Point 3: Make expanded a command-line `PM_DEV_PUBLIC_HOST` as Make text before the check of `make dev-certs`.
+  - Point 4: the test plan did not map AT-40.
+- Round 3 (Codex review of `358c8da`):
+  - Point 1: the proxy sent `Host: pm.localhost` to Vite for every request, also without the public origin. Vite then let every unknown host name in.
+  - Point 2: the `DOCKER-USER` example matched every destination with port 8443 on one interface, and it did not stay after a reboot. The proxy restarts after a reboot.
+  - Point 3: the PR draft checked `make test`, but only a separate web run passed.
+  - Point 4: a parse error of `urlsplit()` can repeat the authority of the value, with pasted credentials.
+  - Point 5: the runbook did not show the tunnel on the stack host with `127.0.0.1`.
 
 ## Decision DEC-51
 David Tidey decided this on 2026-12-19. The approver is David Tidey. This packet records it in `docs/requirements/07-decision-register.md`, section 5.29. DEC-50 is reserved for packet 061.
@@ -67,7 +73,7 @@ Out of scope / non-goals:
 - Docker Compose cannot cut the scheme from a value. Compose interpolation has no prefix removal, so `${PM_DEV_PUBLIC_ORIGIN#https://}` is an error. The network alias of the proxy therefore needs the bare host name in its own variable, `PM_DEV_PUBLIC_HOST`. The proxy start-up check refuses a host that is not the host of `PM_DEV_PUBLIC_ORIGIN`.
 - The tunnel connects to `https://<LAN address of the stack host>:<port>` and does not verify the certificate. The mkcert certificate is therefore fine for the tunnel.
 - The API in `api-dev` verifies the issuer certificate with the mkcert root. So the mkcert certificate must also name the public host. `make dev-certs` adds it.
-- The Vite development server (8.4.2) refuses a request with an unknown `Host` header with status 403 ("Blocked request"). It allows `localhost`, `*.localhost` and IP addresses. The development proxy therefore sends `Host: pm.localhost` to Vite. For a `pm.localhost` request, this is the same value as before.
+- The Vite development server (8.4.2) refuses a request with an unknown `Host` header with status 403 ("Blocked request"). It allows `localhost`, `*.localhost` and IP addresses. Round 3: the development proxy sends `Host: pm.localhost` to Vite for the public host only. Every other request keeps its own `Host`, so Vite still refuses an unknown host name.
 - Docker sets `net.ipv4.ip_unprivileged_port_start=0` in a container by default. Then the Nginx user 101 can listen on port 443 inside the container. The value was `0` in the pinned Nginx image on this host.
 - The issuer is part of the identity of a user (ID-01). A new issuer gives the synthetic users new profiles, as a port change does. Refer to "Edge cases".
 
@@ -137,7 +143,8 @@ The value is accepted only when all these rules are true:
   - Both valid: it writes `listen 443 ssl;` and `server_name <host>;` into `pm-dev-public.inc`.
   - Round 2: with `PM_DEV_HTTPS_PORT=443`, the template already listens on 443. The file then holds only the `server_name` line.
 - The `listen 443` is in the container only. Compose does not publish it. `api-dev` uses it to reach `https://<host>/dex`.
-- `location /` sends `Host: pm.localhost` to Vite. The other locations keep `Host $host`, `X-Forwarded-Proto https` and `X-Forwarded-For $remote_addr` from `snippets/proxy.conf`.
+- Round 3: `location /` includes `pm-dev-vite.inc`, which the start-up check writes. Without the variables, the file holds `include /etc/nginx/snippets/proxy.conf;`, as before packet 066. With them, a `map` in `pm-dev-public-map.conf` gives `pm.localhost` for the public host and `$host` for every other host.
+- The other locations keep `Host $host`, `X-Forwarded-Proto https` and `X-Forwarded-For $remote_addr` from `snippets/proxy.conf`.
 - The headers `X-Content-Type-Options` and `Referrer-Policy` stay at server scope. The development proxy has no HSTS and no CSP header now, and this packet adds none.
 
 ### `make dev-certs`
@@ -170,7 +177,7 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 ```
 
 ## Acceptance criteria
-- AC1: `check_dev_public_origin()` accepts `https://demo.example.org`. It refuses `http`, a path, `/`, a query, a fragment and a port, also `:443`. It also refuses user information, an upper-case host, a wildcard, an IP address, a single-label host and a `localhost` host.
+- AC1: `check_dev_public_origin()` accepts `https://demo.example.org`. It refuses `http`, a path, `/`, a query, a fragment and a port, also `:443`. It also refuses user information, an upper-case host, a wildcard, an IP address, a single-label host and a `localhost` host. Round 3: the error message never repeats the value.
 - AC2: `IdentitySettings` without `PM_DEV_PUBLIC_ORIGIN` behaves as before. An empty value means "not set". With a valid value in development mode, it needs the issuer `<origin>/dex` and the callback `<origin>/auth/callback`, and `allowed_origin` is the public origin.
 - AC3: `IdentitySettings` refuses `PM_DEV_PUBLIC_ORIGIN` in production and in test, and in development with Okta identity mode. It refuses a public origin with another issuer or another callback, also the `pm.localhost` ones.
 - AC4: `development_issuers()` holds the `pm.localhost` issuer, and also `<origin>/dex` when the origin is set. `check_issuer()` refuses the public development issuer outside development mode. Production still refuses every `pm.localhost` issuer and `PM_DEV_PUBLIC_ORIGIN`.
@@ -178,9 +185,9 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 - AC6: `OperatorSettings` refuses `PM_DEV_PUBLIC_ORIGIN` outside development and checks its form. `dev-seed` accepts `https://pm.localhost:<port>/dex` and, when set, `<origin>/dex`. It refuses every other issuer, also the public issuer without the setting and the issuer of another public origin.
 - AC7: The Dex configuration renders the `pm.localhost` issuer and redirect URI without the variable or with an empty value. It renders `https://demo.example.org/dex` and `https://demo.example.org/auth/callback` with it. The real Dex image shows the public issuer in its discovery document.
 - AC8: The Compose `dev` model without the new variables equals the model of `main`, apart from the new empty variables. With them, `api-dev` gets the public issuer and callback, `proxy-dev` gets the alias and the bind address, and no other profile names the variables. Compose refuses a bind address that is not an IP address.
-- AC9: The development proxy without the variables passes `nginx -t` and has an empty include file. With valid values, it passes `nginx -t`, listens on 443 and on `PM_DEV_HTTPS_PORT`, and has the public `server_name`. It stops for a mismatch, for one variable alone and for a bad host. `location /` sends `Host: pm.localhost`. The server-scope headers stay. Round 2: with `PM_DEV_HTTPS_PORT=443` and the public origin, the proxy starts and has one listening socket on 443.
+- AC9: The development proxy without the variables passes `nginx -t` and has an empty include file. With valid values, it passes `nginx -t`, listens on 443 and on `PM_DEV_HTTPS_PORT`, and has the public `server_name`. It stops for a mismatch, for one variable alone and for a bad host. The server-scope headers stay. Round 3: `location /` sends `Host: pm.localhost` to Vite for the public host only. Without the variables, `location /` equals the location before packet 066. Vite refuses an unknown host name in both cases. Round 2: with `PM_DEV_HTTPS_PORT=443` and the public origin, the proxy starts and has one listening socket on 443.
 - AC10: `make dev-certs` adds `PM_DEV_PUBLIC_HOST` to the mkcert command when it is set, and refuses a value with other characters. Round 2: this also applies to the command-line form, for a value with `$(`.
-- AC11: README has the published-demo runbook with `example.org` names. It names the access gate as the real protection, lists the variables and the steps in order, and explains the way back to `pm.localhost`. Round 2: the gate and a `DOCKER-USER` firewall rule come before the start with a LAN bind address. A LAN check follows the start. DEC-51 is in the decision register. LOCAL-01 and section 12.8 of ARCHITECTURE.md have dated revised notes. Both documents keep CRLF.
+- AC11: README has the published-demo runbook with `example.org` names. It names the access gate as the real protection, lists the variables and the steps in order, and explains the way back to `pm.localhost`. Round 2: the gate and a `DOCKER-USER` firewall rule come before the start with a LAN bind address. A LAN check follows the start. Round 3: the rule matches the bind address and the port, and loads before Docker at boot. The runbook shows the tunnel on the stack host. DEC-51 is in the decision register. LOCAL-01 and section 12.8 of ARCHITECTURE.md have dated revised notes. Both documents keep CRLF.
 - AC12: `make lint`, `make test`, `make security`, `make precommit` and `make e2e-dev` pass. The e2e stack runs without the new variables. No real host name or address of David is in the repository.
 
 ## Security considerations
@@ -193,11 +200,13 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
   - The host goes into the Nginx configuration through a shell `printf`. The start-up check accepts only `a-z`, `0-9`, `.` and `-`, with the label rules. So no Nginx syntax can reach the file.
   - The origin goes into the Dex configuration through gomplate. The API refuses to start with a value that has another form, so the stack does not work with a bad value.
   - Compose refuses a bind address that is not an IP address.
-- Secrets or credential handling: no new secret. The client secret and the passwords stay development-only values.
+- Secrets or credential handling: no new secret. The client secret and the passwords stay development-only values. Round 3: the error of a malformed `PM_DEV_PUBLIC_ORIGIN` never repeats the value, so pasted credentials do not reach the operator output.
 - Data exposure or privacy impact:
   - The demo holds synthetic data only. The development database of David also holds the data that earlier demos created.
   - `PM_DEV_BIND_ADDRESS=0.0.0.0` or a LAN address opens the stack to the local network without the access gate. When the tunnel runs on the stack host, the operator keeps `127.0.0.1`.
   - Round 2: Docker publishes a port through its own iptables rules, before the rules of ufw. The runbook therefore puts a rule in the `DOCKER-USER` chain before the stack starts on a LAN address. A check from another LAN computer follows the start.
+  - Round 3: the rule matches the bind address and the port on every interface, and a systemd unit loads it before `docker.service`. The bind address is IPv4, so Docker opens no IPv6 listener. A tunnel on the stack host keeps `127.0.0.1` and opens no LAN listener.
+  - Round 3: Vite keeps its guard against DNS rebinding. Only the configured public host reaches Vite as `pm.localhost`.
 - File system access impact: the proxy writes one file in `/etc/nginx/conf.d`, where the template step already writes.
 - Network or external service impact: `api-dev` reaches the public issuer through the Compose network alias, not through the internet. The tunnel is outside this repository.
 - Dependency or supply-chain impact: none. No new dependency and no new image.
@@ -215,7 +224,7 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 - Back to `pm.localhost`: the old profiles still exist, so the old fixture works again.
 
 ## Test guidance
-- AC1 -> `api/tests/test_dev_public_origin.py`: `test_public_origin_accepted`, `test_public_origin_refused`
+- AC1 -> `api/tests/test_dev_public_origin.py`: `test_public_origin_accepted`, `test_public_origin_refused`, `test_public_origin_error_hides_the_value`
 - AC2 -> `api/tests/test_dev_public_origin.py`: `test_unset_or_empty_keeps_local_origin`, `test_public_origin_sets_issuer_callback_and_origin`
 - AC3 -> `api/tests/test_dev_public_origin.py`: `test_public_origin_refused_outside_development`, `test_public_origin_needs_its_issuer_and_callback`
 - AC4 -> `api/tests/test_dev_public_origin.py`: `test_development_issuers`, `test_public_issuer_needs_development_mode`, `test_production_still_refuses_local_issuers`
@@ -223,9 +232,9 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 - AC6 -> `api/tests/test_dev_public_origin.py`: `test_operator_settings_public_origin`, `test_is_dex_issuer_public_origin`. `api/tests/test_operator.py`: `test_dev_seed_accepts_public_issuer`, `test_dev_seed_refuses_other_public_issuer`
 - AC7 -> `tests/test_dex_config.py`: `test_config_origin_template`, `test_discovery_issuer_public_origin`
 - AC8 -> `tests/test_compose_config.py`: `test_dev_public_origin_unset`, `test_dev_public_origin_set`, `test_dev_public_variables_only_in_dev`, `test_adversarial_dev_bind_address_not_an_ip`
-- AC9 -> `tests/test_nginx_config.py`: `test_dev_public_include_and_vite_host`. `tests/test_proxy_image.py`: `test_dev_proxy_public_origin`, `test_dev_proxy_public_origin_starts`, `test_adversarial_dev_proxy_public_origin_refused`
+- AC9 -> `tests/test_nginx_config.py`: `test_dev_public_include_and_vite_host`. `tests/test_proxy_image.py`: `test_dev_proxy_public_origin`, `test_dev_proxy_public_origin_starts`, `test_dev_proxy_vite_host_guard`, `test_adversarial_dev_proxy_public_origin_refused`
 - AC10 -> `tests/test_repo_config.py`: `test_dev_certs_public_host`, `test_dev_certs_public_host_command_line`, `test_makefile_targets`
-- AC11 -> `tests/test_workflow_docs.py`: `test_readme_publish_demo`. `tests/test_demo_public_origin_docs.py`: `test_readme_firewall_before_lan_start`. `tests/test_dex_config.py`: `test_readme_documents_dex`
+- AC11 -> `tests/test_workflow_docs.py`: `test_readme_publish_demo`. `tests/test_demo_public_origin_docs.py`: `test_readme_firewall_before_lan_start`, `test_readme_same_host_tunnel`. `tests/test_dex_config.py`: `test_readme_documents_dex`
 - AC12 -> the validation runs in the PR draft
 
 ## Round 2 generalising check
@@ -245,13 +254,34 @@ Each operator procedure of this packet in README.md, in order:
 - The way back: the tunnel route goes first. The `DOCKER-USER` rule goes only after the proxy listens on `127.0.0.1` again.
 - "Sign in as each synthetic role" and "Operator commands": `dev-seed` with `-e PM_DEV_PUBLIC_ORIGIN` exposes nothing. It writes to the database only.
 
+## Round 3 unset-case check
+This table lists each change of packet 066 for the case without the new variables. It names the test that pins the old behaviour:
+
+| Area | Change for the unset case | Test that pins the old behaviour |
+|---|---|---|
+| Nginx, `location /` | The location includes `pm-dev-vite.inc`. The start-up check writes `include /etc/nginx/snippets/proxy.conf;` into it, and no map file | `test_nginx_config.py::test_dev_public_include_and_vite_host` (equal to the location before packet 066). `test_proxy_image.py::test_dev_proxy_public_origin[unset]` and `[empty]` (file content, no map). `test_dev_proxy_vite_host_guard[unset]` (real Vite: 403 for an unknown host) |
+| Nginx, server block | The server block includes `pm-dev-public.inc`, which is empty | `test_dev_proxy_public_origin[unset]` and `[empty]` (listen and `server_name`). `test_dev_proxy_listens_on_custom_port` (packet 015) |
+| Nginx image | The new start-up check runs at every start | `test_dev_config_passes_nginx_t`. The unset cases of `test_dev_proxy_public_origin` |
+| Compose, `dev` profile | Three new empty variables. The issuer and the callback use a nested default. A second alias that Compose drops. `host_ip` with the default `127.0.0.1` | `test_compose_config.py::test_dev_public_origin_unset`, `test_api_dev_identity`, `test_published_ports`, `test_dev_issuer_host_and_dex_config`, `test_dev_https_port_custom` and `test_dev_public_variables_only_in_dev` |
+| Dex | The issuer and the redirect URI use the nested `getenv` expression | `test_dex_config.py::test_config_issuer_and_client`, `test_config_origin_template` (empty equals unset), `test_discovery_issuer` (real Dex), `test_discovery_issuer_public_origin[empty]`. `test_identity_settings.py::test_known_development_values_match_dex_config` |
+| API settings | The new field `dev_public_origin` is `None`. `check_issuer()` uses `development_issuers(None)`, which is `DEVELOPMENT_ISSUERS` | `test_dev_public_origin.py::test_unset_or_empty_keeps_local_origin`. The unchanged `test_identity_settings.py` and `test_origin.py`. `test_dex_sign_in.py::test_sign_in_through_dex_as_each_role` |
+| Operator | `OperatorSettings.dev_public_origin` is `None`. `is_dex_issuer(issuer, None)` accepts the `pm.localhost` form only. Compose does not forward the variable | `test_operator.py::test_is_dex_issuer`, `test_dev_seed_refused`, `test_dev_seed_custom_port_issuer`, `test_dev_seed_refuses_other_public_issuer[unset]`. `test_compose_config.py::test_operator_service`, `test_service_environment_matches_settings` |
+| Makefile | `dev-certs` exports an empty `PM_DEV_PUBLIC_HOST`, and the check accepts it | `test_repo_config.py::test_dev_certs_public_host[unset]` and `[empty]`, `test_dev_certs_public_host_command_line[empty]` (the old `mkcert` arguments). `test_makefile_targets` |
+| `.env.example` | One new empty line | `test_web_config.py::test_env_example_has_placeholders_only` |
+| The whole stack | All of the above | `make e2e-dev` without the new variables |
+
+Not pinned by a test: the start-up check removes a map file of an earlier start of the same container. Compose makes a new container when a variable changes, so this case needs a manual restart with other values.
+
 ## Follow-ups
 - Move the access fixture and the demo data to the profiles of the current issuer, or document a fresh database for each issuer change. Refer to "Questions for David" in the PR draft.
 
 ## Decision log
 - 2026-12-19: one variable for the origin and one for the bare host. Compose interpolation has no prefix removal, and the network alias needs the host. The proxy refuses a host that does not match the origin.
 - 2026-12-19: the proxy listens on 443 inside the container only when the public origin is set. A start-up check writes the include file, so the default configuration does not change.
-- 2026-12-19: `location /` sends `Host: pm.localhost` to Vite, not `server.allowedHosts` in `web/vite.config.ts`. This keeps `web/` unchanged, and the value equals the old value for `pm.localhost` requests.
+- 2026-12-19: `location /` sends `Host: pm.localhost` to Vite, not `server.allowedHosts` in `web/vite.config.ts`. This keeps `web/` unchanged. Round 3 limits the rewrite to the public host.
+- 2026-12-19, round 3: a `map` on `$host` with the default `$host`. A plain `if` on `$host` cannot set a proxy header, and a second server block repeats every location.
+- 2026-12-19, round 3: the firewall rule loads from a systemd unit before `docker.service`. Stopping the stack before each reboot does not cover a crash or a power loss.
+- 2026-12-19, round 3: an IPv4 `host_ip` gives no IPv6 listener. Docker 29.10 on this host published `127.0.0.1` and `0.0.0.0` on IPv4 only, and an empty host address on both.
 - 2026-12-19: the `operator` service does not forward `PM_DEV_PUBLIC_ORIGIN`. A forwarded value stops every operator command that runs with the default `PM_ENVIRONMENT=production`.
 - 2026-12-19: the public host must be a DNS name, not an IP address. A tunnel and an access gate need a host name, and the mkcert certificate names the host.
 - 2026-12-19, round 2: with `PM_DEV_HTTPS_PORT=443`, the include file holds only the `server_name` line. The template line already listens on 443.

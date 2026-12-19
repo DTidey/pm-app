@@ -27,7 +27,7 @@ Path: `docs/test-plans/066-demo-public-origin.md`
 | AT-40 | A newcomer starts the local stack from the README | Manual | README "Local stack" walk-through |
 
 ## Acceptance criteria coverage
-- AC1: `api/tests/test_dev_public_origin.py::test_public_origin_accepted` (3 values) and `test_public_origin_refused` (23 values, one rule each).
+- AC1: `api/tests/test_dev_public_origin.py::test_public_origin_accepted` (3 values) and `test_public_origin_refused` (23 values, one rule each). Round 3: `test_public_origin_error_hides_the_value` (4 values with a password marker). It checks the `ValueError`, the `ValidationError` text and the printed error of the operator command.
 - AC2: `test_unset_or_empty_keeps_local_origin` (unset and empty, through the environment) and `test_public_origin_sets_issuer_callback_and_origin`.
 - AC3: `test_public_origin_refused_outside_development` (production, test, production with the public values, development with Okta mode) and `test_public_origin_needs_its_issuer_and_callback` (7 cases).
 - AC4: `test_development_issuers`, `test_public_issuer_needs_development_mode` and `test_production_still_refuses_local_issuers` (5 cases). The unchanged `api/tests/test_identity_settings.py` passes.
@@ -35,9 +35,9 @@ Path: `docs/test-plans/066-demo-public-origin.md`
 - AC6: `test_operator_settings_public_origin` (6 cases) and `test_is_dex_issuer_public_origin`. `api/tests/test_operator.py::test_dev_seed_accepts_public_issuer` and `test_dev_seed_refuses_other_public_issuer` (6 cases). `test_sign_in_through_public_dex` signs in all four users after `dev-seed` with the public issuer. The roles match the seed.
 - AC7: `tests/test_dex_config.py::test_config_origin_template`, `test_config_port_template`, `test_config_issuer_and_client` and `test_discovery_issuer_public_origin` (real Dex image: public, public with a custom port, empty value).
 - AC8: `tests/test_compose_config.py::test_dev_public_origin_unset`, `test_dev_public_origin_set`, `test_dev_public_variables_only_in_dev` (5 profiles), `test_adversarial_dev_bind_address_not_an_ip` (5 values) and `test_service_environment_matches_settings`. The unchanged packet 015 tests pass, for example `test_dev_https_port_custom` and `test_published_ports`.
-- AC9: `tests/test_nginx_config.py::test_dev_public_include_and_vite_host` and `test_dev_routes`. `tests/test_proxy_image.py::test_dev_proxy_public_origin` (`nginx -t` and `nginx -T` for unset, empty, public, public with a custom port and, round 2, public with port 443) and `test_adversarial_dev_proxy_public_origin_refused` (16 cases). Round 2: `test_dev_proxy_public_origin_starts` runs the proxy with the public origin on port 443 and on port 8443. It checks the listening sockets: one on 443, or one on 443 and one on 8443.
+- AC9: `tests/test_nginx_config.py::test_dev_public_include_and_vite_host` and `test_dev_routes`. `tests/test_proxy_image.py::test_dev_proxy_public_origin` (`nginx -t` and `nginx -T` for unset, empty, public, public with a custom port and, round 2, public with port 443) and `test_adversarial_dev_proxy_public_origin_refused` (16 cases). Round 2: `test_dev_proxy_public_origin_starts` runs the proxy with the public origin on port 443 and on port 8443. It checks the listening sockets: one on 443, or one on 443 and one on 8443. Round 3: `test_dev_public_include_and_vite_host` checks that the unset `location /` equals the location before packet 066. `test_dev_proxy_public_origin` checks the written `pm-dev-vite.inc` and map file. `test_dev_proxy_vite_host_guard` runs the real Vite server of the `web-dev` image behind the real proxy, on a test network. Vite answers 403 "Blocked request" for `evil.example.net` in both cases, and for the public host without the variables.
 - AC10: `tests/test_repo_config.py::test_dev_certs_public_host` (7 cases, with a fake `mkcert`) and `test_makefile_targets`. Round 2: `test_dev_certs_public_host_command_line` (7 cases) runs the documented form `make dev-certs PM_DEV_PUBLIC_HOST=<value>`. `test_makefile_targets` pins the target-specific `override export` line.
-- AC11: `tests/test_workflow_docs.py::test_readme_publish_demo`, `tests/test_demo_public_origin_docs.py::test_readme_firewall_before_lan_start` (round 2: gate, `DOCKER-USER` rule, LAN bind address, start, LAN check, tunnel route), `tests/test_demo_public_origin_docs.py::test_register_records_dec51` and `test_architecture_local01_revised`. `tests/test_repo_config.py::test_requirement_documents_keep_crlf`.
+- AC11: `tests/test_workflow_docs.py::test_readme_publish_demo`, `tests/test_demo_public_origin_docs.py::test_readme_firewall_before_lan_start` (round 2: gate, `DOCKER-USER` rule, LAN bind address, start, LAN check, tunnel route), `tests/test_demo_public_origin_docs.py::test_register_records_dec51` and `test_architecture_local01_revised`. `tests/test_repo_config.py::test_requirement_documents_keep_crlf`. Round 3: `test_readme_firewall_before_lan_start` also pins `--ctorigdst`, the IPv4 rule, the systemd unit before `docker.service` and the check after each reboot. `test_readme_same_host_tunnel` pins the variant on `127.0.0.1`.
 - AC12: `tests/test_demo_public_origin_docs.py::test_packet_files_use_example_names` and the validation runs in the PR draft.
 
 ## Edge cases
@@ -54,6 +54,11 @@ Path: `docs/test-plans/066-demo-public-origin.md`
   - The public issuer without the setting, or the issuer of another public origin: the `unset` and `other-origin` cases of `test_dev_seed_refuses_other_public_issuer`.
   - A look-alike Origin header (`https://demo.example.org.evil.example`): `test_csrf_follows_public_origin`.
   - A 64-character label: the `long-label` proxy case.
+
+## Round 3 scratch runs (not committed)
+- With the round 2 behaviour (`Host: pm.localhost` for every request), both cases of `test_dev_proxy_vite_host_guard` failed. An unknown host got 200 instead of 403.
+- Without the round 3 change of `check_dev_public_origin()`, 2 of 4 cases of `test_public_origin_error_hides_the_value` failed. The NFKC case printed the password, and the IPv6 case did not name the variable.
+- Docker 29.10 on this host: a port with the host address `127.0.0.1` or `0.0.0.0` had an IPv4 listener only. A port with no host address also had an IPv6 listener.
 
 ## Round 2 scratch runs (not committed)
 - Without the round 2 change of `05-pm-check-dev-public-origin.sh`, both port-443 cases failed. Nginx reported "a duplicate listen 0.0.0.0:443".

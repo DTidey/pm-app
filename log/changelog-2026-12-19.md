@@ -49,3 +49,21 @@
 - Docker writes its own iptables rules for a published port. A packet to the port goes through the `FORWARD` chain after Docker's DNAT, so the `INPUT` rules of ufw do not see it.
 - Docker keeps the `DOCKER-USER` chain for rules of the operator, and checks it first. The example matches the original port with `conntrack --ctorigdstport`, so it also works when the published port and the container port differ.
 - The order now closes the port before the stack listens on a LAN address. A check from a LAN computer comes before the tunnel route.
+
+# Packet 066, round 3 (Codex review of 358c8da)
+
+## Why a map for the Vite host
+- Round 2 sent `Host: pm.localhost` for every request. Vite then accepted every host name, so its DNS-rebinding guard (`server.allowedHosts`) no longer worked.
+- Nginx cannot set a proxy header inside `if`, and a second server block repeats every location. A `map $host $pm_vite_host` with the default `$host` changes the public host only.
+- The start-up check writes the map only when the public origin is set. Without it, `location /` includes `snippets/proxy.conf` through `pm-dev-vite.inc`, so the effective configuration equals the one before packet 066.
+- A test runs the real Vite server of the `web-dev` image behind the real proxy on a test network. It needs no database and no dev stack.
+
+## Why a systemd unit for the firewall rule
+- The proxy has `restart: unless-stopped`. After a reboot, Docker opens the LAN listener again before any manual step. A rule that the operator adds by hand is gone then.
+- "Stop the stack before a reboot" does not cover a crash or a power loss. So the runbook loads the rule from a unit with `Before=docker.service` and `RequiredBy=docker.service`.
+- The rule matches `--ctorigdst` and `--ctorigdstport`, so it does not touch other forwarded traffic on port 8443. Without `-i`, it covers every interface.
+- Docker 29.10 on this host published a port with the host address `127.0.0.1` or `0.0.0.0` on IPv4 only. With no host address, it also opened `[::]`. Compose always sets `host_ip`, so an IPv4 bind address needs no IPv6 rule.
+
+## Why the origin check replaces parse errors
+- `urlsplit()` checks a non-ASCII netloc after NFKC normalization and raises with the whole netloc in the message. A pasted `user:password@` then reached the operator output.
+- `check_dev_public_origin()` catches the `ValueError` and raises its own message outside the `except` block, so the new error has no context with the value.
