@@ -525,9 +525,11 @@ def playwright_pin_problems(package: dict, lock: dict) -> list[str]:
     versions = {name: lock[name].get("version") for name in lock if name}
     expected = {name: version for name in PLAYWRIGHT_LOCK_ENTRIES}
     expected[AXE_LOCK_ENTRIES[0]] = axe
-    # axe-core follows the `~4.14.x` range of @axe-core/playwright, so its patch can differ.
+    # axe-core must meet the range that the locked @axe-core/playwright entry records (round 3).
     core = str(versions.get(AXE_LOCK_ENTRIES[1]))
-    expected[AXE_LOCK_ENTRIES[1]] = core if AXE_LINE.fullmatch(core) else "an exact 4.14 version"
+    wanted = lock.get(AXE_LOCK_ENTRIES[0], {}).get("dependencies", {}).get("axe-core", "")
+    meets = AXE_LINE.fullmatch(core) is not None and satisfies(core, wanted)
+    expected[AXE_LOCK_ENTRIES[1]] = core if meets else f"a version in {wanted!r}"
     if versions != expected:
         problems.append(f"lock file {versions}")
     # Packet 063 round 2: the root entry of the lock file records the dev dependencies of
@@ -537,6 +539,28 @@ def playwright_pin_problems(package: dict, lock: dict) -> list[str]:
         wanted = package.get("devDependencies")
         problems.append(f"lock file root {root.get('devDependencies')} != {wanted}")
     return problems
+
+
+def _version(text: str) -> tuple[int, int, int] | None:
+    match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", text)
+    return None if match is None else (int(match[1]), int(match[2]), int(match[3]))
+
+
+def satisfies(version: str, wanted: str) -> bool:
+    """Packet 063 round 3: the npm range forms that the e2e lock file uses: an exact version,
+    `~x.y.z` (same major and minor, patch at least z) and `^x.y.z` (same major, at least x.y.z).
+    Any other form fails, so a new form needs a review."""
+    found = _version(version)
+    exact = _version(wanted)
+    if found is None:
+        return False
+    if exact is not None:
+        return found == exact
+    low = _version(wanted[1:])
+    if low is None or wanted[0] not in "~^":
+        return False
+    same = found[:2] == low[:2] if wanted[0] == "~" else found[0] == low[0]
+    return same and found >= low
 
 
 def _playwright_files() -> tuple[dict, dict]:
@@ -637,6 +661,34 @@ def test_adversarial_lock_root_drift_detected(entry: str, version: str | None) -
         root.pop(entry)
     else:
         root[entry] = version
+    assert playwright_pin_problems(package, lock) != []
+
+
+# Packet 063 round 3: the version check of axe-core against the recorded range
+@pytest.mark.parametrize(
+    ("version", "wanted", "result"),
+    [
+        ("4.14.1", "~4.14.1", True),
+        ("4.14.9", "~4.14.1", True),
+        ("4.14.0", "~4.14.1", False),
+        ("4.15.0", "~4.14.1", False),
+        ("4.15.0", "^4.14.1", True),
+        ("5.0.0", "^4.14.1", False),
+        ("4.14.1", "4.14.1", True),
+        ("4.14.2", "4.14.1", False),
+        ("4.14.1", ">=4.14.1", False),
+        ("4.14", "~4.14.1", False),
+    ],
+)
+def test_satisfies(version: str, wanted: str, result: bool) -> None:
+    assert satisfies(version, wanted) is result
+
+
+# Packet 063 round 3 adversarial: an axe-core under the minimum of the recorded range fails
+def test_adversarial_axe_core_below_range_detected() -> None:
+    package, lock = _playwright_files()
+    assert lock["node_modules/@axe-core/playwright"]["dependencies"]["axe-core"] == "~4.14.1"
+    lock["node_modules/axe-core"]["version"] = "4.14.0"
     assert playwright_pin_problems(package, lock) != []
 
 
