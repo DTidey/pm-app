@@ -523,19 +523,40 @@ The rules:
 
 Publish the demo in this order. Do not start the stack with a LAN bind address before step 2 is done:
 
+**Tunnel on the stack host.** Keep `PM_DEV_BIND_ADDRESS` unset, so the proxy listens on `127.0.0.1` only. Skip step 2. In steps 6 and 8, use `https://127.0.0.1:8443` on the stack host. Then no LAN listener opens.
+
 1. Set up the access gate for `demo.example.org`. Allow only the people who must see the demo.
-2. Close the published port to the LAN, before the stack listens on a LAN address. Skip this step only when `PM_DEV_BIND_ADDRESS` stays `127.0.0.1`.
+2. Close the published port to the LAN with a permanent rule, before the stack listens on a LAN address. This step applies only when the tunnel runs on another computer.
    - Docker publishes a port through its own iptables rules. These rules come before the rules of a host firewall such as ufw. So a ufw rule does not block a published port.
    - Put the rule in the `DOCKER-USER` chain, or use an equivalent Docker-aware rule. Docker keeps this chain for your own rules.
-   - This example lets only the tunnel host `192.0.2.20` reach port 8443 through the LAN interface `eth0`. Use your own interface, tunnel host and `PM_DEV_HTTPS_PORT`:
+   - The rule matches the bind address and the port of the demo, on every interface. It lets only the tunnel host `192.0.2.20` reach `192.0.2.10:8443`.
+   - `PM_DEV_BIND_ADDRESS` must be an IPv4 address. With an IPv4 address, Docker publishes no IPv6 listener for the port, so the IPv4 rule covers it.
+   - The proxy has `restart: unless-stopped`. After a reboot, Docker opens the LAN listener again at once. So the rule must be permanent and load before Docker starts.
+   - This systemd unit loads the rule before `docker.service` and removes it when you stop the unit. Use your own bind address, port and tunnel host:
 
-   ```bash
-   sudo iptables -I DOCKER-USER -i eth0 -p tcp -m conntrack --ctorigdstport 8443 \
-     --ctdir ORIGINAL ! -s 192.0.2.20 -j DROP
+   ```ini
+   # /etc/systemd/system/pm-demo-firewall.service
+   [Unit]
+   Description=pm-app demo: allow only the tunnel host to reach the published port
+   Before=docker.service
+
+   [Service]
+   Type=oneshot
+   RemainAfterExit=yes
+   ExecStart=/bin/sh -c 'iptables -N DOCKER-USER 2>/dev/null; iptables -I DOCKER-USER -p tcp -m conntrack --ctdir ORIGINAL --ctorigdst 192.0.2.10 --ctorigdstport 8443 ! -s 192.0.2.20 -j DROP'
+   ExecStop=/bin/sh -c 'iptables -D DOCKER-USER -p tcp -m conntrack --ctdir ORIGINAL --ctorigdst 192.0.2.10 --ctorigdstport 8443 ! -s 192.0.2.20 -j DROP'
+
+   [Install]
+   RequiredBy=docker.service
    ```
 
-   - The rule does not stay after a restart of the host. Make it permanent with the tools of your system before you publish the demo for a longer time.
-3. Add these lines to `~/.config/pm-app/dev.env`. Use your own host name and the LAN address of the stack host:
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now pm-demo-firewall.service
+   sudo iptables -S DOCKER-USER   # shows the DROP rule
+   ```
+
+3. Add these lines to `~/.config/pm-app/dev.env`. Use your own host name and the IPv4 LAN address of the stack host. With the tunnel on the stack host, leave out the third line:
 
    ```text
    PM_DEV_PUBLIC_ORIGIN=https://demo.example.org
@@ -563,7 +584,7 @@ Publish the demo in this order. Do not start the stack with a LAN bind address b
    curl --insecure --max-time 5 --output /dev/null https://192.0.2.10:8443/   # tunnel host: succeeds
    ```
 
-   If another LAN computer gets an answer, stop the stack at once and correct the rule of step 2.
+   If another LAN computer gets an answer, stop the stack at once and correct the rule of step 2. Run this check again after each reboot of the stack host.
 7. Run `dev-seed` for the public issuer:
 
    ```bash
@@ -584,7 +605,7 @@ Go back to `https://pm.localhost:<port>` in this order:
 1. Remove the tunnel route.
 2. Remove the three lines from `dev.env`.
 3. Start the stack again with the commands of step 5. The proxy then listens on `127.0.0.1` only.
-4. Remove the `DOCKER-USER` rule of step 2. Use the same command with `-D` instead of `-I`.
+4. Remove the `DOCKER-USER` rule of step 2: `sudo systemctl disable --now pm-demo-firewall.service`. Then delete the unit file and run `sudo systemctl daemon-reload`.
 5. Open `https://pm.localhost:8443`. The old profiles of the `pm.localhost` issuer still exist, so the old fixture works again.
 
 The certificate of step 4 still works for `pm.localhost`. Run `make dev-certs` without the variable to make a certificate without the public host.

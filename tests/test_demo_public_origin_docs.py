@@ -89,7 +89,7 @@ def _step_of(steps: dict[int, str], phrase: str) -> int:
 def test_readme_firewall_before_lan_start() -> None:
     steps = _publish_steps()
     gate = _step_of(steps, "Set up the access gate")
-    firewall = _step_of(steps, "sudo iptables -I DOCKER-USER")
+    firewall = _step_of(steps, "systemctl enable --now pm-demo-firewall.service")
     bind = _step_of(steps, "PM_DEV_BIND_ADDRESS=192.0.2.10")
     start = _step_of(steps, "--profile dev up --build")
     check = _step_of(steps, "another LAN computer: fails")
@@ -102,12 +102,42 @@ def test_readme_firewall_before_lan_start() -> None:
         "So a ufw rule does not block a published port.",
         "Put the rule in the `DOCKER-USER` chain, or use an equivalent Docker-aware rule.",
         "! -s 192.0.2.20 -j DROP",
+        # Round 3 (Codex point 2): the rule matches the demo's own destination on every
+        # interface, the bind address is IPv4, and the rule is permanent before Docker starts.
+        "--ctorigdst 192.0.2.10 --ctorigdstport 8443",
+        "on every interface",
+        "`PM_DEV_BIND_ADDRESS` must be an IPv4 address.",
+        "Docker publishes no IPv6 listener for the port",
+        "The proxy has `restart: unless-stopped`.",
+        "So the rule must be permanent and load before Docker starts.",
+        "Before=docker.service",
+        "RequiredBy=docker.service",
     ]:
         assert phrase in rule, phrase
+    assert " -i " not in rule
+    assert rule.count("--ctorigdst 192.0.2.10") == 2  # the start and the stop line
+    assert "for a longer time" not in rule
+    assert "Run this check again after each reboot of the stack host." in steps[check]
     readme = README.read_text(encoding="utf-8")
-    assert "Remove the `DOCKER-USER` rule of step 2." in readme
+    assert "Remove the `DOCKER-USER` rule of step 2" in readme
     back = readme.split("Go back to `https://pm.localhost:<port>` in this order:", 1)[1]
     assert back.index("listens on `127.0.0.1` only") < back.index("Remove the `DOCKER-USER` rule")
+
+
+# Packet 066 round 3 (Codex point 5): a tunnel on the stack host keeps the loopback address,
+# skips the firewall step and uses https://127.0.0.1:8443, so no LAN listener opens
+def test_readme_same_host_tunnel() -> None:
+    text = README.read_text(encoding="utf-8")
+    section = text.split("### Publish the demo behind an access gate\n", 1)[1].split("\n## ", 1)[0]
+    publish = section.split("Publish the demo in this order", 1)[1].split("\n1. ", 1)[0]
+    for phrase in [
+        "**Tunnel on the stack host.** Keep `PM_DEV_BIND_ADDRESS` unset",
+        "Skip step 2.",
+        "In steps 6 and 8, use `https://127.0.0.1:8443` on the stack host.",
+        "Then no LAN listener opens.",
+    ]:
+        assert phrase in publish, phrase
+    assert "With the tunnel on the stack host, leave out the third line" in _publish_steps()[3]
 
 
 # AC12: the packet files name no real host or address, only example names
