@@ -152,6 +152,18 @@ Round 3: the routine recipe has no `make e2e-clean`. A normal run of `make e2e-d
 3. Another run is active, and your run left a stack? Then remove only the containers, networks and image tags with the unique name of your run.
 
 ## Results
+Round 3 (Codex review of `8317c68`):
+- `UV_NO_SYNC=1 make lint`: pass. Ruff, ruff format (671 files), mypy (363 files), import-linter (4 contracts kept), tsc and ESLint.
+- `UV_NO_SYNC=1 make test`: pass. Pytest 3892 passed. Vitest 956 passed in 41 files. The web build and the no-eval check pass.
+- `UV_NO_SYNC=1 make security`: pass. Bandit reports no issue, pip-audit no known vulnerability, and `npm audit` 0 vulnerabilities in `web/` and `e2e/`.
+- `UV_NO_SYNC=1 make precommit`: pass.
+- `UV_NO_SYNC=1 make e2e-dev`, final run: 79 passed, 8 skipped (the eight `test.fixme` cases). Playwright 6.7 minutes, the whole run 7 min 20 s.
+- The projects `manual-sessions` and `axe` alone took 2.96 minutes. A watcher of the running stacks saw no other e2e job during the run.
+- 5 runs in a row of the projects `manual-sessions` and `axe`: 169 passed, 40 skipped, 0 failed, 0 flaky. Retries are 0.
+  - The first repeat failed once: the held Top case counted the controls during a board load. `readyControls()` now waits for an idle board, and the rerun passed.
+- axe-core: 0 violations on each of the eight screens, in the final run and in each of the 40 scans of the repeat run.
+- No `make e2e-clean`. Each run removed its own stack, and a separate check after each run listed no stack of this packet.
+
 Round 2 (Codex review of `db19ee3`):
 - `UV_NO_SYNC=1 make lint`: pass. Ruff, ruff format (671 files), mypy (363 files), import-linter (4 contracts kept), tsc and ESLint.
 - `UV_NO_SYNC=1 make test`: pass. Pytest 3881 passed. Vitest 956 passed in 41 files. The web build and the no-eval check pass.

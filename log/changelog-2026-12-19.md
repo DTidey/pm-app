@@ -70,3 +70,11 @@
 ## Why the axe-core version is checked against a range
 - The adapter `@axe-core/playwright` 4.14.1 records `axe-core` `~4.14.1`. The old guard accepted any 4.14 version, also 4.14.0.
 - A small parser of exact, `~` and `^` ranges is enough for this lock file. Any other form fails, so a new form needs a review.
+
+## The flake of the first round 3 repeat
+- One of 5 repeat runs failed the held Top case in its precondition. A board load was still running, and a load disables every card button by design.
+- `readyControls()` now waits for an idle board before it counts. The rerun of the 5 repeats passed with no flake.
+
+## Run time of round 3
+- A watcher listed the running e2e stacks every 30 seconds. During the final runs, only the stack of this packet ran.
+- The final `make e2e-dev` took 6.7 minutes of Playwright. The projects `manual-sessions` and `axe` alone took 2.96 minutes.
