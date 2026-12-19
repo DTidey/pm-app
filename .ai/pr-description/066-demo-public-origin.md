@@ -74,13 +74,13 @@
 - [x] `make security`
 - Round 2 runs, on the round 2 commits:
   - `make lint`: passed.
-  - `make test`: pytest 4007 passed. In the same run, Vitest failed 1 of 956 tests again: `scripts/eslint-config.test.mjs` timed out after 5 seconds, with a load average of about 10 from other jobs.
+  - `make test`: pytest 4007 passed. In the same run, Vitest failed 1 of 956 tests again. `scripts/eslint-config.test.mjs` timed out after 5 seconds, with a load average of about 10 from other jobs.
   - The test file alone passed 3 of 3 runs. The web steps of `make test` then passed: Vitest 956 passed in 41 files, the build and the no-eval check. This packet changes no file in `web/`.
   - `make security`: passed. pip-audit and both npm audits found no vulnerability.
   - `make precommit`: passed.
   - `make e2e-dev` without the new variables: run `9de3ed5ad89e` passed, 46 passed in 3.5 minutes. The runner removed every container, network, volume and image tag of the run.
   - Scratch runs, not committed: without the change of `05-pm-check-dev-public-origin.sh`, both port-443 tests failed ("a duplicate listen 0.0.0.0:443"). Without the `override export` line, 3 of 7 command-line `make dev-certs` cases failed.
-  - Rendered check: `docker compose --profile dev config` with the public origin on port 8443 and on port 443 gives the public issuer and callback, the alias and `192.0.2.10` as the bind address.
+  - Rendered check: `docker compose --profile dev config` ran with the public origin on port 8443 and on port 443. Both give the public issuer and callback, the alias and the bind address `192.0.2.10`.
 - Round 1 runs:
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`, so they used the sources of this worktree. `npm ci` filled `web/node_modules` and `e2e/node_modules` from the lock files. No dependency changed.
 - `make lint`: passed. Ruff found no issue. mypy found no issue in 365 source files. Import-linter kept 4 of 4 contracts. tsc and ESLint passed.
