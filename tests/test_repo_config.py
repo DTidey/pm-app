@@ -621,8 +621,12 @@ def _recipes(text: str) -> dict[str, list[str]]:
 # Packet 033 AC17: `measure-live` and `measure-at130` run the measurement tools, outside `test`
 def test_makefile_targets() -> None:
     text = Path("Makefile").read_text(encoding="utf-8")
-    targets = re.findall(r"^([a-z][a-z0-9-]*):", text, flags=re.MULTILINE)
+    # Packet 066 round 2: one target-specific variable line, not a second target.
+    targets = re.findall(r"^([a-z][a-z0-9-]*):(?! override export)", text, flags=re.MULTILINE)
     assert targets == MAKE_TARGETS
+    assert re.findall(r"^[a-z][a-z0-9-]*: override export .*$", text, flags=re.MULTILINE) == [
+        "dev-certs: override export PM_DEV_PUBLIC_HOST := $(value PM_DEV_PUBLIC_HOST)"
+    ]
     assert "-o pipefail" in text, "a failed `uv export` must fail `make security`"
     assert _recipes(text) == {
         "sync": ["uv sync --locked", "npm --prefix web ci"],
@@ -689,8 +693,11 @@ touch .dev-certs/cert.pem .dev-certs/key.pem
 """
 
 
-def _dev_certs(tmp_path: Path, host: str | None) -> tuple[int, str]:
-    """Run `make dev-certs` in tmp_path with a fake mkcert. Return the status and its arguments."""
+def _dev_certs(tmp_path: Path, host: str | None, *, command_line: bool = False) -> tuple[int, str]:
+    """Run `make dev-certs` in tmp_path with a fake mkcert. Return the status and its arguments.
+
+    `command_line=True` uses the documented form `make dev-certs PM_DEV_PUBLIC_HOST=<host>`.
+    """
     (tmp_path / "bin").mkdir(exist_ok=True)
     (tmp_path / "caroot").mkdir(exist_ok=True)
     (tmp_path / "caroot/rootCA.pem").write_text("root", "utf-8")
@@ -704,11 +711,14 @@ def _dev_certs(tmp_path: Path, host: str | None) -> tuple[int, str]:
         "FAKE_CAROOT": str(tmp_path / "caroot"),
         "FAKE_ARGS": str(args),
     }
-    if host is not None:
+    extra = []
+    if host is not None and command_line:
+        extra = [f"PM_DEV_PUBLIC_HOST={host}"]
+    elif host is not None:
         env["PM_DEV_PUBLIC_HOST"] = host
     makefile = Path("Makefile").resolve()
     result = subprocess.run(
-        ["make", "-s", "-C", str(tmp_path), "-f", str(makefile), "dev-certs"],
+        ["make", "-s", "-C", str(tmp_path), "-f", str(makefile), "dev-certs", *extra],
         env=env,
         capture_output=True,
         text=True,
@@ -739,6 +749,29 @@ def test_dev_certs_public_host(
     tmp_path: Path, host: str | None, status: int, arguments: str
 ) -> None:
     assert _dev_certs(tmp_path, host) == (status, arguments)
+    assert not (tmp_path / "pwned").exists()
+
+
+# Packet 066 round 2 AC10 (Codex finding 3): the documented command-line form passes the raw
+# text to the check. Without the target-specific export, Make expands `$(...)` first: `$(id)`
+# becomes empty and `demo$(shell echo x).example.org` becomes a valid name.
+@pytest.mark.parametrize(
+    ("host", "status", "arguments"),
+    [
+        ("demo.example.org", 0, f"{MKCERT_ARGS} demo.example.org"),
+        ("", 0, MKCERT_ARGS),
+        ("$(id)", 2, ""),
+        ("demo$(shell echo x).example.org", 2, ""),
+        ("$(shell touch pwned)", 2, ""),
+        ("$$(id)", 2, ""),
+        ('x";touch pwned;"', 2, ""),
+    ],
+    ids=["set", "empty", "make-reference", "make-function", "make-shell", "escaped", "quote"],
+)
+def test_dev_certs_public_host_command_line(
+    tmp_path: Path, host: str, status: int, arguments: str
+) -> None:
+    assert _dev_certs(tmp_path, host, command_line=True) == (status, arguments)
     assert not (tmp_path / "pwned").exists()
 
 
