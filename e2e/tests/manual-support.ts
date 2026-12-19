@@ -184,6 +184,8 @@ export function controlsOf(locator: Locator): Promise<Controls> {
 // The controls of a card before an action: at least one, all visible and none disabled. The
 // result is the count that every sample of the pending state must keep.
 export async function readyControls(locator: Locator): Promise<number> {
+  // A board load disables every card button by design, so the count waits for an idle board.
+  await waitIdle(locator.page());
   const controls = await controlsOf(locator);
   expect(controls.count, "the card has controls before the action").toBeGreaterThan(0);
   expect(controls.visible, "every control of the card is visible").toBe(true);
