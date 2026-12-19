@@ -6,7 +6,9 @@
 # The check writes /etc/nginx/conf.d/pm-dev-public.inc, which the server block includes:
 # - neither set: an empty file, so the configuration is the same as before packet 066
 # - both set and valid: `listen 443 ssl;` (inside the container only, for the issuer that the
-#   API reaches through the network alias) and `server_name <host>;`
+#   API reaches through the network alias) and `server_name <host>;`. Round 2: with
+#   PM_DEV_HTTPS_PORT=443 the template already listens on 443, so the file holds only the
+#   server_name line. Nginx refuses a second `listen 443` in one server block.
 # The host goes into the file only after the label rules below, so no Nginx syntax gets in.
 set -eu
 
@@ -50,4 +52,9 @@ for label in $(echo "$host" | tr '.' ' '); do
 done
 [ "$origin" = "https://$host" ] || fail "PM_DEV_PUBLIC_ORIGIN must be exactly https://$host."
 
-printf 'listen 443 ssl;\nserver_name %s;\n' "$host" > "$include"
+# 05-pm-check-dev-port.sh runs first and has checked the port, so a plain comparison is safe.
+if [ "${PM_DEV_HTTPS_PORT:-}" = 443 ]; then
+    printf 'server_name %s;\n' "$host" > "$include"
+else
+    printf 'listen 443 ssl;\nserver_name %s;\n' "$host" > "$include"
+fi

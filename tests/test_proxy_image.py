@@ -117,8 +117,15 @@ def _dev_server(dump: str) -> str:
             ["18443 ssl", "443 ssl"],
             ["pm.localhost", PUBLIC_HOST],
         ),
+        # Round 2 (Codex finding 1): the template already listens on 443. The include adds only
+        # the server_name, so `nginx -t` passes and the proxy listens on 443 once.
+        (
+            {**PUBLIC_ENV, "PM_DEV_HTTPS_PORT": "443"},
+            ["443 ssl"],
+            ["pm.localhost", PUBLIC_HOST],
+        ),
     ],
-    ids=["unset", "empty", "public", "public-custom-port"],
+    ids=["unset", "empty", "public", "public-custom-port", "public-port-443"],
 )
 def test_dev_proxy_public_origin(
     images: dict[str, str],
@@ -136,6 +143,39 @@ def test_dev_proxy_public_origin(
     assert re.findall(r"^\s*server_name\s+([^;]+);", server, re.M) == names
     assert "proxy_set_header Host pm.localhost;" in server
     assert 'add_header Referrer-Policy "same-origin" always;' in server
+
+
+def _listening_ports(name: str) -> list[int]:
+    """The TCP ports in LISTEN state in the container, one entry for each socket."""
+    table = run(["docker", "exec", name, "cat", "/proc/net/tcp", "/proc/net/tcp6"], check=False)
+    rows = [line.split() for line in table.stdout.splitlines()[1:]]
+    return sorted(
+        int(row[1].rsplit(":", 1)[1], 16) for row in rows if len(row) > 3 and row[3] == "0A"
+    )
+
+
+# Packet 066 round 2 AC9 (Codex finding 1): the running proxy starts with PM_DEV_HTTPS_PORT=443
+# and the public origin, as UID 101, and has exactly one listening socket on 443. With another
+# port, it listens on that port and on 443 inside the container.
+@pytest.mark.parametrize(
+    ("port", "expected"), [("443", [443]), ("8443", [443, 8443])], ids=["port-443", "port-8443"]
+)
+def test_dev_proxy_public_origin_starts(
+    images: dict[str, str], tls_dir: Path, port: str, expected: list[int]
+) -> None:
+    name = unique_name("proxy-dev-public")
+    env = {**PUBLIC_ENV, "PM_DEV_HTTPS_PORT": port}
+    command = ["docker", "run", "--detach", "--name", name]
+    command += [arg for key, value in env.items() for arg in ("--env", f"{key}={value}")]
+    command += ["--volume", f"{tls_dir}:/etc/nginx/tls:ro", images["proxy-dev"]]
+    try:
+        run(command)
+        wait_until(lambda: _listening_ports(name) == expected, timeout=30, what="the proxy ports")
+        state = run(["docker", "inspect", "-f", "{{.State.Running}}", name]).stdout.strip()
+        assert state == "true"
+        assert run(["docker", "exec", name, "id", "-u"]).stdout.strip() == "101"
+    finally:
+        remove_container(name)
 
 
 # Packet 066 AC9 adversarial: the proxy stops for one variable alone, a mismatch and every host
