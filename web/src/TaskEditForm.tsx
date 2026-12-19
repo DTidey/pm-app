@@ -8,6 +8,11 @@
 // move. The save still sends the base `detail_revision` (D-05, CON-01).
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+
 import type { ApiResult } from "./api";
 import { FORM_LEVEL, type FieldErrors, fieldErrors } from "./fieldErrors";
 import { FieldError, describedBy } from "./FieldError";
@@ -185,7 +190,7 @@ export function TaskEditForm(props: TaskEditFormProps) {
       <FieldError id="edit-form-error" messages={formErrors} />
       <div className="field">
         <label htmlFor="edit-title">Title</label>
-        <input
+        <Input
           id="edit-title"
           value={draft.title}
           disabled={pending}
@@ -196,7 +201,7 @@ export function TaskEditForm(props: TaskEditFormProps) {
       </div>
       <div className="field">
         <label htmlFor="edit-description">Description</label>
-        <textarea
+        <Textarea
           id="edit-description"
           value={draft.description}
           disabled={pending}
@@ -207,7 +212,7 @@ export function TaskEditForm(props: TaskEditFormProps) {
       </div>
       <div className="field">
         <label htmlFor="edit-team">Responsible team</label>
-        <select
+        <NativeSelect
           id="edit-team"
           value={draft.teamId}
           disabled={pending}
@@ -219,16 +224,16 @@ export function TaskEditForm(props: TaskEditFormProps) {
               {team.name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
         <FieldError id="edit-team-error" messages={errors.team_id} />
       </div>
       <div className="actions">
-        <button type="submit" disabled={pending || busy}>
+        <Button type="submit" disabled={pending || busy}>
           Save
-        </button>
-        <button type="button" disabled={pending} onClick={onCancel}>
+        </Button>
+        <Button variant="outline" type="button" disabled={pending} onClick={onCancel}>
           Cancel
-        </button>
+        </Button>
       </div>
     </form>
   );

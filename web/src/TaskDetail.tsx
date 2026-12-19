@@ -11,11 +11,14 @@
 // page purges it, and an open editor closes with a notice that names no task.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+
 import { type ApiResult, type Me, canWrite } from "./api";
 import { pageQuery, parseFilters } from "./boardFilters";
 import { parseOrder } from "./boardSort";
 import { WORKFLOW_LABELS } from "./labels";
 import { Link } from "./Link";
+import { StatusBadge } from "./StatusBadge";
 import { useLiveClient } from "./liveContext";
 import {
   type BoardReturn,
@@ -151,66 +154,77 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
           <h2 id="task-heading">
             {task.title} ({task.display_id})
           </h2>
-          <dl className="task-facts">
-            <dt>Status</dt>
-            <dd>
-              {WORKFLOW_LABELS[task.status]}
-              {task.archived && " (archived)"}
-            </dd>
-            <dt>Project</dt>
-            <dd>{task.project === null ? "Operational" : `${task.project.name} (${task.project.display_id})`}</dd>
-            <dt>Responsible team</dt>
-            <dd>{task.team.name}</dd>
-          </dl>
-          {writer && (
-            <TaskProjectLink
-              task={task}
-              busy={page.busy}
-              csrfToken={csrfToken}
-              request={page.request}
-              write={page.write}
-              report={report}
-            />
-          )}
-          <TaskAssignees
-            task={task}
-            writer={writer}
-            busy={page.busy}
-            csrfToken={csrfToken}
-            request={page.request}
-            write={page.write}
-            report={report}
-          />
-          <section aria-labelledby="description-heading">
-            <h3 id="description-heading">Description</h3>
-            <p className="task-description">{task.description ?? "No description."}</p>
-          </section>
-          {writer && !editing && (
-            <button
-              type="button"
-              disabled={page.busy}
-              onClick={() => {
-                report("", "");
-                setEditing(true);
-              }}
-            >
-              Edit
-            </button>
-          )}
-          {writer && editing && (
-            <TaskEditForm
-              task={task}
-              busy={page.busy}
-              csrfToken={csrfToken}
-              request={page.request}
-              write={page.write}
-              onDone={(message) => {
-                setEditing(false);
-                report(message, "");
-              }}
-              onCancel={() => setEditing(false)}
-            />
-          )}
+          {/* Packet 064: the facts side panel and the main panel. The DOM order stays as before, so
+              the reading and Tab order do not change. Only the grid places the facts on the right. */}
+          <div className="task-layout">
+            <div className="panel task-side">
+              <dl className="task-facts">
+                <dt>Status</dt>
+                <dd>
+                  <StatusBadge status={task.status}>
+                    {WORKFLOW_LABELS[task.status]}
+                    {task.archived && " (archived)"}
+                  </StatusBadge>
+                </dd>
+                <dt>Project</dt>
+                <dd>{task.project === null ? "Operational" : `${task.project.name} (${task.project.display_id})`}</dd>
+                <dt>Responsible team</dt>
+                <dd>{task.team.name}</dd>
+              </dl>
+              {writer && (
+                <TaskProjectLink
+                  task={task}
+                  busy={page.busy}
+                  csrfToken={csrfToken}
+                  request={page.request}
+                  write={page.write}
+                  report={report}
+                />
+              )}
+              <TaskAssignees
+                task={task}
+                writer={writer}
+                busy={page.busy}
+                csrfToken={csrfToken}
+                request={page.request}
+                write={page.write}
+                report={report}
+              />
+            </div>
+            <div className="panel task-main">
+              <section aria-labelledby="description-heading">
+                <h3 id="description-heading">Description</h3>
+                <p className="task-description">{task.description ?? "No description."}</p>
+              </section>
+              {writer && !editing && (
+                <Button
+                  variant="outline"
+                  type="button"
+                  disabled={page.busy}
+                  onClick={() => {
+                    report("", "");
+                    setEditing(true);
+                  }}
+                >
+                  Edit
+                </Button>
+              )}
+              {writer && editing && (
+                <TaskEditForm
+                  task={task}
+                  busy={page.busy}
+                  csrfToken={csrfToken}
+                  request={page.request}
+                  write={page.write}
+                  onDone={(message) => {
+                    setEditing(false);
+                    report(message, "");
+                  }}
+                  onCancel={() => setEditing(false)}
+                />
+              )}
+            </div>
+          </div>
         </>
       )}
       {page.reloadFailed && (

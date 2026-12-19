@@ -659,6 +659,14 @@ test("a restored page mounts the screen of the new user as a user action", async
   expect(markers(mock, BOARD)).toEqual(["user", "user"]);
 });
 
+// Packet 064, round 2: the links to the project list that are not hidden. The wordmark of the top
+// bar is one of them once the session is confirmed.
+function visibleProjectListLinks(): HTMLAnchorElement[] {
+  return [...document.querySelectorAll<HTMLAnchorElement>('a[href="/projects"]')].filter(
+    (link) => link.closest("[hidden]") === null,
+  );
+}
+
 // Round 5, item 3: a resumed tab shows nothing until /me confirms the session.
 async function resumeWith(meAnswer: Handler, extra: Record<string, Handler> = {}) {
   window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
@@ -671,7 +679,10 @@ async function resumeWith(meAnswer: Handler, extra: Record<string, Handler> = {}
     ...extra,
   });
   render(<App />);
+  // Packet 064, round 2: no wordmark link while the first /me read runs.
+  expect(visibleProjectListLinks()).toEqual([]);
   await openDraftOnBoard();
+  expect(screen.getByRole("link", { name: "pm-app" })).toBeTruthy();
   setVisibility("hidden");
   expect(shown("A secret")).toBe(true);
   setVisibility("visible");
@@ -679,6 +690,10 @@ async function resumeWith(meAnswer: Handler, extra: Record<string, Handler> = {}
   expect(shown("Ada Lovelace")).toBe(false);
   expect(shown("Loading.")).toBe(true);
   expect(markers(mock, "GET /api/v1/me")).toEqual(["user", undefined]);
+  // Packet 064, round 2 (DEC-29.5): no visible link to the project list, the wordmark included,
+  // until /me confirms the session. A click cannot leave the page and its draft before that.
+  expect(visibleProjectListLinks()).toEqual([]);
+  expect(screen.queryByRole("link", { name: "pm-app" })).toBeNull();
   await act(async () => {
     resumeMe.resolve((await meAnswer(undefined)) as Response);
   });
@@ -691,6 +706,8 @@ test("a resumed tab hides the content until /me answers. The same user gets the 
   expect(shown("Ada Lovelace")).toBe(true);
   expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("A draft");
   expect(shown("Loading.")).toBe(false);
+  // Packet 064, round 2: the wordmark link to the project list comes back.
+  expect(screen.getByRole("link", { name: "pm-app" }).getAttribute("href")).toBe("/projects");
   // No mount again: no new board or team read.
   expect(callsTo(mock, BOARD)).toHaveLength(1);
   expect(callsTo(mock, TEAMS)).toHaveLength(1);
@@ -725,7 +742,10 @@ test("a focus that follows a hidden period also hides the content until /me answ
     [TEAMS]: TEAM_PAGE,
   });
   render(<App />);
+  // Packet 064, round 2: no wordmark link while the first /me read runs.
+  expect(visibleProjectListLinks()).toEqual([]);
   await openDraftOnBoard();
+  expect(screen.getByRole("link", { name: "pm-app" })).toBeTruthy();
   setVisibility("hidden");
   visibility = "visible";
   focus();
@@ -768,7 +788,10 @@ test("a 401 during a resume wins over the later /me answer of that resume", asyn
     [TEAMS]: TEAM_PAGE,
   });
   render(<App />);
+  // Packet 064, round 2: no wordmark link while the first /me read runs.
+  expect(visibleProjectListLinks()).toEqual([]);
   await openDraftOnBoard();
+  expect(screen.getByRole("link", { name: "pm-app" })).toBeTruthy();
   setVisibility("hidden");
   visibility = "visible";
   focus();
@@ -815,7 +838,10 @@ test("a failed resume check keeps the content hidden until a later check confirm
     [TEAMS]: TEAM_PAGE,
   });
   render(<App />);
+  // Packet 064, round 2: no wordmark link while the first /me read runs.
+  expect(visibleProjectListLinks()).toEqual([]);
   await openDraftOnBoard();
+  expect(screen.getByRole("link", { name: "pm-app" })).toBeTruthy();
   setVisibility("hidden");
   setVisibility("visible");
   await settle();

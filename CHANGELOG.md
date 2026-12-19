@@ -343,6 +343,25 @@ Release policy:
   - review round 3: 13 more rows became Gap (closure clocks, two-tab setups, AT-108 order and scenario checks, the browser purge check). The parent counts cover the Increment 2 parts only
   - review round 4 (PM-148 B): 5 more rows became Gap. The 403 cells of M5 are not reachable on the demo stack, and the conflict rows keep the focus in the window of B
   - the manual session script `docs/reviews/increment-2-manual-sessions.md` for the AT-31 and AT-136 manual cases. Documentation only. No requirement, test or code changes.
+- The design system and the Studio look (packet `064-design-system`, UX-01, DEC-15):
+  - Tailwind CSS v4 with its Vite plugin builds the one stylesheet, `web/src/styles/index.css`. The tokens of the Studio direction are in `web/src/styles/theme.css` (`@theme`). `web/src/styles.css` is gone
+  - shadcn/ui on Base UI (David's choice, 2026-12-18): Button, Input, Textarea, NativeSelect, Label, Badge, Card and Collapsible in `web/src/components/ui/`, with `@base-ui/react`, `cn` and `lucide-react`
+  - a top bar with the logo mark "Moving card", the wordmark "pm·app" and the favicon. On a narrow screen a Menu button opens the navigation
+  - every screen restyled. The card controls show on hover and on keyboard focus on a wide screen, and always on a narrow screen or a touch screen
+  - the task page has a main panel and a facts side panel. The status shows as a coloured chip
+  - no behaviour, text, route or accessible name changes. WCAG 2.2 AA contrast for each main colour pair.
+  - review round 2: no wordmark link while a resumed tab waits for `/me`. The focus goes to the Menu button after a navigation from the open narrow menu
+  - review round 2: disabled buttons dim by colour, not opacity. Lists keep their markers or get `role="list"`. Wide tables scroll in their own box
+  - review round 2: the lock file keeps the resolutions of main for unrelated packages. The built app shows no violation under the production CSP.
+  - review round 3: the build writes `web/dist/third-party-licenses.md` with the licence notices of the bundled packages. On a narrow screen the inbox count stays outside the Menu
+  - review round 3: the top bar is sticky on a wide screen only, and the focus stays clear of it. A dragged card keeps full opacity. The lock keeps the `libc` fields of main.
+  - review round 4: the card controls always show on a device with a coarse pointer. A search from the narrow Menu focuses only the results heading. The inbox link keeps the focus across the breakpoint
+  - review round 4: long unbroken user text wraps, so no screen scrolls sideways at 320 px.
+  - review round 5: one focus rule for the narrow Menu. No change of route, layout or Menu state hides the focused element. Escape works on the Menu button and in the Menu only.
+  - review round 6: a resize starts no inbox count request. A blank search from the Menu focuses the Menu button. A table box is a focusable region only while the table overflows.
+  - review round 7: the unread count belongs to its session and role. The licence report holds the notices of Tailwind CSS, Vite and Rolldown. The shell has the landmarks of main.
+  - review round 8: a role change and back shows no stale unread count. The licence guard needs licence text under each package heading.
+  - review round 9: a count generation of the `/me` changes keys the unread count. Each change of the user, the role or the session sends a fresh count request.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

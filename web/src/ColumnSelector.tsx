@@ -1,5 +1,7 @@
 // Packet 047 (KX-09): the labelled column selector of the narrow board. A native select works by
 // tap and by keyboard, and each option names the column and its count under the active filters.
+import { NativeSelect } from "@/components/ui/native-select";
+
 import type { BoardColumn } from "./boardApi";
 import { WORKFLOW_LABELS, type WorkflowState } from "./labels";
 
@@ -13,7 +15,7 @@ export function ColumnSelector({ columns, chosen, onChoose }: ColumnSelectorProp
   return (
     <div className="field column-selector">
       <label htmlFor="board-column-choice">Column</label>
-      <select
+      <NativeSelect
         id="board-column-choice"
         value={chosen}
         onChange={(event) => {
@@ -28,7 +30,7 @@ export function ColumnSelector({ columns, chosen, onChoose }: ColumnSelectorProp
             {WORKFLOW_LABELS[column.status]} ({column.total})
           </option>
         ))}
-      </select>
+      </NativeSelect>
     </div>
   );
 }

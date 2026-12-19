@@ -10,6 +10,9 @@ import {
   listUsers,
   removeMember,
 } from "./adminApi";
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
+
 import { AdminNav } from "./AdminNav";
 import { firstFailure } from "./adminSession";
 import type { ApiResult, Interaction, Me } from "./api";
@@ -17,6 +20,7 @@ import { Link } from "./Link";
 import { ADMIN_TEAMS_PATH, type Navigate } from "./route";
 import { type AdminWrite, useAdminWrite } from "./useAdminWrite";
 import { useApiData } from "./useApiData";
+import { TableScroll } from "./TableScroll";
 
 interface TeamData {
   team: AdminTeam;
@@ -125,35 +129,39 @@ function TeamMembers({ data, csrfToken, writes }: TeamMembersProps) {
       {members.length === 0 ? (
         <p>No members.</p>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Email</th>
-              <th scope="col">Status</th>
-              <th scope="col">Membership</th>
-            </tr>
-          </thead>
-          <tbody>
-            {members.map((user) => (
-              <tr key={user.id}>
-                <td>{displayName(user)}</td>
-                <td>{user.email ?? ""}</td>
-                <td>{user.suspended ? "Suspended" : "Active"}</td>
-                <td>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${displayName(user)}`}
-                    disabled={writes.pending}
-                    onClick={() => void remove(user)}
-                  >
-                    Remove
-                  </button>
-                </td>
+        <TableScroll label="Members table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Email</th>
+                <th scope="col">Status</th>
+                <th scope="col">Membership</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {members.map((user) => (
+                <tr key={user.id}>
+                  <td>{displayName(user)}</td>
+                  <td>{user.email ?? ""}</td>
+                  <td>{user.suspended ? "Suspended" : "Active"}</td>
+                  <td>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      aria-label={`Remove ${displayName(user)}`}
+                      disabled={writes.pending}
+                      onClick={() => void remove(user)}
+                    >
+                      Remove
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
       )}
     </>
   );
@@ -182,7 +190,7 @@ function AddMember({ data, csrfToken, writes }: TeamMembersProps) {
       <h3 id="add-member-heading">Add member</h3>
       <div className="field">
         <label htmlFor="add-member-user">Person</label>
-        <select id="add-member-user" value={userId} onChange={(e) => setUserId(e.target.value)}>
+        <NativeSelect id="add-member-user" value={userId} onChange={(e) => setUserId(e.target.value)}>
           <option value="">Choose a person</option>
           {candidates.map((user) => (
             <option key={user.id} value={user.id}>
@@ -190,12 +198,12 @@ function AddMember({ data, csrfToken, writes }: TeamMembersProps) {
               {user.email ? ` (${user.email})` : ""}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
       <div className="actions">
-        <button type="submit" disabled={writes.pending || userId === ""}>
+        <Button type="submit" disabled={writes.pending || userId === ""}>
           Add member
-        </button>
+        </Button>
       </div>
     </form>
   );

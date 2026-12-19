@@ -1,0 +1,54 @@
+/* Packet 064: the design tokens of the "Studio" direction (docs/design/studio-mockup.html,
+   data-dir="b", density comfortable). Tailwind CSS v4 makes a utility class for each token, for
+   example bg-card, text-muted-foreground, rounded-card and shadow-card. The default colour palette
+   is cleared, so only these colours exist. Spec 064 lists the contrast ratio of each main pair. */
+@theme {
+  --color-*: initial;
+  --color-white: #ffffff;
+
+  /* Surfaces and text */
+  --color-background: #f7f5f1;
+  --color-foreground: #1f1d1a;
+  --color-card: #fffdf9;
+  --color-card-foreground: #1f1d1a;
+  --color-muted: #efebe3;
+  --color-muted-foreground: #6b655c;
+  --color-secondary: #efebe3;
+  --color-secondary-foreground: #1f1d1a;
+
+  /* Lines. `input` is the boundary of a control: 3:1 on card and background (WCAG 1.4.11). */
+  --color-border: #e2dccf;
+  --color-border-strong: #cfc6b5;
+  --color-input: #857d70;
+
+  /* Accent (deep teal) and focus */
+  --color-primary: #0f6b62;
+  --color-primary-foreground: #ffffff;
+  --color-accent: #dcefeb;
+  --color-accent-foreground: #0f6b62;
+  --color-ring: #0f6b62;
+  --color-destructive: #a8321f;
+
+  /* Status chips: text on its soft background, each 4.5:1 or more */
+  --color-todo: #0f6b62;
+  --color-todo-soft: #e5eeec;
+  --color-progress: #94600a;
+  --color-progress-soft: #f8ecd2;
+  --color-blocked: #a8321f;
+  --color-blocked-soft: #f7e3dd;
+  --color-done: #2f7a3a;
+  --color-done-soft: #e4f1e2;
+
+  /* Radius, elevation and spacing (density comfortable) */
+  --radius-card: 10px;
+  --radius-control: 6px;
+  --shadow-card: 0 1px 0 rgb(60 40 10 / 5%), 0 1px 3px rgb(60 40 10 / 6%);
+  --shadow-raised: 0 10px 24px rgb(60 40 10 / 14%);
+  --spacing-board: 14px;
+  --spacing-card-y: 12px;
+  --spacing-card-x: 14px;
+
+  /* Type */
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-heading: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+}

@@ -4,6 +4,8 @@
 // Packet 044: the board owns the drag (boardDrag.ts), so a card can drop in another column.
 import type { ReactNode } from "react";
 
+import { Button } from "@/components/ui/button";
+
 import type { BoardColumn as Column, Placement, TaskCard } from "./boardApi";
 import type { BoardDrag } from "./boardDrag";
 import { WORKFLOW_LABELS, WORKFLOW_STATES, type WorkflowState } from "./labels";
@@ -64,7 +66,7 @@ export function BoardColumn(props: BoardColumnProps) {
       {column.items.length === 0 ? (
         <p>{filtered ? "No tasks match the filters." : "No tasks."}</p>
       ) : (
-        <ul className="cards">
+        <ul className="cards" role="list">
           {column.items.map((card, index) => (
             <li
               key={card.id}
@@ -83,31 +85,40 @@ export function BoardColumn(props: BoardColumnProps) {
                   ? "Unassigned"
                   : `Assignees: ${card.assignees.map(personName).join(", ")}`}
               </p>
-              {onMove !== undefined && (
-                <MoveTo card={card} onMove={onMove} moving={moving} held={held} />
-              )}
-              {onReorder !== undefined && (
-                <ReorderControls
-                  card={card}
-                  first={index === 0}
-                  last={index === column.items.length - 1}
-                  complete={complete}
-                  busy={moving}
-                  held={held}
-                  onAction={(action) => {
-                    const placement = actionPlacement(column.items, index, action);
-                    if (placement !== null) {
-                      onReorder(card, placement, ANNOUNCED[action]);
-                    }
-                  }}
-                />
+              {(onMove !== undefined || onReorder !== undefined) && (
+                // Packet 064: shown on hover and on focus within the card on a wide screen with
+                // hover, always otherwise (index.css). Opacity only, so the buttons stay in the
+                // Tab order.
+                <div className="card-tools">
+                  {onMove !== undefined && (
+                    <MoveTo card={card} onMove={onMove} moving={moving} held={held} />
+                  )}
+                  {onReorder !== undefined && (
+                    <ReorderControls
+                      card={card}
+                      first={index === 0}
+                      last={index === column.items.length - 1}
+                      complete={complete}
+                      busy={moving}
+                      held={held}
+                      onAction={(action) => {
+                        const placement = actionPlacement(column.items, index, action);
+                        if (placement !== null) {
+                          onReorder(card, placement, ANNOUNCED[action]);
+                        }
+                      }}
+                    />
+                  )}
+                </div>
               )}
             </li>
           ))}
         </ul>
       )}
       {!complete && (
-        <button
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           className="load-more"
           aria-label={`Load more in ${label}`}
@@ -120,7 +131,7 @@ export function BoardColumn(props: BoardColumnProps) {
           }}
         >
           Load more
-        </button>
+        </Button>
       )}
     </section>
   );
@@ -140,7 +151,9 @@ function MoveTo({ card, onMove, moving, held }: MoveToProps) {
     <div className="move-to" role="group" aria-label={groupLabel}>
       <span aria-hidden="true">Move to:</span>
       {WORKFLOW_STATES.filter((state) => state !== card.status).map((state) => (
-        <button
+        <Button
+          variant="ghost"
+          size="xs"
           key={state}
           type="button"
           disabled={moving}
@@ -152,7 +165,7 @@ function MoveTo({ card, onMove, moving, held }: MoveToProps) {
           }}
         >
           {WORKFLOW_LABELS[state]}
-        </button>
+        </Button>
       ))}
     </div>
   );

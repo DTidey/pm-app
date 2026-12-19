@@ -1,6 +1,8 @@
 // Packet 013: the combined project list (PR-01, PR-03) with Create project (AC-05).
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
+
 import { type ApiResult, type Me, type SessionHandle, canWrite, isCurrentSession } from "./api";
 import { LIFECYCLE_LABELS, WORKFLOW_LABELS, WORKFLOW_STATES } from "./labels";
 import { Link } from "./Link";
@@ -8,6 +10,7 @@ import { ProjectForm } from "./ProjectForm";
 import { type Project, type ProjectPage, listProjects } from "./projectsApi";
 import { type Navigate, projectPath } from "./route";
 import { useApiData } from "./useApiData";
+import { TableScroll } from "./TableScroll";
 
 interface ProjectListProps {
   me: Me;
@@ -36,7 +39,7 @@ export function ProjectList({ me, navigate, onSignedOut }: ProjectListProps) {
       <h2 id="projects-heading">Projects</h2>
       <div className="actions">
         {writer && !formOpen && (
-          <button
+          <Button
             type="button"
             onClick={() => {
               setNotice("");
@@ -44,11 +47,11 @@ export function ProjectList({ me, navigate, onSignedOut }: ProjectListProps) {
             }}
           >
             Create project
-          </button>
+          </Button>
         )}
-        <button type="button" onClick={() => void reload("user")}>
+        <Button variant="outline" type="button" onClick={() => void reload("user")}>
           Refresh
-        </button>
+        </Button>
       </div>
       <p role="status">{notice}</p>
       {writer && formOpen && (
@@ -87,40 +90,44 @@ function ProjectTable({ result, linked, navigate }: ProjectTableProps) {
   }
   return (
     <>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">ID</th>
-            <th scope="col">Name</th>
-            <th scope="col">Status</th>
-            {WORKFLOW_STATES.map((state) => (
-              <th scope="col" key={state}>
-                {WORKFLOW_LABELS[state]}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((project) => (
-            <tr key={project.id}>
-              <td>{project.display_id}</td>
-              <td>
-                {linked ? (
-                  <Link to={projectPath(project.id)} navigate={navigate}>
-                    {project.name}
-                  </Link>
-                ) : (
-                  project.name
-                )}
-              </td>
-              <td>{LIFECYCLE_LABELS[project.lifecycle_status] ?? project.lifecycle_status}</td>
+      <TableScroll label="Projects table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">ID</th>
+              <th scope="col">Name</th>
+              <th scope="col">Status</th>
               {WORKFLOW_STATES.map((state) => (
-                <td key={state}>{project.task_counts[state]}</td>
+                <th scope="col" key={state}>
+                  {WORKFLOW_LABELS[state]}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {items.map((project) => (
+              <tr key={project.id}>
+                <td className="text-muted-foreground">{project.display_id}</td>
+                <td className="font-semibold">
+                  {linked ? (
+                    <Link to={projectPath(project.id)} navigate={navigate}>
+                      {project.name}
+                    </Link>
+                  ) : (
+                    project.name
+                  )}
+                </td>
+                <td>{LIFECYCLE_LABELS[project.lifecycle_status] ?? project.lifecycle_status}</td>
+                {WORKFLOW_STATES.map((state) => (
+                  <td key={state} className="tabular-nums">
+                    {project.task_counts[state]}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
       {total > items.length && (
         <p>
           {items.length} of {total} shown.

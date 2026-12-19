@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import {
@@ -14,14 +14,17 @@ import {
   setSessionToken,
   signOut,
 } from "./api";
+import { Button, buttonVariants } from "@/components/ui/button";
+
 import { AdminTeamMembers } from "./AdminTeamMembers";
 import { AdminTeams } from "./AdminTeams";
 import { AdminUsers } from "./AdminUsers";
 import { type AdminCheck, adminAvailable, registerAdminGate } from "./adminSession";
+import { TopBar } from "./AppShell";
 import { Board, type TextMemory } from "./Board";
 import { dropForeignColumns } from "./columnChoice";
 import { Inbox } from "./Inbox";
-import { InboxLink } from "./InboxLink";
+import { InboxLink, UnreadCountReader } from "./InboxLink";
 import { Link } from "./Link";
 import { LiveContext, type LiveSignals, useLiveSession } from "./liveContext";
 import { MyTasks } from "./MyTasks";
@@ -44,11 +47,17 @@ import {
 } from "./route";
 import { TaskDetail } from "./TaskDetail";
 import { MountInteraction } from "./useApiData";
+import { useNarrowView } from "./useNarrowView";
 import { NotificationFeed } from "./useNotificationFeed";
 
 // Packet 037 (FND-01, DEC-29.5): the last search term in page memory, never in the address or the
 // history state. It belongs to one user in one role. `run` counts the searches, so each one mounts
 // a new page.
+// Packet 064: the main navigation links of the top bar.
+const NAV_LINKS =
+  "flex flex-wrap items-center gap-1 [&_a]:rounded-control [&_a]:px-2.5 [&_a]:py-1.5 [&_a]:font-medium " +
+  "[&_a]:text-muted-foreground [&_a]:no-underline [&_a:hover]:bg-muted [&_a:hover]:text-foreground";
+
 interface SearchMemory {
   userId: string;
   role: Role;
@@ -90,6 +99,19 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // Round 5 (DEC-29.5, AC-29): a resumed tab hides the signed-in content until /me answers. The
   // tree stays mounted, so the same user gets the open draft back.
   const [resuming, setResuming] = useState(false);
+  // Packet 064, round 3: the inbox link sits outside the Menu on a narrow screen.
+  const narrow = useNarrowView();
+  // Packet 064, round 6: the unread count of the inbox link, from UnreadCountReader. Round 9
+  // (AC-29, DEC-29.5): the count generation adds 1 for every change of the user, the role or the
+  // session that /me confirms. The reader is keyed by it, so each generation sends a fresh count
+  // request. The stored count keeps its generation, so a count of an earlier one never shows.
+  const [countGeneration, setCountGeneration] = useState(0);
+  const [unread, setUnread] = useState<{ generation: number; count: number | null } | null>(null);
+  // Round 9: the CSRF token of the last applied /me answer. It changes with each new session.
+  const lastToken = useRef<string | null>(null);
+  // Round 7: the main links of the user bar, the focus target after a change to the wide layout.
+  const mainLinks = useRef<HTMLDivElement>(null);
+  useInboxFocusAcrossLayouts(narrow);
   // Round 7 (DEC-29.5): the session epoch adds 1 when the user changes or the session ends. A
   // screen and a sign-out keep the epoch of their session. A late 401 or a late sign-out
   // failure of an older session then changes nothing on the screen of the current session.
@@ -224,6 +246,17 @@ export function App({ navigate = replaceLocation }: AppProps) {
         if (lastUser.current !== (me?.id ?? null) || lastRole.current !== (me?.role ?? null)) {
           setSearchMemory(null);
         }
+        // Round 9 (AC16): a new count generation for each confirmed change of the user, the role
+        // or the session. Two changes in one React update add 2, so A to B to A is new too.
+        if (
+          lastUser.current !== (me?.id ?? null) ||
+          lastRole.current !== (me?.role ?? null) ||
+          lastToken.current !== (me?.csrf_token ?? null)
+        ) {
+          setCountGeneration((current) => current + 1);
+          setUnread(null);
+        }
+        lastToken.current = me?.csrf_token ?? null;
         lastUser.current = me?.id ?? null;
         lastRole.current = me?.role ?? null;
         // Round 4 (PM-33 A): the account that history writes name. A page that a Back loaded
@@ -427,6 +460,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
   // subscribes while it renders and polls only while it shows (spec 025 section f).
   const inboxIndicator = session.status === "signed-in" && canWrite(session.me.role) && !inboxDenied;
   const inboxIndicatorShown = inboxIndicator && !resuming;
+  // Packet 064, round 7: an end of access (sign-out, expiry, a role without the inbox) drops the
+  // count, so no state of the old session stays in memory.
+  useEffect(() => {
+    if (!inboxIndicator) {
+      setUnread(null);
+    }
+  }, [inboxIndicator]);
 
   // Round 5: the request gate of adminRequest(). It sends only while the admin screens are
   // available, and it binds each 401 and 403 to the session that sent the request.
@@ -479,76 +519,113 @@ export function App({ navigate = replaceLocation }: AppProps) {
     }
   };
 
+  const signedIn = session.status === "signed-in" ? session : null;
+  const unreadShown = unread !== null && unread.generation === countGeneration ? unread.count : null;
+  const inbox = signedIn !== null && (
+    <>
+      {/* Packet 031 (NT-01, AC-21): the inbox with its unread count. The key holds the
+          session and the role, so an account switch or a role change reads the count again
+          (DEC-29.5, round 2). */}
+      {canWrite(signedIn.me.role) && inboxDenied && (
+        <Link to={INBOX_PATH} navigate={navigateRoute}>
+          Inbox
+        </Link>
+      )}
+      {inboxIndicator && <InboxLink unread={unreadShown} navigate={navigateRoute} />}
+    </>
+  );
   return (
-    <main>
-      <h1>pm-app</h1>
+    <main className="min-h-screen">
+      {/* Packet 064, round 6 (AC16): the count reader stays here whatever the layout, so a
+          resize starts no request and keeps the count. Round 9: its key is the count generation,
+          so an account switch, a role change or a new session reads the count again
+          (DEC-29.5). */}
+      {signedIn !== null && inboxIndicator && (
+        <UnreadCountReader
+          key={countGeneration}
+          refresh={inboxRefresh}
+          liveRefresh={feedRefresh}
+          liveStart={feedMayStart}
+          onSignedOut={screenSignedOut}
+          onAccessLost={inboxAccessLost}
+          onCount={(count) => setUnread({ generation: countGeneration, count })}
+        />
+      )}
+      {/* Packet 064: the top bar holds the page heading and, when signed in, the user bar. */}
+      <TopBar
+        navigate={signedIn && navigateRoute}
+        visit={visit}
+        hidden={resuming}
+        inbox={narrow ? inbox : undefined}
+        mainLinks={mainLinks}
+      >
+        {signedIn !== null && (
+          <>
+            {/* Round 7: a neutral wrapper, as on main: no landmark role and no name. */}
+            <div ref={mainLinks} className={`main-links ${NAV_LINKS}`}>
+              {/* Packet 024 (MY-01): My tasks for Contributors and administrators. */}
+              {canWrite(signedIn.me.role) && (
+                <Link to={MY_TASKS_PATH} navigate={navigateRoute}>
+                  My tasks
+                </Link>
+              )}
+              {/* Packet 064, round 3 (NT-03): the inbox sits here on a wide screen. On a narrow
+                  screen the top bar shows it beside the Menu button, outside the closed Menu. */}
+              {!narrow && inbox}
+              <Link to={PROJECTS_PATH} navigate={navigateRoute}>
+                Projects
+              </Link>
+              {/* Packet 018: administrators only. The server stays the authority (AC-16). */}
+              {adminAvailable(signedIn.me, adminCheck) && (
+                <Link to={ADMIN_USERS_PATH} navigate={navigateRoute}>
+                  Administration
+                </Link>
+              )}
+            </div>
+            <SearchForm
+              key={`${signedIn.me.id}:${signedIn.me.role}`}
+              readsTasks={canWrite(signedIn.me.role)}
+              initial={searchFor(signedIn.me)?.term ?? ""}
+              onSearch={(term) => startSearch(signedIn.me, term)}
+            />
+            <div className="flex flex-wrap items-center gap-3 wide:ml-auto">
+              <p className="text-muted-foreground">
+                Signed in as <strong className="text-foreground">{signedIn.me.name || signedIn.me.email || "unnamed user"}</strong>
+                {" "}({ROLE_LABELS[signedIn.me.role]})
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleSignOut(signedIn.me, signedIn.epoch)}
+              >
+                Sign out
+              </Button>
+            </div>
+          </>
+        )}
+      </TopBar>
+      <div className="mx-auto flex max-w-[90rem] flex-col gap-4 px-6 pt-5 pb-10 narrow:px-3 narrow:pt-3.5">
       {(session.status === "loading" || (session.status === "signed-in" && resuming)) && (
-        <p>Loading.</p>
+        <p className="text-muted-foreground">Loading.</p>
       )}
       {session.status === "signed-out" && (
         <p>
-          <a href={SIGN_IN_PATH}>Sign in</a>
+          <a href={SIGN_IN_PATH} className={`${buttonVariants()} no-underline`}>
+            Sign in
+          </a>
         </p>
       )}
       {session.status === "signed-in" && (
-        <div hidden={resuming}>
-          <div className="user-bar">
-            <p>
-              Signed in as <strong>{session.me.name || session.me.email || "unnamed user"}</strong>
-              {" "}({ROLE_LABELS[session.me.role]})
-            </p>
-            {/* Packet 024 (MY-01): My tasks for Contributors and administrators. */}
-            {canWrite(session.me.role) && (
-              <Link to={MY_TASKS_PATH} navigate={navigateRoute}>
-                My tasks
-              </Link>
-            )}
-            {/* Packet 031 (NT-01, AC-21): the inbox with its unread count. The key holds the
-                session and the role, so an account switch or a role change reads the count again
-                (DEC-29.5, round 2). */}
-            {canWrite(session.me.role) && inboxDenied && (
-              <Link to={INBOX_PATH} navigate={navigateRoute}>
-                Inbox
-              </Link>
-            )}
-            {inboxIndicator && (
-              <InboxLink
-                key={`${session.me.id}:${session.me.role}:${session.epoch}`}
-                refresh={inboxRefresh}
-                liveRefresh={feedRefresh}
-                liveStart={feedMayStart}
-                navigate={navigateRoute}
-                onSignedOut={screenSignedOut}
-                onAccessLost={inboxAccessLost}
-              />
-            )}
-            <Link to={PROJECTS_PATH} navigate={navigateRoute}>
-              Projects
-            </Link>
-            <SearchForm
-              key={`${session.me.id}:${session.me.role}`}
-              readsTasks={canWrite(session.me.role)}
-              initial={searchFor(session.me)?.term ?? ""}
-              onSearch={(term) => startSearch(session.me, term)}
-            />
-            {/* Packet 018: administrators only. The server stays the authority (AC-16). */}
-            {adminAvailable(session.me, adminCheck) && (
-              <Link to={ADMIN_USERS_PATH} navigate={navigateRoute}>
-                Administration
-              </Link>
-            )}
-            <button type="button" onClick={() => void handleSignOut(session.me, session.epoch)}>
-              Sign out
-            </button>
-          </div>
+        <div hidden={resuming} className="flex flex-col gap-4">
           {signOutFailed && <p role="alert">Sign-out failed. Try again.</p>}
           {adminCheck === "checking" && <p role="status">Checking your access.</p>}
           {adminCheck === "failed" && (
-            <div className="actions">
+            <div className="flex flex-wrap items-center gap-2">
               <p role="alert">Your access could not be checked.</p>
-              <button type="button" onClick={accessLost}>
+              <Button type="button" variant="outline" onClick={accessLost}>
                 Check again
-              </button>
+              </Button>
             </div>
           )}
           {/* The key drops every draft, list and board of the previous user (DEC-29.5). Packet
@@ -582,6 +659,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
           </MountInteraction.Provider>
         </div>
       )}
+      </div>
     </main>
   );
 }
@@ -748,4 +826,24 @@ function NotFound({ navigate }: { navigate: Navigate }) {
       </p>
     </section>
   );
+}
+
+// Packet 064, round 4 (AC16): a change across the breakpoint mounts the inbox link again in its
+// other place. The render that sees the new layout runs before the commit removes the old link,
+// so it can tell whether that link had the focus. Then the new link gets the focus.
+function useInboxFocusAcrossLayouts(narrow: boolean) {
+  const [seen, setSeen] = useState(narrow);
+  const [refocus, setRefocus] = useState(false);
+  if (seen !== narrow) {
+    setSeen(narrow);
+    const active = document.activeElement;
+    setRefocus(active instanceof HTMLAnchorElement && active.getAttribute("href") === INBOX_PATH);
+  }
+  useLayoutEffect(() => {
+    if (!refocus) {
+      return;
+    }
+    setRefocus(false);
+    document.querySelector<HTMLAnchorElement>(`a[href="${INBOX_PATH}"]`)?.focus();
+  }, [refocus]);
 }

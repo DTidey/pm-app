@@ -5,6 +5,8 @@
 // at the results.
 import { useEffect, useRef } from "react";
 
+import { Button } from "@/components/ui/button";
+
 import type { ApiResult } from "./api";
 import { WORKFLOW_LABELS } from "./labels";
 import { Link } from "./Link";
@@ -51,7 +53,7 @@ function Results({ term, readsTasks, navigate, onSignedOut }: SearchProps & { te
   const data = useSearch(term, onSignedOut);
   return (
     <>
-      {/* Round 3: the term can be 200 characters with no space, so it wraps (styles.css). */}
+      {/* Round 3: the term can be 200 characters with no space, so it wraps (styles/index.css). */}
       <p className="search-term">Results for: {term}</p>
       <ResultList
         result={data.result}
@@ -92,9 +94,9 @@ function ResultList(props: ResultListProps) {
     return (
       <div className="actions">
         <p role="alert">The search failed.</p>
-        <button type="button" onClick={onRetry}>
+        <Button variant="outline" type="button" onClick={onRetry}>
           Try again
-        </button>
+        </Button>
       </div>
     );
   }
@@ -107,15 +109,15 @@ function ResultList(props: ResultListProps) {
       <p>
         {items.length} of {total} shown
       </p>
-      <ul className="search-results">
+      <ul className="search-results" role="list">
         {items.map((item) => (
           <ResultRow key={`${item.type}:${item.id}`} item={item} boards={boards} navigate={navigate} />
         ))}
       </ul>
       {next !== null && (
-        <button type="button" className="load-more" disabled={loadingMore} onClick={onMore}>
+        <Button variant="outline" type="button" className="load-more" disabled={loadingMore} onClick={onMore}>
           Load more
-        </button>
+        </Button>
       )}
     </>
   );

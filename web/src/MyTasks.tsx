@@ -4,10 +4,14 @@
 // The address keeps the filters. The server decides every row, count and option (AC-21).
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
+
 import type { ApiResult } from "./api";
 import { cleanIds } from "./boardFilters";
 import { WORKFLOW_LABELS, WORKFLOW_STATES, type WorkflowState } from "./labels";
 import { Link } from "./Link";
+import { StatusBadge } from "./StatusBadge";
 import {
   DEFAULT_MY_FILTERS,
   type MyTask,
@@ -44,13 +48,13 @@ export function MyTasks({ navigate, onSignedOut }: MyTasksProps) {
       <h2 id="my-tasks-heading">My tasks</h2>
       <p>Tasks assigned to you that you can access.</p>
       <div className="actions">
-        <button type="button" onClick={() => void data.reload("user")}>
+        <Button variant="outline" type="button" onClick={() => void data.reload("user")}>
           Refresh
-        </button>
+        </Button>
         {filtered && (
-          <button type="button" onClick={() => change(DEFAULT_MY_FILTERS)}>
+          <Button variant="outline" type="button" onClick={() => change(DEFAULT_MY_FILTERS)}>
             Clear filters
-          </button>
+          </Button>
         )}
       </div>
       <MyTaskFilterControls filters={filters} options={data.options} onChange={change} />
@@ -99,7 +103,7 @@ function MyTaskFilterControls({ filters, options, onChange }: FilterControlsProp
       </fieldset>
       <label>
         Work origin{" "}
-        <select
+        <NativeSelect
           value={filters.origin ?? ""}
           onChange={(event) =>
             onChange({ ...filters, origin: (event.target.value || null) as WorkOrigin | null })
@@ -108,7 +112,7 @@ function MyTaskFilterControls({ filters, options, onChange }: FilterControlsProp
           <option value="">Any</option>
           <option value="project">{ORIGIN_LABELS.project}</option>
           <option value="operational">{ORIGIN_LABELS.operational}</option>
-        </select>
+        </NativeSelect>
       </label>
       <IdChoices
         legend="Responsible team"
@@ -187,15 +191,15 @@ function MyTaskList({ result, filtered, loadingMore, onMore, navigate }: MyTaskL
       <p>
         {items.length} of {total} shown
       </p>
-      <ul className="my-tasks">
+      <ul className="my-tasks" role="list">
         {items.map((task) => (
           <MyTaskRow key={task.id} task={task} navigate={navigate} />
         ))}
       </ul>
       {next !== null && (
-        <button type="button" className="load-more" disabled={loadingMore} onClick={onMore}>
+        <Button variant="outline" type="button" className="load-more" disabled={loadingMore} onClick={onMore}>
           Load more
-        </button>
+        </Button>
       )}
     </>
   );
@@ -211,7 +215,9 @@ function MyTaskRow({ task, navigate }: { task: MyTask; navigate: Navigate }) {
           {task.title}
         </Link>
       </p>
-      <p>Status: {WORKFLOW_LABELS[task.status]}</p>
+      <p>
+        <StatusBadge status={task.status}>Status: {WORKFLOW_LABELS[task.status]}</StatusBadge>
+      </p>
       <p>{task.project === null ? "Operational" : `Project: ${task.project.name} (${task.project.display_id})`}</p>
       <p className="card-team">Team: {task.team.name}</p>
     </li>
