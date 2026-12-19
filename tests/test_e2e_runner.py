@@ -534,7 +534,8 @@ def playwright_pin_problems(package: dict, lock: dict) -> list[str]:
     # package.json. npm ci refuses a lock file whose root disagrees, so the guard checks it too.
     root = lock.get("", {})
     if root.get("devDependencies") != package.get("devDependencies") or "dependencies" in root:
-        problems.append(f"lock file root {root.get('devDependencies')} != {package.get('devDependencies')}")
+        wanted = package.get("devDependencies")
+        problems.append(f"lock file root {root.get('devDependencies')} != {wanted}")
     return problems
 
 
@@ -620,7 +621,13 @@ def test_adversarial_axe_pin_drift_detected(where: str, entry: str, version: str
 # Packet 063 round 2 adversarial: a root entry of the lock file that disagrees with package.json
 @pytest.mark.parametrize(
     ("entry", "version"),
-    [(AXE, "^4.14.1"), (AXE, "4.14.0"), ("@playwright/test", "1.65.1"), (AXE, None), ("axe-core", "4.14.1")],
+    [
+        (AXE, "^4.14.1"),
+        (AXE, "4.14.0"),
+        ("@playwright/test", "1.65.1"),
+        (AXE, None),
+        ("axe-core", "4.14.1"),
+    ],
     ids=["axe-range", "axe-older", "playwright-older", "axe-missing", "extra-package"],
 )
 def test_adversarial_lock_root_drift_detected(entry: str, version: str | None) -> None:
