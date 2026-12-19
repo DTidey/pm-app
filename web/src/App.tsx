@@ -101,10 +101,14 @@ export function App({ navigate = replaceLocation }: AppProps) {
   const [resuming, setResuming] = useState(false);
   // Packet 064, round 3: the inbox link sits outside the Menu on a narrow screen.
   const narrow = useNarrowView();
-  // Packet 064, round 6: the unread count of the inbox link, from UnreadCountReader. Round 7
-  // (AC-29, DEC-29.5): the count keeps the key of the session and role that read it. Only that
-  // session shows it, and an end of access drops it.
-  const [unread, setUnread] = useState<{ key: string; count: number | null } | null>(null);
+  // Packet 064, round 6: the unread count of the inbox link, from UnreadCountReader. Round 9
+  // (AC-29, DEC-29.5): the count generation adds 1 for every change of the user, the role or the
+  // session that /me confirms. The reader is keyed by it, so each generation sends a fresh count
+  // request. The stored count keeps its generation, so a count of an earlier one never shows.
+  const [countGeneration, setCountGeneration] = useState(0);
+  const [unread, setUnread] = useState<{ generation: number; count: number | null } | null>(null);
+  // Round 9: the CSRF token of the last applied /me answer. It changes with each new session.
+  const lastToken = useRef<string | null>(null);
   // Round 7: the main links of the user bar, the focus target after a change to the wide layout.
   const mainLinks = useRef<HTMLDivElement>(null);
   useInboxFocusAcrossLayouts(narrow);
@@ -242,6 +246,17 @@ export function App({ navigate = replaceLocation }: AppProps) {
         if (lastUser.current !== (me?.id ?? null) || lastRole.current !== (me?.role ?? null)) {
           setSearchMemory(null);
         }
+        // Round 9 (AC16): a new count generation for each confirmed change of the user, the role
+        // or the session. Two changes in one React update add 2, so A to B to A is new too.
+        if (
+          lastUser.current !== (me?.id ?? null) ||
+          lastRole.current !== (me?.role ?? null) ||
+          lastToken.current !== (me?.csrf_token ?? null)
+        ) {
+          setCountGeneration((current) => current + 1);
+          setUnread(null);
+        }
+        lastToken.current = me?.csrf_token ?? null;
         lastUser.current = me?.id ?? null;
         lastRole.current = me?.role ?? null;
         // Round 4 (PM-33 A): the account that history writes name. A page that a Back loaded
@@ -505,13 +520,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
   };
 
   const signedIn = session.status === "signed-in" ? session : null;
-  const countKey = signedIn && `${signedIn.me.id}:${signedIn.me.role}:${signedIn.epoch}`;
-  // Round 8 (AC16): /me confirmed another user, role or session. The stored count belongs to the
-  // old key, so it goes. A role change and back can then never show the old count again.
-  if (unread !== null && unread.key !== countKey) {
-    setUnread(null);
-  }
-  const unreadShown = unread !== null && unread.key === countKey ? unread.count : null;
+  const unreadShown = unread !== null && unread.generation === countGeneration ? unread.count : null;
   const inbox = signedIn !== null && (
     <>
       {/* Packet 031 (NT-01, AC-21): the inbox with its unread count. The key holds the
@@ -528,17 +537,18 @@ export function App({ navigate = replaceLocation }: AppProps) {
   return (
     <main className="min-h-screen">
       {/* Packet 064, round 6 (AC16): the count reader stays here whatever the layout, so a
-          resize starts no request and keeps the count. Its key holds the session and the role,
-          so an account switch or a role change reads the count again (DEC-29.5). */}
+          resize starts no request and keeps the count. Round 9: its key is the count generation,
+          so an account switch, a role change or a new session reads the count again
+          (DEC-29.5). */}
       {signedIn !== null && inboxIndicator && (
         <UnreadCountReader
-          key={countKey ?? ""}
+          key={countGeneration}
           refresh={inboxRefresh}
           liveRefresh={feedRefresh}
           liveStart={feedMayStart}
           onSignedOut={screenSignedOut}
           onAccessLost={inboxAccessLost}
-          onCount={(count) => setUnread({ key: countKey ?? "", count })}
+          onCount={(count) => setUnread({ generation: countGeneration, count })}
         />
       )}
       {/* Packet 064: the top bar holds the page heading and, when signed in, the user bar. */}

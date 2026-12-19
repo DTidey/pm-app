@@ -522,3 +522,101 @@ test("a role change and back shows no stale count while the fresh count requests
   expect(screen.queryByText(/3 unread/)).toBeNull();
   expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
 });
+
+// ---- Round 9 (AC16): a count generation. Each role or session change that /me confirms starts a
+// new generation, a fresh count request, and no count of an earlier generation shows ----
+
+function countStub(answers: (() => Promise<Response> | Response)[]) {
+  let calls = 0;
+  return {
+    handler: () => answers[Math.min(calls++, answers.length - 1)](),
+    calls: () => calls,
+  };
+}
+
+test("two role changes in one update that end on the first role start a fresh count", async () => {
+  stubViewport(false);
+  const toAdmin = deferred();
+  const backToContributor = deferred();
+  const meAnswers = [() => json(ME), () => toAdmin.promise, () => backToContributor.promise];
+  let meCalls = 0;
+  const count = countStub([() => json({ unread: 3 }), () => deferred().promise as Promise<Response>]);
+  stubApi({
+    "GET /api/v1/me": () => meAnswers[Math.min(meCalls++, 2)]() as Promise<Response>,
+    [LIST]: () => json(PROJECTS),
+    [UNREAD_COUNT]: count.handler,
+  });
+  render(<App />);
+  await screen.findByRole("link", { name: "Inbox (3 unread)" });
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(meCalls).toBe(3);
+  await act(async () => {
+    toAdmin.resolve(json({ ...ME, role: "service_administrator" }));
+    backToContributor.resolve(json(ME));
+  });
+  await waitFor(() => expect(count.calls()).toBe(2));
+  expect(screen.queryByText(/3 unread/)).toBeNull();
+  expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+});
+
+test("a new session of the same user and role starts a fresh count", async () => {
+  stubViewport(false);
+  const newSession = deferred();
+  let meCalls = 0;
+  const count = countStub([() => json({ unread: 3 }), () => deferred().promise as Promise<Response>]);
+  stubApi({
+    "GET /api/v1/me": () => (++meCalls === 1 ? json(ME) : (newSession.promise as Promise<Response>)),
+    [LIST]: () => json(PROJECTS),
+    [UNREAD_COUNT]: count.handler,
+  });
+  render(<App />);
+  await screen.findByRole("link", { name: "Inbox (3 unread)" });
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await act(async () => {
+    newSession.resolve(json({ ...ME, csrf_token: "csrf-new-session" }));
+  });
+  await waitFor(() => expect(count.calls()).toBe(2));
+  expect(screen.queryByText(/3 unread/)).toBeNull();
+  expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+});
+
+test("a count answer of an earlier generation is ignored", async () => {
+  stubViewport(false);
+  const roleChange = deferred();
+  const firstAnswer = deferred();
+  const secondAnswer = deferred();
+  let meCalls = 0;
+  const count = countStub([
+    () => firstAnswer.promise as Promise<Response>,
+    () => secondAnswer.promise as Promise<Response>,
+  ]);
+  stubApi({
+    "GET /api/v1/me": () => (++meCalls === 1 ? json(ME) : (roleChange.promise as Promise<Response>)),
+    [LIST]: () => json(PROJECTS),
+    [UNREAD_COUNT]: count.handler,
+  });
+  render(<App />);
+  await screen.findByRole("link", { name: "Inbox" });
+  await waitFor(() => expect(count.calls()).toBe(1));
+  // The count request of the first generation is still open when /me confirms a role change.
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await act(async () => {
+    roleChange.resolve(json({ ...ME, role: "service_administrator" }));
+  });
+  await waitFor(() => expect(count.calls()).toBe(2));
+  await act(async () => {
+    firstAnswer.resolve(json({ unread: 7 }));
+  });
+  expect(screen.queryByText(/7 unread/)).toBeNull();
+  await act(async () => {
+    secondAnswer.resolve(json({ unread: 2 }));
+  });
+  expect(await screen.findByRole("link", { name: "Inbox (2 unread)" })).toBeTruthy();
+});
