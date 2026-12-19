@@ -232,9 +232,19 @@ def canonical_origin(value: str) -> str:
 
 
 def check_dev_public_origin(value: str) -> str:
-    """DEC-51: exactly https://<public DNS name>, with no path, no query and no port."""
-    parts = check_https_url(PUBLIC_ORIGIN_NAME, value)
-    host = parts.hostname or ""
+    """DEC-51: exactly https://<public DNS name>, with no path, no query and no port.
+
+    The messages never repeat the value. A parser error of urlsplit() can hold the authority with
+    pasted credentials (for example the NFKC netloc check), so this check replaces it.
+    """
+    host: str | None
+    try:
+        host = check_https_url(PUBLIC_ORIGIN_NAME, value).hostname or ""
+    except ValueError:
+        host = None
+    # Raise outside the except block, so the new error has no __context__ with the value.
+    if host is None:
+        raise ValueError(f"{PUBLIC_ORIGIN_NAME} is not a valid https origin")
     if value != f"https://{host}" or not PUBLIC_HOST.fullmatch(host) or _is_local_host(host):
         raise ValueError(
             f"{PUBLIC_ORIGIN_NAME} must be https://<host name>, lower case, with no path,"

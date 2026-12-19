@@ -24,6 +24,8 @@ from pm.config import (
     check_issuer,
     development_issuers,
 )
+from pm.operator.__main__ import EXIT_INVALID
+from pm.operator.__main__ import main as operator_main
 from pm.operator.dev_seed import dex_issuer, is_dex_issuer
 
 ORIGIN = "https://demo.example.org"
@@ -94,6 +96,41 @@ REFUSED_ORIGINS = {
 def test_public_origin_refused(value: str) -> None:
     with pytest.raises(ValueError, match="PM_DEV_PUBLIC_ORIGIN"):
         check_dev_public_origin(value)
+
+
+# Packet 066 round 3 (Codex point 4): a malformed value with credentials gives an error that does
+# not repeat them, also through the settings classes and the printed operator error. The NFKC case
+# made urlsplit() raise with the whole authority in its message before round 3.
+PASTED = "p066pastedpassword"
+LEAKY_ORIGINS = {
+    "bad-port": f"https://user:{PASTED}@demo.example.org:x",
+    "nfkc-netloc": f"https://user:{PASTED}@demo\uff1aexample.org",
+    "bad-ipv6": f"https://user:{PASTED}@[demo.example.org",
+    "port-range": f"https://user:{PASTED}@demo.example.org:99999",
+}
+
+
+@pytest.mark.parametrize("value", LEAKY_ORIGINS.values(), ids=LEAKY_ORIGINS.keys())
+def test_public_origin_error_hides_the_value(
+    value: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(ValueError, match="PM_DEV_PUBLIC_ORIGIN") as raised:
+        check_dev_public_origin(value)
+    assert PASTED not in str(raised.value)
+    assert raised.value.__context__ is None and raised.value.__cause__ is None
+    # hide_input_in_errors keeps the input out of the text. The message must not carry it either.
+    with pytest.raises(ValidationError) as error:
+        IdentitySettings(**{**PUBLIC, "dev_public_origin": value})
+    assert PASTED not in str(error.value)
+    assert "PM_DEV_PUBLIC_ORIGIN" in str(error.value)
+    monkeypatch.setenv("PM_MIGRATION_DATABASE_URL", DATABASE_URL)
+    monkeypatch.setenv("PM_OIDC_ISSUER", f"{ORIGIN}/dex")
+    monkeypatch.setenv("PM_ENVIRONMENT", "development")
+    monkeypatch.setenv("PM_DEV_PUBLIC_ORIGIN", value)
+    assert operator_main(["dev-seed"]) == EXIT_INVALID
+    printed = capsys.readouterr()
+    assert "PM_DEV_PUBLIC_ORIGIN" in printed.err
+    assert PASTED not in printed.out + printed.err
 
 
 # AC2: unset and empty keep the local origin, exactly as before packet 066
