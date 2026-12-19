@@ -94,6 +94,87 @@ def test_adversarial_dev_proxy_refuses_bad_port(
     assert "PM_DEV_HTTPS_PORT must be a port from 1 to 65535" in result.stderr
 
 
+PUBLIC_HOST = "demo.example.org"
+PUBLIC_ENV = {"PM_DEV_PUBLIC_ORIGIN": f"https://{PUBLIC_HOST}", "PM_DEV_PUBLIC_HOST": PUBLIC_HOST}
+
+
+def _dev_server(dump: str) -> str:
+    """The development server block of an `nginx -T` dump, from the start-up include onwards."""
+    return dump.split("# configuration file /etc/nginx/conf.d/pm-dev.conf:", 1)[1]
+
+
+# Packet 066 AC9 (DEC-51): without the variables the include file is empty and the proxy listens
+# on PM_DEV_HTTPS_PORT only. With both, it also listens on 443 in the container and names the
+# public host. Vite gets Host pm.localhost, and the server-scope headers stay.
+@pytest.mark.parametrize(
+    ("env", "listens", "names"),
+    [
+        ({}, ["8443 ssl"], ["pm.localhost"]),
+        ({"PM_DEV_PUBLIC_ORIGIN": "", "PM_DEV_PUBLIC_HOST": ""}, ["8443 ssl"], ["pm.localhost"]),
+        (PUBLIC_ENV, ["8443 ssl", "443 ssl"], ["pm.localhost", PUBLIC_HOST]),
+        (
+            {**PUBLIC_ENV, "PM_DEV_HTTPS_PORT": "18443"},
+            ["18443 ssl", "443 ssl"],
+            ["pm.localhost", PUBLIC_HOST],
+        ),
+    ],
+    ids=["unset", "empty", "public", "public-custom-port"],
+)
+def test_dev_proxy_public_origin(
+    images: dict[str, str],
+    tls_dir: Path,
+    env: dict[str, str],
+    listens: list[str],
+    names: list[str],
+) -> None:
+    check = _nginx_test(images["proxy-dev"], tls_dir, [], env)
+    assert check.returncode == 0, check.stderr
+    dump = _nginx_dump(images["proxy-dev"], tls_dir, env)
+    assert dump.returncode == 0, dump.stderr
+    server = _dev_server(dump.stdout)
+    assert re.findall(r"^\s*listen\s+([^;]+);", server, re.M) == listens
+    assert re.findall(r"^\s*server_name\s+([^;]+);", server, re.M) == names
+    assert "proxy_set_header Host pm.localhost;" in server
+    assert 'add_header Referrer-Policy "same-origin" always;' in server
+
+
+# Packet 066 AC9 adversarial: the proxy stops for one variable alone, a mismatch and every host
+# that is not a plain public DNS name. No value reaches the Nginx configuration.
+BAD_PUBLIC_ENV = {
+    "origin-only": {"PM_DEV_PUBLIC_ORIGIN": f"https://{PUBLIC_HOST}"},
+    "host-only": {"PM_DEV_PUBLIC_HOST": PUBLIC_HOST},
+    "mismatch": {**PUBLIC_ENV, "PM_DEV_PUBLIC_HOST": "other.example.org"},
+    "http": {**PUBLIC_ENV, "PM_DEV_PUBLIC_ORIGIN": f"http://{PUBLIC_HOST}"},
+    "path": {**PUBLIC_ENV, "PM_DEV_PUBLIC_ORIGIN": f"https://{PUBLIC_HOST}/"},
+    "port": {**PUBLIC_ENV, "PM_DEV_PUBLIC_ORIGIN": f"https://{PUBLIC_HOST}:443"},
+    **{
+        name: {"PM_DEV_PUBLIC_ORIGIN": f"https://{host}", "PM_DEV_PUBLIC_HOST": host}
+        for name, host in {
+            "upper-case": "Demo.example.org",
+            "wildcard": "*.example.org",
+            "semicolon": "demo.example.org;evil",
+            "space": "demo.example.org evil",
+            "ipv4": "192.0.2.10",
+            "no-dot": "demo",
+            "localhost": "pm.localhost",
+            "leading-hyphen": "-demo.example.org",
+            "label-hyphen": "demo-.example.org",
+            "long-label": f"{'a' * 64}.example.org",
+        }.items()
+    },
+}
+
+
+@pytest.mark.parametrize("env", BAD_PUBLIC_ENV.values(), ids=BAD_PUBLIC_ENV.keys())
+def test_adversarial_dev_proxy_public_origin_refused(
+    images: dict[str, str], tls_dir: Path, env: dict[str, str]
+) -> None:
+    result = _nginx_dump(images["proxy-dev"], tls_dir, env)
+    assert result.returncode != 0
+    assert "05-pm-check-dev-public-origin.sh" in result.stderr
+    assert "listen 443" not in result.stdout
+
+
 # AC9 adversarial: the production proxy refuses a missing or unsafe service host name
 @pytest.mark.parametrize(
     "host",

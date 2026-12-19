@@ -2,6 +2,8 @@
 # https://pm.localhost:8443 (ARCHITECTURE.md 12.8). The image entry point fills in
 # PM_DEV_HTTPS_PORT, and no other variable, at start-up (packet 015).
 # The routes match production. /dex/ serves the development identity provider.
+# Packet 066 (DEC-51): the start-up check 05-pm-check-dev-public-origin.sh writes the included
+# file pm-dev-public.inc. It is empty unless PM_DEV_PUBLIC_ORIGIN is set.
 # No CSP header here: the Vite development server injects an inline script.
 upstream pm_web_dev {
     zone pm_web_dev 64k;
@@ -22,6 +24,8 @@ server {
     listen ${PM_DEV_HTTPS_PORT} ssl;
     http2 on;
     server_name pm.localhost;
+    # Packet 066: with a public origin, `listen 443 ssl;` and `server_name <public host>;`.
+    include /etc/nginx/conf.d/pm-dev-public.inc;
 
     # A mkcert certificate from `make dev-certs`, mounted by Compose.
     ssl_certificate /etc/nginx/tls/cert.pem;
@@ -32,8 +36,15 @@ server {
     add_header Referrer-Policy "same-origin" always;
 
     # Vite development server, with the HMR WebSocket on the same origin.
+    # Packet 066: Vite refuses an unknown Host with 403 (server.allowedHosts), for example the
+    # public host. It allows pm.localhost, so this location sends that name. The lines are the
+    # lines of snippets/proxy.conf with this one Host value.
     location / {
-        include /etc/nginx/snippets/proxy.conf;
+        proxy_http_version 1.1;
+        proxy_set_header Host pm.localhost;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        error_log /dev/stderr crit;
         include /etc/nginx/snippets/websocket.conf;
         proxy_pass http://pm_web_dev;
     }
