@@ -29,7 +29,7 @@ for (const [label, viewport] of [["1280", WIDE], ["375", PHONE]] as const) {
     for (const [action, order] of steps) {
       const button = reorderButton(b.page, "To Do", second, action);
       await waitIdle(b.page);
-      await tabTo(b.page, button);
+      await tabTo(b.page, button, { boundary: "page load, or the reorder focus gap of this case" });
       await b.page.keyboard.press("Enter");
       await expect.poll(() => titlesOf(b.page, "To Do")).toEqual(order);
       const focused = await button.evaluate((element) => element === document.activeElement);

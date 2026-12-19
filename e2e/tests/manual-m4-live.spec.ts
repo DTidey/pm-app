@@ -6,7 +6,7 @@
 import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
 import { announcements, boardChanges, expectNewAnnouncement, expectPolite, recordAnnouncements, recordBoardChanges } from "./manual-announce";
-import { focusOf, tabTo } from "./manual-input";
+import { focusOf, pressAcross, tabTo } from "./manual-input";
 import { WIDE, moveButton, observeFor, openBoard, recordBoardReads, seedProject, settledPage, signedInPage, stamp, statusText, titlesOf, waitIdle } from "./manual-support";
 import { USERS, card, column, escapeRegExp } from "./support";
 
@@ -101,7 +101,7 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
   });
 
   await test.step("step 3: the focus of B on Down stays when A moves a card to the bottom of To Do", async () => {
-    await tabTo(b.page, `Move ${manualId} down`);
+    await tabTo(b.page, `Move ${manualId} down`, { boundary: "the pointer drop of step 2 left the focus on the page" });
     await moveByA("Blocked", archive, "To Do");
     await expect.poll(() => titlesOf(b.page, "To Do")).toEqual([manual, narrowCard, archive]);
     expect((await focusOf(b.page)).name, "the focus of B after the live move").toBe(`Move ${manualId} down`);
@@ -109,7 +109,7 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
 
   await test.step("step 4: Enter on Down: the polite status says moved down", async () => {
     await recordAnnouncements(b.page);
-    await b.page.keyboard.press("Enter");
+    await pressAcross(b.page, "Enter", "known gap: a keyboard reorder loses the focus (manual-m4-reorder-focus.spec.ts)");
     await expect.poll(() => titlesOf(b.page, "To Do")).toEqual([narrowCard, manual, archive]);
     await expectNewAnnouncement(b.page, 0, `${manualId} moved down.`);
     // Known loss: the manual script expects the focus on a reorder control of the card. In

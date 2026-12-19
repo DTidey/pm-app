@@ -23,6 +23,8 @@ export interface Layout {
   todo?: string[];
   in_progress?: string[];
   blocked?: string[];
+  // Round 4: the Done column, as in the set-up of the manual script.
+  done?: string[];
   // A title in this list gets the team Data. Every other task gets the team Platform.
   data?: string[];
 }
@@ -81,7 +83,7 @@ export async function seedProject(page: Page, name: string, layout: Layout): Pro
   const projectId = String(project.id);
   const tasks: Record<string, Task> = {};
   const moves: [string, Status][] = [];
-  for (const status of ["todo", "in_progress", "blocked"] as const) {
+  for (const status of ["todo", "in_progress", "blocked", "done"] as const) {
     for (const title of layout[status] ?? []) {
       const team = layout.data?.includes(title) ? "Data" : "Platform";
       const created = await api(page, "POST", "/api/v1/tasks", { title, team_id: teams[team], project_id: projectId });

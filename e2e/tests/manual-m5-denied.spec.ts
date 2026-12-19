@@ -64,6 +64,8 @@ test.describe("M5 denied writes with a stubbed 403 (AT-136.1)", () => {
     expectOneWrite(held);
     const after = await openJson<{ title: string; detail_revision: number }>(b.page, `/api/v1/tasks/${task.id}`);
     expect(after, "the stored task").toEqual(expect.objectContaining({ title: before.title, detail_revision: before.detail_revision }));
+    // Round 4: the count again after the stored-state read, so a late write still fails.
+    expectOneWrite(held);
     await b.context.close();
   });
 
@@ -77,6 +79,8 @@ test.describe("M5 denied writes with a stubbed 403 (AT-136.1)", () => {
     expectOneWrite(held);
     expect(await statusOf(b.page, project.tasks[titles[2]].id), "the stored status").toBe("todo");
     expect(await storedTitles(b.page, project.id, "todo"), "the stored order of To Do").toEqual(titles);
+    // Round 4: the count again after the stored-state read, so a late write still fails.
+    expectOneWrite(held);
     await b.context.close();
   });
 
@@ -90,6 +94,8 @@ test.describe("M5 denied writes with a stubbed 403 (AT-136.1)", () => {
     expectOneWrite(held);
     expect(await statusOf(b.page, project.tasks[titles[2]].id), "the stored status").toBe("todo");
     expect(await storedTitles(b.page, project.id, "todo"), "the stored order of To Do").toEqual(titles);
+    // Round 4: the count again after the stored-state read, so a late write still fails.
+    expectOneWrite(held);
     await b.context.close();
   });
 
@@ -102,6 +108,8 @@ test.describe("M5 denied writes with a stubbed 403 (AT-136.1)", () => {
     await expect.poll(() => titlesOf(b.page, "To Do")).toEqual(titles);
     expectOneWrite(held);
     expect(await storedTitles(b.page, project.id, "todo"), "the stored order of To Do").toEqual(titles);
+    // Round 4: the count again after the stored-state read, so a late write still fails.
+    expectOneWrite(held);
     await b.context.close();
   });
 
@@ -121,12 +129,17 @@ test.describe("M5 denied writes with a stubbed 403 (AT-136.1)", () => {
     expectOneWrite(held);
     // A new task goes to To Do, so the stored To Do column shows whether one was created.
     expect(await storedTitles(b.page, project.id, "todo"), "the stored order of To Do").toEqual(titles);
+    // Round 4: the count again after the stored-state read, so a late write still fails.
+    expectOneWrite(held);
     await b.context.close();
   });
 
   test("Create project: You cannot create a project.", async ({ browser }) => {
     const b = await signedInPage(browser, USERS.contributor);
-    const name = `Denied project ${stamp()}`;
+    const word = stamp();
+    const name = `Denied project ${word}`;
+    // Round 4: a project of this test, so the list check reads its own data.
+    const seeded = await seedProject(b.page, `Denied seed ${word}`, { todo: [`Agree list ${word}`] });
     await b.page.getByRole("link", { name: "Projects", exact: true }).click();
     await b.page.getByRole("button", { name: "Create project" }).click();
     const form = b.page.getByRole("form", { name: "Create project" });
@@ -136,8 +149,10 @@ test.describe("M5 denied writes with a stubbed 403 (AT-136.1)", () => {
     await expect(form.getByText("You cannot create a project.")).toBeVisible();
     expectOneWrite(held);
     const names = await storedProjectNames(b.page);
-    expect(names.length, "the stored project list was read").toBeGreaterThan(0);
+    expect(names, "the stored project list holds the project of this test").toContain(seeded.name);
     expect(names, "the stored projects").not.toContain(name);
+    // Round 4: the count again after the stored-state read, so a late write still fails.
+    expectOneWrite(held);
     await b.context.close();
   });
 });

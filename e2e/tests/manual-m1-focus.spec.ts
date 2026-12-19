@@ -6,15 +6,15 @@
 import { expect, test } from "@playwright/test";
 
 import { expectVisibleFocus, tabTo } from "./manual-input";
-import { moveButton, notice, openBoard, seedProject, signedInPage, stamp, waitIdle } from "./manual-support";
+import { holdRequest, moveButton, notice, openBoard, request, seedProject, signedInPage, stamp, waitIdle } from "./manual-support";
 import { USERS, card, column, escapeRegExp } from "./support";
 
 test.fixme("Create project gives the focus to the open form (AT-31.1 step 1)", async ({ browser }) => {
   const b = await signedInPage(browser, USERS.contributor);
-  await tabTo(b.page, "Projects");
+  await tabTo(b.page, "Projects", { boundary: "page load" });
   await b.page.keyboard.press("Enter");
   await expect(b.page.getByRole("heading", { level: 2, name: "Projects" })).toBeVisible();
-  await tabTo(b.page, "Create project");
+  await tabTo(b.page, "Create project", { boundary: "navigation to Projects" });
   await b.page.keyboard.press("Enter");
   await expect(b.page.getByRole("form", { name: "Create project" })).toBeVisible();
   await expectVisibleFocus(b.page, "after Create project");
@@ -24,11 +24,11 @@ test.fixme("Create project gives the focus to the open form (AT-31.1 step 1)", a
 test.fixme("Create on the project form keeps a visible focus (AT-31.1 step 1)", async ({ browser }) => {
   const b = await signedInPage(browser, USERS.contributor);
   const name = `Focus project ${stamp()}`;
-  await tabTo(b.page, "Projects");
+  await tabTo(b.page, "Projects", { boundary: "page load" });
   await b.page.keyboard.press("Enter");
-  await tabTo(b.page, "Create project");
+  await tabTo(b.page, "Create project", { boundary: "navigation to Projects" });
   await b.page.keyboard.press("Enter");
-  await tabTo(b.page, "Name");
+  await tabTo(b.page, "Name", { boundary: "known gap: the open form has no focus" });
   await b.page.keyboard.type(name);
   await tabTo(b.page, "Create");
   await b.page.keyboard.press("Enter");
@@ -44,7 +44,7 @@ test.fixme("Move to that changes the column keeps a visible focus (AT-31.1 step 
   const project = await seedProject(b.page, `Focus board ${word}`, { todo: [title] });
   await openBoard(b.page, project);
   await waitIdle(b.page);
-  await tabTo(b.page, moveButton(b.page, "To Do", title, "In Progress"));
+  await tabTo(b.page, moveButton(b.page, "To Do", title, "In Progress"), { boundary: "page load" });
   await b.page.keyboard.press("Enter");
   await expect(card(column(b.page, "In Progress"), title)).toBeVisible();
   await expectVisibleFocus(b.page, "after Move to In Progress");
@@ -58,7 +58,7 @@ test.fixme("Save on the task page keeps a visible focus (AT-31.1 step 4)", async
   const project = await seedProject(b.page, `Focus task ${word}`, { todo: [title] });
   await b.page.goto(`/tasks/${project.tasks[title].id}`);
   await expect(b.page.getByRole("heading", { level: 2, name: new RegExp(`^${escapeRegExp(title)} \\(`) })).toBeVisible();
-  await tabTo(b.page, "Edit");
+  await tabTo(b.page, "Edit", { boundary: "page load" });
   await b.page.keyboard.press("Enter");
   await tabTo(b.page, "Title");
   await b.page.keyboard.press("ControlOrMeta+A");
@@ -67,5 +67,44 @@ test.fixme("Save on the task page keeps a visible focus (AT-31.1 step 4)", async
   await b.page.keyboard.press("Enter");
   await expect(b.page.getByRole("status").filter({ hasText: /^Saved\.$/ })).toBeVisible();
   await expectVisibleFocus(b.page, "after Save on the task page");
+  await b.context.close();
+});
+
+// Round 4: the Enter on Create of the task form. While the create runs, the board disables the
+// focused Create button, and the focus goes to the page until the form closes. Then Create task
+// gets the focus back (KX-09). The test holds the create request, so the pending state is stable.
+test.fixme("the pending create keeps a visible focus (AT-31.1 step 2, AT-31.4 step 3)", async ({ browser }) => {
+  const word = stamp();
+  const b = await signedInPage(browser, USERS.contributor);
+  const project = await seedProject(b.page, `Focus create ${word}`, { todo: [`Focus first ${word}`] });
+  await openBoard(b.page, project);
+  await waitIdle(b.page);
+  await tabTo(b.page, "Create task", { boundary: "page load" });
+  await b.page.keyboard.press("Enter");
+  await b.page.keyboard.type(`Focus pending ${word}`);
+  const form = b.page.getByRole("form", { name: "Create task" });
+  await expect(form.getByRole("button", { name: "Create", exact: true })).toBeEnabled();
+  const held = await holdRequest(b.page, request("POST", /^\/api\/v1\/tasks$/));
+  await tabTo(b.page, form.getByRole("button", { name: "Create", exact: true }));
+  await b.page.keyboard.press("Enter");
+  await held.reached;
+  await expectVisibleFocus(b.page, "during the pending create");
+  held.release();
+  await held.stop();
+  await b.context.close();
+});
+
+// Round 4: Edit on the task page. The editor opens, and the focus goes to the page.
+test.fixme("Edit opens the editor with a visible focus (AT-31.1 step 4)", async ({ browser }) => {
+  const word = stamp();
+  const title = `Focus edit ${word}`;
+  const b = await signedInPage(browser, USERS.contributor);
+  const project = await seedProject(b.page, `Focus editor ${word}`, { todo: [title] });
+  await b.page.goto(`/tasks/${project.tasks[title].id}`);
+  await expect(b.page.getByRole("heading", { level: 2, name: new RegExp(`^${escapeRegExp(title)} \\(`) })).toBeVisible();
+  await tabTo(b.page, "Edit", { boundary: "page load" });
+  await b.page.keyboard.press("Enter");
+  await expect(b.page.getByRole("form", { name: "Edit task" })).toBeVisible();
+  await expectVisibleFocus(b.page, "after Edit");
   await b.context.close();
 });

@@ -15,21 +15,38 @@ export async function expectPolite(page: Page, text: string | RegExp): Promise<v
 
 // Record every change of the text of a live region in the page: role=status (polite) and, since
 // round 3, role=alert (assertive). A screen reader announces a live region when its content
-// changes, so a new entry proves a new announcement.
+// changes, so a new entry proves a new announcement. Round 4: the recorder also reads the nodes
+// that a mutation adds or removes (a new region has its parent as the target) and the old value of
+// changed text. A detached node keeps its text, so a message that shows and goes in one batch of
+// mutations is still recorded.
 export function recordAnnouncements(page: Page): Promise<void> {
   return page.evaluate(() => {
     const log: string[] = [];
     (window as unknown as { pmAnnounced: string[] }).pmAnnounced = log;
+    const isRegion = (element: Element) => ["status", "alert"].includes(element.getAttribute("role") ?? "");
+    const regionOf = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest('[role="status"], [role="alert"]') ?? null;
+    // The regions in a node: the node itself and every element in it with the role status or alert.
+    const regionsIn = (node: Node): Element[] =>
+      node instanceof Element ? [node, ...Array.from(node.getElementsByTagName("*"))].filter(isRegion) : [];
     new MutationObserver((mutations) => {
       for (const mutation of mutations) {
-        const node = mutation.target;
-        const element = node instanceof Element ? node : node.parentElement;
-        const region = element?.closest('[role="status"], [role="alert"]');
-        if (region) {
+        const region = regionOf(mutation.target);
+        if (mutation.type === "characterData" && region !== null && (mutation.oldValue ?? "").trim() !== "") {
+          log.push((mutation.oldValue ?? "").trim());
+        }
+        for (const node of [...Array.from(mutation.addedNodes), ...Array.from(mutation.removedNodes)]) {
+          if (region !== null) {
+            log.push((node.textContent ?? "").trim());
+          }
+          for (const inner of regionsIn(node)) {
+            log.push((inner.textContent ?? "").trim());
+          }
+        }
+        if (region !== null) {
           log.push((region.textContent ?? "").trim());
         }
       }
-    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, characterDataOldValue: true });
   });
 }
 
@@ -45,16 +62,19 @@ export async function expectNewAnnouncement(page: Page, since: number, text: str
 }
 
 // Count every change of the cards of the board columns (added, removed or changed text). The
-// recorder starts before an action, so a short change during a window still counts.
+// recorder starts before an action, so a short change during a window still counts. Round 4: a
+// column that is added or removed as a whole (its parent is the target) counts too.
 export function recordBoardChanges(page: Page): Promise<void> {
   return page.evaluate(() => {
     const state = window as unknown as { pmBoardChanges: number };
     state.pmBoardChanges = 0;
+    const inColumn = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest(".board-column") != null;
+    const hasColumn = (node: Node) =>
+      node instanceof Element && (node.classList.contains("board-column") || node.getElementsByClassName("board-column").length > 0);
     new MutationObserver((mutations) => {
       for (const mutation of mutations) {
-        const node = mutation.target;
-        const element = node instanceof Element ? node : node.parentElement;
-        if (element?.closest(".board-column")) {
+        const moved = [...Array.from(mutation.addedNodes), ...Array.from(mutation.removedNodes)];
+        if (inColumn(mutation.target) || moved.some(hasColumn)) {
           state.pmBoardChanges += 1;
         }
       }

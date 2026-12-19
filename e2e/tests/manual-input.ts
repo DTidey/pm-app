@@ -95,14 +95,40 @@ function leftAtEnd(page: Page, start: boolean): Promise<boolean> {
   }, start);
 }
 
+export interface TabOptions {
+  // Round 4: the named reason why the focus can be on the page before the first Tab: a page load,
+  // a navigation, or a known gap with its test.fixme case. Without it, focus on the page fails.
+  boundary?: string;
+  backwards?: boolean;
+  limit?: number;
+}
+
+// Press a key in a keyboard journey. Round 4: after the key, an element must have the focus with a
+// visible indicator, so a focus loss of the action fails here and not silently at the next Tab.
+export async function press(page: Page, key: string): Promise<Focus> {
+  await page.keyboard.press(key);
+  return expectVisibleFocus(page, `after ${key}`);
+}
+
+// Press a key at a named boundary: a navigation, or a known focus gap that a test.fixme case holds.
+// The next tabTo() names the same boundary.
+export async function pressAcross(page: Page, key: string, boundary: string): Promise<void> {
+  await page.keyboard.press(key);
+  note(`after ${key}: boundary "${boundary}"`);
+}
+
 // Press Tab (or Shift+Tab) until the focus is on the wanted element: an element with that name, or
 // the element of a locator (a Locator never moves the focus here, it only names the target). Every
 // element that gets the focus on the way must show its focus indicator. The focus may land on the
-// page only when it leaves the page at its end.
-export async function tabTo(page: Page, wanted: string | RegExp | Locator, backwards = false, limit = 250): Promise<Focus> {
-  const key = backwards ? "Shift+Tab" : "Tab";
+// page only when it leaves the page at its end. It may start on the page only at a named boundary.
+export async function tabTo(page: Page, wanted: string | RegExp | Locator, options: TabOptions = {}): Promise<Focus> {
+  const key = options.backwards === true ? "Shift+Tab" : "Tab";
+  const limit = options.limit ?? 250;
   const path: string[] = [];
   const start = (await focusOf(page)).body;
+  if (start) {
+    expect(options.boundary, `the focus is on the page before Tab to ${String(wanted)}, and the test names no boundary`).toBeDefined();
+  }
   await rememberFocus(page);
   for (let step = 0; step < limit; step += 1) {
     await page.keyboard.press(key);

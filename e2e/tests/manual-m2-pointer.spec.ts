@@ -125,9 +125,27 @@ function sameElementFocused(page: Page): Promise<boolean> {
   });
 }
 
+// Round 4: the set-up of the manual script: To Do, In Progress, Blocked and one recent Done card.
+// Style guide and Archive have the team Data. M7 adds a fourth card to To Do.
 function orderLayout(word: string, cards: 3 | 4 = 3) {
   const todo = [`Agree list ${word}`, `Style guide ${word}`, `Manual order ${word}`];
-  return { todo: cards === 3 ? todo : [...todo, `Fourth card ${word}`], in_progress: [`Templates ${word}`] };
+  return {
+    todo: cards === 3 ? todo : [...todo, `Fourth card ${word}`],
+    in_progress: [`Templates ${word}`],
+    blocked: [`Archive ${word}`],
+    done: [`Hosting ${word}`],
+    data: [`Style guide ${word}`, `Archive ${word}`],
+  };
+}
+
+// The whole board: the titles of the four columns in board order.
+async function boardOf(page: Page): Promise<string[][]> {
+  return Promise.all(["To Do", "In Progress", "Blocked", "Done"].map((label) => titlesOf(page, label)));
+}
+
+// The board is in the set-up state again, in every column.
+async function expectSetUpBoard(page: Page, layout: ReturnType<typeof orderLayout>): Promise<void> {
+  await expect.poll(() => boardOf(page)).toEqual([layout.todo, layout.in_progress, layout.blocked, layout.done]);
 }
 
 async function expectNoDrag(page: Page): Promise<void> {
@@ -148,7 +166,7 @@ test("M2 (AT-31.2): the journey and Up, Down, Top and Bottom complete with singl
   await openBoard(b.page, project);
   await resetInput(b.page);
   await reorderByClicks(b.page, project, `Manual order ${word}`, b.settle, orderSteps(3), 3);
-  await expect.poll(() => titlesOf(b.page, "To Do")).toEqual(orderLayout(word).todo);
+  await expectSetUpBoard(b.page, orderLayout(word));
   await expectNoDrag(b.page);
   await b.context.close();
 });
@@ -190,8 +208,9 @@ test("M7 (AT-136.9): the M2 journey by clicks while user A changes the same boar
       shows: () => expect(card(column(b.page, "To Do"), manual)).toContainText("Unassigned"),
     },
     {
-      change: () => moveTask(a.page, project.tasks[templates].id, "blocked"),
-      shows: () => expect(card(column(b.page, "Blocked"), templates)).toBeVisible(),
+      // Round 4: a change that keeps the set-up order, so the board ends in the set-up state.
+      change: () => api(a.page, "POST", `/api/v1/tasks/${project.tasks[`Archive ${word}`].id}/assignees`, { user_id: owner }),
+      shows: () => expect(card(column(b.page, "Blocked"), `Archive ${word}`)).toContainText(`Assignees: ${USERS.owner.username}`),
     },
   ];
   const toggle = b.page.getByRole("button", { name: /^(Show|Hide) filters$/ });
@@ -202,7 +221,7 @@ test("M7 (AT-136.9): the M2 journey by clicks while user A changes the same boar
     await changes[step].shows();
     expect(await sameElementFocused(b.page), "the same element has the focus after the change of A").toBe(true);
   });
-  await expect.poll(() => titlesOf(b.page, "To Do")).toEqual(orderLayout(word, 4).todo);
+  await expectSetUpBoard(b.page, orderLayout(word, 4));
   await expectNoDrag(b.page);
   await a.context.close();
   await b.context.close();
