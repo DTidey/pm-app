@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import shutil
+import stat
 import subprocess  # nosec B404
 import sys
 from pathlib import Path
@@ -149,14 +150,14 @@ def test_parse_errors(text: str, message: str) -> None:
 )
 def test_round_bullets_refused(bullet: str) -> None:
     text = f"### Added\n- Feature.\n{bullet}\n"
-    errors = MOD.round_errors(MOD.parse_sections(text, "f.md"), "f.md")
-    assert errors and "review round" in errors[0]
+    errors = MOD.round_errors(text, "f.md")
+    assert errors == ["f.md: line 3: looks like a review round, write the outcome instead"]
 
 
 # AC2 adversarial: words that only look like a round stay allowed
 def test_round_lookalikes_allowed() -> None:
     text = "### Added\n- A round trip test.\n- Rounds of 20,000 units.\n- Around 3 seconds.\n"
-    assert MOD.round_errors(MOD.parse_sections(text, "f.md"), "f.md") == []
+    assert MOD.round_errors(text, "f.md") == []
 
 
 # AC2: the file name rule
@@ -746,3 +747,86 @@ def test_release_keeps_unicode_separator_in_bullet(tmp_path: Path, separator: st
 def test_section_lines_ends_at_tab_heading() -> None:
     text = "## Unreleased\n\n- a\n\n##\t0.1.0 - 2026-01-01\n\n- old\n"
     assert _bullet_lines(_section_lines(text, "## Unreleased")) == ["- a"]
+
+
+# AC2, round 5: a syntax error does not hide a round bullet. check reports both, each with its
+# line number
+def test_check_reports_round_next_to_syntax_error(tmp_path: Path) -> None:
+    text = "### Added\n- Feature (packet `067-x`).\nstray text\n- Review round 2.\n"
+    result = _run(_tree(tmp_path, {"067-x.md": text}), "check")
+    assert result.returncode == 1
+    assert "067-x.md: line 3: not a heading or a bullet" in result.stderr
+    assert "067-x.md: line 4: looks like a review round" in result.stderr
+
+
+def _interrupt(when: str, name: str) -> object:
+    """An os.replace that raises KeyboardInterrupt once, before or after the real call for
+    `name`. Once only, so the rollback moves run as after a real interrupt."""
+    real = os.replace
+    fired: list[bool] = []
+
+    def replace(source: object, target: object) -> None:
+        hit = not fired and name in (Path(str(source)).name, Path(str(target)).name)
+        if hit:
+            fired.append(True)
+        if hit and when == "before":
+            raise KeyboardInterrupt
+        real(source, target)  # type: ignore[arg-type]
+        if hit and when == "after":
+            raise KeyboardInterrupt
+
+    return replace
+
+
+# AC4, round 5: an interrupt at the move of the second fragment, before or after the real move.
+# Every fragment goes back, CHANGELOG.md stays unchanged and no staging folder stays.
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_release_interrupt_at_fragment_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    fragments = {
+        "067-b.md": "### Added\n- Add B (packet `067-b`).\n",
+        "fix-z.md": "### Fixed\n- Z.\n",
+    }
+    root = _tree(tmp_path, fragments)
+    before = _snapshot(root)
+    monkeypatch.setattr(MOD.os, "replace", _interrupt(when, "fix-z.md"))
+    _not_repo(root)
+    with pytest.raises(KeyboardInterrupt):
+        MOD.release(root, "0.2.0", "2026-12-20")
+    assert _snapshot(root) == before
+    assert sorted(p.name for p in (root / "docs/changelog").iterdir()) == ["unreleased"]
+
+
+# AC4, round 5: an interrupt right after the new CHANGELOG.md is in place. No fragment comes
+# back, so the next release cannot repeat them. The message names the staging folder.
+def test_release_interrupt_after_changelog_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fragments = {
+        "067-b.md": "### Added\n- Add B (packet `067-b`).\n",
+        "fix-z.md": "### Fixed\n- Z.\n",
+    }
+    root = _tree(tmp_path, fragments)
+    monkeypatch.setattr(MOD.os, "replace", _interrupt("after", "CHANGELOG.md"))
+    _not_repo(root)
+    # BaseException: a leaked KeyboardInterrupt must fail this test, not stop the whole run.
+    with pytest.raises(BaseException) as caught:
+        MOD.release(root, "0.2.0", "2026-12-20")
+    assert caught.type is MOD.FragmentError, caught.type
+    assert "wrote CHANGELOG.md, but delete the staging folder" in str(caught.value)
+    text = (root / "CHANGELOG.md").read_text("utf-8")
+    assert "## 0.2.0 - 2026-12-20" in text and "- Add B (packet `067-b`)." in text
+    assert sorted(p.name for p in (root / "docs/changelog/unreleased").iterdir()) == ["README.md"]
+    (staging,) = [p for p in (root / "docs/changelog").iterdir() if p.name != "unreleased"]
+    assert sorted(p.name for p in staging.iterdir()) == ["067-b.md", "fix-z.md"]
+    assert not [p for p in root.iterdir() if p.name.startswith(".changelog-")]
+
+
+# AC4, round 5: the release keeps the permission bits of CHANGELOG.md
+@pytest.mark.parametrize("mode", [0o644, 0o664])
+def test_release_keeps_changelog_mode(tmp_path: Path, mode: int) -> None:
+    root = _tree(tmp_path, {"fix-z.md": "### Fixed\n- Z.\n"})
+    (root / "CHANGELOG.md").chmod(mode)
+    assert _run(root, "release", "0.2.0", "--date", "2026-12-20").returncode == 0
+    assert stat.S_IMODE((root / "CHANGELOG.md").stat().st_mode) == mode

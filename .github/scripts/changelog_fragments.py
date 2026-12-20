@@ -14,6 +14,7 @@ import datetime
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -141,13 +142,12 @@ def parse_sections(text: str, name: str, *, allow_empty: bool = False) -> Sectio
     return sections
 
 
-def round_errors(sections: Sections, name: str) -> list[str]:
-    """Decision 3: a fragment records the outcome once, never a review round."""
+def round_errors(text: str, name: str) -> list[str]:
+    """Decision 3: a fragment records the outcome once, never a review round. Round 5: the
+    check reads the raw lines, so a syntax error elsewhere does not hide it."""
     return [
-        f"{name}: '{line.strip()}' looks like a review round, write the outcome instead"
-        for items in sections.values()
-        for item in items
-        for line in lines_of(item)
+        str(_line_error(name, number, "looks like a review round, write the outcome instead"))
+        for number, line in enumerate(lines_of(text), start=1)
         if ROUND_PATTERN.search(line)
     ]
 
@@ -185,10 +185,15 @@ def _fragment_errors(root: Path, path: Path) -> tuple[Sections, list[str]]:
     if PACKET_PREFIX.match(name) and not (root / spec).is_file():
         return {}, [f"{name}: no packet spec {spec}, use the packet file stem"]
     try:
-        sections = parse_sections(_read(path), name)
-    except (FragmentError, UnicodeDecodeError) as error:
-        return {}, [str(error)]
-    return sections, round_errors(sections, name) + reference_errors(sections, name)
+        text = _read(path)
+    except UnicodeDecodeError as error:
+        return {}, [f"{name}: {error}"]
+    rounds = round_errors(text, name)
+    try:
+        sections = parse_sections(text, name)
+    except FragmentError as error:
+        return {}, lines_of(str(error)) + rounds
+    return sections, rounds + reference_errors(sections, name)
 
 
 def link_errors(root: Path) -> list[str]:
@@ -287,15 +292,19 @@ def check_release_request(version: str, date: str, changelog: str) -> None:
         raise FragmentError(f"version {version} is not higher than {newest}")
 
 
-def write_atomic(path: Path, text: str) -> None:
-    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".changelog-", text=True)
+def write_temporary(path: Path, text: str) -> Path:
+    """Write the new text next to `path`, with the permission bits of `path`."""
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=".changelog-", text=True)
+    temporary = Path(name)
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as file:
             file.write(text)
-        os.replace(temporary, path)
+        # mkstemp creates mode 0600. The release keeps the mode of the existing file.
+        os.chmod(temporary, stat.S_IMODE(path.stat().st_mode))
     except BaseException:
-        Path(temporary).unlink(missing_ok=True)
+        temporary.unlink(missing_ok=True)
         raise
+    return temporary
 
 
 def release_text(before: str, merged: Sections, after: str, heading: str) -> str:
@@ -306,7 +315,8 @@ def release_text(before: str, merged: Sections, after: str, heading: str) -> str
 
 def _restore(moved: list[tuple[Path, Path]], staging: Path) -> None:
     for staged, original in reversed(moved):
-        os.replace(staged, original)
+        if staged.exists():  # an interrupt can stop a recorded move before it runs
+            os.replace(staged, original)
     staging.rmdir()
 
 
@@ -315,12 +325,20 @@ def write_and_remove(changelog: Path, text: str, fragments: list[Path]) -> None:
     folder. On any error, the fragments go back and the changelog stays unchanged."""
     staging = Path(tempfile.mkdtemp(dir=changelog.parent / FRAGMENT_DIR.parent, prefix=".release-"))
     moved: list[tuple[Path, Path]] = []
+    temporary: Path | None = None
     try:
         for path in fragments:
+            moved.append((staging / path.name, path))  # recorded before the move
             os.replace(path, staging / path.name)
-            moved.append((staging / path.name, path))
-        write_atomic(changelog, text)
-    except BaseException:
+        temporary = write_temporary(changelog, text)
+        os.replace(temporary, changelog)
+    except BaseException as error:
+        if temporary is not None and not temporary.exists():
+            # The new CHANGELOG.md is in place and holds the fragments, so never restore them.
+            message = f"wrote CHANGELOG.md, but delete the staging folder {staging}"
+            raise FragmentError(message) from error
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
         try:
             _restore(moved, staging)
         except OSError as error:
