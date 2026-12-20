@@ -193,7 +193,7 @@ The deliverables come from the Increment 2 row of 06, section 2.3, and from sect
 | Live-event access checks (AC-27) | Built | 026, 027, 028, 053, 055, 056 | |
 | Administration screens | Built | 018 (#53) | |
 | Create project and task, move it, reload persistence | Built | 012, 013 | |
-| Use keyboard/narrow view | Built | 013, 017, 024, 047 (#85) | The manual sessions M1 to M3 passed on 2026-12-18. M4 stays Manual pending (DEC-50.8) |
+| Use keyboard/narrow view | Built | 013, 017, 024, 047 (#85) | The manual sessions M1 to M3 passed on `8eb6ac7` on 2026-12-18. M4 stays Manual pending (DEC-50.8) |
 | Deny unauthorized direct requests | Built | 012, 017, 019, 024, 031, 037, 043 | |
 | A second user sees the move within about 1 second without refresh | Built. Measurement failed once | 028, 029, 033 (#106) | AT-130.1 is Fail: p95 1,171.8 ms in the first run on `9f15750`, 862.2 ms in the rerun (section 8, item 13) |
 | Run the atomic I2 catalogue | Run on `9f15750` | 050 (#87), 060 | The run record holds the result |
@@ -312,8 +312,8 @@ Each row has one of three states. Closed: the packet and PR close every case of 
 | No packet planned | The other "not run" bullets: keyboard activation alone (AT-31, AT-96), AT-137 cursor content, AT-110 rerun, AT-111 audit, AT-38 and AT-41 viewer task read, AT-15 two routes | Open. AT-96.1, AT-137.9, AT-110.5, AT-111.2, AT-111.7, AT-38.7, AT-41.4, AT-15.3 and AT-15.6 are Gap. DEC-47 plans no packet for them. AT-31 keyboard activation is in manual session M1 |
 | No packet planned | AT-06 on a team board | Moved (DEC-47.4, Increment 3) |
 | No packet planned | AT-133 export file expiry and the AT-130 export bullet | Moved (DEC-47.5, Increment 6) |
-| No packet planned | AT-136 UX-01 checklist record | Open. DEC-47.7 plans it in the packet 033 record. M5 and M8 passed on 2026-12-18 (DEC-50.8). Remaining: M7 is Manual pending. M6 and M9 are deferred (DEC-50.8). AT-136.2, AT-136.3, AT-136.13, AT-136.16, AT-136.20, AT-136.21, AT-136.24, AT-136.25 and AT-136.28 are Gap |
-| No packet planned | The KX-09 column selector | Closed. Packet 047 (PR #85) built it. AT-31.3 and AT-31.8 Pass. Manual session M3 (AT-31.4) passed on 2026-12-18 (DEC-50.8) |
+| No packet planned | AT-136 UX-01 checklist record | Open. DEC-47.7 plans it in the packet 033 record. M5 and M8 passed on `8eb6ac7` on 2026-12-18 (DEC-50.8). Remaining: M7 is Manual pending. M6 and M9 are deferred (DEC-50.8). AT-136.2, AT-136.3, AT-136.13, AT-136.16, AT-136.20, AT-136.21, AT-136.24, AT-136.25 and AT-136.28 are Gap |
+| No packet planned | The KX-09 column selector | Closed. Packet 047 (PR #85) built it. AT-31.3 and AT-31.8 Pass on `9f15750`. Manual session M3 (AT-31.4) passed on `8eb6ac7` on 2026-12-18 (DEC-50.8) |
 | No packet planned | AT-31 screen sizes and WCAG 2.2 evaluation | Moved (DEC-47.7, Increment 7). Section 8, item 9 |
 | No packet planned | KX-06 in the task create form | Closed (045, PR #82) |
 | No packet planned | KX-07 usable position | Moved (DEC-47.17, Increment 3) |
@@ -341,7 +341,7 @@ Items of the first version that DEC-47 answered. The last column gives the state
 | 4 | AT-06 index entry | DEC-47.4. Moved (Increment 3) |
 | 5 | Export parts of AT-133 and AT-130 | DEC-47.5. Moved (Increment 6) |
 | 6 | Tests for built behaviour | DEC-47.6. Closed (049, PR #88) |
-| 7 | UX-01 checklist and AT-31 | DEC-47.7, DEC-47.8. Open: packets 033 (PR #106) and 047 (PR #85) merged, and the manual sessions are Manual pending (item 3) |
+| 7 | UX-01 checklist and AT-31 | DEC-47.7, DEC-47.8. Open: packets 033 (PR #106) and 047 (PR #85) merged. The manual results of 2026-12-18 on `8eb6ac7` (DEC-50.8): 5 cases Pass, 2 Manual pending (AT-31.7, AT-136.9) and 2 Deferred (AT-136.8, AT-136.29) (item 3) |
 | 8 | FIX-02 scale profile | DEC-47.9. Closed (046, PR #84) |
 | 9 | Atomic I2 catalogue | DEC-47.10. Closed (050, PR #87). Packet 060 runs it |
 | 10 | Playwright results as evidence | DEC-47.11. Closed (decision). Item 11 gives the run that this record did not read |

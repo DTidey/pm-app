@@ -200,15 +200,15 @@ Start: the state that M5 leaves. Before M6, browser A creates the project "Usabi
 
 | ID | Case | Action | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|---|
-| M6 | AT-136.8 | Each first-time Contributor works alone in "Usability check". Each one creates a task, moves a card, reorders a card and finds a task by display ID | Each journey completes without help | | |
-| M7 | AT-136.9 | Repeat M1, M2 and M4 while browser A changes the same board and task. Do reset R before each one. Use the project names "Keyboard check 2" and "Pointer check 2". To Do also holds "Narrow check card" (M3), below the set-up cards. So in M2 step 5, "Bottom" puts "Manual check card" fourth. Select "Up" once to return it to third | No session finds a blocking accessibility fault | | |
-| M8 | AT-136.10 | Compare the project list, project form, board, task page, My tasks, search and the inbox with the shared components | The screens use the shared design-system components | | |
+| M6 | AT-136.8 | Each first-time Contributor works alone in "Usability check". Each one creates a task, moves a card, reorders a card and finds a task by display ID | Each journey completes without help | Not run | No first-time Contributors were available as participants. Deferred with the four DEC-37.2 fields (DEC-50.8). 2026-12-18 |
+| M7 | AT-136.9 | Repeat M1, M2 and M4 while browser A changes the same board and task. Do reset R before each one. Use the project names "Keyboard check 2" and "Pointer check 2". To Do also holds "Narrow check card" (M3), below the set-up cards. So in M2 step 5, "Bottom" puts "Manual check card" fourth. Select "Up" once to return it to third | No session finds a blocking accessibility fault | Not complete | The M1 and M2 repeats pass. The M4 repeat is not run, because no screen reader was available. The case stays Manual pending. David Tidey, 2026-12-18, on `8eb6ac7`. Microsoft Edge and Google Chrome (versions not recorded), Windows 11, no screen reader |
+| M8 | AT-136.10 | Compare the project list, project form, board, task page, My tasks, search and the inbox with the shared components | The screens use the shared design-system components | Pass | David Tidey, 2026-12-18, on `8eb6ac7`. Microsoft Edge and Google Chrome (versions not recorded), Windows 11, no screen reader |
 
 M6 needs participants other than David. If no participant is available, write "Not run" and the reason.
 
 | ID | Case | Number of participants | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|---|
-| M9 | AT-136.29 | | The record states the number of participants of M6 | | |
+| M9 | AT-136.29 | None. M6 is not run | The record states the number of participants of M6 | Not run | M6 has no participants. Deferred with the four DEC-37.2 fields (DEC-50.8). 2026-12-18 |
 
 ## Results (2026-12-18, DEC-50.8)
 
@@ -218,7 +218,7 @@ Source: David Tidey, 2026-12-18. DEC-50.8 records the results.
 - Browsers: Microsoft Edge and Google Chrome. The versions are not recorded.
 - Operating system: Windows 11.
 - Screen reader: none.
-- The results give one verdict for each session. They give no result for each step.
+- The results give one verdict for each session. They give no result for each step. So the step tables of M1 to M5 stay blank.
 
 | Session | Case | Result | Notes |
 |---|---|---|---|

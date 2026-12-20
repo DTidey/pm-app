@@ -15,3 +15,13 @@
 - DEC-50.17 defers the DEC-37.10 run. The DEC-37.10 text stays, and an added note names the deferral. No text is replaced, so no superseded note is needed.
 - The DEC-50.21 order: rows 1 to 6 are independent. The AT-130 run comes last, so that it measures the code of the acceptance commit. This order is a proposal of this packet, and the PR draft names it for the approver.
 - No PM-nnn reference is in an added line. The reason of item 12 is in own words: the open run does not block Increment 2 acceptance.
+
+## 2026-12-20: deferrals in the active rules, the work order and the session fields
+
+- The review of the first commit found that DEC-37.10 and ADR-0009 still placed the central-instance run before Increment 2 acceptance. The DEC-50.17 gate now replaces that text, with "Superseded by DEC-50.17" notes. The added note of the first commit is gone, because the revised sentence carries the gate.
+- A search of 07 and ADR-0009 for other active conditions found three more. They are the N-017 gate of DEC-37.13, the N-017 row of DEC-45.15 (AT-108.33) and the record sentence of DEC-47.7 (M6 and M9). Each one now names its DEC-50 gate and keeps the old text.
+- The review record, sections 4.1 and 4.2, still shows AT-108.33 and the central-instance run as open conditions. Brief item 3 allows only the manual-result changes there, so the PR draft lists them as follow-ups. 06 shows the P items of AT-136 in the DEC-47.7 line, and that is a follow-up too.
+- David decided the work and the cases, not the order of the rows. The order sentence is now marked P, as a proposal of this packet. DEC-50.18 and DEC-50.19 fix the only ordered points.
+- The row for the denied writes now names AT-136.1. M5 stays Pass. The row closes the real 403 evidence that the M5 cells still lack.
+- The script has session-level Result and Evidence fields only for M6 to M9. M1 to M5 have step tables. The results give no step outcome, so those stay blank.
+- One sentence in section 1 of the packet 033 record points to the dated results. `tests/test_live_measurement_record.py` reads only section 8, and it still passes.

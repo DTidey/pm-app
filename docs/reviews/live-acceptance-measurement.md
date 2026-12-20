@@ -20,6 +20,8 @@ This record holds the Increment 2 live measurements of spec 025, "Build plan", s
 - the access-change wait at the workload (C, DEC-37.15)
 - the manual items of AT-31 and the Increment 2 part of the UX-01 checklist (AT-136, DEC-47.7).
 
+The dated results of the manual sessions of 2026-12-18 are in `docs/reviews/increment-2-manual-sessions.md`, "Results (2026-12-18, DEC-50.8)".
+
 Not in this record:
 
 - Exports do not exist yet. The part "with an export running" runs in Increment 6 (C, DEC-47.5). No run of this record had an export running.
