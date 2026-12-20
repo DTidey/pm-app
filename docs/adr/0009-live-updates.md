@@ -65,7 +65,7 @@ Main has no worker container. Procrastinate is only in the `spike` dependency gr
 9. Every write that AC-25 rule 20 lists writes `access.changed` with its disclosure revision bump. This includes a responsible-team change, which main does not treat as an access change today (design spec, section d3).
 10. A control frame goes only to a view whose access result changed. An unrelated connected user receives no frame (AC-27 rule 14, AC-29 rule 2).
 11. A delivery guard stops every frame at the idle deadline, with its 30-second tolerance, and at the absolute deadline, with no tolerance (SES-01).
-12. A failed session step at hand-off closes the connection. After every `LISTEN` reconnect, and every 5 seconds, the hub examines the sessions of its open connections. A lost `NOTIFY session_ended` therefore delays a closure by at most 5 seconds.
+12. A failed session step at hand-off closes the connection. After every `LISTEN` reconnect, and every 3 seconds, the hub examines the sessions of its open connections. A lost `NOTIFY session_ended` delays a closure by at most 5 seconds. The 5 seconds are one 3-second interval, a 1-second query limit and a 1-second close frame (spec 027). (revised 2026-12-20, DEC-50.12) Superseded by DEC-50.12: "After every `LISTEN` reconnect, and every 5 seconds, the hub examines the sessions of its open connections. A lost `NOTIFY session_ended` therefore delays a closure by at most 5 seconds."
 
 The ADR-0008 jobs consumer is not part of this decision. When the worker exists, it reads the same outbox with its own persisted cursor.
 
@@ -84,9 +84,9 @@ The ADR-0008 jobs consumer is not part of this decision. When the worker exists,
 - **New runtime dependency:** `websockets`. Dependabot and `pip-audit` cover it.
 - **One process:** the REST API, the hub and the `LISTEN` connection share one process. A crash drops every connection. Clients reconnect and refetch.
 - **Database connections:** the API needs its pool plus one session-level `LISTEN` connection. The central service must allow this (OI-13).
-- **Lost notifications:** PostgreSQL drops a notification while the `LISTEN` connection is down. The outbox read recovers events. The 5-second session reconciliation recovers a lost `session_ended`.
+- **Lost notifications:** PostgreSQL drops a notification while the `LISTEN` connection is down. The outbox read recovers events. The session reconciliation every 3 seconds recovers a lost `session_ended` within 5 seconds (DEC-50.12). (revised 2026-12-20, DEC-50.12) Superseded by DEC-50.12: "The 5-second session reconciliation recovers a lost `session_ended`."
 - **Session lock wait:** a sign-out or an activity write can wait for one hand-off transaction, normally a few milliseconds. A 1-second send deadline with a rollback limits the wait when a client stops reading.
-- **Outbox lock wait:** every event-writing transaction takes one advisory lock just before commit. DEC-37.10 requires a measurement on the central instance before the Increment 2 live acceptance.
+- **Outbox lock wait:** every event-writing transaction takes one advisory lock just before commit. DEC-37.10 requires a measurement on the central instance when it exists, and before the Increment 7 pilot (DEC-50.17). (revised 2026-12-20, DEC-50.17) Superseded by DEC-50.17: "DEC-37.10 requires a measurement on the central instance before the Increment 2 live acceptance."
 - **ADR-0008 text:** its live consumer and validation points 2 and 4 describe the worker path. A docs packet must align ADR-0008 with this ADR.
 - **Blocked WebSocket:** a network that blocks WebSocket stops live boards. Notifications fall back to polling (RT-04).
 
@@ -103,7 +103,7 @@ The build packets of the design spec verify this decision:
 7. An operational-task team change closes the old-team user's task page subscription, and the inbox refetch omits the entry. An unrelated connected user receives no frame.
 8. No frame, also no heartbeat, leaves after the absolute deadline.
 9. A handshake with another `Origin`, or without the `hello` token, gets no frames.
-10. The live-update metric passes at p95 one second or less (AT-130). Packet 033 measures the outbox lock wait on the central instance (DEC-37.10).
+10. The live-update metric passes at p95 one second or less (AT-130). The outbox lock wait is measured on the central instance when it exists, and before the Increment 7 pilot (DEC-37.10, DEC-50.17). (revised 2026-12-20, DEC-50.17) Superseded by DEC-50.17: "Packet 033 measures the outbox lock wait on the central instance (DEC-37.10)."
 
 If points 2-4 or 6-8 fail, re-open this ADR. The worker relay of ARCHITECTURE.md 6.2 is then the fallback.
 
@@ -117,3 +117,5 @@ If points 2-4 or 6-8 fail, re-open this ADR. The worker relay of ARCHITECTURE.md
 | 2026-12-08 | Review round 4: control frames only for affected views and the delivery guard at both session deadlines. The periodic purges run in the API until the worker exists. Status stays Proposed |
 | 2026-12-08 | Review round 5: a send deadline, a batch budget and a rollback bound each hand-off, so a stalled client cannot hold the locks. Status stays Proposed |
 | 2026-12-08 | DEC-45, the answer "all A" of David Tidey to the 17 decisions of the design spec. Status Accepted. Decision item 2 names the pin `websockets==17.4` (DEC-45.2). Decision item 7 names the 24-hour value as selected (DEC-45.10). The Related row names DEC-45. Old text is in "Superseded by DEC-45" notes |
+| 2026-12-20 | DEC-50.12: decision 12 and the "Lost notifications" risk state both values. The hub examines the sessions every 3 seconds. A lost `session_ended` closes the connection within 5 seconds. Old text is in "Superseded by DEC-50.12" notes. Status stays Accepted |
+| 2026-12-20 | DEC-50.17: the "Outbox lock wait" risk and validation point 10 move the run on the central instance. It comes when the instance exists, and before the Increment 7 pilot. Old text is in "Superseded by DEC-50.17" notes. Status stays Accepted |

@@ -109,19 +109,24 @@ GATE-I2.P (06, section 2.1) passed with DEC-37 on 2026-12-06. The gate record, s
 
 06, section 2.1, "Feature acceptance", is C (TEST-01, DEC-14): "An increment is accepted when every atomic child case mapped to it passes." The run of the atomic catalogue on `9f15750` gives these totals:
 
-| State | Child cases |
-|---|---|
-| Pass | 321 |
-| Fail | 1 |
-| Manual pending | 9 |
-| Gap | 111 |
-| Deferred | 0 |
-| Total | 442 |
+| State | Child cases | After the manual results (DEC-50.8) |
+|---|---|---|
+| Pass | 321 | 326 |
+| Fail | 1 | 1 |
+| Manual pending | 9 | 2 |
+| Gap | 111 | 111 |
+| Deferred | 0 | 2 |
+| Total | 442 | 442 |
+
+David ran the manual sessions on 2026-12-18 on `8eb6ac7` (DEC-50.8). That commit holds `9f15750` and the merges of packets 058, 059 and 060. The last column applies these results:
+- Pass: AT-31.1, AT-31.2, AT-31.4, AT-136.1 and AT-136.10.
+- Manual pending: AT-31.7 and AT-136.9. No screen reader was available.
+- Deferred: AT-136.8 and AT-136.29, with the four DEC-37.2 fields (DEC-50.8).
 
 The rule is not met yet:
 
 - AT-130.1 failed in the first AT-130 run on `9f15750` and passed in the rerun (section 8, item 13).
-- The Manual pending cases wait for the sessions of David.
+- AT-31.7 and AT-136.9 wait for a session with a screen reader.
 - The Gap cases wait for a test packet or a decision (section 8).
 
 ## 4. Deferrals due at Increment 2 acceptance
@@ -188,7 +193,7 @@ The deliverables come from the Increment 2 row of 06, section 2.3, and from sect
 | Live-event access checks (AC-27) | Built | 026, 027, 028, 053, 055, 056 | |
 | Administration screens | Built | 018 (#53) | |
 | Create project and task, move it, reload persistence | Built | 012, 013 | |
-| Use keyboard/narrow view | Built | 013, 017, 024, 047 (#85) | The manual sessions M1 to M4 have the state Manual pending |
+| Use keyboard/narrow view | Built | 013, 017, 024, 047 (#85) | The manual sessions M1 to M3 passed on `8eb6ac7` on 2026-12-18. M4 stays Manual pending (DEC-50.8) |
 | Deny unauthorized direct requests | Built | 012, 017, 019, 024, 031, 037, 043 | |
 | A second user sees the move within about 1 second without refresh | Built. Measurement failed once | 028, 029, 033 (#106) | AT-130.1 is Fail: p95 1,171.8 ms in the first run on `9f15750`, 862.2 ms in the rerun (section 8, item 13) |
 | Run the atomic I2 catalogue | Run on `9f15750` | 050 (#87), 060 | The run record holds the result |
@@ -206,6 +211,8 @@ The deliverables come from the Increment 2 row of 06, section 2.3, and from sect
 
 The counts come from the run record. They cover the Increment 2 child cases only. TEST-01 reports a parent as passed only when all its child cases pass. So the full parent verdict stays pending until the parts of later increments run.
 
+The AT-31 and AT-136 rows include the manual results of 2026-12-18 (DEC-50.8). The run record keeps the state of each case on `9f15750`.
+
 | AT | Pass | Manual pending | Gap | Fail | Status of the Increment 2 part | Open Increment 2 cases |
 |---|---|---|---|---|---|---|
 | AT-01 | 5 | 0 | 2 | 0 | Gap | AT-01.7, AT-01.3 |
@@ -214,7 +221,7 @@ The counts come from the run record. They cover the Increment 2 child cases only
 | AT-07 | 8 | 0 | 1 | 0 | Gap | AT-07.6 |
 | AT-13 | 4 | 0 | 0 | 0 | Pass | none |
 | AT-28 | 8 | 0 | 3 | 0 | Gap | AT-28.1, AT-28.7, AT-28.3 |
-| AT-31 | 5 | 4 | 0 | 0 | Manual pending | AT-31.1, AT-31.2, AT-31.4, AT-31.7 |
+| AT-31 | 8 | 1 | 0 | 0 | Manual pending | AT-31.7 |
 | AT-37 | 10 | 0 | 1 | 0 | Gap | AT-37.4 |
 | AT-62 | 14 | 0 | 6 | 0 | Gap | AT-62.2, AT-62.4, AT-62.18, AT-62.10, AT-62.17, AT-62.13 |
 | AT-63 | 7 | 0 | 0 | 0 | Pass | none |
@@ -227,7 +234,7 @@ The counts come from the run record. They cover the Increment 2 child cases only
 | AT-98 | 12 | 0 | 3 | 0 | Gap | AT-98.5, AT-98.11, AT-98.13 |
 | AT-130 | 10 | 0 | 3 | 1 | Fail | AT-130.1, AT-130.11, AT-130.12, AT-130.13 |
 | AT-133 | 3 | 0 | 3 | 0 | Gap | AT-133.2, AT-133.4, AT-133.6 |
-| AT-136 | 14 | 5 | 10 | 0 | Gap | AT-136.1, AT-136.2, AT-136.13, AT-136.16, AT-136.20, AT-136.21, AT-136.24, AT-136.25, AT-136.28, AT-136.3, AT-136.8, AT-136.9, AT-136.10, AT-136.29, AT-136.11 |
+| AT-136 | 16 | 1 | 10 | 0 | Gap | AT-136.2, AT-136.13, AT-136.16, AT-136.20, AT-136.21, AT-136.24, AT-136.25, AT-136.28, AT-136.3, AT-136.9, AT-136.11. Deferred (DEC-50.8): AT-136.8, AT-136.29 |
 | AT-137 | 11 | 0 | 2 | 0 | Gap | AT-137.12, AT-137.9 |
 | AT-139 | 7 | 0 | 0 | 0 | Pass | none |
 | AT-15 | 5 | 0 | 2 | 0 | Gap | AT-15.3, AT-15.6 |
@@ -297,7 +304,7 @@ Each row has one of three states. Closed: the packet and PR close every case of 
 | 029 | AT-132 (RT-07 part) | Moved (06 index, TEST-01, Increment 7) |
 | 030 | Live task detail: AT-63, AT-62 and AT-65 task detail parts | Open. Packet 030 (PR #92) built the live task page. AT-63 Pass. Remaining: AT-65.9, because the cited Vitest reconnect is stubbed, not a real save during a disconnect |
 | 032 | AT-64 assignment part, AT-66 polling part, condition 2 | Open. Packet 032 (PR #93) built live notifications and polling. AT-64.8 and AT-64.10 are Gap: the browser end-to-end purge check is missing (section 8, item 14) |
-| 033 | AT-130, the AT-31 and AT-136 manual sessions, the outbox lock wait, the access-change wait, the hand-off bounds | Open. Packet 033 (PR #106) delivered the measurement tools and the record `docs/reviews/live-acceptance-measurement.md`. Remaining: AT-130.1 (Fail, section 8, item 13), M1 to M9 (Manual pending), AT-130.11 to AT-130.13 (Q3) and the central instance run (section 8, item 12) |
+| 033 | AT-130, the AT-31 and AT-136 manual sessions, the outbox lock wait, the access-change wait, the hand-off bounds | Open. Packet 033 (PR #106) delivered the measurement tools and the record `docs/reviews/live-acceptance-measurement.md`. Remaining: AT-130.1 (Fail, section 8, item 13), M4 and M7 (Manual pending), M6 and M9 (deferred, DEC-50.8), AT-130.11 to AT-130.13 (Q3) and the central instance run (section 8, item 12) |
 | No packet planned | The project-link change: AT-17, AT-18, AT-105, the AT-106 project-link scenario, AT-95 bullet 6 and AT-98 | Open. Packet 043 (PR #80) built the change. AT-17, AT-18 and AT-105 Pass. Remaining: AT-106.7 and AT-106.12 (Q6) |
 | No packet planned | The AT-106 bulk team change and RAG scenarios | Moved (DEC-47.2, Increments 3 and 4) |
 | No packet planned | A drag to another column with a drop position | Closed (044, PR #83) |
@@ -305,8 +312,8 @@ Each row has one of three states. Closed: the packet and PR close every case of 
 | No packet planned | The other "not run" bullets: keyboard activation alone (AT-31, AT-96), AT-137 cursor content, AT-110 rerun, AT-111 audit, AT-38 and AT-41 viewer task read, AT-15 two routes | Open. AT-96.1, AT-137.9, AT-110.5, AT-111.2, AT-111.7, AT-38.7, AT-41.4, AT-15.3 and AT-15.6 are Gap. DEC-47 plans no packet for them. AT-31 keyboard activation is in manual session M1 |
 | No packet planned | AT-06 on a team board | Moved (DEC-47.4, Increment 3) |
 | No packet planned | AT-133 export file expiry and the AT-130 export bullet | Moved (DEC-47.5, Increment 6) |
-| No packet planned | AT-136 UX-01 checklist record | Open. DEC-47.7 plans it in the packet 033 record. Remaining: M5 (the C items) and M6 to M9 (the P items) are Manual pending. AT-136.2, AT-136.3, AT-136.13, AT-136.16, AT-136.20, AT-136.21, AT-136.24, AT-136.25 and AT-136.28 are Gap |
-| No packet planned | The KX-09 column selector | Open. Packet 047 (PR #85) built it. AT-31.3 and AT-31.8 Pass. Remaining: manual session M3 (Manual pending) |
+| No packet planned | AT-136 UX-01 checklist record | Open. DEC-47.7 plans it in the packet 033 record. M5 and M8 passed on `8eb6ac7` on 2026-12-18 (DEC-50.8). Remaining: M7 is Manual pending. M6 and M9 are deferred (DEC-50.8). AT-136.2, AT-136.3, AT-136.13, AT-136.16, AT-136.20, AT-136.21, AT-136.24, AT-136.25 and AT-136.28 are Gap |
+| No packet planned | The KX-09 column selector | Closed. Packet 047 (PR #85) built it. AT-31.3 and AT-31.8 Pass on `9f15750`. Manual session M3 (AT-31.4) passed on `8eb6ac7` on 2026-12-18 (DEC-50.8) |
 | No packet planned | AT-31 screen sizes and WCAG 2.2 evaluation | Moved (DEC-47.7, Increment 7). Section 8, item 9 |
 | No packet planned | KX-06 in the task create form | Closed (045, PR #82) |
 | No packet planned | KX-07 usable position | Moved (DEC-47.17, Increment 3) |
@@ -334,7 +341,7 @@ Items of the first version that DEC-47 answered. The last column gives the state
 | 4 | AT-06 index entry | DEC-47.4. Moved (Increment 3) |
 | 5 | Export parts of AT-133 and AT-130 | DEC-47.5. Moved (Increment 6) |
 | 6 | Tests for built behaviour | DEC-47.6. Closed (049, PR #88) |
-| 7 | UX-01 checklist and AT-31 | DEC-47.7, DEC-47.8. Open: packets 033 (PR #106) and 047 (PR #85) merged, and the manual sessions are Manual pending (item 3) |
+| 7 | UX-01 checklist and AT-31 | DEC-47.7, DEC-47.8. Open: packets 033 (PR #106) and 047 (PR #85) merged. The manual results of 2026-12-18 on `8eb6ac7` (DEC-50.8): 5 cases Pass, 2 Manual pending (AT-31.7, AT-136.9) and 2 Deferred (AT-136.8, AT-136.29) (item 3) |
 | 8 | FIX-02 scale profile | DEC-47.9. Closed (046, PR #84) |
 | 9 | Atomic I2 catalogue | DEC-47.10. Closed (050, PR #87). Packet 060 runs it |
 | 10 | Playwright results as evidence | DEC-47.11. Closed (decision). Item 11 gives the run that this record did not read |
@@ -351,6 +358,7 @@ Current items:
    - Facts: Q1 asks for the planned increment of the 03 tests. Q2 asks if the access and demo fixtures replace FIX-01 for Increment 2.
    - Options: the options of each question in the catalogue, section 14.
    - Recommendation: the recommendations of the catalogue. Q1 A, Q2 A, Q3 A, Q4 A, Q5 A and Q6 B.
+   - Answer (2026-12-20, DEC-50.1 to DEC-50.6): Q1 A, Q2 A, Q3 A, Q4 A, Q5 A and Q6 B. The catalogue, section 14, gives the option words.
 2. **Gap cases of built behaviour without a packet.**
    - Facts: the run has 111 Gap cases. Nine wait for item 1. One is the PM-34 A case (item 5). Nine are AT-108 before-render cases (item 4).
    - Facts: the others have a partial test or no test, for example AT-01.3, AT-28.1, AT-62.2, AT-88.2, AT-89.2, AT-102.1, AT-107.8 and AT-133.2. The run record, section 5, lists them.
@@ -358,11 +366,13 @@ Current items:
    - Facts: DEC-47 plans no packet for them. DEC-47, "Not changed by DEC-47", names keyboard activation alone and the AT-137 cursor content.
    - Options: A. a test-only packet adds the missing tests, as packet 049 did. B. a DEC defers named cases with the four DEC-37.2 fields. C. a DEC accepts a partial test as evidence for named cases.
    - Recommendation: A for the API and web cases. B only for a case that needs a feature of a later increment.
+   - Answer (2026-12-20, DEC-50.7): A for the API and web cases: a test-only packet adds the missing tests, as packet 049 did. B only for a case that needs a feature of a later increment.
 3. **The manual sessions are not run.**
    - Facts: nine cases are Manual pending: AT-31.1, AT-31.2, AT-31.4, AT-31.7, AT-136.1, AT-136.8, AT-136.9, AT-136.10 and AT-136.29.
    - Facts: `docs/reviews/increment-2-manual-sessions.md` holds the script. M6 and M9 need first-time Contributors as participants (P).
    - Options: A. David runs M1 to M5, M7 and M8 on the demo stack, and a moderated session runs M6 and M9. B. a DEC defers the P items M6 and M9 with the four DEC-37.2 fields.
    - Recommendation: A for the C items (M1, M2, M3 and M5). A or B for the P items, by the availability of participants.
+   - Answer (2026-12-20, DEC-50.8): A for M1, M2, M3, M5 and M8. B for M6 and M9: a DEC defers them with the four DEC-37.2 fields. The results of 2026-12-18 are in `docs/reviews/increment-2-manual-sessions.md`, "Results".
 4. **Catalogue open item 11: the AT-108 before-render cases.**
    - Facts: open item 11 says that the strict before-render cases of AT-108 become gaps if packet 029 does not take them.
    - Facts: packet 029 took the strict frame check without focus. AT-108.7, AT-108.8, AT-108.15, AT-108.20 and AT-108.25 to AT-108.27 Pass. The strict frame check found none of the values of A that it watched. AT-108.23 is Gap, because the frame check leaves out the board filter "page list" of A. AT-108.22 is Gap, because the test seeds no Cache Storage entry of A.
@@ -373,47 +383,56 @@ Current items:
    - Options for AT-108.1: D. a test that observes the storage of tab one before its first render after the sign-out. E. a DEC defers AT-108.1 with the four DEC-37.2 fields.
    - Facts: options B, C and E each need a DEC by David.
    - Recommendation: A and D, in one test packet. AC-29 is C, and stored data at rest is a separate exposure from a shown frame. B or E only if a test cannot observe the storage at the first frame.
+   - Answer (2026-12-20, DEC-50.9): A and D, in one test packet. The packet records the history state and the storage at the first frame of each background tab. It also observes the storage of tab one before its first render after the sign-out (AT-108.1).
 5. **The shared storage after a sign-in in a new tab (PM-34 A).**
    - Facts: AT-108.33 is Gap. PM-34 A accepted this "for now" on 2026-12-09. The first packet that stores data in the browser adds the purge (test plan 034).
    - Facts: PM-34 A is not a DEC. It names no increment. AT-108 is C.
    - Options: A. a DEC defers AT-108.33 with the four DEC-37.2 fields, to the first packet that stores shared data. B. a test packet shows that no shared entry exists after the sign-in.
    - Recommendation: A. The case has no input on main, because the application stores no shared data.
+   - Answer (2026-12-20, DEC-50.10): A. A DEC defers AT-108.33 with the four DEC-37.2 fields, to the first packet that stores shared data in the browser.
 6. **`run_notification_purge()` is not used.**
    - Facts: `api/src/pm/modules/notifications/purge.py:83` defines `run_notification_purge()`. The hourly timer calls `_run_purge(..., purge_notifications)` since packet 027 (`api/src/pm/live/purge.py:72`).
    - Facts: only `api/tests/test_notification_purge.py:130` calls the function. `log/changelog-2026-12-11.md` records that it stays. Spec 031, line 136, still says that the timer calls it.
    - Options: A. a small code packet removes the function and its test. B. keep the function and correct spec 031 in a docs pass.
    - Recommendation: A. The test proves a path that production does not use.
+   - Answer (2026-12-20, DEC-50.11): A. A small code packet removes `run_notification_purge()` and its test.
 7. **ADR-0009 says "every 5 seconds". The code runs the session check every 3 seconds.**
    - Facts: ADR-0009, decision 12, says that the hub examines the sessions "after every `LISTEN` reconnect, and every 5 seconds". A lost `NOTIFY session_ended` delays a closure "by at most 5 seconds".
    - Facts: DEC-45.8 (C) says: "Sign-out sends `NOTIFY session_ended`. A 5-second reconciliation and a re-examination after each `LISTEN` reconnect cover a lost notification."
    - Facts: `RECONCILE_SECONDS = 3.0` in `api/src/pm/live/registry.py:41`. Spec 027 (PM-52 A) sets a 3-second cadence, a 1-second query limit and a 1-second close frame, so the bound is 5 seconds.
    - Options: A. a DEC and an ADR amendment state both values together. The reconciliation runs every 3 seconds, and the closure comes within 5 seconds of a lost notification. B. the code uses a 5-second cadence. The bound is then more than 5 seconds.
    - Recommendation: A. The code keeps the 5-second closure bound. An ADR edit alone leaves the DEC-45.8 text unresolved, so the DEC and the ADR change together.
+   - Answer (2026-12-20, DEC-50.12): A. DEC-50.12 and an ADR-0009 amendment state both values. The reconciliation runs every 3 seconds, and the closure comes within 5 seconds of a lost notification.
 8. **The catalogue still names packet 049 and the live packets as not on main.**
    - Facts: packet 049 merged as `da16cff` before the catalogue merged as `01ae334`, both on 2026-12-14. The catalogue, sections 9.3 and 12 and open items 6 and 15, still lists 049, 029, 030, 032 and 033 as not on main.
    - Facts: the run record cites the real tests, for example `api/tests/test_task_assignees_api.py::test_assignees_have_equal_authority` for AT-05.4.
    - Options: A. the catalogue stays the input at `dfc61a1`, and the run record holds the current evidence. Packet 060 changes only the catalogue status line. B. a docs packet updates the catalogue evidence to `9f15750`.
    - Recommendation: A for Increment 2. The run record is the evidence. The Increment 3 catalogue can cite main at its own commit.
+   - Answer (2026-12-20, DEC-50.13): A. The catalogue stays the input at `dfc61a1`, and the run record holds the current evidence. The catalogue does not change.
 9. **AT-31 screen sizes and the WCAG 2.2 evaluation: now or before the pilot.**
    - Facts: DEC-47.7 (C) says that the supported screen sizes and the WCAG 2.2 A and AA evaluation are final in Increment 7. The Increment 7 row is "Pilot and production readiness".
    - Facts: test plan 013 places the evaluation "before the pilot". Spec 047 recommends the widths 320, 390 and 768 CSS pixels and 200% zoom for the packet 033 sessions. The manual script uses 375 CSS pixels only.
    - Options: A. keep DEC-47.7. Increment 2 has no screen-size or WCAG verdict. B. add the widths of spec 047 to the Increment 2 sessions as early feedback, with no verdict. C. a DEC brings the WCAG 2.2 evaluation into Increment 2.
    - Recommendation: A. DEC-47.7 decides it. B is cheap if David wants early feedback.
+   - Answer (2026-12-20, DEC-50.14): A. Keep DEC-47.7. Increment 2 has no screen-size or WCAG verdict.
 10. **The demo slice and DEC-37.16.**
     - Facts: DEC-37.16 says that packets 012 and 013 count as Increment 2 delivery once GATE-I2 passes and the Increment 2 acceptance tests pass. Section 6 shows 13 of 45 parent tests at Pass for their Increment 2 parts.
     - Options: A. apply DEC-37.16 as written (DEC-47.13). B. a DEC changes the conditions.
     - Recommendation: A. The answer of DEC-47.13 stands.
+    - Answer (2026-12-20, DEC-50.15): A. DEC-37.16 applies as written. DEC-47.13 stands.
 11. **GitHub run results that this record did not read.**
     - Facts: David reported that `E2E` run 50048800750 passed on `9f15750`. The run environment of packet 060 denies `gh`, so the record cites the report of David.
     - Facts: CI run 50048800568 had no result when packet 060 started. Packet 060 did not read its result.
     - Options: A. David confirms both run results in the DEC-49 packet. B. a later run record reads them.
     - Recommendation: A.
+    - Answer (2026-12-20, DEC-50.16): A. David confirms both run results. `E2E` run 50048800750 and `CI` run 50048800568 on `9f15750` both completed with success. David read them from the GitHub API on 2026-12-20.
 12. **The outbox lock wait on the central PostgreSQL 17 instance.**
     - Facts: DEC-37.10 (C) says: "New check: before the Increment 2 live-update acceptance, measure the outbox lock wait again on the central PostgreSQL 17 instance at the FIX-02 workload." It also says: "If that p95 is more than 50 ms, per-stream ordering gets a review then."
     - Facts: decision PM-129 A (David Tidey, 2026-12-15) says: "The run on the central instance stays open until the central PostgreSQL 17 instance of the organisation exists (OI-12, OI-13)." It also says: "This open run is not a blocker."
     - Facts: packet 033 measured the lock wait on a throwaway PostgreSQL 17.12 test container. The highest p95 was 7.9 ms (live measurement record, section 4.2). PM-129 A is not a DEC.
     - Options: A. run the measurement on the central instance and record it before Increment 2 acceptance. The record, section 6, gives the command. B. a DEC replaces the condition of DEC-37.10 with the test container run. C. a DEC defers the central instance run with the four DEC-37.2 fields, to the moment the instance exists.
     - Recommendation: C. The instance does not exist yet, and DEC-37.10 is C, so only a DEC can move it. PM-129 A already gives the reason.
+    - Answer (2026-12-20, DEC-50.17): C. A DEC defers the central instance run with the four DEC-37.2 fields, to the moment the central PostgreSQL 17 instance exists (OI-12, OI-13).
 13. **AT-130.1 failed its threshold in one of two runs on the acceptance commit.**
     - Facts: `make measure-at130` run `f4ee35ef14fa` on `9f15750` gave a p95 of 1,171.8 ms over 200 changes. The threshold is 1,000 ms. The sample was valid, with 0 misses and no problem.
     - Facts: the 10 reconnect changes (5% of the sample) took 1,431.9 to 5,062.4 ms. So the p95 is the largest of the other 190 values, one move of 1,171.8 ms. The p95 of the normal changes was 720.4 ms.
@@ -421,6 +440,7 @@ Current items:
     - Facts: packet 056, round 4, measured a p95 of 811.6 ms at a load average of 1.3 (live measurement record, section 15.7). The record, section 3.2, says: "With more than 5% reconnect changes, the p95 is more than one second."
     - Options: A. repeat the AT-130 run on a quiet host, and record that run as the acceptance evidence. B. a fix packet reduces the slow tail of the normal changes or the reconnect time, as PM-131 B did for the burst. C. accept the result of the rerun.
     - Recommendation: A, then B if a run on a quiet host also fails. The margin of the p95 is small with 5% reconnect changes.
+    - Answer (2026-12-20, DEC-50.18): A, then B. Repeat the AT-130 run on a quiet host, and record that run as the acceptance evidence. A fix packet follows only if a quiet-host run also fails.
 
 14. **Condition 2: no browser end-to-end check of the purge invalidation.**
     - Facts: DEC-45, build-plan condition 2, asks for a test of the purge invalidation on a connected client. DEC-47.15 moves that test to packets 028 and 032.
@@ -429,6 +449,7 @@ Current items:
     - Facts: AT-64.8 and AT-64.10 are Gap.
     - Options: A. a test-harness packet adds the browser end-to-end case before Increment 2 acceptance. B. a DEC accepts the two partial checks as the condition 2 evidence. C. a DEC defers the browser case with the four DEC-37.2 fields.
     - Recommendation: A. Spec 032 already plans the packet, and condition 2 is C.
+    - Answer (2026-12-20, DEC-50.19): A. A test-harness packet adds the browser end-to-end case (AT-64.8, AT-64.10) before Increment 2 acceptance.
 
 15. **The denied writes (403) of the UX-01 checklist are not reachable on the demo stack.**
     - Facts: AT-136 asks for the denied state of each write action. The catalogue cases AT-136.14, AT-136.17, AT-136.22 and AT-136.26 expect 403, and their Vitest cases use a stubbed answer.
@@ -438,6 +459,7 @@ Current items:
     - Options for the task writes: A. a later packet adds a test setup that reaches the cells. An example is a demo project in the Completed state with a task. B. a DEC accepts the Vitest cases with a stubbed 403 as the evidence. C. a DEC defers the cells with the four DEC-37.2 fields, to the increment that adds the project lifecycle screens.
     - Options for "Create project": D. a controlled browser check. Browser B, signed in as `contributor`, reads the CSRF token from `GET /api/v1/me` in the browser console. An administrator then sets the role of B to Portfolio viewer. B sends `POST /api/v1/projects` with the body `{"name": "Denied check"}` and the token in `X-PM-CSRF-Token`, from the console of the same page. The expected answer is 403. Limit: D checks the API answer only, not the message of the form. The role change closes the live subscription, and the screen can remount (`web/src/App.tsx:559`) and discard an open form, so the form path depends on timing. E. a DEC accepts the stubbed Vitest case and the API test as the evidence.
     - Recommendation: A for the task writes, because a seed change is small and shows the real 403 message. D for "Create project", because it shows the real 403 of the API on the demo stack. The stubbed Vitest case still covers the message of the form.
+    - Answer (2026-12-20, DEC-50.20): A for the task writes: a later packet adds a test setup that reaches the cells. D for "Create project": a controlled browser check shows the real 403 of the API.
 
 ## 9. Follow-ups
 
