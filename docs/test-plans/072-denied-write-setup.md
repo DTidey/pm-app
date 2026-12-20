@@ -27,7 +27,8 @@ Path: `docs/test-plans/072-denied-write-setup.md`
 - AC4: `test_rerun_adds_only_kiosk` seeds, deletes the Kiosk rollout rows, and seeds again. The second run returns (1, 3, 0). Every other project, task, activity and grant row is unchanged. The new rows have 4 activity events. A third run returns (0, 0, 0). `test_dev_seed_fixture` (`api/tests/test_operator.py`) checks the output "created 3 projects and 13 tasks" and 9 projects. The lock order tests of `api/tests/test_operator_access.py` check the 16 column keys and the 9 fixture projects. `api/tests/test_dex_sign_in.py::test_sign_in_through_dex_as_each_role` checks the project list of each user after a real Dex sign-in, with Kiosk rollout.
 - AC5: the five Playwright tests. Each test:
   - signs in as `contributor` and finds Kiosk rollout over every page of the project list
-  - waits for the real answer of the write with `page.waitForResponse`, and expects 403 with the content type `application/problem+json`. The body is not read in the browser, because the web client never reads it and Chromium never completes it. The pytest test of AC2 checks the exact body
+  - waits for the real answer of the write with `page.waitForResponse`, and expects 403 with the content type `application/problem+json`
+  - reads the body from a test-only fetch observer, and expects exactly one answer with the body of the policy denial (`type` `forbidden`, title "The action is not allowed."). The observer is an init script. It wraps `window.fetch`, reads a clone of each write answer and records it on `window.pmWriteAnswers`. A CSRF rejection (`csrf_rejected`, also 403) fails this check
   - expects the denied message on the screen
   - counts the matching writes of the page with a request listener, and expects exactly one
   - reads the stored task and the stored To Do and In Progress columns, and expects no change.
