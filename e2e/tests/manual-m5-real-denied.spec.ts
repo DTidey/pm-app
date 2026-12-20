@@ -2,12 +2,13 @@
 // A: the demo project Kiosk rollout is Completed (dev-seed, packet 072). Its board opens, and the
 // server answers each task write with 403 (LIF-01). No route is stubbed: each test waits for the
 // real answer of the server, checks the 403 body and the message on the screen, and checks that
-// the page sent exactly one write and that the stored state did not change.
+// the page sent exactly one write and that the stored state did not change. The body must be the
+// policy denial `forbidden`, so a CSRF rejection (`csrf_rejected`, also 403) fails the test.
 // D: "Create project" is the controlled browser check of docs/reviews/increment-2-acceptance.md,
 // section 8, item 15, option D. It checks the API answer only, not the message of the form.
-import { type Page, type Request, type Response, expect, test } from "@playwright/test";
+import { type Browser, type BrowserContext, type Page, type Request, type Response, expect, test } from "@playwright/test";
 
-import { type Project, moveButton, openBoard, reorderButton, signedInPage, stamp, storedProjectNames, storedTitles, titlesOf, waitIdle } from "./manual-support";
+import { type Project, WIDE, moveButton, openBoard, reorderButton, signedInPage, stamp, storedProjectNames, storedTitles, titlesOf, waitIdle } from "./manual-support";
 import { USERS, card, column, openJson } from "./support";
 
 const KIOSK = "Kiosk rollout";
@@ -61,13 +62,66 @@ function answerOf(page: Page, method: string, path: RegExp): Promise<Response> {
   return page.waitForResponse((answer) => answer.request().method() === method && path.test(new URL(answer.url()).pathname));
 }
 
-// The real answer of the server: 403 as a problem document. The web client does not read the
-// body of a 403, so Chromium never completes it and response.json() would wait until the test
-// times out. test_kiosk_task_writes_are_denied checks the exact body on the server side.
-async function expectRealDenial(answer: Promise<Response>): Promise<void> {
+interface WriteAnswer {
+  method: string;
+  path: string;
+  status: number;
+  body: unknown;
+}
+
+// Test-only fetch observer, as an init script: each write of the page (not GET or HEAD) records
+// its method, path, status and parsed body on window.pmWriteAnswers. It reads a clone, so the
+// client gets the response unchanged. The web client does not read the body of a 403, so
+// Chromium never completes it for Playwright, and response.json() would wait until the timeout.
+function observeWrites(): void {
+  const target = window as unknown as { pmWriteAnswers: WriteAnswer[] };
+  target.pmWriteAnswers = [];
+  const original = window.fetch.bind(window);
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<globalThis.Response> => {
+    const response = await original(input, init);
+    const method = (init?.method ?? (input instanceof globalThis.Request ? input.method : "GET")).toUpperCase();
+    if (method !== "GET" && method !== "HEAD") {
+      const url = new URL(input instanceof globalThis.Request ? input.url : String(input), window.location.href);
+      const entry: WriteAnswer = { method, path: url.pathname, status: response.status, body: null };
+      target.pmWriteAnswers.push(entry);
+      void response
+        .clone()
+        .text()
+        .then((text) => {
+          entry.body = text === "" ? "" : (JSON.parse(text) as unknown);
+        });
+    }
+    return response;
+  };
+}
+
+// A Contributor page with the fetch observer, installed before any page script runs.
+function deniedPage(browser: Browser): Promise<{ context: BrowserContext; page: Page }> {
+  return signedInPage(browser, USERS.contributor, WIDE, async (context) => {
+    await context.addInitScript(observeWrites);
+  });
+}
+
+async function observedAnswers(page: Page, method: string, path: string): Promise<WriteAnswer[]> {
+  return (await page.evaluate(() => (window as unknown as { pmWriteAnswers: WriteAnswer[] }).pmWriteAnswers)).filter(
+    (each) => each.method === method && each.path === path,
+  );
+}
+
+// The real answer of the server: 403 as a problem document, with the body of the policy denial.
+// test_kiosk_task_writes_are_denied checks the same body on the server side.
+async function expectRealDenial(page: Page, answer: Promise<Response>): Promise<void> {
   const response = await answer;
   expect(response.status(), "the real status of the server").toBe(403);
   expect(response.headers()["content-type"], "the real content type of the server").toContain("application/problem+json");
+  const method = response.request().method();
+  const path = new URL(response.url()).pathname;
+  await expect
+    .poll(async () => (await observedAnswers(page, method, path)).map((each) => each.body), {
+      message: "the real body of the server, seen by the page",
+    })
+    .toEqual([FORBIDDEN]);
+  expect((await observedAnswers(page, method, path)).map((each) => each.status), "the status seen by the page").toEqual([403]);
 }
 
 async function boardOf(page: Page): Promise<Kiosk> {
@@ -88,7 +142,7 @@ async function expectStoredBoard(page: Page, found: Kiosk): Promise<void> {
 
 test.describe("M5 denied writes with the real 403 of the server (AT-136.1)", () => {
   test("task page Save: You cannot edit this task.", async ({ browser }) => {
-    const b = await signedInPage(browser, USERS.contributor);
+    const b = await deniedPage(browser);
     const found = await kiosk(b.page);
     const task = found.cards[DOING];
     const before = await openJson<{ title: string; detail_revision: number }>(b.page, `/api/v1/tasks/${task.id}`);
@@ -101,7 +155,7 @@ test.describe("M5 denied writes with the real 403 of the server (AT-136.1)", () 
     const writes = recordWrites(b.page, "PATCH", path);
     const answer = answerOf(b.page, "PATCH", path);
     await form.getByRole("button", { name: "Save" }).click();
-    await expectRealDenial(answer);
+    await expectRealDenial(b.page, answer);
     await expect(form.getByRole("alert")).toHaveText("You cannot edit this task.");
     await expect(form.getByLabel("Title")).toHaveValue(title);
     const after = await openJson<{ title: string; detail_revision: number }>(b.page, `/api/v1/tasks/${task.id}`);
@@ -111,12 +165,12 @@ test.describe("M5 denied writes with the real 403 of the server (AT-136.1)", () 
   });
 
   test("Move to: You cannot move this task. The board is reloaded.", async ({ browser }) => {
-    const b = await signedInPage(browser, USERS.contributor);
+    const b = await deniedPage(browser);
     const found = await boardOf(b.page);
     const writes = recordWrites(b.page, "POST", /\/move$/);
     const answer = answerOf(b.page, "POST", /\/move$/);
     await moveButton(b.page, "To Do", TODO[1], "Blocked").click();
-    await expectRealDenial(answer);
+    await expectRealDenial(b.page, answer);
     await expect(b.page.getByRole("alert")).toHaveText("You cannot move this task. The board is reloaded.");
     await expect(card(column(b.page, "To Do"), TODO[1])).toBeVisible();
     expect(await statusOf(b.page, found.cards[TODO[1]].id), "the stored status").toBe("todo");
@@ -126,12 +180,12 @@ test.describe("M5 denied writes with the real 403 of the server (AT-136.1)", () 
   });
 
   test("drag to another column: You cannot move this task. The board is reloaded.", async ({ browser }) => {
-    const b = await signedInPage(browser, USERS.contributor);
+    const b = await deniedPage(browser);
     const found = await boardOf(b.page);
     const writes = recordWrites(b.page, "POST", /\/move$/);
     const answer = answerOf(b.page, "POST", /\/move$/);
     await card(column(b.page, "To Do"), TODO[1]).dragTo(column(b.page, "In Progress"));
-    await expectRealDenial(answer);
+    await expectRealDenial(b.page, answer);
     await expect(b.page.getByRole("alert")).toHaveText("You cannot move this task. The board is reloaded.");
     await expect(card(column(b.page, "To Do"), TODO[1])).toBeVisible();
     expect(await statusOf(b.page, found.cards[TODO[1]].id), "the stored status").toBe("todo");
@@ -141,12 +195,12 @@ test.describe("M5 denied writes with the real 403 of the server (AT-136.1)", () 
   });
 
   test("reorder (Top): You cannot reorder this task. The column is reloaded.", async ({ browser }) => {
-    const b = await signedInPage(browser, USERS.contributor);
+    const b = await deniedPage(browser);
     const found = await boardOf(b.page);
     const writes = recordWrites(b.page, "POST", /\/reorder$/);
     const answer = answerOf(b.page, "POST", /\/reorder$/);
     await reorderButton(b.page, "To Do", TODO[1], "to top").click();
-    await expectRealDenial(answer);
+    await expectRealDenial(b.page, answer);
     await expect(b.page.getByRole("alert")).toHaveText("You cannot reorder this task. The column is reloaded.");
     await expect.poll(() => titlesOf(b.page, "To Do")).toEqual(TODO);
     await expectStoredBoard(b.page, found);
@@ -155,7 +209,7 @@ test.describe("M5 denied writes with the real 403 of the server (AT-136.1)", () 
   });
 
   test("Create task: You cannot create a task in this project.", async ({ browser }) => {
-    const b = await signedInPage(browser, USERS.contributor);
+    const b = await deniedPage(browser);
     const found = await boardOf(b.page);
     await b.page.getByRole("button", { name: "Create task" }).click();
     const form = b.page.getByRole("form", { name: "Create task" });
@@ -165,7 +219,7 @@ test.describe("M5 denied writes with the real 403 of the server (AT-136.1)", () 
     const writes = recordWrites(b.page, "POST", /^\/api\/v1\/tasks$/);
     const answer = answerOf(b.page, "POST", /^\/api\/v1\/tasks$/);
     await form.getByRole("button", { name: "Create", exact: true }).click();
-    await expectRealDenial(answer);
+    await expectRealDenial(b.page, answer);
     await expect(form.getByText("You cannot create a task in this project.")).toBeVisible();
     await expect(form.getByLabel("Title")).toHaveValue(title);
     await expect(b.page.getByRole("link", { name: title })).toHaveCount(0);

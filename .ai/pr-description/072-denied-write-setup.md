@@ -31,6 +31,7 @@
 
 ## Tests
 - AT-136.1, the M5 denied cells with the real 403: `e2e/tests/manual-m5-real-denied.spec.ts`, five task-write tests and the option D test.
+- Each task-write test checks the status 403, the content type `application/problem+json` and the body of the policy denial (`type` `forbidden`). A test-only fetch observer in the page reads a clone of the answer. A CSRF rejection (`csrf_rejected`, also 403) fails the test.
 - Server side: `api/tests/test_demo_fixture.py::test_kiosk_task_writes_are_denied`, `test_kiosk_is_completed_and_readable`, `test_open_project_control`, `test_rerun_adds_only_kiosk`, `test_kiosk_ids_are_new`.
 - AT-136.14, AT-136.17, AT-136.22 and AT-136.26 keep their Vitest evidence. The new tests add the same messages with the real server.
 

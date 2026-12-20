@@ -31,3 +31,9 @@
 - The five task-write tests got the real 403, then timed out in `response.json()`.
 - Reason: the web client does not read the body of a 403, so Chromium never completes the body, and Playwright waits until the test ends.
 - Fix: the browser tests check the status and the content type `application/problem+json`. `test_kiosk_task_writes_are_denied` checks the exact body. The option D test reads the body in the page, so it keeps the body check.
+
+## 2026-12-20: batch review, the body of the denial
+
+- Codex found that status 403 and `application/problem+json` also match a CSRF rejection (`csrf_rejected`). The client shows the same messages, so the tests could pass without the Completed-project policy.
+- Fix: a test-only fetch observer, added with `context.addInitScript()`. It wraps `window.fetch`, reads a clone of each write answer and records the method, path, status and parsed body on `window.pmWriteAnswers`.
+- Each of the five tests now expects exactly one observed answer with the body of the policy denial, as `test_kiosk_task_writes_are_denied` does on the server side. The status and content-type checks stay.

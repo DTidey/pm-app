@@ -91,7 +91,8 @@ Each task-write test signs in as `contributor` and opens Kiosk rollout. It waits
 | "Create task" | Select "Create task", type a title, choose Platform, select "Create" | 403 | "You cannot create a task in this project." The typed title stays |
 
 Each test also checks:
-- the content type `application/problem+json` of the real answer. The web client does not read the body of a 403, so the browser never completes it. `test_kiosk_task_writes_are_denied` checks the exact body on the server side
+- the content type `application/problem+json` of the real answer
+- the body `{"type": "forbidden", "title": "The action is not allowed.", "status": 403}` of the policy denial. A test-only fetch observer in the page reads a clone of the response. A CSRF rejection is also 403, but its type is `csrf_rejected`, so it fails the test
 - that the page sent exactly one write
 - that the stored board and the stored task did not change.
 
