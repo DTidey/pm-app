@@ -55,3 +55,17 @@ Choices:
 - The grouped job event is checked with one `EXISTS` query and an array of IDs. A per-task set query over 50,000 IDs at every hand-off is too slow for the 1-second send deadline.
 - The history entry records the scope of each key. A check of the current key alone exposes old values after a promotion.
 
+## 2026-12-20: round 3, second Codex review
+
+Facts checked on main and in Procrastinate 3.12.0:
+- `OutQueue.push()` in `api/src/pm/live/outqueue.py` counts a pending item before its check. `_pending_full()`, `_fold()` and `_collapse_refetches()` then act on that count. Screening must therefore come before `push()`.
+- `_item()` in `api/src/pm/modules/notifications/inbox.py` indexes `KINDS[row.action]`. The unread count (`own_visible()`) and the marks do not read the action.
+- `lock_task_rows()` in `api/src/pm/modules/tasks/ranks.py` locks task rows in ID order with `FOR NO KEY UPDATE` (DEC-29.4).
+- In the 3.12.0 `schema.sql` (uv cache), `procrastinate_retry_job` acts only on `doing` or `failed` jobs. The job states are `todo`, `doing`, `succeeded`, `failed`, `cancelled`, `aborting` and `aborted`. The schema creates four tables, three of them with `bigserial` keys.
+- `apply_schema(dsn)` in `spikes/adr-0008/spike0008/db.py` opens its own psycopg connection in autocommit mode. With it, an Alembic rollback leaves the queue schema behind.
+
+Choices:
+- Finding 1: refuse a description or title change in a link `PATCH`. Checking a new description against the preview needs the preview to show the new text first, which adds a round trip for no user need.
+- Finding 11: one new action, `task.assignee_replaced`, in its own migration `0012`. The later migrations move up by one. The rule of `0005` (the second packet to merge renumbers) still applies.
+- Finding 12: the tolerant reader goes into I3-06, the first packet that the writers of new kinds depend on.
+

@@ -3,7 +3,7 @@
 - A design packet for Increment 3, "Daily team working". It changes no code, no requirement document, no ARCHITECTURE.md and no ADR.
 - It covers the Increment 3 row of 06 section 2.3 and every DEC that moved work into Increment 3. These DECs are DEC-41.1, DEC-42.3, DEC-44.9, DEC-45.15, DEC-45 conditions 3 and 4, DEC-47.2, DEC-47.4, DEC-47.7 and DEC-47.17.
 - Readiness: every 06 section 2.2 rule for Increment 3 is met (DEC-31.4, DEC-37.3, DEC-05 through DEC-31.1). Increment 2 acceptance stays open (packet 061).
-- David approves the design when he answers "Decisions for David". A later docs packet records the DEC. This packet records no DEC and marks nothing C.
+- David approves the design by answering "Decisions for David". A later docs packet records the DEC. This packet records no DEC and marks nothing C.
 - No new ADR: ARCHITECTURE.md 5.2 already holds the custom field storage model, and ADR-0008 and ADR-0009 hold the other architecture choices.
 - Recommended design:
   - Team boards: new read routes under `/api/v1/teams/{team_id}/board` on the existing `team_board_rank`. Each readable task once. Project and origin filters (DEC-44.9).
@@ -42,7 +42,7 @@
 4. Discussion order: A, oldest first.
 5. Bulk scope: A, assignee replacement and team change now, bulk archive in Increment 4. Option B needs a DEC first (DEC-46.4).
 6. Bulk assignee replacement: A, replace person X with person Y, or remove X.
-7. Bulk revision check: A, the `change_revision` of each task from the preview. Option B now compares the detail, workflow and scope revisions of every task.
+7. Bulk revision check: A, the `change_revision` of each task from the preview. Option B compares the detail, workflow and scope revisions and the assignees of every task.
 8. Bulk selection: A, a select mode on both boards, plus the retirement checklist.
 9. Handover: A, the `needs_active_assignee` flag and filter, and a read-only list of projects with an inactive owner. Option C needs a DEC first (Increment 4 row).
 10. Retired field history: A, label and "changed", no values.
@@ -59,20 +59,20 @@
 - I3-03 Team board drag and reorder (one PR with I3-04).
 - I3-04 KX-07 usable position (one PR with I3-03).
 - I3-05 Live team board (own PR, risky).
-- I3-06 Comments API and `task.discussion_revision`, migration `0011` (own PR).
+- I3-06 Comments API, `task.discussion_revision` and the tolerant inbox reader, migration `0011` (own PR).
 - I3-07 Comments screen (one PR with I3-08).
-- I3-08 Status and comment notifications (one PR with I3-07).
-- I3-09 Bulk actions API (own PR, risky).
+- I3-08 Status and comment notifications and the AT-84 comment case, after I3-05 (one PR with I3-07).
+- I3-09 Bulk actions API and `task.assignee_replaced`, migration `0012`, after I3-06 (own PR, risky).
 - I3-10 Bulk selection and the team retirement checklist (own PR).
-- I3-11 Field definitions API, migration `0012` (own PR).
+- I3-11 Field definitions API, migration `0013` (own PR).
 - I3-12 Field values API and the CF-17 removal (own PR).
 - I3-13 Person fields and the picker (own PR).
 - I3-14 Field administration screens (own PR).
 - I3-15 Task page and card fields, with the field purges (own PR).
 - I3-16 Board field filters and Sort by, API (own PR).
 - I3-17 Board field filters and Sort by, screen (own PR).
-- I3-18 Job worker foundation, migration `0013` (own PR, risky).
-- I3-19 CF-10 job with admission, attempt ownership and recovery, migration `0014` (own PR, risky).
+- I3-18 Job worker foundation, migration `0014` on Alembic's connection (own PR, risky).
+- I3-19 CF-10 job with admission, attempt ownership and recovery, migration `0015` (own PR, risky).
 - I3-20 FIX-02 field data and measurement (own PR).
 - I3-21 Increment 3 atomic catalogue, after the Q3 and Q4 answers (own PR).
 - I3-22 AT-101 validation packet (own PR).
@@ -87,6 +87,19 @@
 - Also: the test plan exception, the build plan dependencies and the parameter names.
 - The generalising check added regression rows (AT-28, AT-37, AT-65, AT-66) and the grouped-event hand-off check.
 - It also added the bulk retry rule and moved the field purges to I3-15.
+
+## Review round 3
+- The link `PATCH` cannot change the description or the title. The preview and its token come from one snapshot.
+- Team board items are screened before they count toward any `OutQueue` limit, fold or refetch decision.
+- An operational task attached to a restricted project leaves the team board for members without a grant, with a purge.
+- After a membership removal or a team retirement, only subscriptions that fail `TEAM_BOARD_READ` close.
+- Purges after field changes and administrator downgrades reach only affected views.
+- A comment writes an access-checked `column.changed` on each board, with no rank change (AT-84).
+- The CF-10 job fences by job ID, budgets across job IDs, replaces an ended job atomically and locks task rows in ID order.
+- The Procrastinate schema runs on Alembic's connection, with a recovery test after an injected failure.
+- Decision 7 B also compares the assignees. A new action `task.assignee_replaced` records both sides (migration `0012`).
+- The inbox reader becomes tolerant of unknown kinds in I3-06. The rollback limit is in the spec's risks.
+- AT-10 and AT-72 are split by dependency. The moderation actor and time are P (AT-29).
 
 ## Not in this PR (Follow-ups)
 - The DEC with David's answers and the document changes in the spec, "Follow-ups". They touch the register, ADR-0008 status, ADR-0009, ARCHITECTURE.md 3.2, 4.5, 5.1, 5.2, 5.5, 6.1, 6.6, 7.2 and 12.1, and 01 and 06.
