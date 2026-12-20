@@ -52,6 +52,7 @@ The ten cases of DEC-50.21, row 3, from `docs/acceptance/increment-2-catalogue.m
 - From spec:
   - Tab one hears of its own sign-out first through the session channel: the check accepts any first signal. The cache control runs only after the logout answer.
   - The signed-out page is a new document: the check reads its `start` snapshot.
+  - Tab one goes to the signed-out page with no render in the old document: the case still passes on the `start` snapshot. An old render before that start is checked when it exists.
   - B is signed in in a third tab during the switch. Both tabs of A still hold no state at their first render and frame.
   - No in-page read during the expiry wait.
 - Additional adversarial cases:

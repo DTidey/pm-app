@@ -338,18 +338,13 @@ export function cacheProblems(snapshot: Snapshot, deletes: CacheDelete[]): strin
 }
 
 // Negative control: the same checks find the state of A in the signal snapshot, taken before
-// the purge. The tab still holds its seeded session storage and the history state of A. With
-// `cache`, the seeded cache is still there too (only before the first purge of any tab).
-export function expectStateBeforePurge(signal: Snapshot, name: string, cache = false): void {
+// the purge. The tab still holds its seeded session storage and the history state of A. The
+// shared Cache Storage is not checked here: another tab can delete it first. The cache control
+// is in leak-check.spec.ts, on a static page with one tab.
+export function expectStateBeforePurge(signal: Snapshot, name: string): void {
   const storage = storageProblems(signal).join("\n");
   expect(storage, `${name}: the storage check finds the seed at the signal`).toContain(SEED);
   expect(historyProblems(signal), `${name}: the history check finds the state of A at the signal`).toHaveLength(1);
-  if (cache) {
-    const found = cacheProblems(signal, []);
-    expect(found, `${name}: the cache check finds the seed at the signal`).toContain(
-      `${label(signal)} Cache Storage holds ${SEED}`,
-    );
-  }
 }
 
 function label(snapshot: Snapshot): string {

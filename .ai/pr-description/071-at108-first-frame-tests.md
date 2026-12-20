@@ -15,6 +15,8 @@
 - `e2e/tests/at108-first-frame.spec.ts` (new): the sign-out, account switch and session expiry cases, and three companion `test.fail` cases for the Cache Storage.
 - `web/src/AppFirstRender.test.tsx` (new): the order of the purge steps and the first change of the document. It has five negative controls and one `test.fails` case for the Cache Storage.
 - `e2e/tests/leak-check.spec.ts`: four negative controls of the first-render snapshot. A clear after the first DOM write, in a microtask or in the same task, must fail the check.
+- Review round 4: the sign-out case no longer needs a render of the old document in tab one. It waits for the start of the signed-out page. An old render before that start is checked when it exists.
+- Review round 4: the cache control at the signal of tab one was racy, because tab two can delete the shared seed first. The static-page controls in `leak-check.spec.ts` now hold the cache control.
 - `tests/test_e2e_at108.py`: the new spec file joins `CASES` and `LIVE_CASES`.
 - `docs/changelog/unreleased/071-at108-first-frame-tests.md` and `log/071-at108-first-frame-tests.md` (new).
 
@@ -28,6 +30,8 @@
 ## Not in this PR (Follow-ups)
 - An application fix: `clearBrowserState()` in `web/src/api.ts` deletes the Cache Storage caches asynchronously, and `web/src/App.tsx` sets the loading view before the delete ends. A code packet must make the tab wait for the delete before it renders, or David decides a deferral with the four DEC-37.2 fields. When the fix lands, the four expected-fail marks must go.
 - A docs packet records the results of the ten cases in the run record (the catalogue stays unchanged, DEC-50.13).
+- The observer of `e2e/tests/first-frame.ts` misses a write with no mutation record, for example `setRangeText()` on a connected text area. The Vitest recorder of `web/src/AppFirstRender.test.tsx` does not record React text writes through `nodeValue` or `textContent`.
+- The expiry case leaves tab two focused during the expiry. A later round must focus a third document before the idle wait, so both tabs are background tabs.
 - Open risk: the application stores nothing in the Cache Storage today, so only the seeded test entry is exposed. The gap matters when a packet stores pages there.
 
 ## Checks
