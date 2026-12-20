@@ -1541,3 +1541,139 @@ def test_refused_reference_stops_the_run(
     assert (status, started, cleanups) == (1, [], [(PROJECT, True)])
     assert "[e2e] error: refused to pull the image of service 'dex': no @sha256: digest" in output
     assert [s for _, s, _ in fake.calls] == ["image list"]
+
+
+# ---- packet 070: the purge channel (AT-64.8, AT-64.10) ----
+
+PURGE_OUTPUT = "notifications-purge: deleted 1 notifications, published 1 inbox events\n"
+
+
+class FakeChannelHost:
+    """`execute` of the purge channel: psql prints the aged count, the operator its summary."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[str], str, str | None]] = []
+
+    def __call__(self, command, step, *, timeout=0, stdin=None, check=True):
+        self.calls.append((list(command), step, stdin))
+        stdout = "1\n" if step == "notification ageing" else PURGE_OUTPUT
+        return subprocess.CompletedProcess(list(command), 0, stdout, "")
+
+
+def _request(run: object, name: str, body: object) -> Path:
+    run.channel.mkdir(parents=True, exist_ok=True)  # type: ignore[attr-defined]
+    path = run.channel / name  # type: ignore[attr-defined]
+    path.write_text(body if isinstance(body, str) else json.dumps(body), "utf-8")
+    return path
+
+
+# Packet 070 AC2: only `make e2e-dev` mounts the channel. The measurement runner gets no mount
+def test_runner_command_mounts_the_purge_channel(tmp_path: Path) -> None:
+    current = _run(tmp_path)
+    command = runner.runner_command(current, 1001, 1002, channel=True)
+    text = " ".join(command)
+    assert f"--volume {tmp_path / 'channel'}:/run/pm-e2e/channel" in text
+    assert "--env PM_E2E_CHANNEL=/run/pm-e2e/channel" in text
+    assert command[-1] == f"pm-app-e2e-playwright:e2e-{RUN_ID}"
+    plain = " ".join(runner.runner_command(current, 1001, 1002))
+    assert "channel" not in plain
+    assert "channel=True" not in (E2E / "run_measure.py").read_text("utf-8")
+
+
+# Packet 070 AC2: one request ages the rows of its title with psql and runs the operator purge
+def test_purge_channel_answers_a_request(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    host = FakeChannelHost()
+    monkeypatch.setattr(runner, "execute", host)
+    current = _run(tmp_path)
+    request = _request(current, "purge-1.request", {"title": "Purged readable k1"})
+    runner.answer_requests(current)
+    assert not request.exists()
+    answer = json.loads((current.channel / "purge-1.response").read_text("utf-8"))
+    assert answer == {"aged": 1, "purge": PURGE_OUTPUT.strip()}
+    (age, age_step, sql), (purge, purge_step, _) = host.calls
+    assert age_step == "notification ageing" and purge_step == "notifications-purge"
+    assert age[age.index("exec") :][:4] == ["exec", "-T", "db", "psql"]
+    assert age[age.index("title=Purged readable k1") - 1] == "-v"
+    assert sql == runner.AGE_SQL and ":'title'" in sql
+    assert purge[-2:] == ["operator", "notifications-purge"]
+    assert "PM_ENVIRONMENT=development" in purge
+    assert "PM_OIDC_ISSUER=https://pm.localhost:18443/dex" in purge
+
+
+# Packet 070 AC2: the ageing interval is older than the retention of the purge (NT-03)
+def test_age_is_older_than_the_retention() -> None:
+    purge = (ROOT / "api/src/pm/modules/notifications/purge.py").read_text("utf-8")
+    retention = int(re.search(r"interval '(\d+) hours'", purge)[1])  # type: ignore[index]
+    aged = int(re.search(r"interval '(\d+) hours'", runner.AGE_SQL)[1])  # type: ignore[index]
+    assert retention == 90 * 24 and aged == 91 * 24
+
+
+# Packet 070 adversarial: SQL text, a psql meta-command, a newline, extra keys, a long title and
+# a non-string title are refused before any command runs
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"title": "x'; DELETE FROM notification; --"},
+        {"title": "\\! touch /tmp/p070"},
+        {"title": "Purged\nreadable"},
+        {"title": "Purged readable", "sql": "DELETE FROM task"},
+        {"title": "A" * 121},
+        {"title": 7},
+        ["Purged readable"],
+        "not json",
+    ],
+)
+def test_adversarial_purge_request_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, body: object
+) -> None:
+    host = FakeChannelHost()
+    monkeypatch.setattr(runner, "execute", host)
+    current = _run(tmp_path)
+    _request(current, "purge-2.request", body)
+    runner.answer_requests(current)
+    answer = json.loads((current.channel / "purge-2.response").read_text("utf-8"))
+    assert list(answer) == ["error"]
+    assert host.calls == []
+
+
+# Packet 070 adversarial: an oversized request is refused, a file with another name is never
+# read, and a failed purge step returns the step name only
+def test_adversarial_purge_channel_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    host = FakeChannelHost()
+    monkeypatch.setattr(runner, "execute", host)
+    current = _run(tmp_path)
+    _request(current, "big.request", {"title": "A" + " " * runner.CHANNEL_REQUEST_BYTES})
+    other = _request(current, "Other.request", {"title": "Purged readable"})
+    runner.answer_requests(current)
+    assert json.loads((current.channel / "big.response").read_text("utf-8")) == {
+        "error": "ValueError: request too large"
+    }
+    assert other.exists() and not (current.channel / "Other.response").exists()
+
+    def failing(command, step, *, timeout=0, stdin=None, check=True):
+        raise runner.E2EError(f"{step} failed with exit status 1\nERROR: details")
+
+    monkeypatch.setattr(runner, "execute", failing)
+    _request(current, "purge-3.request", {"title": "Purged readable"})
+    runner.answer_requests(current)
+    assert json.loads((current.channel / "purge-3.response").read_text("utf-8")) == {
+        "error": "E2EError: notification ageing failed with exit status 1"
+    }
+    assert host.calls == []
+
+
+# Packet 070 AC2: the host thread answers while Playwright runs and stops after it
+def test_purge_channel_thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    host = FakeChannelHost()
+    monkeypatch.setattr(runner, "execute", host)
+    current = _run(tmp_path)
+    current.channel.mkdir()  # type: ignore[attr-defined]
+    with runner.PurgeChannel(current) as channel:
+        _request(current, "purge-4.request", {"title": "Purged hidden k1"})
+        response = current.channel / "purge-4.response"  # type: ignore[attr-defined]
+        for _ in range(100):
+            if response.exists():
+                break
+            channel._stop.wait(0.05)
+    assert json.loads(response.read_text("utf-8"))["aged"] == 1
+    assert not channel._thread.is_alive()

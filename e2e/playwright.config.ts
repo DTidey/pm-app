@@ -44,6 +44,14 @@ export default defineConfig({
     { name: "live-task", testMatch: "live-task.spec.ts", dependencies: ["sign-in"] },
     // Packet 032: live notifications, and the polling fallback with a blocked socket.
     { name: "live-notifications", testMatch: "live-notifications.spec.ts", dependencies: ["sign-in"] },
+    // Packet 070: the 90-day purge on a connected inbox (AT-64.8, AT-64.10). The host runs each
+    // purge through the purge channel of run_e2e.py, with a new operator container each time.
+    {
+      name: "purge-invalidation",
+      testMatch: "purge-invalidation.spec.ts",
+      dependencies: ["sign-in"],
+      timeout: 240_000,
+    },
     // Packet 063: the manual sessions M1 to M5 and M7 of AT-31 and AT-136, automated. Each test
     // builds its own project. The 3-second holds and the role change make it the longest project.
     { name: "manual-sessions", testMatch: /manual-m[1-5]-[a-z0-9-]+\.spec\.ts$/, dependencies: ["sign-in"] },
