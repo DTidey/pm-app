@@ -9,9 +9,10 @@ Path: `docs/test-plans/065-increment-3-design.md`
 - Reason for this test plan: `.github/scripts/validate_pr.py` counts `log/` as code. A PR with code needs the spec, the test plan and the PR draft. David allows this file as a scope exception (PM-189 A).
 
 ## Acceptance tests (06)
-This packet runs no acceptance test. The spec, "Acceptance mapping", maps every Increment 3 rule and AT part to a build packet:
+This packet runs no acceptance test. The spec, "Acceptance mapping", is the complete list. It maps every Increment 3 rule, AT part and regression to a build packet. The main parents are:
 - 06 parents: AT-04, AT-06, AT-08–AT-11, AT-29, AT-31, AT-54–AT-62, AT-64, AT-95, AT-97, AT-99, AT-122, AT-123 and AT-139.
-- 03 parents: AT-15, AT-16, AT-18, AT-38, AT-41, AT-70–AT-73, AT-75, AT-78–AT-84, AT-86, AT-87, AT-92, AT-100, AT-101 and AT-104–AT-107.
+- 03 parents: AT-15, AT-16, AT-18, AT-38, AT-41, AT-70–AT-73, AT-75, AT-78–AT-84, AT-86, AT-87, AT-92, AT-100, AT-101 and AT-104–AT-107 (AT-105 included).
+- Regressions: AT-28, AT-37, AT-65 and AT-66.
 
 ## Acceptance criteria coverage
 | AC | Check | Method |

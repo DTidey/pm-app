@@ -60,7 +60,7 @@
 - I3-04 KX-07 usable position (one PR with I3-03).
 - I3-05 Live team board (own PR, risky).
 - I3-06 Comments API, `task.discussion_revision`, the tolerant inbox reader and the server link preview checks in two deploy steps, migration `0011` (own PR).
-- I3-07 Comments screen (one PR with I3-08).
+- I3-07 Comment screens on the task page (one PR with I3-08).
 - I3-08 Status and comment notifications and the AT-84 comment case, after I3-05 (one PR with I3-07).
 - I3-09 Bulk actions API and `task.assignee_replaced`, migration `0012`, after I3-05 and I3-06 (own PR, risky).
 - I3-10 Bulk selection and the team retirement checklist (own PR).
@@ -117,6 +117,24 @@
 - Rollback floors: I3-06 for comments and new notification kinds, I3-12 for custom field values, I3-19 for `field_change`.
 - The CF-10 run count is `field_change.runs`. It counts deaths before a claim and adds one run for a missing job.
 - KX-07 uses the default page size for a saved count of 0. I3-20 depends on I3-06. AT-97 maps My tasks and search to I3-16 and I3-17.
+
+## Review round 6
+- A link `PATCH` that also changes the team is refused, so the preview and the check use the final team.
+- I3-06 ships the client purge of hidden comments with the link preview. A move purges removed field values (I3-12).
+- Folds count only candidates screened under the committed revision lock. The outgoing frame comes from changes still authorised at hand-off.
+- Retirement purges reach only boards where the field was eligible for cards, filters or Sort by.
+- A bulk team change raises `detail_revision`, as the single team write does.
+- The CF-10 run count only rises. Cancelled, aborted and missing jobs end `failed`. Timeouts apply before the first lock of `run_protected_write()`.
+- The Procrastinate 3.12.0 schema is frozen with its migration. Revision numbers follow merge order.
+- AT-56 names the KX-06 quick-create check. Decision 11 B needs a DEC. The test plan points to the spec table as the complete list.
+
+## Open items
+The design states each obligation. The build packet closes it with code and tests:
+- I3-05: screen and fold under the committed revision lock. Choose the outgoing frame at hand-off from authorised changes only.
+- I3-06 and I3-12: client purges for a hidden comment and for removed values, also on reconnect, in every tab and for late responses.
+- I3-09 and I3-19: the `timeouts` argument of `run_protected_write()`, tested with the disclosure lock held.
+- I3-18: the frozen 3.12.0 schema file and the injected-failure test.
+- I3-19: the run count that only rises, and the terminal states for cancelled, aborted and missing jobs.
 
 ## Not in this PR (Follow-ups)
 - The DEC with David's answers and the document changes in the spec, "Follow-ups". They touch the register, ADR-0008 status, ADR-0009, ARCHITECTURE.md 3.2, 4.5, 5.1, 5.2, 5.5, 6.1, 6.6, 7.2 and 12.1, and 01 and 06.

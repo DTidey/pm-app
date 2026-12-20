@@ -96,3 +96,13 @@ Choices:
 - Finding 4: the floor is the I3-19 image. A relay that refuses unknown event types needs a registry of future job types. The floor is simpler, and `field_change` exists only from I3-19 on.
 - Finding 5: the count lives in the application row. A missing job adds one run, the least that it can have used.
 
+## 2026-12-20: round 6, last Codex review
+
+Facts checked on main:
+- `_apply()` in `api/src/pm/modules/tasks/edit.py` raises `detail_revision` and `change_revision` for a team change, and `_values()` raises `scope_revision`. A `PATCH` can change the team and the project in one request.
+- `run_protected_write()` in `api/src/pm/policy/write.py` takes the `disclosure_revision` lock in `protected_write()` before it calls the work. Settings in the work come too late.
+
+Choices:
+- Some findings need code to close fully: the fold rule, the client purges, the timeouts argument, the frozen schema and the run count. They are obligations of their build packets. The PR description lists them under "Open items".
+- Finding 7: the run count only rises, and an unknown count ends the request. A subtraction from Procrastinate's `attempts` can go negative after an abort.
+
