@@ -100,7 +100,9 @@ host:   purge-k1-1.response {"aged": 1, "purge": "notifications-purge: deleted 1
 - A purge of 0 rows publishes 0 events. So the AT-64.10 step also checks "deleted 1 notifications".
 - A frame of the hidden purge can come late. The readable purge commits later, so its frame comes after any frame of the hidden purge. So exactly one frame after both purges proves that the hidden purge sent none.
 - A failed answer write does not repeat the purge, because the request is already gone.
-- A reconnect refetch would also remove the row without a frame. AC5 rules it out: one socket and one user subscription.
+- A reconnect refetch would also remove the row without a frame. AC5 rules it out: one socket, one user subscribe request and one confirmation on it.
+- The recorder keeps every user subscribe request of a socket. It counts every `notifications.changed` frame on the socket, whatever its subscription. So a second subscription cannot hide a frame.
+- The plain "Inbox" label also shows while the count loads or after a failed count read. So the baseline count comes from a successful read and is above 0. After the readable purge, the test checks a successful count read with the new count, and then the label.
 - The live watch starts after the setup, so no assignment frame reaches a socket of B.
 
 ## Test guidance

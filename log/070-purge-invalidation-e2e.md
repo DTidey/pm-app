@@ -47,3 +47,17 @@ Fix:
 
 Mutation run:
 - With the old `.partial` write, `test_adversarial_planted_response_link[purge-7.partial]` fails. The response-name case passes with both versions, because a rename never follows a link.
+
+## 2026-12-20: batch review round 2 (Codex), subscription recorder and unread baseline
+
+Finding 1 (AC5):
+- The recorder kept only the last user `sub`. With two subscribe requests before the first answer, it could miss the first confirmation and its frames.
+- Fix: one set of user `sub` values for each socket. The recorder notes every user subscribe request, every `subscribed` answer to any of them and every `notifications.changed` frame on the socket. The test asserts one subscribe request and one confirmation on the inbox socket.
+- The web client makes one `user:` subscription for each page (`web/src/useNotificationFeed.ts`), so the assertion matches the real client.
+
+Finding 2 (AC3, AC4):
+- The label "Inbox" means 0, a count that still loads or a failed count read. A baseline read too early could be 0, and a failed refresh could show the expected label.
+- Fix: the test waits for the count answer of the inbox load. It must be 200 and above 0. It then polls the label until it is above 0 and takes the baseline from it.
+- Before the readable purge, the test starts to wait for the next count answer. That answer must be 200 with the baseline minus 1. Then the test checks the label.
+
+Not done now (non-blocking): the `TimeoutExpired` message of a channel step names the Docker command. It is a follow-up in the PR draft.

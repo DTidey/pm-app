@@ -46,6 +46,8 @@ The test closes AT-64.8 and AT-64.10. It proves exactly the two catalogue cases.
 - Review round 1: `test_adversarial_response_folder_runs_the_purge_once`. A folder at the response path fails the write. The purge runs once, and no temporary file stays.
 - The browser case checks the purge summary "deleted 1 notifications". A purge of 0 rows would also publish 0 events, so this check stops a false pass of AT-64.10.
 - The browser case rules out a reconnect refetch: one socket and one user subscription. A reconnect would also remove the row without a frame.
+- Review round 2: the recorder keeps every user subscribe request of the inbox socket and counts every `notifications.changed` frame on it. The test asserts one subscribe request and one confirmation.
+- Review round 2: the baseline unread count comes from a successful count read and is above 0. After the readable purge, a successful count read returns the baseline minus 1 before the test checks the label.
 
 ## Commands
 - `UV_NO_SYNC=1 PYTHONPATH=api/src uv run --no-sync pytest tests/test_e2e_runner.py -q`
