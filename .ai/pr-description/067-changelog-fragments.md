@@ -61,7 +61,7 @@
 
 ## Validation
 - [x] `make lint`
-- [x] `make test`
+- [ ] `make test`: no single full run passed in this worktree, because it has no `web/node_modules`. Every step passed in parts. Refer to the split results below.
 - [x] `make security`
 - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`. The shared `.venv` did not change. No npm install ran, as the brief requires.
 - The worktree has no `web/node_modules`. The web steps of `make lint` and `make test` ran in the main checkout. That checkout was clean at `39b789b`, the base of this branch, and this packet changes no file in `web/`.
