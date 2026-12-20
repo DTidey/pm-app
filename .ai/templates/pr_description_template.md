@@ -35,7 +35,7 @@
   - `Validate PR title`
 
 ## Changelog
-- [ ] Add to `CHANGELOG.md` `Unreleased` if the change needs a note before the next explicit release.
+- [ ] Write or update the fragment `docs/changelog/unreleased/<packet file stem>.md` if the change needs a note before the next explicit release. Record the outcome once. Never add a review round bullet. Do not edit `CHANGELOG.md`.
 
 ## Notes / tradeoffs
 - ...

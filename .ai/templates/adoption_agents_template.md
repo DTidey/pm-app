@@ -55,4 +55,5 @@ Reviewer blockers must include:
 - Shipped behavior matches the current spec.
 
 ## Release Notes
-- Keep unreleased work under `## Unreleased` in `CHANGELOG.md` if the repo uses release notes.
+- Record the outcome of each change in the release notes of the repository, as its `AGENTS.md` states. Record it once, and edit it in place in later rounds.
+- Record the reasoning of each change in the packet log that the repository names.

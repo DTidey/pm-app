@@ -51,6 +51,13 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/dev.en
 
 The `operator` service runs the one-off commands `admin-bootstrap`, `sessions-purge` and `dev-seed`. Refer to README.md, "Sign in as each synthetic role" and "Operator commands".
 
+Check and assemble the changelog fragments (packet 067). `make test` also runs the check.
+```bash
+make changelog-check                    # check every fragment in docs/changelog/unreleased/
+make changelog-preview                  # print the Unreleased section as a release writes it
+make changelog-release VERSION=0.2.0    # only on an explicit release request
+```
+
 Run the browser smoke test (refer to README.md, "Browser smoke test"). It needs Docker. `make test` and the `CI` workflow do not run it.
 ```bash
 make e2e-dev     # Playwright against a throwaway stack and database
@@ -84,7 +91,8 @@ This repository holds the documents for an internal project and portfolio manage
 - `Dockerfile` and `deploy/`: the container images, the Compose stack (`prod`, `dev`, `migrate` and `operator` profiles), Nginx and Dex (packets 003 and 007).
 - `e2e/`: the browser smoke test with Playwright (packet 015) and its runner image. The `E2E` workflow runs it (packet 016). Not part of the application.
 - `spikes/adr-0008/`: the ADR-0008 job queue validation spike (packets 010 and 014). Not part of the application.
-- `log/`: the reasoning for non-obvious decisions, in one `changelog-YYYY-MM-DD.md` file for each day.
+- `log/`: the reasoning for non-obvious decisions. From packet 067, one `<packet file stem>.md` file for each packet. The older `changelog-YYYY-MM-DD.md` files hold one day each and stay unchanged.
+- `docs/changelog/unreleased/`: one changelog fragment for each packet or branch (packet 067). A release moves them into `CHANGELOG.md`.
 
 These documents are the product source of truth. A packet must not contradict them. Refer to "Product requirements and decisions" in AGENTS.md.
 
@@ -137,6 +145,10 @@ The other workflows are `PR Title Check`, `CodeQL`, `E2E`, `Auto-approve mainten
 - npm manages the frontend. Edit `web/package.json` with exact versions, then run `npm --prefix web install` and commit `web/package-lock.json`.
 - `e2e/` has its own `package.json` and `package-lock.json`. Playwright is pinned exactly, on the 1.65 line (DEC-38).
 - The pre-commit hooks run `ruff check --fix` and `ruff format` through `uv run`.
-- `CHANGELOG.md` uses `MAJOR.MINOR.PATCH`. Keep changes under `## Unreleased` until a release is requested.
-- Record the reasoning for non-obvious decisions in `log/changelog-YYYY-MM-DD.md`.
+- `CHANGELOG.md` uses `MAJOR.MINOR.PATCH`. Do not edit it in a packet. Write the changelog entry in `docs/changelog/unreleased/<packet file stem>.md` (packet 067).
+  - A branch without a packet number uses its branch name without `hermes/`, with `-` for each `/`.
+  - Only `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed` and `### Security` headings, each with `- ` bullets. `docs/changelog/unreleased/README.md` states the format.
+  - Record the outcome once and edit the fragment in place in later rounds. Never add a "review round N" bullet. The reasoning of each round goes in the packet log file.
+  - Only an explicit release request runs `make changelog-release VERSION=x.y.z`.
+- Record the reasoning for non-obvious decisions in `log/<packet file stem>.md`, one file for each packet. Start each entry with a dated heading. Do not edit the old `log/changelog-YYYY-MM-DD.md` files.
 - Never use emojis.

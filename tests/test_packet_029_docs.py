@@ -8,8 +8,10 @@ reads the spec, the test plan, the PR draft, the packet 029 entry of CHANGELOG.m
 
 from __future__ import annotations
 
+import importlib.util
 import re
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -18,10 +20,18 @@ MAX_WORDS = 25
 MODALS = re.compile(r"\b(should|may|might|would|could)\b", re.IGNORECASE)
 
 
-def _changelog_entry() -> str:
-    text = (ROOT / "CHANGELOG.md").read_text("utf-8")
-    start = text.index("- The live project board in the web client (packet `029-live-board`")
-    return text[start : text.index("\n### ", start)]
+ENTRY_START = "- The live project board in the web client (packet `029-live-board`"
+
+
+def _changelog_entry(text: str | None = None) -> str:
+    """The packet 029 bullet and its nested bullets only. Packet 067 round 6: the entry ends at
+    the next top-level bullet or heading, so later bullets, for example those that a release
+    adds from fragments, are not part of it."""
+    if text is None:
+        text = (ROOT / "CHANGELOG.md").read_text("utf-8")
+    start = text.index(ENTRY_START)
+    ends = [i for i in (text.find("\n- ", start), text.find("\n#", start)) if i != -1]
+    return text[start : min(ends, default=len(text))]
 
 
 def _log_part() -> str:
@@ -80,3 +90,33 @@ def test_the_check_finds_long_sentences_and_semicolons() -> None:
     assert problems("It would start again.") != []
     assert problems("`a; b` is code.\n| a; b | c |\n```\nx; y\n```") == []
     assert problems(" ".join(["word"] * 25) + ".") == []
+
+
+def _release_script() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "changelog_fragments", ROOT / ".github/scripts/changelog_fragments.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# Packet 067 round 6: after a release, a valid fragment bullet that follows the packet 029
+# entry under `### Added` is not part of the 029 entry, so this check reads only packet 029
+def test_changelog_entry_ends_before_released_fragment(tmp_path: Path) -> None:
+    entry = f"{ENTRY_START}):\n  - the board.\n"
+    (tmp_path / "CHANGELOG.md").write_text(
+        "# Changelog\n\n## Unreleased\n\n### Added\n" + entry + "\n### Fixed\n- A fix.\n",
+        "utf-8",
+    )
+    words = " ".join(f"word{n}" for n in range(25))
+    assert len(words.split()) == MAX_WORDS
+    folder = tmp_path / "docs/changelog/unreleased"
+    folder.mkdir(parents=True)
+    (folder / "fix-long.md").write_text(f"### Added\n- {words}.\n", "utf-8")
+    _release_script().release(tmp_path, "0.1.0", "2026-12-20")
+    released = (tmp_path / "CHANGELOG.md").read_text("utf-8")
+    assert f"{entry}- {words}.\n" in released
+    assert _changelog_entry(released) == entry.removesuffix("\n")
+    assert problems(_changelog_entry(released)) == []
