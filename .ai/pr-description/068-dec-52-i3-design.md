@@ -31,7 +31,8 @@ This packet records DEC-52 (C): the answers of David Tidey, 2026-12-20, to the 1
 - `docs/ARCHITECTURE.md` (CRLF): 3.2 Procrastinate pin. 4.5 field definition lock step (P note). 5.1 `task_comment`, `field_definition`, `field_change`, `outbox_relay_progress`, `outbox_job_effect`, `activity` and `admin_audit`. 5.2 key form, option palette, `card_field_keys` type, `field_change` state. 5.5 outbox purge cursor. 6.1 team board topic, `comments` change, grouped event. 6.6 KX-07 position store. 7.2 CF-10 job row with its retry conditions, and the purge rows in the API process. 12.1 `worker` row. 19 change log row.
 - `docs/specs/065-increment-3-design.md`: "Answered 2026-12-20, DEC-52.11" notes in the I3-12 and I3-15 rows and the AT-56 row only.
 - Two docs tests update their DEC range to DEC-52 (approved scope exception).
-- Purges and cursor (P, spec 065, DEC-52.16): the purges stay in the API process, and the outbox purge keeps the rows after the jobs consumer cursor. This applies to ARCHITECTURE.md 5.1 (`outbox`), 7.2 and 16.1 (N-009), and to ADR-0008 "Context", items 4 and 5.
+- Clean-up and validation: ADR-0008 item 8 keeps the job rows of active `field_change` rows, and point 8 gates the export jobs, not CF-10 (P). ARCHITECTURE.md section 7 names the API process for the purges, with a separate notification purge row (P). The 07 policy summary lists the DEC-52.13 limits as C.
+- Purges and cursor (P, spec 065, DEC-52.16): the purges stay in the API process. The outbox purge keeps the rows after the jobs consumer cursor. This applies to ARCHITECTURE.md 5.1 (`outbox`), 7.2 and 16.1 (N-009), and to ADR-0008 "Context", items 4 and 5.
 - New: spec, test plan, this PR draft, `docs/changelog/unreleased/068-dec-52-i3-design.md` and `log/068-dec-52-i3-design.md`.
 
 ## Items for the approver
@@ -45,6 +46,7 @@ This packet records DEC-52 (C): the answers of David Tidey, 2026-12-20, to the 1
 7. DEC ranges. 06, section 1, now gives DEC-01–DEC-52, because this packet changes 06. 00-overview still stops at DEC-47 and does not change. DEC-48–DEC-51 never updated either document.
 8. Purges. The API process runs the outbox, notification and session purges, also after the worker exists. `purge_outbox()` keeps the rows after the cursor of the jobs consumer. This is P (spec 065, DEC-52.16). DEC-45.17 does not change.
 9. Acceptance mapping. Spec 065 still shows catalogue Q3 and Q4 as pending. DEC-50.3 and DEC-50.4 already place the team-board and two-board AT-130 samples and the AT-95 comment and team-change cases in Increment 3. The I3-21 acceptance packet assigns these cases. Spec 065 and DEC-52.16 do not change.
+10. KX-07 position store key. Spec 065 (Decision 15 A) keys the store by a random ID in the history state. AC-29 rule 10 says that the history return state holds record IDs only. The I3-04 packet confirms that a random key with no content fits rule 10. Otherwise it asks for a DEC. The KX-07 design text, spec 065 and 03-access-control do not change.
 
 ## Not in this PR (Follow-ups)
 

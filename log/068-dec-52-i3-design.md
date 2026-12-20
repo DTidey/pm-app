@@ -35,3 +35,14 @@
 - DEC-52.13: section 12.1 already holds C limits, for example the initial column load (KX-04) and the nonblank title. The text now says that the remaining proposed (P) limits stay P. The 01 row note and the CF-11 note name only the DEC-52.13 limits, so they stay.
 - Marker audit: each C (DEC-52.n) sentence of this packet repeats an answer. One exception: "Dependabot covers it" in ARCHITECTURE.md 3.2 comes from the "Changes" line of the spec, not from the answer. It is now P.
 - DEC-50.3 and DEC-50.4 already place two AT-130 samples (team board, two boards) in Increment 3. They also place the AT-95 comment and team-change cases there. The PR draft records this. The I3-21 packet assigns them. Spec 065 and DEC-52.16 do not change.
+
+## 2026-12-20: round 4, clean-up, validation text, summaries and sentence length
+
+- ADR-0008 item 8 now states the P exception of spec 065: the clean-up keeps every job row that an active `field_change` names. The old sentences still apply, so they stay live.
+- ARCHITECTURE.md section 7: the introduction said that the workers run all background work. It now names the durable jobs and the periodic tasks, and the API process for the purges. The notification retention purge has its own row with the DEC-45.17 trigger words.
+- ADR-0008 "Validation result": "Point 8 is in the range 2–9 of the rule above" pointed to the superseded gate. It now says that point 8 gates the export jobs, not CF-10 (P). The old sentence is in the "Superseded by DEC-52.1" note.
+- Register: "Dependabot covers it" in DEC-52.2 is now P, as in ARCHITECTURE.md 3.2. The section 2 policy summary lists the DEC-52.13 limits as C.
+- Grep hits for "all background work", "nightly", "notification retention purge", "purges once at start-up" and "range 2–9": refer to this list. ADR-0008 "Context" said "nightly retention and job-table clean-up". It now names only the job-table clean-up and points to the API purges. The hits on nightly rank repair, backups and dated change-log rows are not about purges, so they stay.
+- Summaries: 00-overview and 06 have no line that lists decided field limits or DEC-52 content. The 07 section 2 summary was the only one.
+- Two sentences of round 2 and 3 had 27 words. They are now split. The 25-word check ran over every sentence that this packet added.
+- The PR draft asks the I3-04 packet to confirm that a random key in the history state fits AC-29 rule 10.

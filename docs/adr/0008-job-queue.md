@@ -18,7 +18,7 @@ The application needs background work for:
   - outbox and session purges. C (DEC-45.17): Until the worker exists, the API process runs these purges at start-up and every hour, with the 90-day notification purge. (revised 2026-12-08, DEC-45) P (spec 065, DEC-52.16): These purges stay in the API process after the worker exists. (added 2026-12-20, DEC-52.16)
   - stalled-job retry
   - the periodic check of running exports (DEC-34.1) (added 2026-12-05, DEC-34)
-  - nightly retention and job-table clean-up.
+  - nightly job-table clean-up. P (spec 065, DEC-52.16): The 90-day notification purge runs in the API process, with the outbox and session purges. (revised 2026-12-20, DEC-52.16) Superseded by DEC-52.16: "nightly retention and job-table clean-up."
 - Nightly rank repair for manual card order. It rewrites long fractional-index keys for each board column, only if the benchmark shows a need (DEC-23, ARCHITECTURE.md section 5.3).
 - Not adopted (DEC-31.3): an hourly Okta user-status check (OPS-02 automation option). DEC-31.3 closed open item OI-04. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Later, if approved: an hourly Okta user-status check (OPS-02 automation option, open item OI-04)."
 - Later, after the first release: webhook delivery with retries (DEC-19).
@@ -97,7 +97,7 @@ C (DEC-08, selected by DEC-31.1): the contracts JOB-01–JOB-05 in the first col
 
    P: the stalled-job retry checks the JOB-02 budget itself and fails the job at the budget. The reason is that Procrastinate's `retry_job()` does not apply the retry strategy (spike record, section 3.1, item 2). (added 2026-12-05, DEC-34)
 7. **Locks:** use `queueing_lock` (allows at most one *waiting* copy) for periodic and maintenance tasks. The relay's `(event_id, job_kind)` row deduplicates event-driven job creation, not `queueing_lock`. Avoid `lock` (one *running* copy at a time) unless it is really necessary. If a worker is killed during a job, that job stays marked as running. It then blocks every later job with the same lock until someone takes action on it.
-8. **Clean-up:** a nightly task deletes finished jobs older than 14 days. Failed jobs are kept for 30 days for investigation. For export files, the JOB-03 rule (60 minutes) applies, not this rule.
+8. **Clean-up:** a nightly task deletes finished jobs older than 14 days. Failed jobs are kept for 30 days for investigation. For export files, the JOB-03 rule (60 minutes) applies, not this rule. P (spec 065, DEC-52.16): The clean-up keeps every job row that an active `field_change` names. (revised 2026-12-20, DEC-52.16)
 
 ### Why not create jobs in the same transaction?
 
@@ -173,7 +173,7 @@ DEC-34 answers points 8 and 10:
 - DEC-34.1 selects a periodic check of running exports ("How it is used", item 6).
 - DEC-34.2 selects the separate render container (ARCHITECTURE.md section 7.6).
 
-The fixes are not built yet. Point 8 is in the range 2–9 of the rule above. C (DEC-52.1): The approver decided the status of this ADR on 2026-12-20. It is Accepted. (revised 2026-12-20, DEC-52.1) Superseded by DEC-52.1: "The approver decides the status of this ADR (spike record, follow-up 1). This ADR stays Proposed."
+The fixes are not built yet. P (spec 065, DEC-52.16): Point 8 gates the export jobs in Increment 6, not the CF-10 job. C (DEC-52.1): The approver decided the status of this ADR on 2026-12-20. It is Accepted. (revised 2026-12-20, DEC-52.1) Superseded by DEC-52.1: "Point 8 is in the range 2–9 of the rule above." and "The approver decides the status of this ADR (spike record, follow-up 1). This ADR stays Proposed."
 
 C (DEC-52.1): The first job is the CF-10 option mapping and type conversion (01-work-management, CF-10), in Increment 3. P (spec 065, DEC-52.16): The CF-10 job needs points 1, 2, 3, 4, 6, 7 and 9, and they pass. Points 5, 8 and 10 are export cases for Increment 6, with the DEC-34 fixes. They do not block CF-10, because the CF-10 job renders nothing and stores no file. (added 2026-12-20, DEC-52.1)
 
@@ -191,7 +191,7 @@ C (DEC-52.1): The first job is the CF-10 option mapping and type conversion (01-
 | 2026-12-04 | DEC-31 marker part 7: the contracts JOB-01–JOB-05 are C (DEC-08). Procrastinate and WeasyPrint stay P. The Okta user-status check is not adopted (DEC-31.3, OI-04 closed). Status stays Proposed |
 | 2026-12-05 | DEC-34, the answers to follow-ups 2 and 7 of the validation spike. JOB-05 row and the risk "Render isolation": the separate render container with `network_mode: none`, no secrets and input over a pipe or socket (C, DEC-34.2). Context, How it is used items 3, 5 and 6, and the risk "Stuck jobs": the periodic check of running exports (C, DEC-34.1). Its queue (`default`), action, period and detection query stay P. The stalled-job retry checks the attempt budget (P). New "Validation result" section: points 1–4, 6, 7 and 9 Pass, point 5 Partial, points 8 and 10 Fail. Related row names DEC-34 and the spike record. Status stays Proposed. Old text is in "Superseded by DEC-34" notes |
 | 2026-12-08 | DEC-45, the live updates design (ADR-0009, Accepted). "Context" and item 5: the API process runs the outbox and session purges until the worker exists (C, DEC-45.17). "How it is used" item 3: the live consumer moves to ADR-0009, and the relay keeps the jobs consumer only (C, DEC-45.3). "Validation" points 2 and 4: notes that their live parts no longer apply. The Related row names ADR-0009. Status stays Proposed (DEC-45.4). Old text is in "Superseded by DEC-45" notes |
-| 2026-12-20 | DEC-52.1 and DEC-52.2, the Increment 3 design answers (spec 065). Status Accepted. The Date and Related rows name DEC-52. The marker paragraph of the contract table: the choice of Procrastinate is C, pinned as `procrastinate==3.12.0`. "Validation result": the approver decided the status, and CF-10 is the first job. The re-open gate of "Validation" applies to each job kind (P, spec 065). "Context", items 4 and 5: the outbox, notification and session purges stay in the API process (P, spec 065). Old text is in "Superseded by DEC-52.1" and "Superseded by DEC-52.16" notes |
+| 2026-12-20 | DEC-52.1 and DEC-52.2, the Increment 3 design answers (spec 065). Status Accepted. The Date and Related rows name DEC-52. The marker paragraph of the contract table: the choice of Procrastinate is C, pinned as `procrastinate==3.12.0`. "Validation result": the approver decided the status, and CF-10 is the first job. The re-open gate of "Validation" applies to each job kind (P, spec 065). "Context", items 4 and 5: the outbox, notification and session purges stay in the API process (P, spec 065). Item 8: the clean-up keeps the job rows of active `field_change` rows (P). "Validation result": point 8 gates the export jobs, not CF-10 (P). Old text is in "Superseded by DEC-52.1" and "Superseded by DEC-52.16" notes |
 
 ### STE-based (advisory) language pass, 2026-12-02
 

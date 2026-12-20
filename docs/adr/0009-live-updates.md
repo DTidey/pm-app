@@ -80,7 +80,7 @@ DEC-52.16 approves the Increment 3 design of spec 065. DEC-52.14 decides the liv
 - P (spec 065, DEC-52.16): the hub screens each team board item with its task check before the item enters the queue. A fold counts only screened items. The hand-off recomputes the fold from the changes that are still authorised.
 - P (spec 065, DEC-52.16): the coarse change `comments`. A comment add, edit, hide or unhide writes `task.changed {change: comments}` on the task topic. It also writes `column.changed {change: comments}` on every board of the task.
 - C (DEC-52.14): the CF-10 job writes one grouped outbox event. The hub expands it for each board column and recipient. Reason: the outbox commit lock stays short (DEC-37.10).
-- P (spec 065, DEC-52.16): the grouped event is `field.values_changed`, with the changed task IDs grouped by board column. At hand-off, a frame from a CF-10 change reaches a watcher only if the watcher passes both current task access and originating-scope access for the same task. This applies to column frames and task-page frames. The OR rule of the old-scope check does not apply to these frames.
+- P (spec 065, DEC-52.16): the grouped event is `field.values_changed`, with the changed task IDs grouped by board column. At hand-off, a frame from a CF-10 change reaches a watcher only under one condition. The watcher passes both current task access and originating-scope access for the same task. This applies to column frames and task-page frames. The OR rule of the old-scope check does not apply to these frames.
 - P (spec 065, DEC-52.16): the jobs consumer of the ADR-0008 relay reads the same outbox with its cursor in `outbox_relay_progress` (DEC-52.1). The live path still does not use the relay (DEC-45.3).
 
 ## Consequences

@@ -486,7 +486,7 @@ Value limits:
 * number: within ±10^15, with at most 6 decimal places.
 * person: at most 20 people in one value (CF-16). (added 2026-12-02, R-030, DEC-28)
 
-C (DEC-52.13): Section 12.1 gives the limits of the field label, the help text and the option label, and the number of custom field filters in one board request. (added 2026-12-20, DEC-52.13)
+C (DEC-52.13): Section 12.1 gives the limits of the field label, the help text and the option label. It also gives the number of custom field filters in one board request. (added 2026-12-20, DEC-52.13)
 
 Values are plain text only. HTML is not interpreted. (added 2026-12-02, DEC-16)
 
