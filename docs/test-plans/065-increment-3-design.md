@@ -34,6 +34,7 @@ This packet runs no acceptance test. The spec, "Acceptance mapping", is the comp
 - A design path that closes a subscription for a user who still passes the policy, or sends a control frame to an unaffected view. Method: the round 3 generalising check.
 - A preview token that misses an input of what it shows, or a build window between two packets that exposes data. Method: the round 4 generalising check.
 - A decision on a cached access value, a server and client deploy window, or an image rollback that skips a safeguard. Method: the round 5 generalising check.
+- A live-event or client-purge edge case. Method: the round 7 review. Each build packet runs its AC-27 and AC-29 tests as the binding control.
 - A design path that shows data to a user without access. Method: the round 2 generalising check of team boards, comments, history, fields, notifications, bulk results, live frames and the history state.
 - An AT part of Increment 3 that the mapping misses. Method: compare the mapping with the catalogue, section 10, rows with "3".
 

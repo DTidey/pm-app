@@ -106,3 +106,14 @@ Choices:
 - Some findings need code to close fully: the fold rule, the client purges, the timeouts argument, the frozen schema and the run count. They are obligations of their build packets. The PR description lists them under "Open items".
 - Finding 7: the run count only rises, and an unknown count ends the request. A subtraction from Procrastinate's `attempts` can go negative after an abort.
 
+## 2026-12-20: round 7, PM-194 A
+
+Facts checked on main:
+- `openSessionSignal()` in `web/src/sessionSignal.ts` calls its handler for every message on `SESSION_CHANNEL`. A purge message on that channel therefore starts the session check.
+- `link_change()` in `api/src/pm/modules/tasks/link.py` gives the destination project only. `undo()` in `api/src/pm/live/affected.py` restores only team scopes, so it misses an inbox that a move made unreadable.
+
+Choices:
+- The fold is recomputed at hand-off, because only the hand-off sees the committed access of every folded change.
+- A combined link and value `PATCH` is refused, the same rule as for the description, title and team.
+- The spec Risks now state that the live and purge rules are best effort at design level. The build packet tests are the binding control (PM-194 A).
+

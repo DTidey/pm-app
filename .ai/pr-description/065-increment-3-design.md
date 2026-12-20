@@ -128,6 +128,16 @@
 - The Procrastinate 3.12.0 schema is frozen with its migration. Revision numbers follow merge order.
 - AT-56 names the KX-06 quick-create check. Decision 11 B needs a DEC. The test plan points to the spec table as the complete list.
 
+## Review round 7 (PM-194 A)
+- At hand-off, the writer recomputes a fold from the changes that are still authorised. One surviving change goes out as `column.changed`.
+- The grouped CF-10 event keeps the originating scope of each change for the frame checks.
+- Retirement purge eligibility follows the board features of each deploy, with `project.card_field_keys` for project cards.
+- Purges use their own channel, not the session channel of `web/src/sessionSignal.ts`. An unaffected sibling tab stays signed in.
+- The link `access.changed` payload carries `from_project_id`, so `undo()` in `affected.py` finds the inboxes that lost the task.
+- A `PATCH` that changes the project and custom values together is refused (AT-123).
+- Fixes of the mapping: the I3-01 test uses `project`. AT-99 maps to I3-17. AT-105 runs in I3-06. The migration summary keeps `0012` for bulk actions.
+- Risks: the live-event and client-purge rules are best effort at design level. The AC-27 and AC-29 tests of each build packet are the binding control.
+
 ## Open items
 The design states each obligation. The build packet closes it with code and tests:
 - I3-05: screen and fold under the committed revision lock. Choose the outgoing frame at hand-off from authorised changes only.

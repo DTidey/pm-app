@@ -276,6 +276,7 @@ The service generalises `_Scope` in `api/src/pm/modules/boards/service.py` to a 
 - New (committed state): before `_pending_full()`, `_fold()`, `_collapse_refetches()` or a slow-client closure acts, the writer opens a short `READ COMMITTED` transaction. It locks the `disclosure_revision` row `FOR SHARE`, as the hand-off does (C, DEC-29.3).
 - New: in that transaction it reads the committed revision and screens again every incoming and queued candidate of the subscription with an older revision. It drops those that fail. Only then does it decide a fold, a collapse or a closure, and it releases the lock after the decision.
 - New (round 6): a fold never hides that an unauthorised event happened. The fold counts only candidates that passed this screen. At hand-off, the writer chooses the outgoing frame from the changes that are still authorised. A `view.refetch` goes out only when at least one folded change is still readable. Otherwise the readable `column.changed` frames go out as they are.
+- New (round 7): the fold is not final when it is queued. At hand-off, under the `disclosure_revision` row lock, the writer recomputes it from the folded changes that are still authorised. One surviving change goes out as its own `column.changed`, exactly as it does without the burst. A `view.refetch` goes out only when two or more authorised changes remain. Test (I3-05): a revocation after the fold and before delivery gives the same frame as the single change alone.
 - New: a revocation that commits first is therefore seen. A revocation that commits later waits for the decision. The value that `AccessWatcher` last read plays no part.
 - New test (I3-05): a revocation, then one readable frame for the same recipient. The result is the same with and without an earlier screened burst of now-hidden events. The test runs again with `AccessWatcher` paused after the revocation commits. The result is the same.
 - New: the final hand-off checks the retained tasks again under the `disclosure_revision` row lock (C, DEC-29.3). A revocation after enqueue therefore drops the frame.
@@ -344,7 +345,7 @@ Rejected alternative: comments as rows of `activity`. Activity is append-only an
 
 - P (ARCHITECTURE.md 6.1): the coarse change `comments`. New: `Change` in `api/src/pm/live/enums.py` gets it.
 - New: add, edit, hide and unhide write `task.changed {change: comments}` on the task topic. The client refetches the comment list.
-- C (AC-29, AC-09): a hide is a partial access loss for every ordinary reader of the task. The hidden body becomes unreadable. New: the client treats a `comments` change as a purge of that task's discussion. It drops the cached comment pages and the cached link preview of the task, and raises its purge generation. It discards any response to an earlier request. Every tab applies the same purge over `BroadcastChannel`. New (round 6): this client purge ships in I3-06, with the link preview that shows comment bodies. It applies on a `comments` event, a folded `view.refetch`, a reconnect and in every tab.
+- C (AC-29, AC-09): a hide is a partial access loss for every ordinary reader of the task. The hidden body becomes unreadable. New: the client treats a `comments` change as a purge of that task's discussion. It drops the cached comment pages and the cached link preview of the task, and raises its purge generation. It discards any response to an earlier request. Every tab applies the same purge over the purge channel of section f. New (round 6): this client purge ships in I3-06, with the link preview that shows comment bodies. It applies on a `comments` event, a folded `view.refetch`, a reconnect and in every tab.
 - New test (I3-06): reader B has the task page and a cached link preview open in two tabs. An administrator hides a comment. Neither tab shows the body afterwards, also when a slow earlier response arrives late.
 - C (AC-27 rule 10, AT-87): the event names only the task. The refetch applies the hidden-comment rule.
 - C (DEC-45.9): `change_revision` rises with every change of what the task page shows. The discussion is on the task page (KX-07). New: every comment add, edit, hide and unhide therefore raises `change_revision` under the task row lock, as well as `discussion_revision`.
@@ -542,7 +543,7 @@ Rejected alternative: a `kind` column and a `comment_id` column in `notification
 **Writing values (C / P, ARCHITECTURE.md 5.2).**
 
 - C (D-05, CON-01): a value edit is a detail edit. It goes through `PATCH /api/v1/tasks/{task_id}` with `If-Match`.
-- New: the body gets `custom_values`, an object of keys and values. A `null` value clears the key.
+- New: the body gets `custom_values`, an object of keys and values. A `null` value clears the key. New (round 7): a `PATCH` that changes `project_id` and `custom_values` together gets `422 link_with_detail_change`, after the authority check. Thus a value of a source key never comes back after CF-17 removes it.
 - P: the SQL changes only the named keys: `custom_values || :set` and `- :cleared`. Code never reads the whole object, changes it and writes it back.
 - C (CF-05): task creation stays unchanged. Decision 11 asks whether the create form offers custom fields.
 - C (LIF-03): value edits are allowed in the Open state only.
@@ -583,12 +584,13 @@ Rejected alternative: a `kind` column and a `comment_id` column in `notification
 - P (packet 028, `AccessWatcher`): an examination after an access change closes unreadable subscriptions and sends `view.refetch` to affected inboxes only.
 - New: I3-15 extends the examination, because the screens hold field data from I3-15 on. It applies the affected-view check of AC-29 rule 2: a control goes only to a view that showed the field.
   - A retired organisation task field affects every task subscription, because the task page shows every active field. It affects a board subscription only when the field was eligible there for cards, filters or Sort by. Eligibility follows the field type and flags: "show on cards", a filterable type (CF-13) or a sortable type (CF-15). A long-text field with "show on cards" off affects no board.
+  - New (round 7): eligibility counts only the features that the board has at that deploy. Before I3-17, a board has no custom field filters or Sort by, so only card display counts. For project cards, the check reads `project.card_field_keys`. Test (I3-15 and I3-17): a sortable field with card display off sends no control before I3-17 and sends one after it.
   - A retired project custom field affects the task subscriptions of that project's tasks. It also affects that project's board, which offers the field for filters and sorting. It never affects a team board, because team boards never offer project fields (CF-06, AC-24 rule 7). The same eligibility rule applies to that board.
   - C (AC-29 rule 3): the client removes the field's values and filter options. It also removes a selected filter value of the field and a sort by the field. A removed sort returns the manual order with a notice (P, ARCHITECTURE.md 5.3).
   - A `contributors_only` change on a task field affects no view, because the mark has no read effect on task fields (AC-25 rule 8). The bump still happens.
 - New: I3-06 extends it for comments. An administrator who loses the role can no longer read hidden comment bodies. Only the open task subscriptions of that user whose task has a hidden comment get `view.refetch` (AC-29 rule 2).
 - C (AC-29 rules 3 to 5): the client drops the cached field values and comment bodies, open editor values of the field and queued refetches. Every tab of the session applies the same purge.
-- New: each tab keeps a purge generation number. The client discards a response to a request that it sent before the purge. The tabs share the purge over the existing `BroadcastChannel` of `web/src/sessionSignal.ts`.
+- New: each tab keeps a purge generation number. The client discards a response to a request that it sent before the purge. New (round 7): the tabs share purges over a separate channel, not over `SESSION_CHANNEL`. `openSessionSignal()` in `web/src/sessionSignal.ts` sends every message to the session check. A purge message names only the view and never ends a session. Test (I3-06): a sibling tab that the purge does not affect stays signed in, also when `/me` fails.
 - New tests: a retired field leaves an open task page and a board card. A downgraded administrator's open task page loses a hidden body, in two tabs. An unaffected connection gets no control frame. The cases are a team board during a project field retirement and a task page during a `contributors_only` change. A task page with no hidden comment during a downgrade is the third case. A board that filters or sorts by a field that is not on its cards loses that filter and sort when the field retires. A retired long-text field with "show on cards" off sends no control frame to any board.
 
 **Type change and option removal (C, CF-10).**
@@ -622,6 +624,7 @@ Rejected alternative: a `kind` column and a `comment_id` column in `notification
 - New: `link_values()` in `api/src/pm/modules/tasks/link.py` also removes the keys of the source project's custom fields: `custom_values - :keys` (P, DEC-37.5).
 - C (CF-17): the same transaction writes the removed values to `admin_audit` and `task.custom_values_removed` without values to activity.
 - C (AC-29, AC-25 rule 23): after a move, the task page stays readable but loses the source project's values and their history. New: I3-12 delivers the purge. The task topic event of the move makes the client clear those values, their activity entries and any draft of them before the refetch. It discards responses to earlier requests. A failed refetch shows the error state, never the old data.
+- New (round 7): the `access.changed` payload of a link (`link_change()` in `api/src/pm/modules/tasks/link.py`) also carries `from_project_id`. `undo()` in `api/src/pm/live/affected.py` then restores the source project scope, so it detects an inbox that lost the task. That inbox gets `view.refetch`. Test (I3-08): an inbox with a status, a comment and an assignment notification of the task loses them after a move to an unreadable project.
 - C (CF-17): a move to no project also removes them. A move back does not restore them.
 - C (CF-17): the preview already states the removal (`TaskProjectLink.tsx`, packet 043).
 - C (CF-17, DEC-28): organisation field values stay.
@@ -710,6 +713,7 @@ Rejected alternative: a `kind` column and a `comment_id` column in `notification
 - C (AC-27 entitlement rule, DEC-29.3): a column frame goes only to a recipient who can read at least one changed task of that column. The check runs at hand-off, under the `disclosure_revision` row lock.
 - New: the screening of section a applies to these frames before they enter the queue.
 - New: the check is one `EXISTS` query over the visible tasks of the recipient, with the column's task IDs as one array parameter. It never falls back to a board check (section a, "Frame checks through coalescing"). I3-20 measures it at 50,000 tasks.
+- New (round 7): the grouped event keeps the originating scope of each change: the project and team of the task when the job changed it. The check of an ordinary frame uses that scope as the old scope (as `_old_scope()` does). A task that moved from a restricted project afterwards does not reach an ungranted watcher with the earlier column event. Test (I3-19): a delayed outbox read across such a move (AC-27 rules 7 and 14).
 - Reason: one outbox row keeps the outbox lock short (C, DEC-37.10). One row for each task holds the lock for 50,000 inserts. Then other writers can reach `lock_timeout` and get `503`.
 - Rejected alternative B: one outbox event for each changed task. It is simple, and `OutQueue` folds the frames. But it holds the commit lock for the whole insert.
 
@@ -758,7 +762,7 @@ Main is at `0010`. The next free revisions, in build order:
   - I3-19, once a `field_change` exists. The I3-18 relay has no handler for `field.change_requested`. Like the spike relay (`JOB_KINDS.get(event_type, ())` in `spikes/adr-0008/spike0008/relay.py`), it passes over the event, and the purge can then delete it.
 - New: the floor is the highest floor whose data exists. A rollback below it needs a DEC and a data repair first.
 - New test (I3-19): roll back to the I3-19 image with a request in `pending_dispatch`, then forward. The relay dispatches the request, and the field ends `done`.
-- New: team boards, notifications, bulk actions and KX-07 need no migration.
+- New: team boards, notifications and KX-07 need no migration. Bulk actions need `0012` for `task.assignee_replaced`, and that migration ships in I3-09 with its writer.
 - Rejected alternative: one migration for all of Increment 3. It couples unrelated packets and their reviews.
 
 ### j. Limits, performance and failure modes
@@ -816,8 +820,8 @@ The labels I3-01 to I3-23 are placeholders. Hermes gives each packet the next fr
 | I3-03 Team board drag and reorder | Drag, drop position and the reorder controls on the team board. Tests of the existing `board: team` paths, with and without an active sort | None | AT-95 (team), AT-139 (team), AT-92 (team, P part) | I3-02 | With I3-04 |
 | I3-04 KX-07 usable position | Loaded pages and scroll on Back to board from the session-bound memory store, for both boards | None | KX-07 usable position (DEC-47.17). No AT-nn names it | I3-02 | With I3-03 |
 | I3-05 Live team board | `team-board` topic, fan-out, `task.left_board` for team and project-link moves, task checks through coalescing, `AccessWatcher` and the web subscription | None | AT-62 (team), AT-83 (team board), AT-84, AT-86 (departure), AT-92 (team), AT-100 (team run), AT-104, AT-107 (team board) | I3-03 | Own (risky) |
-| I3-06 Comments API | `task_comment`, revisions, comment routes, hide and unhide, activity, the `comments` change. Downgrade purge, tolerant inbox reader. Server link preview, token and both save checks. Client: token, preview and the hidden-comment purge | `0011` | AT-08, AT-10 (comments after a team change), AT-15 (comments), AT-18 (comments), AT-29, AT-38 (comments), AT-41 (discussion), AT-87 (comment part), AT-95 bullet 5 (comments, regression test) | I3-00 | Own |
-| I3-07 Comments screen | Discussion on the task page. Edit, hide, unhide. Comment screens on the task page | None | AT-08, AT-29, AT-31 (comment journey), AT-105 (comments) | I3-06 | With I3-08 |
+| I3-06 Comments API | `task_comment`, revisions, comment routes, hide and unhide, activity, the `comments` change. Downgrade purge, tolerant inbox reader. Server link preview, token and both save checks. Client: token, preview and the hidden-comment purge | `0011` | AT-08, AT-10 (comments), AT-15 (comments), AT-18 (comments), AT-29, AT-38 (comments), AT-41 (discussion), AT-87 (comment part), AT-95 bullet 5 (regression), AT-105 (preview) | I3-00 | Own |
+| I3-07 Comments screen | Discussion on the task page. Edit, hide, unhide. Comment screens on the task page | None | AT-08, AT-29, AT-31 (comment journey) | I3-06 | With I3-08 |
 | I3-08 Status and comment notifications | `STATUS` and `COMMENT` kinds, `record_task_notifications()`, inbox labels | None | AT-64 (comment part), NT-01 status and comment parts, AT-84 (comment case on project and team boards) | I3-06, I3-05 | With I3-07 |
 | I3-09 Bulk actions API | Preview and bulk routes, the transaction of section e with one bump and a scope record for each task, `task.assignee_replaced`, outstanding-tasks route | `0012` | AT-106 (bulk team change), BK-01, BK-02 cases | I3-06 (tolerant inbox reader), I3-05 (team board departure events) | Own (risky) |
 | I3-10 Bulk selection and retirement checklist | Select mode on both boards, Checkbox, Dialog, the retirement checklist, the handover flags of Decision 9 | None | DEC-41.1 checklist, ON-02 and ON-03 P cases | I3-09, I3-03 | Own |
@@ -924,15 +928,15 @@ Acceptance tests and the parts that Increment 3 owns:
 | AT-37 (P) | Regression: the comment body and field value boundaries, with no silent truncation | I3-06, I3-12 |
 | AT-65, AT-66 | Regression: reconnect refetch and the idle clock on a team board | I3-05 |
 | AT-97 | Custom fields and team board options (I3-16, I3-17). My tasks and search offer no custom field sort: the API refuses it (I3-16) and the screens show none (I3-17). Reports and dashboards: Increment 5 | I3-16, I3-17 |
-| AT-99 | Whole test, except flags (Increment 5) | I3-12, I3-16 |
+| AT-99 | Whole test, except flags (Increment 5). Filter and sort controls on screen (I3-17) | I3-12, I3-16, I3-17 |
 | AT-100 | Team board run | I3-05 |
 | AT-101 | Whole test (DEC-45, condition 3) | I3-22 |
 | AT-104 | Whole test | I3-05 |
-| AT-105 | Comments in the confirmation | I3-07 |
+| AT-105 | Comments in the confirmation | I3-06 |
 | AT-106 | Bulk team change (DEC-47.2) | I3-09 |
 | AT-107 | Team board part | I3-05 |
 | AT-122 | Whole test | I3-13, I3-15, I3-19 |
-| AT-123 | Move, preview, activity and audit (I3-12). Board filters (I3-16). Promotion after the move (I3-12 with I3-11). CSV and PDF: Increment 6 | I3-11, I3-12, I3-16 |
+| AT-123 | Move, preview, activity and audit, and the refused combined `PATCH` (I3-12). Board filters (I3-16). Promotion after the move (I3-12 with I3-11). CSV and PDF: Increment 6 | I3-11, I3-12, I3-16 |
 | AT-139 | Team board | I3-03 |
 
 Cases with no packet in Increment 3:
@@ -1024,6 +1028,8 @@ Each answer is one letter. The recommended option is first.
     - Changes: ARCHITECTURE.md 6.6 "Browser state", packet I3-04.
 
 ## Risks and open items
+
+The live-event and client-purge rules of this design are best effort at design level. The binding control is the AC-27 and AC-29 tests of each build packet. A build packet that finds a further edge case fixes it in that packet and records it in its own spec.
 
 Open items for the build packets (round 6). The design states the obligation. The build packet closes it with code and tests:
 
@@ -1121,7 +1127,7 @@ The later docs packet (I3-00) makes these document changes after David answers:
 
 Cases for the build packets (New), at least three adversarial cases beyond the edge cases:
 
-- I3-01: a crafted `project[]` value names a restricted project that the actor cannot read. The answer is the same as for an unknown project.
+- I3-01: a crafted `project` value names a restricted project that the actor cannot read. The answer is the same as for an unknown project. A readable `project` value narrows the result, so the test shows that the parameter is read.
 - I3-05: a team member without a grant to R watches the team board. 50 changes to R tasks send no frame (AT-84, AT-100).
 - I3-06: a Portfolio viewer posts a comment to a known task ID. The answer is the answer of a missing task.
 - I3-09: a bulk request with 100 IDs where the last one is hidden. Nothing changes, and the error class is `not_found`.
@@ -1148,4 +1154,5 @@ Cases for the build packets (New), at least three adversarial cases beyond the e
 - 2026-12-20 (round 5): a saved count of 0 uses the default page size. I3-20 depends on I3-06. The AT-97 checks for My tasks and search map to I3-16 and I3-17.
 - 2026-12-20 (round 6): the last Codex review gave 11 findings. A link `PATCH` cannot change the team. I3-06 ships the hidden-comment purge. Folds count only screened candidates. Retirement purges follow card, filter and sort eligibility.
 - 2026-12-20 (round 6): a move purges removed values (I3-12). A bulk team change raises `detail_revision`. The CF-10 run count only rises, and cancelled or missing jobs end `failed`. Timeouts come before the helper's first lock. The queue schema is frozen with its migration.
-
+- 2026-12-20 (round 7, PM-194 A): the hand-off recomputes a fold, and grouped events keep the originating scope. Purge eligibility follows the deployed board features. Purges use their own channel.
+- 2026-12-20 (round 7): the link payload carries the source project. Combined link and value `PATCH` requests are refused.
