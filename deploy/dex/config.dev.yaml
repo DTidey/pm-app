@@ -6,7 +6,9 @@
 # One exact issuer that the browser and the containers both reach through the development proxy.
 # Packet 015: the Dex image entry point renders this file with gomplate. The port comes from
 # PM_DEV_HTTPS_PORT (Compose), default 8443.
-issuer: https://pm.localhost:{{ getenv "PM_DEV_HTTPS_PORT" "8443" }}/dex
+# Packet 066 (DEC-51): PM_DEV_PUBLIC_ORIGIN, when it is set and not empty, replaces
+# https://pm.localhost:<port> in the issuer and in the redirect URI. The API checks its form.
+issuer: {{ getenv "PM_DEV_PUBLIC_ORIGIN" (print "https://pm.localhost:" (getenv "PM_DEV_HTTPS_PORT" "8443")) }}/dex
 
 storage:
   type: memory
@@ -25,7 +27,7 @@ staticClients:
     # Development-only client secret.
     secret: dev-only-client-secret
     redirectURIs:
-      - https://pm.localhost:{{ getenv "PM_DEV_HTTPS_PORT" "8443" }}/auth/callback
+      - {{ getenv "PM_DEV_PUBLIC_ORIGIN" (print "https://pm.localhost:" (getenv "PM_DEV_HTTPS_PORT" "8443")) }}/auth/callback
 
 # Development-only passwords: dev-only-<username>-password (bcrypt, cost 10).
 # The userID values are fixed, so the issuer and subject pairs stay stable (ID-01).

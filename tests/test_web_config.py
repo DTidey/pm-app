@@ -60,6 +60,8 @@ ENV_NAMES = [
     "PM_SESSION_ABSOLUTE_SECONDS",
     "PM_RUNTIME_DATABASE_ROLE",
     "PM_OIDC_CA_FILE",
+    # Packet 066 (DEC-51): development only, empty by default.
+    "PM_DEV_PUBLIC_ORIGIN",
     "PM_OPERATOR_ACCOUNT",
 ]
 
@@ -251,6 +253,7 @@ def test_env_example_has_placeholders_only() -> None:
     # Packet 007: placeholders only for the identity values, and the DEC-09 defaults.
     assert values["PM_OIDC_CLIENT_SECRET"] == "<client-secret>"
     assert values["PM_IDENTITY_MODE"] == "okta"
+    assert values["PM_DEV_PUBLIC_ORIGIN"] == ""
     assert (values["PM_SESSION_IDLE_SECONDS"], values["PM_SESSION_ABSOLUTE_SECONDS"]) == (
         "1800",
         "28800",

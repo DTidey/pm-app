@@ -683,6 +683,41 @@ def test_readme_browser_smoke_test() -> None:
     assert "`https://pm.localhost:<port>/dex`" in variables
 
 
+def _subsection(text: str, heading: str) -> str:
+    match = re.search(rf"^### {re.escape(heading)}\n(.*?)(?=^##+ |\Z)", text, re.M | re.S)
+    assert match, f"subsection not found: {heading}"
+    return match.group(1)
+
+
+# Packet 066 AC11 (DEC-51): the runbook of the published demo names the access gate as the real
+# protection, the three variables, the steps in order and the way back. Example names only.
+def test_readme_publish_demo() -> None:
+    section = _subsection(_read("README.md"), "Publish the demo behind an access gate")
+    for phrase in [
+        "**The access gate is the real protection.**",
+        "The synthetic users and their passwords are public in this repository.",
+        "Never route the tunnel before the gate works.",
+        "| `PM_DEV_PUBLIC_ORIGIN` | not set |",
+        "| `PM_DEV_PUBLIC_HOST` | not set |",
+        "| `PM_DEV_BIND_ADDRESS` | `127.0.0.1` |",
+        "Production and test refuse `PM_DEV_PUBLIC_ORIGIN` at start-up.",
+        "make dev-certs PM_DEV_PUBLIC_HOST=demo.example.org",
+        "-e PM_ENVIRONMENT=development -e PM_DEV_PUBLIC_ORIGIN=https://demo.example.org",
+        "-e PM_OIDC_ISSUER=https://demo.example.org/dex operator dev-seed",
+        "a ufw rule does not block a published port",
+        "Go back to `https://pm.localhost:<port>` in this order:",
+        "Remove the three lines from `dev.env`.",
+    ]:
+        assert phrase in section, phrase
+    steps = re.findall(r"^(\d+)\. ", section, re.M)
+    assert steps == [str(n) for n in range(1, 10)] + [str(n) for n in range(1, 6)]
+    assert section.index("Set up the access gate") < section.index("Route the tunnel")
+    hosts = set(re.findall(r"\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:org|com|net|io|dev)\b", section))
+    assert hosts == {"demo.example.org"}, hosts
+    addresses = set(re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", section))
+    assert addresses <= {"127.0.0.1", "192.0.2.10", "192.0.2.20"}, addresses
+
+
 # Packet 018 AC18: the README lists every administration route and every new problem type, and
 # the walk-through names the three screens
 def test_readme_task_detail() -> None:

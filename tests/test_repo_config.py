@@ -6,7 +6,9 @@ Packet 001-adopt-spec-first-workflow, extended by packets 002-api-web-skeleton,
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess  # nosec B404 - the dev-certs test runs make with a fixed argument list
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
@@ -619,8 +621,12 @@ def _recipes(text: str) -> dict[str, list[str]]:
 # Packet 033 AC17: `measure-live` and `measure-at130` run the measurement tools, outside `test`
 def test_makefile_targets() -> None:
     text = Path("Makefile").read_text(encoding="utf-8")
-    targets = re.findall(r"^([a-z][a-z0-9-]*):", text, flags=re.MULTILINE)
+    # Packet 066 round 2: one target-specific variable line, not a second target.
+    targets = re.findall(r"^([a-z][a-z0-9-]*):(?! override export)", text, flags=re.MULTILINE)
     assert targets == MAKE_TARGETS
+    assert re.findall(r"^[a-z][a-z0-9-]*: override export .*$", text, flags=re.MULTILINE) == [
+        "dev-certs: override export PM_DEV_PUBLIC_HOST := $(value PM_DEV_PUBLIC_HOST)"
+    ]
     assert "-o pipefail" in text, "a failed `uv export` must fail `make security`"
     assert _recipes(text) == {
         "sync": ["uv sync --locked", "npm --prefix web ci"],
@@ -650,8 +656,13 @@ def test_makefile_targets() -> None:
         "dev-certs": [
             '@command -v mkcert >/dev/null || { echo "mkcert is not installed. See README.md." >&2;'
             " exit 1; }",
+            '@case "$${PM_DEV_PUBLIC_HOST:-}" in *[!a-z0-9.-]*) echo "PM_DEV_PUBLIC_HOST must be'
+            ' a host name, for example demo.example.org." >&2; exit 1;; esac',
+            '@[ "$${#PM_DEV_PUBLIC_HOST}" -le 253 ] || { echo "PM_DEV_PUBLIC_HOST is longer than'
+            ' 253 characters." >&2; exit 1; }',
             "install -d -m 700 .dev-certs",
-            "mkcert -cert-file .dev-certs/cert.pem -key-file .dev-certs/key.pem pm.localhost",
+            "mkcert -cert-file .dev-certs/cert.pem -key-file .dev-certs/key.pem pm.localhost"
+            " $${PM_DEV_PUBLIC_HOST:-}",
             "chmod 644 .dev-certs/key.pem",
             'install -m 644 "$$(mkcert -CAROOT)/rootCA.pem" .dev-certs/rootCA.pem',
         ],
@@ -675,6 +686,122 @@ def test_adversarial_eval_check_follows_build() -> None:
     test_recipe = _recipes(Path("Makefile").read_text(encoding="utf-8"))["test"]
     build = test_recipe.index("npm --prefix web run build")
     assert test_recipe.index("npm --prefix web run check:no-eval") == build + 1
+
+
+FAKE_MKCERT = """#!/bin/sh
+if [ "$1" = -CAROOT ]; then echo "$FAKE_CAROOT"; exit 0; fi
+echo "$*" > "$FAKE_ARGS"
+touch .dev-certs/cert.pem .dev-certs/key.pem
+"""
+
+
+def _dev_certs(tmp_path: Path, host: str | None, *, command_line: bool = False) -> tuple[int, str]:
+    """Run `make dev-certs` in tmp_path with a fake mkcert. Return the status and its arguments.
+
+    `command_line=True` uses the documented form `make dev-certs PM_DEV_PUBLIC_HOST=<host>`.
+    """
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    (tmp_path / "caroot").mkdir(exist_ok=True)
+    (tmp_path / "caroot/rootCA.pem").write_text("root", "utf-8")
+    fake = tmp_path / "bin/mkcert"
+    fake.write_text(FAKE_MKCERT, "utf-8")
+    fake.chmod(0o755)
+    args = tmp_path / "args"
+    args.unlink(missing_ok=True)
+    env = {
+        "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+        "FAKE_CAROOT": str(tmp_path / "caroot"),
+        "FAKE_ARGS": str(args),
+    }
+    extra = []
+    if host is not None and command_line:
+        extra = [f"PM_DEV_PUBLIC_HOST={host}"]
+    elif host is not None:
+        env["PM_DEV_PUBLIC_HOST"] = host
+    makefile = Path("Makefile").resolve()
+    result = subprocess.run(
+        ["make", "-s", "-C", str(tmp_path), "-f", str(makefile), "dev-certs", *extra],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.returncode, args.read_text("utf-8").strip() if args.exists() else ""
+
+
+MKCERT_ARGS = "-cert-file .dev-certs/cert.pem -key-file .dev-certs/key.pem pm.localhost"
+HOST_253 = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 61])
+HOST_254 = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 62])
+
+
+# Packet 066 AC10: `make dev-certs` adds PM_DEV_PUBLIC_HOST to the certificate when it is set. It
+# reads the value from the environment as data, and refuses other characters before mkcert runs.
+@pytest.mark.parametrize(
+    ("host", "status", "arguments"),
+    [
+        (None, 0, MKCERT_ARGS),
+        ("", 0, MKCERT_ARGS),
+        ("demo.example.org", 0, f"{MKCERT_ARGS} demo.example.org"),
+        ("demo.example.org other.example.org", 2, ""),
+        ('x";touch pwned;"', 2, ""),
+        ("$(touch pwned)", 2, ""),
+        ("Demo.example.org", 2, ""),
+        (HOST_253, 0, f"{MKCERT_ARGS} {HOST_253}"),
+        (HOST_254, 2, ""),
+    ],
+    ids=[
+        "unset",
+        "empty",
+        "set",
+        "two-names",
+        "quote",
+        "command",
+        "upper-case",
+        "total-253",
+        "total-254",
+    ],
+)
+def test_dev_certs_public_host(
+    tmp_path: Path, host: str | None, status: int, arguments: str
+) -> None:
+    assert _dev_certs(tmp_path, host) == (status, arguments)
+    assert not (tmp_path / "pwned").exists()
+
+
+# Packet 066 round 2 AC10 (Codex finding 3): the documented command-line form passes the raw
+# text to the check. Without the target-specific export, Make expands `$(...)` first: `$(id)`
+# becomes empty and `demo$(shell echo x).example.org` becomes a valid name.
+@pytest.mark.parametrize(
+    ("host", "status", "arguments"),
+    [
+        ("demo.example.org", 0, f"{MKCERT_ARGS} demo.example.org"),
+        ("", 0, MKCERT_ARGS),
+        ("$(id)", 2, ""),
+        ("demo$(shell echo x).example.org", 2, ""),
+        ("$(shell touch pwned)", 2, ""),
+        ("$$(id)", 2, ""),
+        ('x";touch pwned;"', 2, ""),
+        # Round 5 (Codex point 2): the DNS limit of 253 characters for the whole name.
+        (HOST_253, 0, f"{MKCERT_ARGS} {HOST_253}"),
+        (HOST_254, 2, ""),
+    ],
+    ids=[
+        "set",
+        "empty",
+        "make-reference",
+        "make-function",
+        "make-shell",
+        "escaped",
+        "quote",
+        "total-253",
+        "total-254",
+    ],
+)
+def test_dev_certs_public_host_command_line(
+    tmp_path: Path, host: str, status: int, arguments: str
+) -> None:
+    assert _dev_certs(tmp_path, host, command_line=True) == (status, arguments)
+    assert not (tmp_path / "pwned").exists()
 
 
 # AC8: .gitattributes keeps only the requirement documents untouched

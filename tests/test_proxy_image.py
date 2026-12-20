@@ -94,6 +94,267 @@ def test_adversarial_dev_proxy_refuses_bad_port(
     assert "PM_DEV_HTTPS_PORT must be a port from 1 to 65535" in result.stderr
 
 
+PUBLIC_HOST = "demo.example.org"
+PUBLIC_ENV = {"PM_DEV_PUBLIC_ORIGIN": f"https://{PUBLIC_HOST}", "PM_DEV_PUBLIC_HOST": PUBLIC_HOST}
+# Round 5 (Codex point 1): the public host is an anchored regex with escaped dots, in the
+# server_name and in the Vite map. Regex names need no hash bucket, so a long name fits.
+PUBLIC_NAME = r"~^demo\.example\.org$"
+# Round 5 (Codex point 2): the longest host that the checks accept (253 characters), a host
+# with three labels of 63 characters, and one character over the total limit.
+HOST_253 = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 61])
+HOST_LABELS_63 = ".".join(["a" * 63, "b" * 63, "c" * 63])
+HOST_254 = ".".join(["a" * 63, "b" * 63, "c" * 63, "d" * 62])
+
+
+def _dev_server(dump: str) -> str:
+    """The development server block of an `nginx -T` dump, from the start-up include onwards."""
+    return dump.split("# configuration file /etc/nginx/conf.d/pm-dev.conf:", 1)[1]
+
+
+# Packet 066 AC9 (DEC-51): without the variables the include file is empty and the proxy listens
+# on PM_DEV_HTTPS_PORT only. With both, it also listens on 443 in the container and names the
+# public host. Vite gets Host pm.localhost, and the server-scope headers stay.
+@pytest.mark.parametrize(
+    ("env", "listens", "names"),
+    [
+        ({}, ["8443 ssl"], ["pm.localhost"]),
+        ({"PM_DEV_PUBLIC_ORIGIN": "", "PM_DEV_PUBLIC_HOST": ""}, ["8443 ssl"], ["pm.localhost"]),
+        (PUBLIC_ENV, ["8443 ssl", "443 ssl"], ["pm.localhost", PUBLIC_NAME]),
+        (
+            {**PUBLIC_ENV, "PM_DEV_HTTPS_PORT": "18443"},
+            ["18443 ssl", "443 ssl"],
+            ["pm.localhost", PUBLIC_NAME],
+        ),
+        # Round 2 (Codex finding 1): the template already listens on 443. The include adds only
+        # the server_name, so `nginx -t` passes and the proxy listens on 443 once.
+        (
+            {**PUBLIC_ENV, "PM_DEV_HTTPS_PORT": "443"},
+            ["443 ssl"],
+            ["pm.localhost", PUBLIC_NAME],
+        ),
+    ],
+    ids=["unset", "empty", "public", "public-custom-port", "public-port-443"],
+)
+def test_dev_proxy_public_origin(
+    images: dict[str, str],
+    tls_dir: Path,
+    env: dict[str, str],
+    listens: list[str],
+    names: list[str],
+) -> None:
+    check = _nginx_test(images["proxy-dev"], tls_dir, [], env)
+    assert check.returncode == 0, check.stderr
+    dump = _nginx_dump(images["proxy-dev"], tls_dir, env)
+    assert dump.returncode == 0, dump.stderr
+    server = _dev_server(dump.stdout)
+    assert re.findall(r"^\s*listen\s+([^;]+);", server, re.M) == listens
+    assert re.findall(r"^\s*server_name\s+([^;]+);", server, re.M) == names
+    assert 'add_header Referrer-Policy "same-origin" always;' in server
+    # Round 3: the Vite location rewrites the Host of the public host only.
+    vite = _dumped_file(dump.stdout, "/etc/nginx/conf.d/pm-dev-vite.inc")
+    host_map = _dumped_file(dump.stdout, "/etc/nginx/conf.d/pm-dev-public-map.conf")
+    if PUBLIC_NAME not in names:
+        assert vite.strip() == "include /etc/nginx/snippets/proxy.conf;"
+        assert host_map is None
+        assert "$pm_vite_host" not in dump.stdout
+        return
+    snippet = [ln for ln in _read_snippet() if ln and not ln.startswith("#")]
+    assert [ln.strip() for ln in vite.splitlines() if ln.strip()] == [
+        ln.replace("Host $host;", "Host $pm_vite_host;") for ln in snippet
+    ]
+    assert host_map is not None
+    assert [ln.strip() for ln in host_map.splitlines() if ln.strip()] == [
+        "map $host $pm_vite_host {",
+        "default $host;",
+        f"{PUBLIC_NAME} pm.localhost;",
+        "}",
+    ]
+
+
+def _read_snippet() -> list[str]:
+    path = Path("deploy/nginx/snippets/proxy.conf")
+    return [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def _dumped_file(dump: str, path: str) -> str | None:
+    """The text of one file in an `nginx -T` dump, or None when nginx did not read it."""
+    marker = f"# configuration file {path}:\n"
+    if marker not in dump:
+        return None
+    return dump.split(marker, 1)[1].split("\n# configuration file ", 1)[0]
+
+
+VITE_CLIENT = """
+const https = require("https");
+const hosts = JSON.parse(process.argv[1]);
+const target = process.argv[2];
+const results = {};
+let left = hosts.length;
+for (const host of hosts) {
+  const request = https.request(
+    { host: target, port: 8443, path: "/", servername: "pm.localhost", rejectUnauthorized: false,
+      headers: { Host: host } },
+    (response) => {
+      let body = "";
+      response.on("data", (chunk) => { body += chunk; });
+      response.on("end", () => {
+        results[host] = [response.statusCode, body.includes("Blocked request")];
+        if (--left === 0) console.log(JSON.stringify(results));
+      });
+    },
+  );
+  request.on("error", (error) => {
+    results[host] = [0, String(error)];
+    if (--left === 0) console.log(JSON.stringify(results));
+  });
+  request.end();
+}
+"""
+# Round 5: demo.examplexorg differs from the public host at one dot only. The map must not
+# treat the dot as any character, so Vite refuses it.
+GUARD_HOSTS = ["pm.localhost", PUBLIC_HOST, "evil.example.net", "demo.examplexorg"]
+
+
+def _vite_answers(client: str, proxy: str) -> dict[str, list]:
+    result = run(
+        ["docker", "exec", client, "node", "-e", VITE_CLIENT, json.dumps(GUARD_HOSTS), proxy],
+        check=False,
+    )
+    return json.loads(result.stdout) if result.returncode == 0 and result.stdout else {}
+
+
+# Packet 066 round 3 (Codex point 1): the real Vite server of the web-dev image behind the real
+# proxy. Vite still refuses an unknown Host (evil.example.net) with 403 "Blocked request" in both
+# cases. Without the public origin, the public host is unknown too. With it, only the public
+# host reaches Vite as pm.localhost. No dev stack and no database: two containers on a network.
+@pytest.mark.parametrize(
+    ("env", "allowed"),
+    [({}, {"pm.localhost"}), (PUBLIC_ENV, {"pm.localhost", PUBLIC_HOST})],
+    ids=["unset", "public"],
+)
+def test_dev_proxy_vite_host_guard(
+    images: dict[str, str], tls_dir: Path, env: dict[str, str], allowed: set[str]
+) -> None:
+    network, vite, proxy = (unique_name(part) for part in ("vite-net", "web-dev", "proxy-dev"))
+    command = ["docker", "run", "--detach", "--name", proxy, "--network", network]
+    command += [arg for key, value in env.items() for arg in ("--env", f"{key}={value}")]
+    command += ["--volume", f"{tls_dir}:/etc/nginx/tls:ro", images["proxy-dev"]]
+    try:
+        run(["docker", "network", "create", network])
+        alias = ["--network", network, "--network-alias", "web-dev", images["web-dev"]]
+        run(["docker", "run", "--detach", "--name", vite, *alias])
+        answers_now: dict[str, list] = {}
+
+        def ready() -> bool:
+            answers_now.update(_vite_answers(vite, proxy))
+            return answers_now.get("pm.localhost", [0])[0] == 200
+
+        run(command)
+        wait_until(ready, timeout=90, what="Vite behind the proxy")
+        for host in GUARD_HOSTS:
+            status, blocked = answers_now[host]
+            if host in allowed:
+                assert (status, blocked) == (200, False), host
+            else:
+                assert (status, blocked) == (403, True), host
+    finally:
+        remove_container(proxy)
+        remove_container(vite)
+        remove_network(network)
+
+
+def _listening_ports(name: str) -> list[int]:
+    """The TCP ports in LISTEN state in the container, one entry for each socket."""
+    table = run(["docker", "exec", name, "cat", "/proc/net/tcp", "/proc/net/tcp6"], check=False)
+    rows = [line.split() for line in table.stdout.splitlines()[1:]]
+    return sorted(
+        int(row[1].rsplit(":", 1)[1], 16) for row in rows if len(row) > 3 and row[3] == "0A"
+    )
+
+
+# Packet 066 round 2 AC9 (Codex finding 1): the running proxy starts with PM_DEV_HTTPS_PORT=443
+# and the public origin, as UID 101, and has exactly one listening socket on 443. With another
+# port, it listens on that port and on 443 inside the container.
+@pytest.mark.parametrize(
+    ("port", "expected"), [("443", [443]), ("8443", [443, 8443])], ids=["port-443", "port-8443"]
+)
+def test_dev_proxy_public_origin_starts(
+    images: dict[str, str], tls_dir: Path, port: str, expected: list[int]
+) -> None:
+    name = unique_name("proxy-dev-public")
+    env = {**PUBLIC_ENV, "PM_DEV_HTTPS_PORT": port}
+    command = ["docker", "run", "--detach", "--name", name]
+    command += [arg for key, value in env.items() for arg in ("--env", f"{key}={value}")]
+    command += ["--volume", f"{tls_dir}:/etc/nginx/tls:ro", images["proxy-dev"]]
+    try:
+        run(command)
+        wait_until(lambda: _listening_ports(name) == expected, timeout=30, what="the proxy ports")
+        state = run(["docker", "inspect", "-f", "{{.State.Running}}", name]).stdout.strip()
+        assert state == "true"
+        assert run(["docker", "exec", name, "id", "-u"]).stdout.strip() == "101"
+    finally:
+        remove_container(name)
+
+
+# Packet 066 AC9 adversarial: the proxy stops for one variable alone, a mismatch and every host
+# that is not a plain public DNS name. No value reaches the Nginx configuration.
+BAD_PUBLIC_ENV = {
+    "origin-only": {"PM_DEV_PUBLIC_ORIGIN": f"https://{PUBLIC_HOST}"},
+    "host-only": {"PM_DEV_PUBLIC_HOST": PUBLIC_HOST},
+    "mismatch": {**PUBLIC_ENV, "PM_DEV_PUBLIC_HOST": "other.example.org"},
+    "http": {**PUBLIC_ENV, "PM_DEV_PUBLIC_ORIGIN": f"http://{PUBLIC_HOST}"},
+    "path": {**PUBLIC_ENV, "PM_DEV_PUBLIC_ORIGIN": f"https://{PUBLIC_HOST}/"},
+    "port": {**PUBLIC_ENV, "PM_DEV_PUBLIC_ORIGIN": f"https://{PUBLIC_HOST}:443"},
+    **{
+        name: {"PM_DEV_PUBLIC_ORIGIN": f"https://{host}", "PM_DEV_PUBLIC_HOST": host}
+        for name, host in {
+            "upper-case": "Demo.example.org",
+            "wildcard": "*.example.org",
+            "semicolon": "demo.example.org;evil",
+            "space": "demo.example.org evil",
+            "ipv4": "192.0.2.10",
+            "no-dot": "demo",
+            "localhost": "pm.localhost",
+            "leading-hyphen": "-demo.example.org",
+            "label-hyphen": "demo-.example.org",
+            "long-label": f"{'a' * 64}.example.org",
+            "total-254": HOST_254,
+        }.items()
+    },
+}
+
+
+@pytest.mark.parametrize("env", BAD_PUBLIC_ENV.values(), ids=BAD_PUBLIC_ENV.keys())
+def test_adversarial_dev_proxy_public_origin_refused(
+    images: dict[str, str], tls_dir: Path, env: dict[str, str]
+) -> None:
+    result = _nginx_dump(images["proxy-dev"], tls_dir, env)
+    assert result.returncode != 0
+    assert "05-pm-check-dev-public-origin.sh" in result.stderr
+    assert "listen 443" not in result.stdout
+
+
+def _regex_name(host: str) -> str:
+    return "~^" + host.replace(".", "\\.") + "$"
+
+
+# Packet 066 round 5 AC9 (Codex points 1 and 2): the pinned proxy image runs the start-up check
+# and `nginx -t` with the longest host that the check accepts and with labels of 63 characters.
+# A plain name of this length is longer than the default hash bucket of `map` and `server_name`.
+@pytest.mark.parametrize("host", [HOST_253, HOST_LABELS_63], ids=["total-253", "labels-63"])
+def test_dev_proxy_long_public_host(images: dict[str, str], tls_dir: Path, host: str) -> None:
+    assert len(HOST_253) == 253 and len(HOST_254) == 254
+    env = {"PM_DEV_PUBLIC_ORIGIN": f"https://{host}", "PM_DEV_PUBLIC_HOST": host}
+    check = _nginx_test(images["proxy-dev"], tls_dir, [], env)
+    assert check.returncode == 0, check.stderr
+    dump = _nginx_dump(images["proxy-dev"], tls_dir, env)
+    assert dump.returncode == 0, dump.stderr
+    names = re.findall(r"^\s*server_name\s+([^;]+);", _dev_server(dump.stdout), re.M)
+    assert names == ["pm.localhost", _regex_name(host)]
+    host_map = _dumped_file(dump.stdout, "/etc/nginx/conf.d/pm-dev-public-map.conf") or ""
+    assert f"{_regex_name(host)} pm.localhost;" in host_map
+
+
 # AC9 adversarial: the production proxy refuses a missing or unsafe service host name
 @pytest.mark.parametrize(
     "host",

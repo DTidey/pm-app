@@ -387,6 +387,12 @@ Release policy:
   - review round 6: "buttons are off" needs visible buttons on every card that the step names. The empty-state messages must be visible
   - review round 7: the move notices name the acted-on card, and the M4 drag recorder covers the whole wait. Access loss proves enabled write controls with two cards.
   - merge with packet 064: the sign-in check opens the narrow Menu at 375 CSS pixels. The contrast failure of the board at 375 CSS pixels came from a scan during the fade-in of the card controls. The axe scan now waits for running CSS transitions. No colour and no file in `web/` changed
+- One optional public origin for the development stack, for a demo behind an access gate that the operator runs (packet `066-demo-public-origin`, DEC-51, LOCAL-01):
+  - `PM_DEV_PUBLIC_ORIGIN`, for example `https://demo.example.org`, replaces `https://pm.localhost:<port>` as the browser origin, the Dex issuer base and the callback base. Production and test refuse it
+  - `PM_DEV_PUBLIC_HOST` gives the network alias and the `server_name` of the development proxy. `PM_DEV_BIND_ADDRESS` sets the host address of the published port, default `127.0.0.1`
+  - `dev-seed` also accepts the Dex issuer of the public origin. `make dev-certs` adds the public host to the certificate
+  - the development proxy sends `Host: pm.localhost` to Vite, because Vite refuses an unknown host name
+  - the README runbook "Publish the demo behind an access gate", and DEC-51 in the decision register.
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).

@@ -693,6 +693,88 @@ def test_adversarial_dev_https_port_not_a_port(tmp_path: Path, value: str) -> No
     assert output.returncode != 0, value
 
 
+# Packet 066 (DEC-51): the variables of the public origin, and the services that get them
+PUBLIC_ORIGIN = "https://demo.example.org"
+PUBLIC_HOST = "demo.example.org"
+PUBLIC_VARIABLES = {
+    "dex": {"PM_DEV_PUBLIC_ORIGIN"},
+    "api-dev": {"PM_DEV_PUBLIC_ORIGIN"},
+    "proxy-dev": {"PM_DEV_PUBLIC_ORIGIN", "PM_DEV_PUBLIC_HOST"},
+}
+
+
+def _public_values(services: dict[str, dict]) -> dict[str, dict[str, str]]:
+    return {
+        name: {k: v for k, v in (s.get("environment") or {}).items() if k.startswith("PM_DEV_PUB")}
+        for name, s in services.items()
+        if any(k.startswith("PM_DEV_PUB") for k in s.get("environment") or {})
+    }
+
+
+# Packet 066 AC8: without the variables, the dev model is the model of main plus the new empty
+# variables. The issuer, the callback, the alias and the loopback address do not change.
+def test_dev_public_origin_unset(models: dict[str, dict]) -> None:
+    services = models["dev"]["services"]
+    assert _public_values(services) == {
+        name: dict.fromkeys(names, "") for name, names in PUBLIC_VARIABLES.items()
+    }
+    environment = services["api-dev"]["environment"]
+    assert {name: environment.get(name) for name in DEX_VALUES} == DEX_VALUES
+    assert services["proxy-dev"]["networks"]["pm"]["aliases"] == ["pm.localhost"]
+    assert services["proxy-dev"]["ports"][0]["host_ip"] == "127.0.0.1"
+
+
+# Packet 066 AC8: with the variables, api-dev gets the public issuer and callback, the proxy gets
+# the alias of the public host and the bind address, and nothing else changes
+def test_dev_public_origin_set(models: dict[str, dict], tmp_path: Path) -> None:
+    custom = _render(
+        tmp_path,
+        "dev",
+        PM_DEV_PUBLIC_ORIGIN=PUBLIC_ORIGIN,
+        PM_DEV_PUBLIC_HOST=PUBLIC_HOST,
+        PM_DEV_BIND_ADDRESS="192.0.2.10",
+    )
+    api = custom["api-dev"]["environment"]
+    assert api["PM_OIDC_ISSUER"] == f"{PUBLIC_ORIGIN}/dex"
+    assert api["PM_OIDC_REDIRECT_URI"] == f"{PUBLIC_ORIGIN}/auth/callback"
+    assert custom["proxy-dev"]["networks"]["pm"]["aliases"] == ["pm.localhost", PUBLIC_HOST]
+    (port,) = custom["proxy-dev"]["ports"]
+    assert (port["host_ip"], port["published"], port["target"]) == ("192.0.2.10", "8443", 8443)
+    expected = {
+        name: {k: (PUBLIC_HOST if k.endswith("HOST") else PUBLIC_ORIGIN) for k in names}
+        for name, names in PUBLIC_VARIABLES.items()
+    }
+    assert _public_values(custom) == expected
+    default = json.loads(json.dumps(models["dev"]["services"]))
+    for name, values in expected.items():
+        default[name]["environment"].update(values)
+    default["api-dev"]["environment"].update(
+        PM_OIDC_ISSUER=api["PM_OIDC_ISSUER"], PM_OIDC_REDIRECT_URI=api["PM_OIDC_REDIRECT_URI"]
+    )
+    default["proxy-dev"]["networks"]["pm"]["aliases"].append(PUBLIC_HOST)
+    default["proxy-dev"]["ports"][0]["host_ip"] = "192.0.2.10"
+    assert default == custom
+
+
+# Packet 066 AC8: no other profile names the new variables
+@pytest.mark.parametrize("profile", list(PROFILES), ids=lambda p: p or "none")
+def test_dev_public_variables_only_in_dev(models: dict[str, dict], profile: str) -> None:
+    found = _public_values(_services(models[profile]))
+    assert set(found) == (set(PUBLIC_VARIABLES) if profile == "dev" else set())
+
+
+# Packet 066 AC8 adversarial: Compose refuses a bind address that is not an IP address, so no
+# other text reaches the port binding
+@pytest.mark.parametrize(
+    "value", ["localhost", "demo.example.org", "192.0.2.10 x", "192.0.2.10:8443", "*"]
+)
+def test_adversarial_dev_bind_address_not_an_ip(tmp_path: Path, value: str) -> None:
+    require_compose_cli(os.environ)
+    env_file = _env_file(tmp_path, **URLS, PM_DEV_BIND_ADDRESS=f"'{value}'")
+    output = _compose(env_file, "dev", "--format", "json")
+    assert output.returncode != 0, value
+
+
 # Round 2, AC27 (finding 8): api and api-dev get the session limits, with the DEC-09 defaults
 def test_session_limits_forwarded(models: dict[str, dict], tmp_path: Path) -> None:
     for profile, name in (("prod", "api"), ("dev", "api-dev")):
@@ -730,6 +812,7 @@ NOT_FORWARDED = {
         "PM_DATABASE_TLS_DISABLED_FOR_TESTS": "test only. Production refuses it",
         "PM_IDENTITY_MODE": "production uses the default okta",
         "PM_OIDC_CA_FILE": "development identity mode only",
+        "PM_DEV_PUBLIC_ORIGIN": "development only (DEC-51). Production refuses it",
     },
     "api-dev": {"PM_DATABASE_TLS_DISABLED_FOR_TESTS": "test only"},
     "migrate": {
@@ -739,6 +822,8 @@ NOT_FORWARDED = {
     "operator": {
         "PM_DATABASE_TLS_DISABLED_FOR_TESTS": "test only",
         "PM_RUNTIME_DATABASE_ROLE": "only Alembic uses it",
+        "PM_DEV_PUBLIC_ORIGIN": "dev-seed only, with -e. A forwarded value stops the commands"
+        " that run with the default production environment (packet 066)",
     },
 }
 # Variables that the entry point reads, not the settings classes.
