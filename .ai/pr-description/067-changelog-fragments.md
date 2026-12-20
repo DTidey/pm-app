@@ -65,6 +65,16 @@
 - [x] `make lint`
 - [x] `make test`
 - [x] `make security`
+- Round 5 runs, on the round 5 commits:
+  - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`. The shared `.venv` did not change.
+  - `make lint`: Ruff found no issue, and 692 files were formatted. mypy found no issue in 365 source files. Import-linter kept 4 of 4 contracts. tsc and ESLint passed.
+  - `make test`: one full run in the worktree passed. pytest passed 4232 tests with no failure. Vitest passed 1005 tests in 44 files. The build and the no-eval check passed.
+  - `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
+  - `make precommit`: passed.
+  - `make changelog-check`: passed, "1 fragment file(s) and the Unreleased section pass the check."
+  - `make changelog-preview`: 446 lines. It starts with `## Unreleased`, `### Added` and the packet 001 bullet, that is, the existing Unreleased content.
+  - Scratch runs, not committed: with each of the three fixes removed in turn, its new tests failed. Refer to the test plan, "Scratch runs".
+  - `.github/scripts/validate_pr.py` passed on this PR draft as the PR body, with a fake event for base `39b789b` and the branch head.
 - Round 4 runs, on the round 4 commits:
   - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`. The shared `.venv` did not change.
   - `make lint`: Ruff found no issue, and 692 files were formatted. mypy found no issue in 365 source files. Import-linter kept 4 of 4 contracts. tsc and ESLint passed.
@@ -138,6 +148,13 @@
   - Finding 6: the order test lists the folder in reverse name order, so it fails without the sort.
   - Finding 7: the folder README says that an unnumbered name is checked for its syntax only.
   - The 067 fragment does not change.
+- Round 5 (Codex review of `9277b6f`):
+  - Finding 1: `release` records each fragment move before it runs, and the rollback skips a move that did not run.
+  - After the rename of the new `CHANGELOG.md`, the rollback never moves fragments back. The message names the staging folder to delete.
+  - Two fault tests raise `KeyboardInterrupt` at each point on temporary copies.
+  - Finding 2: the round check reads the raw lines. `check` reports a round line next to a syntax error, each with its line number.
+  - Finding 3: `release` keeps the permission bits of `CHANGELOG.md`.
+  - Not done: signal handlers or a release lock. The 067 fragment does not change.
 
 ## GitHub Checks
 - Required checks for `main`:

@@ -22,6 +22,7 @@ Path: `docs/test-plans/067-changelog-fragments.md`
   - `test_name_accepted` (4 cases) and `test_name_refused` (10 cases)
   - `test_check_good_tree`, `test_check_bad_tree`, `test_check_numbered_fragment_needs_spec`, `test_check_refuses_other_entries`, `test_check_refuses_crlf_file`, `test_check_bad_changelog` and `test_check_needs_one_unreleased` (2 cases).
   - Round 2: `test_check_numbered_fragment_needs_reference` (3 cases), `test_check_branch_fragment_needs_no_reference`, `test_linked_folder_refused` (3 cases) and `test_linked_fragment_refused`.
+  - Round 5: `test_check_reports_round_next_to_syntax_error` runs `check` on a fragment with a stray line 3 and a round bullet on line 4. Both messages have their line numbers.
   - Round 4: `test_parse_reports_every_bad_line` checks three messages for three bad lines. `test_round_bullets_refused` adds two spaces and a tab. `test_check_numbered_fragment_needs_reference` adds `067-x-v2` and `1067-x`.
   - Round 3: `test_linked_changelog_never_read` (3 commands) links `CHANGELOG.md` to a FIFO. Each command exits 1 with only the link error, within a 10-second limit, so no command opens the target.
 - AC3: `test_preview_without_fragments_keeps_bullets`, `test_preview_order` and `test_preview_refuses_bad_fragment`.
@@ -31,6 +32,9 @@ Path: `docs/test-plans/067-changelog-fragments.md`
   - Round 2: `test_release_fault_on_fragment_changes_nothing` and `test_release_fault_on_write_changes_nothing` inject an `OSError` with `monkeypatch`. `CHANGELOG.md` and every fragment stay byte for byte, and no staging folder stays.
   - Round 2: `test_release_sees_versions_above_unreleased` (2 cases) and `test_release_keeps_later_sections` (4 file ends).
   - Round 2: `_run`, `_make_release` and the fault tests assert that the root is outside the repository.
+  - Round 5: `test_release_interrupt_at_fragment_move` (2 cases) raises `KeyboardInterrupt` before or after the real move of the second fragment. Every fragment is back, and `CHANGELOG.md` is unchanged.
+  - Round 5: `test_release_interrupt_after_changelog_write` raises `KeyboardInterrupt` after the real rename of `CHANGELOG.md`. The new file stays, no fragment comes back, and the message names the staging folder.
+  - Round 5: `test_release_keeps_changelog_mode` (modes 0644 and 0664) checks the mode after `release`.
   - Round 4: `test_release_keeps_unicode_separator_in_bullet` (5 separators) releases a bullet with `## Unreleased` after the separator. The file keeps one `## Unreleased` line and passes the next check.
   - Round 3: `test_release_sees_spaced_version_headings` (6 cases) checks a duplicate and a lower version. The headings have a tab after the version, two spaces after `##` or a tab after `##`.
 - AC5: `test_real_tree_check` and `test_real_preview_keeps_unreleased` run on the real tree and name no packet. Round 3: the preview test reads the exact `## Unreleased` heading line. The bullet lines of the preview must equal the section bullets plus the fragment bullets. `test_section_lines_skips_inline_mention` pins the heading search. Round 4: the helper uses the script line rule and `LEVEL2_HEADING`, and `test_section_lines_ends_at_tab_heading` pins it. `test_make_release_refuses_bad_values` (4 cases) and `test_make_release_on_copy` run Make with `-C` on a temporary copy of the `Makefile` and the script. `tests/test_repo_config.py::test_makefile_targets` pins the targets, the recipes and the `override export` line. `tests/test_workflow_docs.py::test_claude_md_names_every_make_target` checks that `CLAUDE.md` names them.
@@ -80,6 +84,13 @@ Path: `docs/test-plans/067-changelog-fragments.md`
   - with `round [0-9]+`: the two-space and tab cases of `test_round_bullets_refused`, finding 3
   - with a substring test: the `067-x-v2` and `1067-x` cases of `test_check_numbered_fragment_needs_reference`, finding 4
   - without the sort: `test_preview_order`, finding 6.
+- Round 5: each fix was removed in turn. The new tests failed:
+  - move recorded after `os.replace`: the `after` case of `test_release_interrupt_at_fragment_move`
+  - no skip of a missing staged file: the `before` case, and also `test_release_fault_on_fragment_changes_nothing`
+  - no check of the written state: `test_release_interrupt_after_changelog_write`
+  - round check only after a clean parse: `test_check_reports_round_next_to_syntax_error`
+  - no `chmod`: both cases of `test_release_keeps_changelog_mode`.
+- Round 5: the first version of the interrupt-after-write test let a `KeyboardInterrupt` stop the whole pytest session. The test now catches `BaseException` and checks the type.
 
 ## Notes
 - Flaky risks: none known. The tests use `tmp_path`, subprocesses of the current Python and `make` runs on temporary copies. They use no network and no Docker.

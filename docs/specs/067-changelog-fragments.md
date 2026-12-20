@@ -100,7 +100,8 @@ Out of scope / non-goals:
   - Blank lines are allowed. Nothing else is allowed: no title, no text line, no tab indent and no CRLF.
   - Line rule: the script splits every text on LF only. A Unicode separator, for example U+2028 or a form feed, stays inside its line.
   - So a release never makes a new line from a separator, and the released file passes the next check.
-  - No bullet line contains "round", one or more spaces or tabs, then a number, for example "Review round 2" (decision 3).
+  - No line contains "round", one or more spaces or tabs, then a number, for example "Review round 2" (decision 3).
+  - The round check reads the raw lines. So it reports a round line also when another line has a syntax error. Each message has the line number.
   - The packet reference stays in the bullet text, for example "(packet `067-changelog-fragments`)".
   - A numbered fragment names its complete packet file stem in at least one top-level bullet. A nested bullet does not count.
   - The stem must not touch a letter, a digit or a hyphen on either side. So `067-x-v2` and `1067-x` do not name `067-x`.
@@ -137,10 +138,12 @@ Out of scope / non-goals:
   - Writes `## Unreleased`, one blank line, then `## <version> - <date>` with the merged content.
   - The new section ends with one newline, then one blank line. The text before `## Unreleased` and the text after the new section stay byte for byte.
   - Order of the file changes:
-    1. It moves the used fragments into a new staging folder in `docs/changelog/`, on the same file system.
-    2. It writes `CHANGELOG.md` through a temporary file and an atomic rename.
+    1. It moves the used fragments into a new staging folder in `docs/changelog/`, on the same file system. It records each move before the move runs.
+    2. It writes `CHANGELOG.md` through a temporary file and an atomic rename. The temporary file gets the permission bits of the existing `CHANGELOG.md`.
     3. It deletes the staging folder.
-  - If step 1 or step 2 fails, it moves the fragments back and deletes the staging folder. `CHANGELOG.md` and every fragment stay unchanged.
+  - If step 1 or step 2 fails before the rename of step 2, it moves the fragments back and deletes the staging folder. `CHANGELOG.md` and every fragment stay unchanged.
+  - The same applies to an interrupt, for example Ctrl+C. A recorded move that did not run is skipped.
+  - After the rename of step 2, the new `CHANGELOG.md` holds the fragments. Then no fragment goes back, and the message names the staging folder to delete.
   - It keeps the folder `README.md`.
   - On every refusal and every failure of step 1 or step 2, it changes no file and exits 1.
   - If step 3 fails, the message names the staging folder. The staging folder is outside the fragment folder, so the next release does not use those fragments again.
@@ -204,9 +207,9 @@ make changelog-release VERSION=0.2.0   # only on an explicit release request
 
 ## Test guidance
 - AC1 -> the validation run of `validate_pr.py` in the PR draft, and review
-- AC2 -> `test_parse_valid_fragment`, `test_parse_errors`, `test_round_bullets_refused`, `test_round_lookalikes_allowed`, `test_name_accepted`, `test_name_refused`, `test_check_good_tree`, `test_check_bad_tree`, `test_check_numbered_fragment_needs_spec`, `test_check_refuses_other_entries`, `test_check_refuses_crlf_file`, `test_check_bad_changelog`, `test_check_needs_one_unreleased`, `test_check_numbered_fragment_needs_reference`, `test_check_branch_fragment_needs_no_reference`, `test_linked_folder_refused`, `test_linked_fragment_refused`, `test_linked_changelog_never_read`, `test_parse_reports_every_bad_line`
+- AC2 -> `test_parse_valid_fragment`, `test_parse_errors`, `test_round_bullets_refused`, `test_round_lookalikes_allowed`, `test_name_accepted`, `test_name_refused`, `test_check_good_tree`, `test_check_bad_tree`, `test_check_numbered_fragment_needs_spec`, `test_check_refuses_other_entries`, `test_check_refuses_crlf_file`, `test_check_bad_changelog`, `test_check_needs_one_unreleased`, `test_check_numbered_fragment_needs_reference`, `test_check_branch_fragment_needs_no_reference`, `test_linked_folder_refused`, `test_linked_fragment_refused`, `test_linked_changelog_never_read`, `test_parse_reports_every_bad_line`, `test_check_reports_round_next_to_syntax_error`
 - AC3 -> `test_preview_without_fragments_keeps_bullets`, `test_preview_without_fragments_uses_fixed_order`, `test_preview_order`, `test_preview_refuses_bad_fragment`
-- AC4 -> `test_release`, `test_release_twice`, `test_release_first_version`, `test_release_refuses_version`, `test_release_refuses_bad_input`, `test_release_refuses_empty`, `test_release_existing_version_with_suffix`, `test_release_fault_on_fragment_changes_nothing`, `test_release_fault_on_write_changes_nothing`, `test_release_sees_versions_above_unreleased`, `test_release_keeps_later_sections`, `test_release_sees_spaced_version_headings`, `test_release_keeps_unicode_separator_in_bullet`, `test_linked_folder_refused`, `test_linked_fragment_refused`
+- AC4 -> `test_release`, `test_release_twice`, `test_release_first_version`, `test_release_refuses_version`, `test_release_refuses_bad_input`, `test_release_refuses_empty`, `test_release_existing_version_with_suffix`, `test_release_fault_on_fragment_changes_nothing`, `test_release_fault_on_write_changes_nothing`, `test_release_sees_versions_above_unreleased`, `test_release_keeps_later_sections`, `test_release_sees_spaced_version_headings`, `test_release_keeps_unicode_separator_in_bullet`, `test_release_interrupt_at_fragment_move`, `test_release_interrupt_after_changelog_write`, `test_release_keeps_changelog_mode`, `test_linked_folder_refused`, `test_linked_fragment_refused`
 - AC5 -> `test_real_tree_check`, `test_real_preview_keeps_unreleased`, `test_section_lines_skips_inline_mention`, `test_section_lines_ends_at_tab_heading`, `test_make_release_refuses_bad_values`, `test_make_release_on_copy`, `tests/test_repo_config.py::test_makefile_targets`, `tests/test_workflow_docs.py::test_claude_md_names_every_make_target`
 - AC6 -> `tests/test_workflow_docs.py::test_changelog_fragment_rules`, `test_agents_product_section`
 - AC7 -> `test_packet_067_log`, `test_packet_067_fragment_on_copy`, and review of the fragment
@@ -239,6 +242,11 @@ make changelog-release VERSION=0.2.0   # only on an explicit release request
   - The round check allows spaces or tabs before the number.
   - The packet reference must be the complete stem.
   - The parser reports every bad line of a fragment.
+- 2026-12-20, round 5 (Codex review of `9277b6f`):
+  - `release` records each fragment move before it runs. After the rename of the new `CHANGELOG.md`, it never moves fragments back.
+  - The round check reads the raw lines, with line numbers.
+  - `release` keeps the permission bits of `CHANGELOG.md`.
+  - Not done: signal handlers or a release lock.
 
 ## Follow-ups
 - An unnumbered fragment name is checked for its syntax only. A CI check can compare it with the PR head branch. That needs PR event data and a workflow change, which are out of scope here.

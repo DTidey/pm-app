@@ -79,3 +79,16 @@
 - Finding 6: the order test runs in process with `Path.iterdir` patched to list in reverse name order.
 - Finding 7: the folder README says that the check tests an unnumbered name for its syntax only.
 - The 067 fragment does not change, because its outcome text stays true.
+
+## 2026-12-20: round 5, Codex review of `9277b6f`
+
+- Finding 1: two interrupt windows in `release`.
+  - (a) The move was recorded after `os.replace`. An interrupt between the two left a fragment in the staging folder. Each move is now recorded first, and `_restore` skips a staged file that does not exist.
+  - (b) `write_atomic` did the rename. An interrupt after the rename made `write_and_remove` move the fragments back, so the next release repeated them.
+  - The rename now runs in `write_and_remove`. The rollback reads the state from the file system: when the temporary file no longer exists, the rename is done.
+  - A flag set after the rename has its own window, one statement long. The file system check has none.
+  - After the rename, the rollback raises the existing "delete the staging folder" error from the interrupt. No signal handler is used.
+- Finding 2: `round_errors` now reads the raw lines of the fragment, with line numbers, in the syntax error format. `_fragment_errors` reports the syntax errors and the round errors together.
+- Finding 3: `write_temporary` copies the permission bits of `CHANGELOG.md` to the temporary file before the rename. `mkstemp` creates mode 0600.
+- The fault test wrapper raises only once. A real interrupt happens once, and a second raise inside the rollback hid the result.
+- The 067 fragment does not change, because its outcome text stays true.
