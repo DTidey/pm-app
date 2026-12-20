@@ -30,6 +30,7 @@ CASES = {
     "at108-session-expiry.spec.ts": "session expiry",
     "at108-screen-signed-out.spec.ts": "a screen 401 in both orders (round 3)",
     "at108-evicted-tab.spec.ts": "a tab evicted with 4003 (packet 029 round 2)",
+    "at108-first-frame.spec.ts": "the state before the first render and frame (packet 071)",
 }
 BFCACHE_SWITCH = 'ignoreDefaultArgs: ["--disable-back-forward-cache"]'
 
@@ -169,6 +170,7 @@ LIVE_CASES = {
     "at108-account-switch.spec.ts",
     "at108-session-expiry.spec.ts",
     "at108-evicted-tab.spec.ts",
+    "at108-first-frame.spec.ts",
 }
 
 
