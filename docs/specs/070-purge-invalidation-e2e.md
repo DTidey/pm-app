@@ -52,9 +52,10 @@ Out of scope / non-goals:
 ### Public interface
 - `e2e/run_e2e.py`:
   - `Run.channel`: the folder `<run folder>/channel`. The run folder is private (mode 0700) and the cleanup removes it.
+  - `Run.channel_host`: the folder `<run folder>/channel-host`. The runner never sees it. It holds the answers until their rename into the channel.
   - `runner_command(run, uid, gid, *, channel=False)`: with `channel=True`, it mounts the folder at `/run/pm-e2e/channel` and sets `PM_E2E_CHANNEL`. `run_measure.py` does not set it, so the measurement runner is unchanged.
   - `PurgeChannel`: a context manager around the Playwright run. Its thread checks the folder every 0.2 seconds.
-  - `channel_title()`, `age_notifications()`, `purge_notifications()`, `answer_request()` and `answer_requests()`.
+  - `channel_title()`, `age_notifications()`, `purge_notifications()`, `read_request()`, `answer_request()`, `write_response()` and `answer_requests()`.
 - `e2e/tests/purge-channel.ts`: `ageAndPurge(title)` and `purgeLine(events)`.
 
 ### Inputs / outputs
@@ -62,7 +63,7 @@ Out of scope / non-goals:
 - The host does two fixed steps:
   1. psql, as `postgres` in the database container of the run, sets `created_at` of the notifications of the tasks with this title to 2184 hours (91 days) ago. psql quotes the title (`:'title'`).
   2. `docker compose run --rm operator notifications-purge`, the operator command of packet 031. It gets `PM_ENVIRONMENT=development` and the Dex issuer of the run, as `dev-seed` does.
-- Output: a file `<name>.response` with `{"aged": <rows>, "purge": "<last output line>"}`. The host writes it through a temporary file and a rename, then deletes the request.
+- Output: a file `<name>.response` with `{"aged": <rows>, "purge": "<last output line>"}`. The host deletes the request before the purge runs. It writes the answer to a new temporary file in the host-only folder and renames it into the channel.
 - Error handling: a refused request or a failed step gives `{"error": "<class>: <first line>"}`. The runner test then fails with this text. The message holds no command line and no password.
 
 ### Examples
@@ -87,6 +88,9 @@ host:   purge-k1-1.response {"aged": 1, "purge": "notifications-purge: deleted 1
 - Secrets or credential handling: none added. psql runs as `postgres` inside the database container of the run, as `create_runtime_role()` already does. No password passes through the channel.
 - Data exposure or privacy impact: none. The answer holds a row count and the one summary line of the operator command.
 - File system access impact: the runner gets one more writable mount, the channel folder. It is a new subfolder of the private run folder, not the run folder itself. The run folder with the env file and the CA key is not mounted. The cleanup removes it.
+  - The runner can write the channel folder. So the host never follows a name in it.
+  - The host opens a request with `O_NOFOLLOW` and reads it only when `fstat` shows a regular file. It skips a symbolic link, a FIFO and every other file type.
+  - The host writes an answer only in the host-only folder, with `tempfile.mkstemp()`. A rename then replaces the response name. A rename replaces a symbolic link at that name and never writes through it.
 - Network or external service impact: none. Only the throwaway stack of the run.
 - Dependency or supply-chain impact: none. The runner side uses only `node:fs/promises`. The host side uses only the Python standard library.
 - Security notes for reviewers/testers: the channel exists only in `make e2e-dev`. It has no effect on the application images, on CI or on production.
@@ -95,12 +99,13 @@ host:   purge-k1-1.response {"aged": 1, "purge": "notifications-purge: deleted 1
 - The API purge at start-up ran before Playwright. It deleted no row of this test, because the test creates its rows later.
 - A purge of 0 rows publishes 0 events. So the AT-64.10 step also checks "deleted 1 notifications".
 - A frame of the hidden purge can come late. The readable purge commits later, so its frame comes after any frame of the hidden purge. So exactly one frame after both purges proves that the hidden purge sent none.
+- A failed answer write does not repeat the purge, because the request is already gone.
 - A reconnect refetch would also remove the row without a frame. AC5 rules it out: one socket and one user subscription.
 - The live watch starts after the setup, so no assignment frame reaches a socket of B.
 
 ## Test guidance
 - AC1 -> review of the packet files and `.github/scripts/validate_pr.py`.
-- AC2 -> `tests/test_e2e_runner.py`: `test_runner_command_mounts_the_purge_channel`, `test_purge_channel_answers_a_request`, `test_age_is_older_than_the_retention`, `test_adversarial_purge_request_refused`, `test_adversarial_purge_channel_files`, `test_purge_channel_thread`.
+- AC2 -> `tests/test_e2e_runner.py`: `test_runner_command_mounts_the_purge_channel`, `test_purge_channel_answers_a_request`, `test_age_is_older_than_the_retention`, `test_adversarial_purge_request_refused`, `test_adversarial_purge_channel_files`, `test_purge_channel_thread`, `test_adversarial_symlinked_request_skipped`, `test_adversarial_planted_response_link`, `test_adversarial_response_folder_runs_the_purge_once`.
 - AC3, AC4, AC5 -> `e2e/tests/purge-invalidation.spec.ts` "the purge reaches the open inbox of B live, and a hidden row sends B no frame (AT-64.8, AT-64.10)".
 
 ## Follow-ups

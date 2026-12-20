@@ -1562,6 +1562,7 @@ class FakeChannelHost:
 
 def _request(run: object, name: str, body: object) -> Path:
     run.channel.mkdir(parents=True, exist_ok=True)  # type: ignore[attr-defined]
+    run.channel_host.mkdir(parents=True, exist_ok=True)  # type: ignore[attr-defined]
     path = run.channel / name  # type: ignore[attr-defined]
     path.write_text(body if isinstance(body, str) else json.dumps(body), "utf-8")
     return path
@@ -1668,6 +1669,7 @@ def test_purge_channel_thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     monkeypatch.setattr(runner, "execute", host)
     current = _run(tmp_path)
     current.channel.mkdir()  # type: ignore[attr-defined]
+    current.channel_host.mkdir()  # type: ignore[attr-defined]
     with runner.PurgeChannel(current) as channel:
         _request(current, "purge-4.request", {"title": "Purged hidden k1"})
         response = current.channel / "purge-4.response"  # type: ignore[attr-defined]
@@ -1677,3 +1679,66 @@ def test_purge_channel_thread(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
             channel._stop.wait(0.05)
     assert json.loads(response.read_text("utf-8"))["aged"] == 1
     assert not channel._thread.is_alive()
+
+
+# Packet 070 review round 1 adversarial: a symbolic link as the request is never opened, so the
+# host reads no file outside the channel and runs no command
+def test_adversarial_symlinked_request_skipped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    host = FakeChannelHost()
+    monkeypatch.setattr(runner, "execute", host)
+    current = _run(tmp_path / "run")
+    outside = tmp_path / "outside.json"
+    outside.write_text(json.dumps({"title": "Purged readable"}), "utf-8")
+    link = _request(current, "purge-5.request", "placeholder")
+    link.unlink()
+    link.symlink_to(outside)
+    fifo = current.channel / "purge-6.request"  # type: ignore[attr-defined]
+    os.mkfifo(fifo)
+    runner.answer_requests(current)
+    assert host.calls == []
+    assert link.is_symlink() and fifo.exists()
+    assert sorted(path.name for path in current.channel.iterdir()) == [  # type: ignore[attr-defined]
+        "purge-5.request",
+        "purge-6.request",
+    ]
+    assert json.loads(outside.read_text("utf-8")) == {"title": "Purged readable"}
+
+
+# Packet 070 review round 1 adversarial: a symbolic link planted at the response path or at the
+# old temporary path never leads the host to write outside the channel
+@pytest.mark.parametrize("planted", ["purge-7.response", "purge-7.partial"])
+def test_adversarial_planted_response_link(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, planted: str
+) -> None:
+    monkeypatch.setattr(runner, "execute", FakeChannelHost())
+    current = _run(tmp_path / "run")
+    victim = tmp_path / "victim.txt"
+    victim.write_text("host file\n", "utf-8")
+    _request(current, "purge-7.request", {"title": "Purged readable"})
+    (current.channel / planted).symlink_to(victim)  # type: ignore[attr-defined]
+    runner.answer_requests(current)
+    assert victim.read_text("utf-8") == "host file\n"
+    response = current.channel / "purge-7.response"  # type: ignore[attr-defined]
+    assert not response.is_symlink() and response.is_file()
+    assert json.loads(response.read_text("utf-8"))["aged"] == 1
+    assert list(current.channel_host.iterdir()) == []  # type: ignore[attr-defined]
+
+
+# Packet 070 review round 1 adversarial: a folder at the response path fails the write. The
+# request is already gone, so the purge never runs twice, and no temporary file stays
+def test_adversarial_response_folder_runs_the_purge_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    host = FakeChannelHost()
+    monkeypatch.setattr(runner, "execute", host)
+    current = _run(tmp_path)
+    request = _request(current, "purge-8.request", {"title": "Purged readable"})
+    (current.channel / "purge-8.response").mkdir()  # type: ignore[attr-defined]
+    with pytest.raises(OSError):
+        runner.answer_requests(current)
+    runner.answer_requests(current)
+    assert not request.exists()
+    assert [step for _, step, _ in host.calls] == ["notification ageing", "notifications-purge"]
+    assert list(current.channel_host.iterdir()) == []  # type: ignore[attr-defined]

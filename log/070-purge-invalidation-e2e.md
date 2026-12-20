@@ -32,3 +32,18 @@ First e2e run:
 
 Risk:
 - The hourly API purge can run between the ageing and the operator purge only if the run lasts more than one hour after the API start. Then the summary shows "deleted 0" and the test fails visibly. It cannot pass falsely.
+
+## 2026-12-20: batch review round 1 (Codex), symbolic links in the channel
+
+Finding:
+- The host wrote each answer to `<name>.partial` in the channel and then renamed it. The runner can write the channel folder. `write_text()` follows a symbolic link, so a link at that name made the host overwrite a file outside the channel. The finding is valid.
+
+Fix:
+- The host never follows a name in the channel folder.
+- `read_request()` opens a request with `O_NOFOLLOW` and `O_NONBLOCK`, then checks `fstat`. It reads only a regular file. A symbolic link fails the open, and a FIFO or a folder fails the check, so they are skipped. `O_NONBLOCK` stops a FIFO from blocking the thread.
+- `write_response()` writes the answer with `tempfile.mkstemp()` in a new host-only folder, `<run folder>/channel-host`. It is not mounted, and it is on the same file system as the channel, so `os.replace()` is a rename. A rename replaces a symbolic link at the response name and never writes through it.
+- The host now deletes the request before the purge runs. A failed answer write then raises in the thread, which logs it, and the purge never runs twice for one request.
+- A skipped request stays in the folder. The thread checks it again every 0.2 seconds, but it runs no command for it.
+
+Mutation run:
+- With the old `.partial` write, `test_adversarial_planted_response_link[purge-7.partial]` fails. The response-name case passes with both versions, because a rename never follows a link.
