@@ -29,8 +29,9 @@ export const USERS: Record<Username, SyntheticUser> = {
 
 // docs/reviews/gate-i2-evidence.md, section 6.2, plus the demo projects of README "Demo slice"
 // (packet 012). Section 6.2 predates packet 012: every user also sees Website relaunch, and
-// only admin, owner and contributor see Data warehouse.
-const DEMO_FOR_ALL = ["Website relaunch"];
+// only admin, owner and contributor see Data warehouse. Packet 072: every user also sees the
+// Completed demo project Kiosk rollout.
+const DEMO_FOR_ALL = ["Website relaunch", "Kiosk rollout"];
 const DEMO_FOR_PLATFORM = ["Data warehouse"];
 
 export const EXPECTED: Record<Username, { projects: string[]; teams: string[] }> = {

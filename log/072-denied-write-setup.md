@@ -1,0 +1,33 @@
+# Packet 072: test setup for the denied task writes and the Create project check
+
+## 2026-12-20: where the Completed project goes
+
+- The brief named the access fixture as an example. The new project went in the demo fixture instead.
+- Reason: tasks, their board ranks and their ACT-01 history exist only in the demo fixture. The access fixture holds `EXPECTED_VISIBLE` and `EXPECTED_TEAMS`, which many packet 008 and 009 tests and the README read.
+- DEC-50.20 names "a demo project in the Completed state with a task", so the demo fixture matches the decision.
+- `DemoProject` got a `status` field with the default Active. The two old demo projects keep their values.
+- The new project is in `DEMO_PROJECTS`, so `lock_fixture_projects()` and `lock_demo_columns()` include it with no new lock code. The DEC-29.4 lock order tests now expect 16 column keys and 9 fixture projects.
+
+## 2026-12-20: why Completed and not another closed state
+
+- The server refuses a task write in a Completed, Cancelled or archived project, or on an archived task (`OPEN_LIFECYCLE` in `api/src/pm/policy/actions.py`).
+- An archived project leaves the default project list, so the browser could not open its board in the normal way.
+- The web client shows the write controls by role only (`canWrite(me.role)`), so the board of a Completed project shows every control to a Contributor. No application change is needed.
+
+## 2026-12-20: option D for "Create project"
+
+- The test follows the steps of option D exactly. It reads the CSRF token before the role change, then sends the create from the same page.
+- The e2e stack runs one Playwright worker, so the role change of `contributor` cannot affect another test. A `finally` block restores the role, as `manual-m5-access.spec.ts` does.
+- The `setRole()` helper is a local copy of the one in `manual-m5-access.spec.ts`. A shared helper would change a file of packet 063 for no behaviour gain.
+
+## 2026-12-20: the real answer, not a stub
+
+- The tests wait for the real response with `page.waitForResponse`, and check the status and the content type. No `page.route` call exists in the new spec.
+- A request listener counts the writes. The count is read after the stored-state reads, so a late second write fails.
+- `e2e/tests/support.ts` adds Kiosk rollout to the projects of every user, because `sign-in.spec.ts` compares the exact list.
+
+## 2026-12-20: first e2e run
+
+- The five task-write tests got the real 403, then timed out in `response.json()`.
+- Reason: the web client does not read the body of a 403, so Chromium never completes the body, and Playwright waits until the test ends.
+- Fix: the browser tests check the status and the content type `application/problem+json`. `test_kiosk_task_writes_are_denied` checks the exact body. The option D test reads the body in the page, so it keeps the body check.
