@@ -6,7 +6,7 @@ Path: `docs/test-plans/065-increment-3-design.md`
 - New design spec `docs/specs/065-increment-3-design.md`: the Increment 3 design, the build plan, the acceptance mapping and the decisions for David.
 - New PR draft, changelog fragment `docs/changelog/unreleased/065-increment-3-design.md` and log file `log/065-increment-3-design.md`.
 - No change to code, tests, dependencies, `docs/requirements/`, `docs/ARCHITECTURE.md` or `docs/adr/`.
-- Reason for this test plan: `.github/scripts/validate_pr.py` counts `log/` as code. A PR with code needs the spec, the test plan and the PR draft.
+- Reason for this test plan: `.github/scripts/validate_pr.py` counts `log/` as code. A PR with code needs the spec, the test plan and the PR draft. David allows this file as a scope exception (PM-189 A).
 
 ## Acceptance tests (06)
 This packet runs no acceptance test. The spec, "Acceptance mapping", maps every Increment 3 rule and AT part to a build packet:
@@ -24,12 +24,13 @@ This packet runs no acceptance test. The spec, "Acceptance mapping", maps every 
 | AC6 | Every Increment 3 rule and AT part maps to a packet. The spec lists the cases with no packet | Review against the Increment 3 row, the 06 index, `grep -rn "Increment 3" docs/` and `docs/acceptance/increment-2-catalogue.md`, section 10 |
 | AC7 | The decisions include the ADR-0008 dependency, the pin, the comment rules and the bulk scope and limits, each with 2-4 options | Review of "Decisions for David" |
 | AC8 | The spec states that no new ADR is necessary, and why | Review of "Summary" and "Decision log" |
-| AC9 | Only the five packet files change | `git diff --name-only origin/main...HEAD` |
+| AC9 | Only the five packet files change, the test plan included by the PM-189 A exception | `git diff --name-only origin/main...HEAD` |
 
 ## Adversarial checks
 - A name that the spec marks as existing but that main does not have. Method: the AC3 search, with each miss fixed or marked New.
 - A design statement with a C marker whose source is P. Method: check each C citation of the spec against the marker of its source.
-- An option in "Decisions for David" that contradicts a C rule. Method: check each option against the rule that it names. Round 1 removed one such option (a status notification only for some states, against NT-01).
+- An option in "Decisions for David" that contradicts a C rule. Method: check each option against the rule that it names. Round 1 removed one such option (a status notification only for some states, against NT-01). Round 2 moved the history-state option of Decision 15 to B, with the DEC that it needs.
+- A design path that shows data to a user without access. Method: the round 2 generalising check of team boards, comments, history, fields, notifications, bulk results, live frames and the history state.
 - An AT part of Increment 3 that the mapping misses. Method: compare the mapping with the catalogue, section 10, rows with "3".
 
 ## Commands

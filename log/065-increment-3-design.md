@@ -35,3 +35,23 @@ Validator and the test plan:
 
 Name check (AC3):
 - A script listed every backticked name of the spec. Each name that the spec calls existing was found on main at `2ac535e` (files, functions, constants, constraints and the procrastinate pin). The other names are New and carry the New marker.
+
+## 2026-12-20: round 2, Codex findings (PM-189 A)
+
+Facts checked on main for the fixes:
+- `admin_audit`: migration `0002` gives the runtime role nothing, and `0005` gives `INSERT` only. The audit read route therefore needs a `SELECT` grant (`0012`).
+- `write_audit()` in `api/src/pm/auth/bootstrap.py` logs the row with all its details. A `log_details` keyword keeps CF-17 values out of the log.
+- `record_link()` writes `task.left_board` for the old project board only. A relink can also remove a card from a team board watcher who read it only through the old project.
+- `OutQueue` keeps at most 64 checks for each frame and then falls back to a topic check. That is safe on a project board only, so a team board item is screened instead.
+- `AccessWatcher` sends `view.refetch` to inboxes only (`inboxes_affected()`), and that function reads one task scope from each `access.changed` payload.
+- `eligible_assignees()` already excludes a former team member of an operational task.
+- `_destination_ranks()` already sends a sorted drop to the bottom on every board.
+- The project board and My tasks take repeated `assignee`, `team`, `project` and `origin` parameters, without brackets. `boards()` in `api/src/pm/live/outbox.py` is a module function.
+- The spike applied the Procrastinate schema with `app.schema_manager.apply_schema()`. Main grants table-wide `UPDATE` on `task` (`0004`) and `project` (`0003`), so new columns need no grant.
+
+Choices:
+- `field_change` moves to `0014` in I3-19. Then `0013` holds only the worker and stays reviewable alone.
+- The field purge goes into I3-15, not I3-11. Before I3-15 no screen holds field values, so nothing in the browser needs a purge.
+- The grouped job event is checked with one `EXISTS` query and an array of IDs. A per-task set query over 50,000 IDs at every hand-off is too slow for the 1-second send deadline.
+- The history entry records the scope of each key. A check of the current key alone exposes old values after a promotion.
+

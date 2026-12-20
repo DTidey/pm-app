@@ -21,7 +21,7 @@ The recommended design in one list:
 - Team retirement: a checklist on the administration team page that uses the bulk team change, then the existing retire route.
 - Custom fields: the storage model of ARCHITECTURE.md 5.2 (`field_definition` and `custom_values JSONB`), task fields only. Both tiers, all nine types, filters and Sort by on boards.
 - Job worker: accept ADR-0008 and run Procrastinate 3.12.0 in a `worker` service. Its first job is the CF-10 option mapping and type conversion.
-- KX-07: Back to board restores the loaded pages and the scroll position from IDs and counts in the history state.
+- KX-07: Back to board restores the loaded pages and the scroll position from a session-bound memory store. The history state keeps only its confirmed content.
 - No new ADR. ARCHITECTURE.md 5.2 already holds the custom field storage model, and ADR-0008 and ADR-0009 hold the other architecture choices.
 
 ## Problem statement
@@ -148,7 +148,7 @@ What exists for each scope item:
   - `task.team_board_rank` (`text COLLATE "C"`, not null) and the index `ix_task_team_board` exist (migration `0004`).
   - `Action.TEAM_BOARD_READ` and the rule `_team_board()` exist in `api/src/pm/policy/actions.py`. The rule allows a Contributor member of a team that is not retired, or an administrator.
   - `authorize_team_board()` in `api/src/pm/modules/tasks/placement.py` checks a placement on a team board. `Board` in `api/src/pm/modules/tasks/enums.py` has `project` and `team`.
-  - `OutboxEvents.boards()` in `api/src/pm/live/outbox.py` already lists `team`. `_board()` in `api/src/pm/live/fanout.py` returns no frame for a team board ("Increment 3"). `parse_topic()` in `api/src/pm/live/topics.py` does not parse `team-board`.
+  - The module function `boards()` in `api/src/pm/live/outbox.py` already lists `team`. `_board()` in `api/src/pm/live/fanout.py` returns no frame for a team board ("Increment 3"). `parse_topic()` in `api/src/pm/live/topics.py` does not parse `team-board`.
   - Gaps: no team board route, screen, topic or filter. `web/src/route.ts` has no team board route.
 - **Project board.** `project_board()` and `column_page()` in `api/src/pm/modules/boards/service.py` read a project board through the private `_Scope`. `filter_conditions()` and `filter_digest()` are in `api/src/pm/modules/boards/filters.py`. The sort options are in `api/src/pm/modules/boards/sorting.py`. `DONE_WINDOW` is 30 days.
 - **Comments.** None. `web/src/TaskDetail.tsx` says "no comments yet". `TaskProjectLink.tsx` already states that comments become visible to the destination audience.
@@ -226,7 +226,9 @@ The service generalises `_Scope` in `api/src/pm/modules/boards/service.py` to a 
 **Ordering (KX-04, KX-10).**
 
 - C (KX-04, DEC-23): the team board orders each column by `(team_board_rank, id)`. A reorder on the team board changes only `team_board_rank`.
-- C (KX-04, DEC-27): a drag to another column on the team board places the card at the drop position there. On the project board, the card goes to the bottom of the column. Packet 044 built this for a project-board drag. The same `plan_placement()` path serves `board: team`.
+- C (KX-04, DEC-27): without an active sort, a drag to another column on the team board places the card at the drop position there. On the project board, the card goes to the bottom of the column.
+- C (KX-04, KX-11, AT-139): with an active sort, a drag to another column puts the card at the bottom of that column on both boards. Move to does the same.
+- P (packet 044): `_destination_ranks()` in `api/src/pm/modules/tasks/service.py` already has both paths. A drop with a position uses `plan_placement()`. A sorted drop sends no position, so the card goes to the bottom on every board. New: the team board client keeps this rule, and I3-03 tests both paths on the team board.
 - C (KX-10): `POST /api/v1/tasks/{id}/reorder` with `board: team` already exists. Increment 3 adds the web controls on the team board (ReorderControls, drag) and the tests.
 - C (AC-08 note 13, AT-104): Move to top and Move to bottom use the whole column, including cards that the actor cannot read. No response or event holds a rank.
 - C (KX-04): a task that enters a team board through a team change goes to the bottom of its column (DEC-42.4). Comments, edits and assignee changes keep the position (AT-95 bullet 5).
@@ -237,7 +239,7 @@ The service generalises `_Scope` in `api/src/pm/modules/boards/service.py` to a 
 - C (KX-03): "A project filter excludes operational work and explains that result." The filter bar shows that note.
 - C (KX-03, D-06): the project choices hold readable unarchived projects only.
 - C (CF-13, AC-24 rule 7): custom field filters on a team board offer organisation task fields only. Section f gives the filter forms.
-- New: the query parameters are `project[]` (at most 50 values) and `origin[]` (`project` or `operational`), as on `GET /api/v1/my-tasks`. `filter_digest()` covers them, so a cursor binds the team board filter.
+- New: the query parameters are a repeated `project` (at most 50 values) and a repeated `origin` (`project` or `operational`), as on `GET /api/v1/my-tasks`. `filter_digest()` covers them, so a cursor binds the team board filter.
 
 **Sort by (KX-11).** C (KX-11): the five standard options and every active sortable organisation task field. No project custom field. The sort stays in the page address and in the return state.
 
@@ -250,9 +252,23 @@ The service generalises `_Scope` in `api/src/pm/modules/boards/service.py` to a 
 - New: `_board()` in `fanout.py` emits a frame for each board in the event's `boards` list. A team-board frame uses a `Check` with the team as the board.
 - C (AC-27 rule 7, AT-84): a team-board event for a restricted project task goes only to recipients who can read that project.
 - C (AC-27 rule 8, AT-86): an operational task event goes only to Contributor members of the team and to administrators.
-- C (AC-27 rule 12, AT-86, AT-101): a team change sends `task.left_board` on the old team board. It goes to each subscriber who is entitled to read the task in its old or new scope. This is the first writer of `task.left_board`. A project-link change sends it on the old project board in the same way.
+- C (AC-27 rule 12, AT-86, AT-101): a task leaves a team board in two ways, and both send `task.left_board` on that team board:
+  - a team change: the old team board
+  - a project-link change that the old project's grants made readable to a watcher. The responsible team stays, but a watcher who can read only the old project loses the card. New: the link writes `task.left_board` for the team board as well as for the old project board.
+- C (AC-27 rule 12): the frame goes to each subscriber who is entitled to read the task in its old or new scope at hand-off. New: the `Check` of the frame carries the old scope, that is the old team or the old project. `_old_scope()` in `fanout.py` does this for a team change now. The frame names only the task. It never names the destination project or team.
+- P (packet 043): `record_link()` in `api/src/pm/modules/tasks/link.py` already writes `task.left_board` for the old project board only.
 - C (AC-29 rule 2, AT-107): a user can lose access to one project but keep the team board. Then the hub sends `view.refetch` on that team board subscription. A membership removal or a team retirement closes the subscription (`subscription.closed`). `AccessWatcher` extends its examination to the new topic.
 - C (DEC-29.1): the client refetches the loaded window of the column, debounced by 300 ms. `web/src/useLiveBoard.ts` takes a board kind.
+- C (RT-05, AT-66): these refetches are background requests. They send no activity marker, so they never refresh the idle clock.
+- C (SES-01, DEC-45.8): every team board frame passes the session row lock and the deadline delivery guard at hand-off, as project board frames do.
+
+**Frame checks through coalescing (AC-27 rules 5 and 14).**
+
+- P (packet 028, `api/src/pm/live/outqueue.py`): a queued frame retains at most 64 checks (`MAX_CHECKS_PER_FRAME`). At that bound, a folded `view.refetch` keeps only the check of its topic.
+- New: on a team board, a topic check alone is not enough, because the board holds tasks that a subscriber cannot read. A team board frame never falls back to a topic check.
+- New: when a team board item reaches the bound, the writer screens its retained task checks at once with one set query (`permitted_many()` in `api/src/pm/live/set_checks.py`). It keeps only the passing tasks, at most 64. When none pass, it drops the item and sends nothing.
+- New: the final hand-off checks the retained tasks again under the `disclosure_revision` row lock (C, DEC-29.3). A revocation after enqueue therefore drops the frame.
+- New tests (I3-05): 50 grouped changes to hidden tasks of one column send no frame and no `view.refetch`. A revocation between enqueue and hand-off drops the frame.
 
 **Phones (KX-09).** C (KX-09, DEC-47.8): the team board reuses `ColumnSelector.tsx` and the narrow layout of the project board.
 
@@ -321,7 +337,16 @@ Rejected alternative: comments as rows of `activity`. Activity is append-only an
 
 **Screen.** C (KX-07): the task page shows "Discussion" after the description and before the activity. New: it reuses Textarea, Button, Label, Card and Badge ("Edited", "Hidden"). Pending, saved, denied and conflict states follow KX-07. A conflict keeps the unsaved text (RT-03).
 
-**Project-link preview (AT-105).** C (01 section 6.4, 03 section 2.1): the move confirmation shows the comments that become visible to the destination readers. New: `TaskProjectLink.tsx` lists the comments that the actor can read, without hidden bodies.
+**Project-link preview (AT-105).**
+
+- C (01 section 6.4, 03 section 2.1): the move confirmation shows the description and comments that become visible to the destination readers.
+- P (01 section 6.4): "If either differs from the preview that the user confirmed, the server rejects the save."
+- New: `TaskProjectLink.tsx` lists the comments that the actor can read, without hidden bodies.
+- New: a column `task.discussion_revision` (bigint, default 1) rises under the task row lock with every comment add, edit, hide and unhide. Migration `0011` adds it.
+- New: `GET /api/v1/tasks/{id}/project-link-options` returns a `preview_token`. It is a SHA-256 digest of the destination project, its audience (visibility, owner, named people and teams) and the task's `discussion_revision` and `detail_revision`.
+- New: both write paths send the token: `POST /api/v1/tasks/{id}/project-link` and a `PATCH /api/v1/tasks/{id}` that changes the project. The server computes the digest again inside the write transaction.
+- New: a different digest gives `409 link_preview_changed` with no change. The client shows the new preview and asks for a fresh confirmation.
+- New tests (I3-07): a comment added, edited or unhidden after the preview, and a grant added to the destination after the preview. Each save is rejected on both write paths.
 
 ### c. Notifications
 
@@ -336,7 +361,9 @@ Rejected alternative: comments as rows of `activity`. Activity is append-only an
 
 - C (NT-01): "current eligible assignees", minus the actor.
 - C (TK-03.P, ON-02, AC-17): eligible means an enabled Contributor or administrator who can read the task now. For an operational task, this needs membership of the responsible team.
-- New: the write transaction selects the stored assignees of the task. It keeps those for whom the visibility selector returns the task. Then it inserts one row for each, with `ON CONFLICT DO NOTHING` on `uq_notification_recipient_event` (C, NT-02).
+- New: the write transaction joins the stored assignees of the task with `eligible_assignees(project_id, team_id)` in `api/src/pm/policy/selectors.py`. It uses the task's scope after the change. It removes the actor.
+- P (packet 019, `eligible_assignees()`): for an operational task, only enabled members of the responsible team who are not in a retired team qualify. An administrator who left the team does not qualify.
+- New: the transaction inserts one row for each recipient, with `ON CONFLICT DO NOTHING` on `uq_notification_recipient_event` (C, NT-02).
 - C (NT-02, AC-21): the inbox read already rechecks recipient state, role and task access for rows, links and the unread count. A row whose task the user cannot read now gives no content and no count.
 - C (AC-26 rule 4, AT-80): a person in a person field is not an assignee. That person gets no notification.
 
@@ -345,7 +372,9 @@ Rejected alternative: comments as rows of `activity`. Activity is append-only an
 - New: `NotificationKind` gets `STATUS` and `COMMENT`. `KINDS` maps `task.workflow_changed` and `task.comment_added` to them.
 - New: one writer, `record_task_notifications()`, in `api/src/pm/modules/notifications/service.py`. It serves the move, the comment add and the assignment. `record_assignment()` keeps its rule "newly added people only" (C, NT-01).
 - C (RT-04): each new row writes `notifications.changed` on the recipient's `user` topic, as assignment does now.
-- New: `web/src/Inbox.tsx` shows "moved T-1042 to Blocked" and "commented on T-1042". The label of the state comes from the current task, read through the normal API (NT-02: "Resolve visible labels from current authorised data").
+- New: `web/src/Inbox.tsx` shows "moved T-1042 to Blocked" and "commented on T-1042".
+- New: the destination state comes from the event, that is the `to_state` of the `task.workflow_changed` activity row. The current state can describe a later move. A workflow state is a fixed value, not record content.
+- C (NT-02): the display ID and the title come from the current task through the normal API. They show only when the user can read the task now.
 
 **Bulk actions.** C (NT-01): a bulk assignee replacement notifies each newly added eligible assignee. Bulk team change and bulk archive are not workflow changes, so they notify nobody.
 
@@ -370,11 +399,17 @@ Rejected alternative: a `kind` column and a `comment_id` column in `notification
 **Access to old values.**
 
 - C (AC-22, ACT-01): old project and team labels resolve against current access. Packet 019 already redacts them.
-- C (AC-25 rule 22): a reader sees `before` and `after` only for a field that the reader can read now. The reading code checks each key against the readable active fields of the task.
-- C (AC-25 rule 23, AT-82): after a move, earlier entries of the old project's custom fields show no value and no label to any reader. The field no longer belongs to the task's project.
+- C (AC-25 rule 22): a reader sees `before` and `after` only for a field that the reader can read now.
+- New: each `task.custom_values_changed` entry records the scope of each key at write time: `scope_project_id` for a project custom field, or null for an organisation field. The key alone is not enough, because a promotion makes a project key organisation-wide.
+- C (AC-25 rule 23, CF-17, CF-14, DEC-28.1): an entry hides its values and label from every reader when its `scope_project_id` differs from the current project. This holds after a promotion of that field.
+- New: an entry with a recorded project scope that equals the current project shows its values only while the field is active and readable. After a move back to that project, CF-17 says the values do not return. New: the reading code also hides entries written before the last `task.custom_values_removed` entry for that key.
+- New tests (I3-12): move from P1 to P2, then promote the P1 field, then move back to P1. No ordinary reader sees a pre-move value at any step (AT-82, AT-123).
 - Decision 10: entries of a retired field show the field label and "changed", without values. Recommended option A.
 - New: the API stores select values as option IDs and shows the current option label. A removed option shows "(removed option)". Person values show the current name, and "inactive" where it applies (C, CF-08).
-- C (ACT-01): "Restrict full audit to administrators." New: `GET /api/v1/admin/audit?task_id=` or `?field_id=` returns the `admin_audit` rows of a task or a field. It is for administrators only. It serves AT-70 and AT-82.
+- C (ACT-01): "Restrict full audit to administrators." New: `GET /api/v1/admin/audit` with `task_id` or `field_id` returns the matching `admin_audit` rows. Only an administrator can call it. It serves AT-70 and AT-82.
+- P (migration `0005`): the runtime role has `INSERT` only on `admin_audit`. New: migration `0012` grants `SELECT` on `admin_audit` to the runtime role. Only the administrator route reads it. A test asserts the exact privileges as the runtime role.
+- P (`write_audit()` in `api/src/pm/auth/bootstrap.py`): it inserts the row and logs the same entry with all its details. New: `write_audit()` gets a keyword `log_details` (default true). The CF-17 removal passes false, so the log line holds the action and the IDs only. The removed values stay in the database audit only (C, CF-17, OPS-04).
+- New test (I3-12): after a move, the captured log lines of the request hold no removed value.
 
 ### e. Bulk actions, handover and team retirement
 
@@ -394,13 +429,15 @@ Rejected alternative: a `kind` column and a `comment_id` column in `notification
 
 **Transaction (C, BK-02, AC-28).** One `run_protected_write()` transaction:
 
-1. Lock `disclosure_revision` and the affected projects (existing lock order, ARCHITECTURE.md 4.5).
+1. Lock `disclosure_revision` `FOR UPDATE` from the start when the action is a team change: `run_protected_write(..., access_change=True)`. Then lock the affected projects (existing lock order, ARCHITECTURE.md 4.5). An assignee replacement is no access change and takes the row `FOR SHARE`, as now.
 2. For a team change, lock every affected board column, on both boards, in key order (P, ARCHITECTURE.md 5.3, lock order). New: one sorted list for all selected tasks, so two bulk requests cannot deadlock.
 3. Lock the task rows `FOR UPDATE` in ID order.
 4. For each task, check visibility, the action rule, destination eligibility and the LIF-03 row. For a team change, also check AC-17 and the retired-team rule (DEC-43, `_task_create()` refuses a retired team).
 5. Compare each `change_revision` with the preview (Decision 7). One difference rejects the batch with `409 bulk_stale` (New code).
 6. Apply the changes, write one activity entry for each task, the notifications of new assignees and the outbox events.
-7. A team change raises `scope_revision`, bumps `disclosure_revision` once and writes `access.changed`. C (AC-25 rule 20): "A change made by a bulk action counts the same as a single change".
+7. A team change raises `scope_revision` of each task. It calls `bump_disclosure_revision()` once for the batch. C (AC-25 rule 20): "A change made by a bulk action counts the same as a single change".
+8. New: the one `access.changed` event of the batch holds a scope record for each changed task: `task_id`, `from_team_id`, `to_team_id` and `project_id`. Today `inboxes_affected()` in `api/src/pm/live/affected.py` reads one task scope from each event. I3-09 extends it to read every record of the list, so the inbox purge accounts for every changed task.
+9. New: the batch writes `task.left_board` and `column.changed` for each task, as a single team change does (section a).
 
 - C (BK-02): one stale, denied or invalid item rejects the whole batch. New: the error names the position of the item in the request and a reason class (`not_found`, `denied`, `stale`, `invalid`). It never names a hidden task or project. A hidden task and a missing task get the same class (AC-27 rule 4 principle).
 - C (KX-04, DEC-42.4): after a team change, each card goes to the bottom of its current column on the new team board.
@@ -483,6 +520,7 @@ Rejected alternative: a `kind` column and a `comment_id` column in `notification
 - `GET /api/v1/fields?record_type=task&project_id=`: active definitions that the actor can read (C, AC-23 rule 9, AC-24 rules 4 and 6). P (01 section 6.2): retired definitions only for the defining authority, with `state=retired`.
 - `POST /api/v1/fields`: create. Organisation fields need an administrator (AC-23 rule 1). Project custom fields need the owner or an administrator (AC-24 rule 1), with the owner enabled (AC-24 rule 3).
 - `PATCH /api/v1/fields/{field_id}` with `If-Match` changes the label, help text, display order, flags and number settings. It also adds, renames, colours and orders options. C (CF-09): labels can change at any time.
+- C (AC-25 rule 20): setting or clearing `contributors_only` bumps `disclosure_revision` and writes `access.changed` in the same transaction. This holds for task fields too, although the mark has no read effect on them (AC-25 rule 8). The rule 20 list is complete and binding.
 - `POST /api/v1/fields/{field_id}/retire` and `.../restore` (C, CF-09, AC-23 rule 3, AC-24 rule 1).
 - `POST /api/v1/fields/{field_id}/promote` (C, CF-14, AC-23 rule 4).
 - `POST /api/v1/fields/{field_id}/convert` with the new type, and `POST /api/v1/fields/{field_id}/options/{option_id}/remove` with the target option or empty. Both create a job (section g).
@@ -498,6 +536,15 @@ Rejected alternative: a `kind` column and a `comment_id` column in `notification
 - New: the create and restore transactions lock the definition set of the tier, record type and project with an advisory lock. Two concurrent creates cannot both pass the limit.
 
 **Retire and restore (C, CF-09, AC-25 rule 20).** Only `state` changes. Each one bumps `disclosure_revision` and writes `access.changed`. C (AC-25 rule 9): a retirement never widens access to values.
+
+**Purges after a field or role change (C, AC-29, AC-27 rule 17).**
+
+- P (packet 028, `AccessWatcher`): an examination after an access change closes unreadable subscriptions and sends `view.refetch` to affected inboxes only.
+- New: I3-15 extends the examination, because the screens hold field data from I3-15 on. A field retirement or a `contributors_only` change sends `view.refetch` to each open board and task subscription that showed the field. For an organisation task field, these are all board and task subscriptions. For a project custom field, these are the subscriptions of that project's board and tasks and of the team boards that hold its tasks.
+- New: I3-06 extends it for comments. An administrator who loses the role can no longer read hidden comment bodies. Each open task subscription of that user gets `view.refetch` (AC-29: "The user's own authority changed").
+- C (AC-29 rules 3 to 5): the client drops the cached field values and comment bodies, open editor values of the field and queued refetches. Every tab of the session applies the same purge.
+- New: each tab keeps a purge generation number. The client discards a response to a request that it sent before the purge. The tabs share the purge over the existing `BroadcastChannel` of `web/src/sessionSignal.ts`.
+- New tests: a retired field leaves an open task page and a board card. A downgraded administrator's open task page loses a hidden body, in two tabs.
 
 **Type change and option removal (C, CF-10).**
 
@@ -563,6 +610,7 @@ Rejected alternative: a `kind` column and a `comment_id` column in `notification
 - C / P (Increment 3 row): "the durable job worker (P: the proposed Procrastinate library ...) runs select-option removal mapping (CF-10)".
 - C (DEC-45.4): "ADR-0008 stays Proposed until the first job needs it." The CF-10 job is that first job.
 - Bulk actions do not need the worker. C (BK-01): at most 100 tasks, so one request transaction is short.
+- New: the owner of a bulk action is the requesting actor. It has no attempts of its own. `run_protected_write()` retries a deadlock or a lock timeout at most 3 times (`MAX_RETRIES`), then answers `503`, and nothing commits.
 
 **Recommendation (Decision 1, option A).** David accepts ADR-0008 and Procrastinate. The build follows ADR-0008 and ARCHITECTURE.md 7:
 
@@ -570,30 +618,37 @@ Rejected alternative: a `kind` column and a `comment_id` column in `notification
 - P (ARCHITECTURE.md 12.1, `worker` row): a Compose service `worker` on the same image, with one Procrastinate worker process on the `default` queue.
 - P (ADR-0008 item 3, ARCHITECTURE.md 6.2): the outbox relay with the jobs consumer only. Its cursor is in `outbox_relay_progress`. It creates the jobs and advances the cursor in one transaction on its own connection, with `outbox_job_effect` as the guard (spike validation 6: Pass).
 - P (ARCHITECTURE.md 5.5, spec 025 section c): the outbox purge of the API keeps the rows after the jobs consumer cursor. New: `purge_outbox()` reads that cursor.
-- C (DEC-45.17): the outbox, notification and session purges stay in the API process. Their move to the worker is a later decision.
+- C (DEC-45.17): the API process runs the outbox, notification and session purges until the worker exists. New: they stay in the API process after the worker exists, as a proposal. DEC-45.17 leaves their move to a later decision, and the DEC docs packet records this proposal.
 - New: an Alembic migration applies the Procrastinate schema of the pinned version from the schema file of the package. A later Procrastinate upgrade needs its own Alembic migration.
 - New: the worker uses the runtime role. The migration grants it the Procrastinate tables and functions. No new database role.
 
 **The CF-10 job (C, CF-10, AT-58, AT-60, AT-120).**
 
-1. The request transaction checks the authority (C, CF-10: administrator for organisation fields, owner or administrator for project fields). It writes a `field_change` row (`queued`) and the outbox event `field.change_requested`.
-2. The jobs consumer creates the Procrastinate job `apply_field_change` on the `default` queue.
-3. The job opens one transaction. It locks `disclosure_revision`, the project of a project field, and the definition row `FOR UPDATE`.
-4. C (CF-10, AC-23 rule 6, AC-28): it reloads the requesting actor and checks the authority again. C (LIF-03): for a project field it checks the project state. A denial ends the job as `failed` with no change.
-5. It updates the affected key with one `UPDATE` on `task`. It raises `detail_revision` and `change_revision` of each changed task (P, ARCHITECTURE.md 5.2).
-6. It writes one `task.custom_values_changed` entry for each changed task (C, CF-12) and changes the definition.
-7. It writes the live events (below) and marks the `field_change` row `done`. Then it commits.
+1. The request transaction checks the authority (C, CF-10: administrator for organisation fields, owner or administrator for project fields). It writes a `field_change` row (`queued`, `attempt` 0) and the outbox event `field.change_requested`.
+   - New (admission): a partial unique index allows one `field_change` row in `queued` or `running` for each field. A second request gets `409 field_change_pending`.
+2. The jobs consumer creates the Procrastinate job `apply_field_change` on the `default` queue. It stores the job ID in `field_change.procrastinate_job_id` in the same transaction (spike validation 6).
+3. New (attempt ownership): the job first claims its row in a short transaction: `UPDATE field_change SET state = 'running', attempt = :attempt WHERE id = :id AND state IN ('queued', 'running') AND attempt < :attempt`. `:attempt` is the Procrastinate attempt number. A late claim by an older attempt changes nothing, and that attempt stops (P, the export claim of ARCHITECTURE.md 7.3).
+4. The job opens one transaction. It locks `disclosure_revision`, the project of a project field, and the definition row `FOR UPDATE`.
+5. C (CF-10, AC-23 rule 6, AC-28): it reloads the requesting actor and checks the authority again. C (LIF-03): for a project field it checks the project state. A denial ends the job as `failed` with no change.
+6. It updates the affected key with one `UPDATE` on `task`. It raises `detail_revision` and `change_revision` of each changed task (P, ARCHITECTURE.md 5.2).
+7. It writes one `task.custom_values_changed` entry for each changed task (C, CF-12) and changes the definition.
+8. It writes the live events (below). It marks the row `done` with a compare-and-set on `id`, `attempt` and `state = 'running'`. When the compare-and-set changes no row, the transaction rolls back, so an obsolete attempt changes no value. Then it commits.
 
 - C (CF-10): a reader sees all old values or all new values, never a mix. One transaction guarantees it.
 - C (LIF-03 note): a change on an organisation field updates values on records in every state. It is a definition change.
 - C (CF-10): "Mapping a value of a 'required when created' field to empty does not make the record invalid." This applies in Increment 4.
-- P (ADR-0008 item 3): the job is idempotent. It acts only when the `field_change` row is `queued` or `running` with an older attempt.
+- P (ADR-0008 item 3): the job is idempotent. The claim and the compare-and-set decide which attempt acts.
+- New (recovery, as DEC-34.1 for exports): an obsolete attempt can complete the shared Procrastinate job while a newer attempt runs (`docs/reviews/adr-0008-spike.md`, section 3.1, item 1). A periodic check on the `default` queue finds each `running` row whose job is not `doing`. It re-queues the row within the budget, or marks it `failed` at the budget.
+- New (budget): at most 3 attempts. The stalled-job task checks the budget itself (spike, section 3.1, item 2). At the budget, the row becomes `failed` with a safe reason, and the field accepts changes again.
+- New tests (I3-19): an attempt stopped with `SIGSTOP` while a second attempt runs, then resumed. Only one attempt changes values. A worker killed on every attempt ends `failed` at attempt 3. The periodic check recovers an obsolete completion followed by the death of the newer attempt.
 - P (ARCHITECTURE.md 5.2): open editors with an old `detail_revision` get a conflict on save. They never overwrite the converted value.
 - P (ARCHITECTURE.md 5.2): "At 50,000 tasks this takes seconds." C (CF-10): batching only if measurement shows a need.
 
 **Live events of the job (Decision 14, recommended option A).**
 
-- New: the job writes one outbox event, `field.values_changed`, with the changed task IDs grouped by board column. The hub expands it into `column.changed` frames, one for each board column and recipient. A frame goes to a recipient who can read at least one changed task of that column (C, AC-27 entitlement rule). `task.changed` frames go to open task pages of changed tasks.
+- New: the job writes one outbox event, `field.values_changed`, with the changed task IDs grouped by board column. The hub expands it into `column.changed` frames, one for each board column and recipient. `task.changed` frames go to open task pages of changed tasks.
+- C (AC-27 entitlement rule, DEC-29.3): a column frame goes only to a recipient who can read at least one changed task of that column. The check runs at hand-off, under the `disclosure_revision` row lock.
+- New: the check is one `EXISTS` query over the visible tasks of the recipient, with the column's task IDs as one array parameter. It never falls back to a board check (section a, "Frame checks through coalescing"). I3-20 measures it at 50,000 tasks.
 - Reason: one outbox row keeps the outbox lock short (C, DEC-37.10). One row for each task holds the lock for 50,000 inserts. Then other writers can reach `lock_timeout` and get `503`.
 - Rejected alternative B: one outbox event for each changed task. It is simple, and `OutQueue` folds the frames. But it holds the commit lock for the whole insert.
 
@@ -610,8 +665,11 @@ Rejected alternative: a `kind` column and a `comment_id` column in `notification
 
 - C (DEC-47.17): Back to board restores the scroll position and the loaded pages.
 - C (DEC-29.5, AC-29 rule 10): the history state holds IDs, field keys, workflow states and sort direction only. No names, titles or typed values.
-- New (Decision 15, option A): `BoardReturn` in `web/src/route.ts` also holds two values for each column. These are the number of loaded cards and the ID of the first visible card. It also holds the scroll offset of the page. These are counts and record IDs, not content.
-- New: on Back to board, the client requests each column with `limit` equal to the loaded count, at most 200 (`MAX_LIMIT`). Above 200, it loads further pages until it reaches the count. Then it scrolls the anchor card into view, or uses the stored offset when the anchor is gone.
+- C (KX-07, DEC-29.5): the history state of `BoardReturn` in `web/src/route.ts` keeps its present content: the project ID and the filter and sort keys. It gets no count and no scroll offset.
+- New (Decision 15, option A): a session-bound memory store in the tab holds the position. For each board visit it keeps the number of loaded cards of each column, the ID of the first visible card and the scroll offset. The key is a random ID in the history state.
+- New: the store lives in page memory only, never in browser storage. Sign-out, session expiry and an account switch clear it with the other caches (C, AC-29 rule 7). It holds at most 20 board visits.
+- New: on Back to board, the client reads the store. When the entry is gone, for example after a reload, the board opens at the top with the restored filters and sort.
+- New: the client requests each column with `limit` equal to the loaded count, at most 200 (`MAX_LIMIT`). Above 200, it loads further pages until it reaches the count. Then it scrolls the anchor card into view, or uses the stored offset when the anchor is gone.
 - C (KX-04 paging guarantees): the server decides the order. The client never computes the window.
 - C (AC-29 rule 7): sign-out and account switch clear the history state, as now (packet 034). `withAccount()` already binds the state to the account.
 - New: the same return state serves the project board and the team board.
@@ -622,12 +680,14 @@ Main is at `0010`. The next free revisions, in build order:
 
 | Revision | Packet | Content |
 |---|---|---|
-| `0011` | I3-06 | Table `task_comment` with `ck_task_comment_body` and `ix_task_comment_task`. `ck_activity_action` adds `task.comment_added`. Runtime grants `SELECT`, `INSERT`, `UPDATE` on `task_comment` |
-| `0012` | I3-11 | Table `field_definition` with its checks and the index on (`tier`, `record_type`, `project_id`, `state`, `display_order`). `task.custom_values` and its GIN index. `project.card_field_keys`. `ck_activity_action` adds `task.custom_values_changed` and `task.custom_values_removed`. Runtime grants on `field_definition` (`SELECT`, `INSERT`, `UPDATE`) and the new columns |
-| `0013` | I3-18 | The Procrastinate schema of version 3.12.0. Tables `outbox_relay_progress` (`consumer`, `last_pos`) and `outbox_job_effect` (unique `event_id`, `job_kind`). Table `field_change` (`id`, `field_id`, `kind`, `request JSONB`, `state`, `actor_id`, `created_at`, `finished_at`, `error`). `ck_outbox_event_type` adds `field.change_requested` and `field.values_changed`. Runtime grants |
+| `0011` | I3-06 | Table `task_comment` with `ck_task_comment_body` and `ix_task_comment_task`. Column `task.discussion_revision` (`bigint`, not null, default 1). `ck_activity_action` adds `task.comment_added`. Grants to the runtime role: `SELECT, INSERT, UPDATE` on `task_comment`. The new `task` column needs no grant, because `0004` grants `SELECT, INSERT, UPDATE` on `task` |
+| `0012` | I3-11 | Table `field_definition` with its checks and the index on (`tier`, `record_type`, `project_id`, `state`, `display_order`). `task.custom_values` and its GIN index. `project.card_field_keys`. `ck_activity_action` adds `task.custom_values_changed` and `task.custom_values_removed`. Grants to the runtime role: `SELECT, INSERT, UPDATE` on `field_definition`, and `SELECT` on `admin_audit` (it has `INSERT` only since `0005`). The new `task` and `project` columns need no grant (`0003`, `0004`) |
+| `0013` | I3-18 | The Procrastinate 3.12.0 schema, applied as the spike did with `app.schema_manager.apply_schema()`. Tables `outbox_relay_progress` (`consumer` primary key, `last_pos`) and `outbox_job_effect` (`event_id`, `job_kind`, unique together). Grants to the runtime role: `SELECT, INSERT, UPDATE, DELETE` on the `procrastinate_` tables, `USAGE` on their sequences and `EXECUTE` on the `procrastinate_` functions. `SELECT, INSERT, UPDATE` on `outbox_relay_progress`. `SELECT, INSERT` on `outbox_job_effect` |
+| `0014` | I3-19 | Table `field_change` (`id`, `field_id`, `kind`, `request JSONB`, `state`, `attempt`, `procrastinate_job_id`, `actor_id`, `created_at`, `finished_at`, `error`). Partial unique index `uq_field_change_active` on `field_id` where `state` is `queued` or `running`. `ck_outbox_event_type` adds `field.change_requested` and `field.values_changed`. Grants to the runtime role: `SELECT, INSERT, UPDATE` on `field_change` |
 
 - P (migration practice, `0006` and `0009`): a downgrade restores an older check constraint as `NOT VALID`, so a downgrade deletes no history.
 - P (`0005` docstring): when two packets take the same revision number, the packet that merges second renumbers at rebase.
+- New: each migration test asserts the exact runtime privileges, as `test_runtime_role_access_privileges` does now.
 - New: team boards, notifications, bulk actions and KX-07 need no migration.
 - Rejected alternative: one migration for all of Increment 3. It couples unrelated packets and their reviews.
 
@@ -644,7 +704,7 @@ Main is at `0010`. The next free revisions, in build order:
 | Custom field values | Text 500, long text 10,000, URL 2,000, number ±10^15 and 6 decimals, person 20 | C (CF-11, CF-16) |
 | Field label, help text, option label | 100, 500 and 100 characters | New. Decision 13 |
 | Custom field filters for each board request | 10 | New. Decision 13 |
-| Values in one select or person filter | 50 | New, as `assignee[]` and `team[]` now |
+| Values in one select or person filter | 50 | New, as the repeated `assignee` and `team` parameters of the project board now |
 | Person picker page | 20 | P (ARCHITECTURE.md 5.2) |
 | CF-10 job attempts | 3 | New |
 | Board column page | 50, at most 200 | C (KX-04), P (12.1) |
@@ -683,32 +743,33 @@ The labels I3-01 to I3-23 are placeholders. Hermes gives each packet the next fr
 | I3-00 DEC docs packet | Records the answers as a DEC. Applies the follow-up document changes | None | None | David's answers | Own |
 | I3-01 Team board read API | The five team board routes of section a. `_Scope` for both boards. Project and origin filters. Standard sort. Done window. DEC-40 check | None | AT-04, AT-06 (team), AT-11 (team), AT-16, AT-41 (team board) | I3-00 | Own |
 | I3-02 Team board screen | Route `/teams/{id}`. Navigation. Filters, sort, Done window, phones. Task create from a team board (KX-06) | None | AT-04, AT-06, AT-09 (status), AT-10 | I3-01 | Own |
-| I3-03 Team board drag and reorder | Drag, drop position and the reorder controls on the team board. Tests of the existing `board: team` paths | None | AT-95 (team), AT-139 (team), AT-92 (team, P part) | I3-02 | With I3-04 |
-| I3-04 KX-07 usable position | Loaded pages and scroll on Back to board, for both boards | None | KX-07 usable position (DEC-47.17). No AT-nn names it | I3-02 | With I3-03 |
-| I3-05 Live team board | `team-board` topic, fan-out, `task.left_board` writer, `AccessWatcher` and the web subscription | None | AT-62 (team), AT-83 (team board), AT-84, AT-86 (departure), AT-92 (team), AT-100 (team run), AT-104, AT-107 (team board) | I3-03 | Own (risky) |
-| I3-06 Comments API | `task_comment`, the comment routes, hide and unhide, activity, the `comments` live change | `0011` | AT-08, AT-15 (comments), AT-18 (comments), AT-29, AT-38 (comments), AT-41 (discussion), AT-87 (comment part), AT-95 bullet 5 (comments) | I3-00 | Own |
-| I3-07 Comments screen | Discussion on the task page. Edit, hide, unhide. Comments in the project-link preview | None | AT-08, AT-29, AT-31 (comment journey), AT-105 (comments) | I3-06 | With I3-08 |
+| I3-03 Team board drag and reorder | Drag, drop position and the reorder controls on the team board. Tests of the existing `board: team` paths, with and without an active sort | None | AT-95 (team), AT-139 (team), AT-92 (team, P part) | I3-02 | With I3-04 |
+| I3-04 KX-07 usable position | Loaded pages and scroll on Back to board from the session-bound memory store, for both boards | None | KX-07 usable position (DEC-47.17). No AT-nn names it | I3-02 | With I3-03 |
+| I3-05 Live team board | `team-board` topic, fan-out, `task.left_board` for team and project-link moves, task checks through coalescing, `AccessWatcher` and the web subscription | None | AT-62 (team), AT-83 (team board), AT-84, AT-86 (departure), AT-92 (team), AT-100 (team run), AT-104, AT-107 (team board) | I3-03 | Own (risky) |
+| I3-06 Comments API | `task_comment`, `task.discussion_revision`, the comment routes, hide and unhide, activity, the `comments` live change, the purge after an administrator downgrade | `0011` | AT-08, AT-15 (comments), AT-18 (comments), AT-29, AT-38 (comments), AT-41 (discussion), AT-87 (comment part), AT-95 bullet 5 (comments, regression test) | I3-00 | Own |
+| I3-07 Comments screen | Discussion on the task page. Edit, hide, unhide. Comments in the project-link preview and the `preview_token` check on both link paths | None | AT-08, AT-29, AT-31 (comment journey), AT-105 (comments) | I3-06 | With I3-08 |
 | I3-08 Status and comment notifications | `STATUS` and `COMMENT` kinds, `record_task_notifications()`, inbox labels | None | AT-64 (comment part), NT-01 status and comment parts | I3-06 | With I3-07 |
-| I3-09 Bulk actions API | Preview and bulk routes, the transaction of section e, outstanding-tasks route | None | AT-106 (bulk team change), BK-01, BK-02 cases | I3-00 | Own (risky) |
+| I3-09 Bulk actions API | Preview and bulk routes, the transaction of section e with one bump and a scope record for each task, outstanding-tasks route | None | AT-106 (bulk team change), BK-01, BK-02 cases | I3-00 | Own (risky) |
 | I3-10 Bulk selection and retirement checklist | Select mode on both boards, Checkbox, Dialog, the retirement checklist, the handover flags of Decision 9 | None | DEC-41.1 checklist, ON-02 and ON-03 P cases | I3-09, I3-03 | Own |
-| I3-11 Field definitions API | `field_definition`, definition routes, limits, retire, restore, promotion, card fields, audit, audit read route | `0012` | AT-54 (tasks), AT-57, AT-59, AT-60 (definition audit), AT-70, AT-71, AT-72, AT-78 (revision bump only) | I3-00 | Own |
-| I3-12 Field values API | Type registry, validation, `custom_values` in `PATCH`, task detail fields, value activity, CF-17 removal | None | AT-55 (tasks), AT-56 (tasks, display), AT-60 (values), AT-73, AT-75, AT-79, AT-82, AT-123, AT-99 (no notifications) | I3-11 | Own |
+| I3-11 Field definitions API | `field_definition`, definition routes, limits, retire, restore, promotion, card fields, audit and the audit read route with its `SELECT` grant | `0012` | AT-54 (tasks), AT-57, AT-59, AT-60 (definition audit), AT-70, AT-71, AT-72, AT-78 (revision bump only) | I3-00 | Own |
+| I3-12 Field values API | Type registry, validation, `custom_values` in `PATCH`, task detail fields, value activity with the key scope, CF-17 removal and its audit without logged values | None | AT-55 (tasks), AT-56 (tasks, display), AT-60 (values), AT-73, AT-75, AT-79, AT-82, AT-123, AT-99 (no notifications) | I3-11 | Own |
 | I3-13 Person fields and picker | Person type, `GET /api/v1/people`, inactive display, the 21-person fixture (FIX-01, N-021) | None | AT-55 (person), AT-80, AT-81, AT-122 | I3-12 | Own |
 | I3-14 Field administration screens | `/admin/fields`, project fields, field form, options and colours, retire, restore, promote | None | AT-54, AT-57, AT-59 (screen cases), AT-61 (promotion preview) | I3-11 | Own |
-| I3-15 Task page and card fields | Field section on the task page, editors for nine types, card display (CF-06) | None | AT-55, AT-56 (display), AT-122 (picker screen) | I3-12, I3-13 | Own |
-| I3-16 Board field filters and sort API | `cf.` parameters, digest, keyset with empty values, sort keys, team board org-only | None | AT-61 (board filters), AT-97 (custom fields), AT-99 (filter and sort) | I3-12, I3-01 | Own |
+| I3-15 Task page and card fields | Task page field section, editors for nine types, card display (CF-06). Field purges after a retirement or a `contributors_only` change | None | AT-55, AT-56 (display), AT-122 (picker screen), AT-107 (field part, regression) | I3-12, I3-13, I3-05 | Own |
+| I3-16 Board field filters and sort API | `cf.` parameters, digest, keyset with empty values, sort keys including the person sort, team board org-only | None | AT-61 (board filters), AT-97 (custom fields), AT-99 (filter and sort) | I3-12, I3-13, I3-01 | Own |
 | I3-17 Board field filters and sort screen | Filter controls for six types, Sort by entries, address rules | None | AT-61, AT-97, AT-99 (screen cases) | I3-16, I3-15 | Own |
 | I3-18 Job worker foundation | Procrastinate dependency, `worker` service, relay jobs consumer, outbox purge cursor, stalled-job budget | `0013` | None. Worker tests: relay crash points, idempotent job, stalled-job budget | Decision 1, I3-11 | Own (risky) |
-| I3-19 CF-10 job | Convert and remove-option routes, `apply_field_change`, the grouped live event, the pending state on screen | None | AT-58, AT-60 (mapping), AT-120 (worker job row), AT-122 (single to multiple) | I3-18, I3-12, I3-14 | Own (risky) |
-| I3-20 FIX-02 field data and measurement | Generator extension and a measurement of team boards and field sorts and filters | None | AT-32 input data (Increment 7), the page target of 04 for the new reads | I3-17, I3-05 | Own |
-| I3-21 Increment 3 atomic catalogue | Docs packet: the Increment 3 child cases from 06 and 03 (TEST-01) | None | All Increment 3 parents | I3-19 | Own |
-| I3-22 AT-101 validation packet | AT-101 as written, with its project-link case and the N-005 reconnect case | None | AT-101 | I3-05 | With I3-21 |
-| I3-23 Increment 3 acceptance run | Runs the catalogue and records the evidence | None | All | I3-21, I3-22 | Own |
+| I3-19 CF-10 job | `field_change`, convert and remove-option routes, admission, attempt ownership, recovery, `apply_field_change`, the grouped live event on project and team boards, the pending state on screen | `0014` | AT-58, AT-60 (mapping), AT-120 (worker job row), AT-122 (single to multiple) | I3-18, I3-12, I3-14, I3-05 | Own (risky) |
+| I3-20 FIX-02 field data and measurement | Generator extension and a measurement of team boards, field sorts and filters and the CF-10 job lock time | None | AT-32 input data (Increment 7), the page target of 04 for the new reads | I3-17, I3-05, I3-19 | Own |
+| I3-21 Increment 3 atomic catalogue | Docs packet: the Increment 3 child cases from 06 and 03 (TEST-01), with the answers to Q3 and Q4 | None | All Increment 3 parents | I3-00 and the answers to Q3 and Q4 (packet 061) | Own |
+| I3-22 AT-101 validation packet | AT-101 as written, with its project-link case and the N-005 reconnect case | None | AT-101 | I3-05 | Own |
+| I3-23 Increment 3 acceptance run | Runs the catalogue and records the evidence | None | All | I3-01 to I3-22 | Own |
 
 Notes:
 
 - I3-01, I3-06, I3-09 and I3-11 depend only on I3-00. They can run in parallel.
 - I3-18 can start after Decision 1 and I3-11, in parallel with I3-12 to I3-17.
+- I3-21 can start early, but it needs the answers to Q3 and Q4. I3-23 runs after every feature and measurement packet.
 - If David chooses Decision 1 B or C, I3-18 changes. "Decisions for David" gives the effect.
 
 ## Acceptance mapping
@@ -785,7 +846,11 @@ Acceptance tests and the parts that Increment 3 owns:
 | AT-86 | Team board departure | I3-05 |
 | AT-87 | Hidden comment | I3-06 |
 | AT-92 | Team board part and its P part | I3-03, I3-05 |
-| AT-95 | Team board parts. Bullet 5 comments | I3-03, I3-06 |
+| AT-95 | Team board parts (bullets 1 to 3 and 7 on a team board) | I3-03 |
+| AT-95 | Bullet 5 comments and bullet 6 team change: regression tests in I3-06 and I3-09. The acceptance cases AT-95.12 to AT-95.14 wait for Q4 | I3-06, I3-09 |
+| AT-28 | Regression: a stale comment edit is rejected with the current comment | I3-06 |
+| AT-37 (P) | Regression: the comment body and field value boundaries, with no silent truncation | I3-06, I3-12 |
+| AT-65, AT-66 | Regression: reconnect refetch and the idle clock on a team board | I3-05 |
 | AT-97 | Custom fields and team board options | I3-16, I3-17 |
 | AT-99 | Whole test, except flags (Increment 5) | I3-12, I3-16 |
 | AT-100 | Team board run | I3-05 |
@@ -832,7 +897,7 @@ Each answer is one letter. The recommended option is first.
    - Changes: CO-01 P parts, packets I3-06 and I3-07.
 5. **Bulk action scope in Increment 3.**
    - A. Assignee replacement and team change now. Bulk archive of Done tasks in Increment 4 with the archive writes (recommended). DEC-46.4 places the archive writes in Increment 4.
-   - B. All three bulk actions now. Increment 3 then also builds the single archive and restore writes.
+   - B. All three bulk actions now. Increment 3 then also builds the single archive and restore writes. This needs a DEC first, because DEC-46.4 (C) places the archive writes in Increment 4.
    - Changes: BK-01 plan, packets I3-09 and I3-10, the Increment 4 row.
 6. **Meaning of "bulk assignee replacement" (BK-01).**
    - A. Replace person X with person Y on each selected task, or remove X. The other assignees stay (recommended). It is the handover case of the Increment 3 row.
@@ -841,7 +906,7 @@ Each answer is one letter. The recommended option is first.
    - Changes: BK-01 detail, packets I3-09 and I3-10.
 7. **Bulk revision check (BK-02 "revision for every selected task").**
    - A. The `change_revision` of each task, read in the preview (recommended). Any change since the preview stops the batch. Comments do not raise it.
-   - B. Only the revision of the changed part: `scope_revision` for a team change, none for assignees.
+   - B. Every revision of each task: the preview returns `detail_revision`, `workflow_revision` and `scope_revision` of each task. The save compares all three for every task. Assignee changes alone, which raise none of them, do not stop the batch.
    - Changes: packet I3-09.
 8. **Where users select tasks for a bulk action.**
    - A. A select mode on project and team boards, plus the team retirement checklist (recommended). Users act where they see the tasks.
@@ -851,7 +916,7 @@ Each answer is one letter. The recommended option is first.
 9. **Owner and assignee handover support (ON-02, ON-03, P parts).**
    - A. Build the `needs_active_assignee` card flag and board filter, and a read-only administrator list of projects with an inactive owner. Owner transfer stays in Increment 4 (recommended).
    - B. Only the bulk assignee replacement. The P parts of ON-02 and ON-03 wait.
-   - C. As A, plus the owner transfer action in Increment 3 (AT-19).
+   - C. As A, plus the owner transfer action in Increment 3 (AT-19). This needs a DEC first, because the C Increment 4 row places owner management there.
    - Changes: ON-02 and ON-03 markers, packet I3-10.
 10. **Activity entries of a retired field.**
     - A. Show the label and "changed", with no values (recommended). AC-25 rule 22 allows values only for a field that the reader can read now.
@@ -874,8 +939,8 @@ Each answer is one letter. The recommended option is first.
     - B. One outbox event for each changed task. Simpler, but the commit lock grows with the field size.
     - Changes: ADR-0009 event list, ARCHITECTURE.md 6.1 and 6.2, packet I3-19.
 15. **KX-07 return state.**
-    - A. The history state holds the loaded count and an anchor card ID for each column, and the scroll offset (recommended). It survives a reload, and it holds no content.
-    - B. Restore from the in-memory query cache only. A reload loses the position.
+    - A. A session-bound memory store in the tab holds the loaded counts, anchor card IDs and the scroll offset (recommended). It keeps the confirmed rule of KX-07 and DEC-29.5. A reload loses the position.
+    - B. The history state holds the counts and the scroll offset. It survives a reload. It needs a DEC that revises the C history-state rule of DEC-29.5 and AC-29 rule 10 before any build.
     - Changes: ARCHITECTURE.md 6.6 "Browser state", packet I3-04.
 
 ## Risks and open items
@@ -891,6 +956,7 @@ Each answer is one letter. The recommended option is first.
 - Procrastinate schema migrations live outside Alembic in the library. A library upgrade needs a matching Alembic migration (New rule in I3-18).
 - The team board adds a second board topic to every task event. The fan-out cost per event rises. I3-05 measures it with the AT-130 tool.
 - AC-27 rule 18 keeps its P 5-second value.
+- The grouped job event checks a recipient with one `EXISTS` query over up to 50,000 IDs at hand-off. A slow query can reach the 1-second send deadline and close the connection as a slow client. I3-20 measures it.
 - OI-12 and OI-13 stay open. The worker needs connections and the permission to create the Procrastinate schema on the central instance.
 
 ## Follow-ups
@@ -907,7 +973,7 @@ The later docs packet (I3-00) makes these document changes after David answers:
   - 5.2: the `card_field_keys` type, the key form, the option palette and the `field_change` state.
   - 5.5: the outbox purge keeps rows after the jobs consumer cursor.
   - 6.1: the team board topic and the `comments` change.
-  - 6.6: the KX-07 return state (Decision 15).
+  - 6.6: the KX-07 session-bound position store (Decision 15).
   - 7.2: the CF-10 job row with its attempts.
   - 12.1: the `worker` row as built.
 - 01-work-management:
@@ -928,7 +994,7 @@ The later docs packet (I3-00) makes these document changes after David answers:
 - AC6: The acceptance mapping covers every rule and AT part of the Increment 3 row and of the DECs that moved work into Increment 3. It lists the cases with no packet.
 - AC7: "Decisions for David" covers at least the ADR-0008 dependency and the new runtime dependency with its pin. It also covers the comment edit and delete rules and the bulk-action scope and limits. Each decision has 2-4 options, a recommendation and its effect.
 - AC8: The spec states whether the design needs a new ADR, with the reason.
-- AC9: The packet changes no code, test, dependency, requirement document, ARCHITECTURE.md or ADR. It adds only the spec, its test plan, the PR draft, the changelog fragment and the log file.
+- AC9: The packet changes no code, test, dependency, requirement document, ARCHITECTURE.md or ADR. It adds only the spec, the test plan `docs/test-plans/065-increment-3-design.md`, the PR draft, the changelog fragment and the log file. David allows the test plan as a scope exception (PM-189 A), because `validate_pr.py` requires it.
 
 ## Security considerations
 
@@ -948,7 +1014,7 @@ The later docs packet (I3-00) makes these document changes after David answers:
 - A team change moves a task while a user drags it on the old team board. The client cancels the drag on refetch (RT-02).
 - An assignee leaves the team of an operational task. The status notification skips them (AC-17), and the stored assignment stays.
 - An administrator downgrades a comment author to Portfolio viewer. The author can no longer edit or read the comment (AC-09).
-- A bulk team change selects a task that another user moved to Done. The change still applies, because the team change does not depend on the state. Its `change_revision` differs, so the batch is stale under Decision 7 A.
+- A bulk team change selects a task that another user moved to Done after the preview. The task's revisions differ, so the batch is stale under Decision 7 A or B. Nothing changes, and the user reloads the preview.
 - An administrator removes an option while a board filter in an open tab names it. The next request ignores the unknown option ID and shows a notice.
 - An administrator promotes a project custom field while a team board is open. The field becomes available in its filters after the next load.
 - A person field holds a user who is later suspended. The card shows the name with "inactive". The sort still uses the name (CF-15).
@@ -977,3 +1043,6 @@ Cases for the build packets (New), at least three adversarial cases beyond the e
 - 2026-12-20: The validator counts `log/` as code. This packet adds a log file (packet 067 rule), so it also adds a test plan. Then `.github/scripts/validate_pr.py` passes.
 - 2026-12-20: The recommendation places bulk archive in Increment 4, because DEC-46.4 places the archive writes there. Decision 5 asks David.
 - 2026-12-20: The build packets have placeholder labels. Hermes numbers them when each starts, as DEC-47.18 did.
+- 2026-12-20 (round 2, PM-189 A): the Codex review gave 14 findings. The design now binds the link save to the previewed discussion and audience. It records the scope of each history key, grants `SELECT` on `admin_audit` and keeps removed values out of the logs. It adds the team-board departure of a project-link move and keeps task checks through coalescing. It adds the field and role purges and the eligibility join for notifications. It adds one bump with scope records for a bulk change, and attempt ownership for the CF-10 job.
+- 2026-12-20 (round 2): Decision 15 A now keeps the C history-state rule. The history-state option is B and needs a DEC. Decision 7 B checks every revision of every task. Decisions 5 B and 9 C name the DEC that they need.
+- 2026-12-20 (round 2): `field_change` moves to migration `0014` in I3-19, so that `0013` holds the worker only. The field purges move to I3-15, where the screens first hold field data.
