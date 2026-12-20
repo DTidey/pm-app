@@ -150,11 +150,11 @@ make changelog-release VERSION=0.2.0   # only on an explicit release request
 
 ## Acceptance criteria
 - AC1: The spec, the test plan and the PR draft exist with the prefix 067. The spec states that the packet covers no product requirement ID and that it has no meaningful security impact.
-- AC2: `check` accepts a valid fragment tree and refuses each broken rule with a clear message and exit 1. The rules are the name rule, the spec of a numbered fragment, the headings, the bullets, the indent, an empty file, CRLF, round bullets, other entries in the folder and the `## Unreleased` line of `CHANGELOG.md`.
-- AC3: `preview` prints the existing Unreleased content merged with all fragments, grouped in the heading order Added, Changed, Deprecated, Removed, Fixed, Security, with the fragments sorted by file name. With no fragment, the output equals the current section, apart from one blank line at the end when the section ends the file.
+- AC2: `check` accepts a valid fragment tree. It refuses each broken rule of "Fragment format" and of the `check` output rules with a clear message and exit 1.
+- AC3: `preview` prints the existing Unreleased content merged with all fragments. The heading order is Added, Changed, Deprecated, Removed, Fixed, Security, and the fragments are sorted by file name. With no fragment, the output equals the current section. Only one blank line at the end differs, when the section ends the file.
 - AC4: `release` on a temporary copy writes `## <version> - <date>` with the merged content below an empty `## Unreleased` and deletes the fragments it used. It refuses a bad, an existing or a lower version, a bad date, a bad fragment and an empty release, and then changes no file.
 - AC5: The Make targets `changelog-check`, `changelog-preview` and `changelog-release` exist, and `CLAUDE.md` names them. A test under `tests/` runs `check` and `preview` on the real tree, so CI fails on a bad fragment.
-- AC6: `AGENTS.md`, `CLAUDE.md`, the `.ai/` templates, the PR template and the `CHANGELOG.md` release policy state the fragment rule, the log file rule and decision 3. `AGENTS.md` and `CLAUDE.md` no longer send new entries to `log/changelog-YYYY-MM-DD.md` or to `CHANGELOG.md`.
+- AC6: `AGENTS.md`, `CLAUDE.md`, the `.ai/` templates, the PR template and the `CHANGELOG.md` release policy state the new rules. These are the fragment rule, the log file rule and decision 3. `AGENTS.md` and `CLAUDE.md` no longer send new entries to `log/changelog-YYYY-MM-DD.md` or to `CHANGELOG.md`.
 - AC7: This packet writes its own entry as the fragment `docs/changelog/unreleased/067-changelog-fragments.md` and its reasoning in `log/067-changelog-fragments.md`. It adds no entry to `CHANGELOG.md` and does not edit any old daily log file.
 
 ## Security considerations
