@@ -6,7 +6,9 @@ Release policy:
 - Development packet numbers like `001-adopt-spec-first-workflow` are not release numbers.
 - Release versions use `MAJOR.MINOR.PATCH` formatting, for example `0.1.0`.
 - A new release section is created only when a release is explicitly requested.
-- Changes accumulate under `Unreleased` until a release is intentionally cut.
+- From packet 067, a packet does not edit this file. Each packet or branch writes its entry in its own fragment, `docs/changelog/unreleased/<packet file stem>.md`. `docs/changelog/unreleased/README.md` states the format.
+- Changes accumulate under `Unreleased` and in the fragments until a release is intentionally cut.
+- `make changelog-preview` prints the next Unreleased section. On a release request, `make changelog-release VERSION=x.y.z` writes the version section and deletes the fragments that it used.
 
 ## Unreleased
 

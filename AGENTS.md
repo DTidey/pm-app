@@ -26,7 +26,7 @@ The spec is the source of truth for one change. The product source of truth is t
 - Where decisions go:
   - Product decisions: `docs/requirements/07-decision-register.md`. The requester records them.
   - Architecture decisions: ADRs in `docs/adr/`.
-  - Implementation reasoning: `log/changelog-YYYY-MM-DD.md`.
+  - Implementation reasoning: one log file for each packet, `log/<packet file stem>.md` (packet 067). The old daily files `log/changelog-YYYY-MM-DD.md` stay unchanged.
 - The requirement documents use their own house rules. Follow them when a packet must edit these documents:
   - Keep every requirement ID and its C/P/O marker.
   - Keep superseded confirmed text in a "Superseded by DEC-nn" note.
@@ -57,7 +57,7 @@ The spec is the source of truth for one change. The product source of truth is t
 - Never hardcode secrets. Confirm with the user before running any destructive deletion command.
 - Never use emojis.
 - Use current documentation for external libraries and APIs. Do not guess syntax or behavior.
-- Record the reasoning behind non-obvious decisions in `log/changelog-YYYY-MM-DD.md`.
+- Record the reasoning behind non-obvious decisions in `log/<packet file stem>.md`. Refer to "Release Notes".
 
 ## Coding Standards
 - One file = one purpose. One function = one job.
@@ -157,4 +157,17 @@ Reviewer blockers must include:
 
 ## Release Notes
 - `CHANGELOG.md` tracks intentional release history separately from numbered spec packets.
-- Keep unreleased work under `## Unreleased` until an explicit release request is made.
+- A packet does not edit `CHANGELOG.md`. It writes its changelog entry in its own fragment, `docs/changelog/unreleased/<packet file stem>.md` (packet 067).
+  - Example: `docs/changelog/unreleased/067-changelog-fragments.md`.
+  - A branch without a packet number uses its branch name without `hermes/`, with `-` for each `/`.
+  - A fragment holds only the headings `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed` and `### Security`, each with `- ` bullets.
+  - `docs/changelog/unreleased/README.md` states the format. `make changelog-check` checks every fragment, and CI runs the same check.
+- The changelog records the outcome of a packet, not its history:
+  - Write the fragment once. In later review rounds, edit it in place.
+  - Never add a "review round N" bullet to a fragment.
+  - Write the reasoning of each round in the packet log file. The PR draft keeps its review section.
+- A packet writes its implementation reasoning in one log file, `log/<packet file stem>.md`.
+  - Start each entry with a dated heading, for example `## 2026-12-20: <topic>`.
+  - Do not rename, move or edit the old daily files `log/changelog-YYYY-MM-DD.md`.
+- Unreleased work stays in the fragments and under `## Unreleased` until an explicit release request is made.
+- On a release request, run `make changelog-release VERSION=x.y.z`. It writes the version section and deletes the fragments that it used.

@@ -806,3 +806,66 @@ def test_readme_admin_routes() -> None:
         assert f"`{problem}`" in admin, problem
     for path in ("`/admin/users`", "`/admin/teams`", "`/admin/teams/<team_id>`"):
         assert path in admin, path
+
+
+FRAGMENT_PATH = "docs/changelog/unreleased/<packet file stem>.md"
+PACKET_LOG_PATH = "log/<packet file stem>.md"
+PR_TEMPLATES = [
+    ".github/PULL_REQUEST_TEMPLATE.md",
+    ".ai/templates/pr_draft_template.md",
+    ".ai/templates/pr_description_template.md",
+]
+
+
+def _new_entry_rules(text: str) -> list[str]:
+    """Rule lines that still send new entries to CHANGELOG.md or to a daily log file."""
+    return [
+        line
+        for line in text.splitlines()
+        if re.search(r"(Record|reasoning)[^\n]*`log/changelog-YYYY-MM-DD\.md`\.$", line)
+        or re.search(r"(Add to|Keep changes under)[^\n]*(CHANGELOG\.md|## Unreleased)", line)
+    ]
+
+
+# Packet 067 AC6: the agent rules name the fragment, the packet log file and decision 3
+def test_changelog_fragment_rules() -> None:
+    agents = _section(_read("AGENTS.md"), "Release Notes")
+    tooling = _subsection(_read("CLAUDE.md"), "Tooling")
+    for text in (agents, tooling):
+        for phrase in [
+            FRAGMENT_PATH,
+            PACKET_LOG_PATH,
+            "without `hermes/`",
+            "edit",
+            "in place",
+            "review round N",
+            "`log/changelog-YYYY-MM-DD.md`",
+            "make changelog-release VERSION=x.y.z",
+        ]:
+            assert phrase in text, phrase
+    assert "dated heading" in agents and "dated heading" in tooling
+    for path in ("AGENTS.md", "CLAUDE.md"):
+        assert _new_entry_rules(_read(path)) == [], path
+    holds = _holds_now()
+    assert "`docs/changelog/unreleased/`" in holds
+    assert "one `<packet file stem>.md` file for each packet" in holds
+    for path in PR_TEMPLATES:
+        lines = _read(path).splitlines()
+        (box,) = [line for line in lines if line.startswith("- [ ]") and "changelog" in line]
+        assert FRAGMENT_PATH in box and "Do not edit `CHANGELOG.md`" in box, path
+    policy = _read("CHANGELOG.md").split("## Unreleased", 1)[0]
+    assert FRAGMENT_PATH in policy and "make changelog-release VERSION=x.y.z" in policy
+
+
+# Packet 067 AC6 adversarial: the old rule lines fail the check
+@pytest.mark.parametrize(
+    "line",
+    [
+        "- Record the reasoning behind non-obvious decisions in `log/changelog-YYYY-MM-DD.md`.",
+        "  - Implementation reasoning: `log/changelog-YYYY-MM-DD.md`.",
+        "- [ ] Add to `CHANGELOG.md` `Unreleased` if the change needs a note.",
+        "- `CHANGELOG.md` uses `MAJOR.MINOR.PATCH`. Keep changes under `## Unreleased` until.",
+    ],
+)
+def test_adversarial_old_entry_rules_detected(line: str) -> None:
+    assert _new_entry_rules(f"# Doc\n{line}\n") == [line]
