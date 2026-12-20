@@ -25,3 +25,10 @@
 - The row for the denied writes now names AT-136.1. M5 stays Pass. The row closes the real 403 evidence that the M5 cells still lack.
 - The script has session-level Result and Evidence fields only for M6 to M9. M1 to M5 have step tables. The results give no step outcome, so those stay blank.
 - One sentence in section 1 of the packet 033 record points to the dated results. `tests/test_live_measurement_record.py` reads only section 8, and it still passes.
+
+## 2026-12-20: AT-108 evidence claims, the test plan and sentence length
+
+- The DEC-45.15 answer said "N-017 (AT-108) needs no revision. Packet 034 runs the browser cases before Increment 2 acceptance." Its N-017 row said "Packet 034 runs all the browser cases". DEC-50.10 defers AT-108.33, and DEC-50.9 adds a test packet for AT-108.1 and the before-render cases. Both texts now say so, and the old text stays in superseded notes.
+- A search of 07 and ADR-0009 for other "all cases" or "evidence complete" claims about AT-108, AT-136 or AT-64 found none. The review record, section 9, item 2, says "Packet 034 runs them", and it is a follow-up.
+- `test_register_records_dec51` checks only that the reservation phrase is present in section 5.29. The test plan now says this. A manual grep row checks that each of the five occurrences stands inside a quote.
+- The STE checker of the earlier rounds counted a quote as one word. A variant that counts the quoted words found the DEC-50.18 option B bullet over 25 words, now split. The marker-list line also became two sentences. The quoted DEC-37.10 text in section 5.30.2 stays as it is, because the register keeps quoted superseded text unchanged.

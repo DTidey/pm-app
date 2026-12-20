@@ -22,7 +22,8 @@ This packet records DEC-50 (C): the answers of David Tidey, 2026-12-20, to the 1
   - Sections 1 and 5 approval paragraphs and section 5.29: the reservation sentence is replaced, with "Superseded by DEC-50" notes.
   - Section 5.16: the DEC-37.10 check moves to its DEC-50.17 gate (the central instance when it exists, and before the Increment 7 pilot). The N-017 gate of DEC-37.13 excepts AT-108.33 (DEC-50.10). Old text in superseded notes.
   - Section 5.26: DEC-47.7 excepts AT-136.8 and AT-136.29 (DEC-50.8), with a superseded note.
-  - Section 5.24: DEC-45.8 states both values (DEC-50.12). The N-017 row of DEC-45.15 excepts AT-108.33 (DEC-50.10).
+  - Section 5.24: DEC-45.8 states both values (DEC-50.12). The DEC-45.15 answer and its N-017 row no longer say that packet 034 runs all the AT-108 browser cases. They except AT-108.33 (DEC-50.10) and name the DEC-50.9 test packet for the AT-108.1 evidence and the before-render cases. Old text in superseded notes.
+  - Section 5.30: the DEC-50.18 option B bullet is now a trigger sentence and the verbatim option quote. Each sentence has 25 words or fewer.
   - DEC-50.21: David decided the work and the AT cases it closes. The order is a P proposal, except where DEC-50.18 and DEC-50.19 fix it. Row 5 closes the real-denial (403) evidence of AT-136.1.
   - Ledger row "Split set 0.6, DEC-50" and a section 10 row. The DEC-51 history rows say "DEC-50 was reserved for packet 061" and point to section 5.30.
 - `docs/adr/0009-live-updates.md` (CRLF): decision 12, the "Lost notifications" risk and a change-history row (DEC-50.12). The "Outbox lock wait" risk and validation point 10 move the central-instance run to the DEC-50.17 gate, with "Superseded by DEC-50.17" notes and a second change-history row.
@@ -30,7 +31,7 @@ This packet records DEC-50 (C): the answers of David Tidey, 2026-12-20, to the 1
 - `docs/reviews/increment-2-manual-sessions.md`: status, session fields, a "Results (2026-12-18, DEC-50.8)" section, and the session-level Result and Evidence fields of M6 to M9. The step tables of M1 to M5 stay blank, because the results give no step outcome.
 - `docs/reviews/live-acceptance-measurement.md`: one sentence in section 1 points to the dated results. Section 8 does not change.
 - `tests/test_absolute_expiry_docs.py` and `tests/test_demo_public_origin_docs.py`: the assertions on the old ranges and on the absence of DEC-50 now check the new ranges and section 5.30.
-- Spec, test plan, this PR draft, the changelog fragment and `log/061-dec-50-i2-answers.md`.
+- Spec and test plan. The test plan describes what the pytest assertion checks, and adds a manual grep row for AC5. Also this PR draft, the changelog fragment and `log/061-dec-50-i2-answers.md`.
 
 Scope exception. The brief keeps code and tests out of scope. This PR changes two test files, and nothing else outside the documents:
 - `tests/test_absolute_expiry_docs.py::test_register_records_dec49`: the assertions `revised for decisions DEC-15–DEC-49`, `## 5 Decisions DEC-15–DEC-49` and `- the decisions DEC-01–DEC-49` now check the ranges to DEC-51. One assertion checks that the DEC-49 superseded range stays.
@@ -56,15 +57,17 @@ Scope exception. The brief keeps code and tests out of scope. This PR changes tw
 6. 00-overview and 06-delivery-and-acceptance: their DEC ranges stop at DEC-47 and DEC-31. This packet does not change them. A later docs packet can update them to DEC-51.
 7. The new packets of DEC-50.21, rows 2 to 7.
 8. `docs/reviews/increment-2-acceptance.md`, sections 4.1 and 4.2: the N-017 row (AT-108.33) and the outbox lock wait row ("Central instance open"). They still show open conditions of Increment 2 acceptance. Brief item 3 does not allow these changes. Mark them deferred (DEC-50.10, DEC-50.17).
+9. `docs/reviews/increment-2-acceptance.md`, section 9, item 2: "Packet 034 runs them" (the AT-108 browser cases). DEC-50.9 and DEC-50.10 make this incomplete. Brief item 3 does not allow this change.
 
 ## Checks
 
 - `make lint`: passed (ruff, format, mypy, import-linter, tsc and ESLint).
-- `make test`: passed on both commits. pytest 4235 passed. Vitest 1005 passed in 44 files. The web build and the no-eval check passed.
+- `make test`: passed on all three commits. pytest 4235 passed. Vitest 1005 passed in 44 files. The web build and the no-eval check passed.
 - `make changelog-check`: passed (2 fragments and the Unreleased section).
 - `validate_pr.py` with a fake event (`base.sha` = `origin/main`, `head.sha` = `HEAD`): "PR validation passed."
 - ID-loss check against `origin/main`: no requirement, AT, DEC or OI ID disappears.
 - CRLF check: 07 and ADR-0009 are CRLF only. The other changed files are LF only.
 - `git diff --name-only origin/main...HEAD`: outside `docs/`, the fragment and the log, only `.ai/pr-description/061-dec-50-i2-answers.md` (PR draft) and the two test files of the scope exception.
 - `tests/test_live_measurement_record.py` passes with the new section 1 sentence of the packet 033 record.
+- Rule-based STE check on section 5.30, with the words inside quotes counted. One long sentence stays: the quoted superseded DEC-37.10 text in section 5.30.2 (28 words with its lead-in). Section 10.1 of the register keeps quoted superseded text unchanged. The record-field ID list is also long.
 - Rule-based STE check on the added text: no modal, no semicolon and no Latin abbreviation. The remaining long "sentences" are ID lists and earlier lines with revision marks.

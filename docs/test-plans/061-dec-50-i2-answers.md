@@ -15,9 +15,10 @@ This packet runs no acceptance test. It records the manual results of David for 
 
 | AC | Check | Kind |
 |---|---|---|
-| AC1, AC5, AC6 | `tests/test_demo_public_origin_docs.py::test_register_records_dec51`: section 5.30 exists, section 5.29 keeps the reservation in a superseded quote, and the section 5 heading gives DEC-15–DEC-51 | pytest |
+| AC1, AC6 | `tests/test_demo_public_origin_docs.py::test_register_records_dec51`: the section 5.30 heading exists, and no section 5.29 heading names DEC-50. The section 5 heading gives DEC-15–DEC-51. The phrase "DEC-50 is reserved for packet 061." is present in section 5.29. The test does not check where the phrase stands | pytest |
+| AC5 | `grep -n "DEC-50 is reserved" docs/requirements/07-decision-register.md` gives 5 lines (sections 1, 5, 5.29, 5.30.2 and 10). In each line, the phrase stands inside a quote. In sections 1, 5 and 5.29 it is the quote of a "Superseded by DEC-50" note. In sections 5.30.2 and 10 it is the quote that records the superseded text. No active sentence says that DEC-50 is reserved | Manual |
 | AC6 | `tests/test_absolute_expiry_docs.py::test_register_records_dec49`: the version line, section 1 and section 5 give the ranges to DEC-51. The DEC-49 superseded range stays | pytest |
-| AC1, AC2, AC3 | Read section 5.30: 21 parts, the deferral table with four fields for each row, and the work table with order and closed cases | Manual |
+| AC1, AC2, AC3 | Read section 5.30: 21 parts and the deferral table with four fields for each row. Also the work table, with the closed AT cases of each row and the P order proposal | Manual |
 | AC4 | Read DEC-45.8 and ADR-0009, decision 12 and "Lost notifications": both values and the old text in "Superseded by DEC-50.12" notes | Manual |
 | AC7 | `grep -c "Answer (2026-12-20, DEC-50" docs/reviews/increment-2-acceptance.md` gives 15 | Script |
 | AC8 | Read the "Results" section of the manual script and the counts in section 3.3 of the review record: 326 Pass, 2 Manual pending, 2 Deferred | Manual |
