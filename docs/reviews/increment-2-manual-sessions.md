@@ -6,7 +6,7 @@
 | **Packet** | 060 (`docs/specs/060-i2-acceptance-run.md`) |
 | **Acceptance commit** | `9f15750` |
 | **Cases** | AT-31.1, AT-31.2, AT-31.4, AT-31.7, AT-136.1, AT-136.8, AT-136.9, AT-136.10 and AT-136.29 |
-| **Status** | Not run. David Tidey runs the sessions |
+| **Status** | Run by David Tidey on 2026-12-18, on `8eb6ac7`. M1, M2, M3, M5 and M8 pass. M4 is not run. M7 is not complete. M6 and M9 are deferred (DEC-50.8). Refer to "Results" |
 
 This script holds the manual cases of `docs/acceptance/increment-2-catalogue.md`. The session IDs M1 to M9 are the same as in `docs/reviews/live-acceptance-measurement.md`, section 8. DEC-47.7 puts the manual results in the packet 033 record.
 
@@ -37,10 +37,10 @@ Reset R returns the board to the set-up state:
 
 | Session field | Value |
 |---|---|
-| Date (YYYY-MM-DD) | |
-| Browser and version, browsers A, B and C | |
-| Device and operating system | |
-| Screen reader and version (M4, M7) | |
+| Date (YYYY-MM-DD) | 2026-12-18 |
+| Browser and version, browsers A, B and C | Microsoft Edge and Google Chrome. The versions are not recorded |
+| Device and operating system | Windows 11. The device is not recorded |
+| Screen reader and version (M4, M7) | None |
 
 ## M1. AT-31.1: keyboard only (C, DEC-11, SC-08)
 
@@ -209,6 +209,30 @@ M6 needs participants other than David. If no participant is available, write "N
 | ID | Case | Number of participants | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|---|
 | M9 | AT-136.29 | | The record states the number of participants of M6 | | |
+
+## Results (2026-12-18, DEC-50.8)
+
+Source: David Tidey, 2026-12-18. DEC-50.8 records the results.
+
+- Commit under test: `8eb6ac7`, the demo stack. That commit holds the acceptance commit `9f15750` and the merges of packets 058, 059 and 060.
+- Browsers: Microsoft Edge and Google Chrome. The versions are not recorded.
+- Operating system: Windows 11.
+- Screen reader: none.
+- The results give one verdict for each session. They give no result for each step.
+
+| Session | Case | Result | Notes |
+|---|---|---|---|
+| M1 | AT-31.1 | Pass | |
+| M2 | AT-31.2 | Pass | |
+| M3 | AT-31.4 | Pass | |
+| M4 | AT-31.7 | Not run | No screen reader was available. The case stays Manual pending |
+| M5 | AT-136.1 | Pass | The denied (403) rows are "Not reachable on the demo stack". DEC-50.20 plans the work that reaches them |
+| M6 | AT-136.8 | Not run | No first-time Contributors were available as participants. Deferred with the four DEC-37.2 fields (DEC-50.8) |
+| M7 | AT-136.9 | Not complete | The M1 and M2 repeats pass. The M4 repeat is not run, so the case stays Manual pending |
+| M8 | AT-136.10 | Pass | |
+| M9 | AT-136.29 | Not run | M6 has no participants. Deferred with the four DEC-37.2 fields (DEC-50.8) |
+
+The automated tests of packet 063 (`e2e/tests/manual-*.spec.ts`) do not replace the screen reader of M4 and M7 or the participants of M6 and M9. A later docs packet copies these results to `docs/reviews/live-acceptance-measurement.md`, section 8 (DEC-47.7).
 
 ## Automated coverage (packet 063)
 

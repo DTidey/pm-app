@@ -51,9 +51,11 @@ def test_register_records_dec51() -> None:
     assert "| DEC-51 | Selected (C) | David Tidey, 2026-12-19 | David Tidey, 2026-12-19 |" in text
     assert "| Split set 0.6, DEC-51 · 19 Dec 2026 |" in text
     assert "The approver of DEC-51 is David Tidey, on 2026-12-19." in text
-    assert "## 5 Decisions DEC-15–DEC-49 and DEC-51 (" in text
+    # Packet 061 records DEC-50 in section 5.30, and the ranges run to DEC-51.
+    assert "## 5 Decisions DEC-15–DEC-51 (" in text
     assert 'Superseded by DEC-51: "the decisions DEC-01–DEC-49"' in text
-    assert "DEC-50 |" not in text and "### 5.29 Decision DEC-50" not in text
+    assert "### 5.29 Decision DEC-50" not in text
+    assert "### 5.30 Decision DEC-50 (2026-12-20, Increment 2 acceptance answers)" in text
 
 
 # AC11: LOCAL-01 and section 12.8 have the dated DEC-51 text, and the old text stays
