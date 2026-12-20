@@ -1,0 +1,92 @@
+## Summary
+- Spec: `docs/specs/065-increment-3-design.md`. Test plan: `docs/test-plans/065-increment-3-design.md`.
+- A design packet for Increment 3, "Daily team working". It changes no code, no requirement document, no ARCHITECTURE.md and no ADR.
+- It covers the Increment 3 row of 06 section 2.3 and every DEC that moved work into Increment 3. These DECs are DEC-41.1, DEC-42.3, DEC-44.9, DEC-45.15, DEC-45 conditions 3 and 4, DEC-47.2, DEC-47.4, DEC-47.7 and DEC-47.17.
+- Readiness: every 06 section 2.2 rule for Increment 3 is met (DEC-31.4, DEC-37.3, DEC-05 through DEC-31.1). Increment 2 acceptance stays open (packet 061).
+- David approves the design when he answers "Decisions for David". A later docs packet records the DEC. This packet records no DEC and marks nothing C.
+- No new ADR: ARCHITECTURE.md 5.2 already holds the custom field storage model, and ADR-0008 and ADR-0009 hold the other architecture choices.
+- Recommended design:
+  - Team boards: new read routes under `/api/v1/teams/{team_id}/board` on the existing `team_board_rank`. Each readable task once. Project and origin filters (DEC-44.9).
+  - Team board live: the `team-board:{team_id}` topic, `column.changed` and the first writer of `task.left_board`.
+  - Comments: a `task_comment` table, author edit with `If-Match`, administrator hide and unhide, no delete.
+  - Notifications: status and comment notifications for current eligible assignees, with the activity row as the event.
+  - History: new activity actions for comments and custom field values. Old values only for fields that the reader can read now.
+  - Bulk actions: one atomic route for at most 100 tasks. Assignee replacement and team change now, bulk archive with the Increment 4 archive writes.
+  - Team retirement: a checklist on the administration team page that uses the bulk team change.
+  - Custom fields: the ARCHITECTURE.md 5.2 model on tasks, both tiers, nine types, board filters and Sort by, administration screens.
+  - Job worker: accept ADR-0008, `procrastinate==3.12.0` in a `worker` service. The CF-10 mapping and conversion is its first job.
+  - KX-07: Back to board restores the loaded pages and the scroll position from counts and IDs in the history state.
+
+## Changes
+- `docs/specs/065-increment-3-design.md` (new): sources, readiness, current state on main, the design (sections a–j), the build plan, the acceptance mapping, decisions, risks and follow-ups.
+- `docs/test-plans/065-increment-3-design.md` (new): the review checks of the spec. The validator counts `log/` as code, so the PR needs a test plan.
+- `docs/changelog/unreleased/065-increment-3-design.md` (new): the changelog fragment.
+- `log/065-increment-3-design.md` (new): the reasoning of this packet.
+- `.ai/pr-description/065-increment-3-design.md` (new): this draft.
+
+## Acceptance Criteria
+- [x] AC1: One recommended option and at least one rejected alternative for each real design choice.
+- [x] AC2: Every design statement has a C, P or New basis.
+- [x] AC3: Every existing name is present on main at `2ac535e`.
+- [x] AC4: Readiness states each 06 section 2.2 rule for Increment 3, met or not, with its DEC.
+- [x] AC5: The build plan lists ordered packets with scope, migrations, AT-nn, dependencies and the PR grouping.
+- [x] AC6: The acceptance mapping covers every Increment 3 rule and AT part, and lists the cases with no packet.
+- [x] AC7: "Decisions for David" covers the ADR-0008 dependency, the pin, the comment rules and the bulk scope and limits.
+- [x] AC8: The spec states that no new ADR is necessary, with the reason.
+- [x] AC9: The packet changes only the spec, the test plan, the PR draft, the fragment and the log file.
+
+## Decisions for David
+1. ADR-0008 and the job worker: A, accept ADR-0008 and build the `worker` service with the relay jobs consumer.
+2. New runtime dependency: A, `procrastinate==3.12.0`, pinned exactly.
+3. Comment rules: A, author edit with no time limit, no delete, administrator hide and unhide, no old body kept.
+4. Discussion order: A, oldest first.
+5. Bulk scope: A, assignee replacement and team change now, bulk archive in Increment 4.
+6. Bulk assignee replacement: A, replace person X with person Y, or remove X.
+7. Bulk revision check: A, the `change_revision` of each task from the preview.
+8. Bulk selection: A, a select mode on both boards, plus the retirement checklist.
+9. Handover: A, the `needs_active_assignee` flag and filter, and a read-only list of projects with an inactive owner.
+10. Retired field history: A, label and "changed", no values.
+11. Custom fields at creation: A, not in the create form.
+12. Dialog: A, the Base UI Dialog after a CSP check.
+13. Open limits: A, comment 10,000, label 100, help text 500, option label 100, at most 10 field filters.
+14. Live events of the CF-10 job: A, one grouped outbox event.
+15. KX-07 return state: A, loaded counts, anchor IDs and the scroll offset in the history state.
+
+## Build plan
+- I3-00 DEC docs packet: the answers and the follow-up document changes.
+- I3-01 Team board read API (own PR).
+- I3-02 Team board screen and team board task creation (own PR).
+- I3-03 Team board drag and reorder (one PR with I3-04).
+- I3-04 KX-07 usable position (one PR with I3-03).
+- I3-05 Live team board (own PR, risky).
+- I3-06 Comments API, migration `0011` (own PR).
+- I3-07 Comments screen (one PR with I3-08).
+- I3-08 Status and comment notifications (one PR with I3-07).
+- I3-09 Bulk actions API (own PR, risky).
+- I3-10 Bulk selection and the team retirement checklist (own PR).
+- I3-11 Field definitions API, migration `0012` (own PR).
+- I3-12 Field values API and the CF-17 removal (own PR).
+- I3-13 Person fields and the picker (own PR).
+- I3-14 Field administration screens (own PR).
+- I3-15 Task page and card fields (own PR).
+- I3-16 Board field filters and Sort by, API (own PR).
+- I3-17 Board field filters and Sort by, screen (own PR).
+- I3-18 Job worker foundation, migration `0013` (own PR, risky).
+- I3-19 CF-10 job (own PR, risky).
+- I3-20 FIX-02 field data and measurement (own PR).
+- I3-21 Increment 3 atomic catalogue (one PR with I3-22).
+- I3-22 AT-101 validation packet (one PR with I3-21).
+- I3-23 Increment 3 acceptance run (own PR).
+
+## Not in this PR (Follow-ups)
+- The DEC with David's answers and the document changes in the spec, "Follow-ups". They touch the register, ADR-0008 status, ADR-0009, ARCHITECTURE.md 3.2, 4.5, 5.1, 5.2, 5.5, 6.1, 6.6, 7.2 and 12.1, and 01 and 06.
+- The answers to `docs/reviews/increment-2-acceptance.md`, section 8 (packet 061). The spec lists the items that this design touches.
+- Open risks: the CF-10 job locks every affected task for its transaction. The team board adds fan-out cost. OI-12 and OI-13 stay open for the worker.
+
+## Checks
+- `make lint`: pass (ruff, mypy, import-linter 4 contracts kept, tsc, ESLint).
+- `make test`: pass. pytest 4235 passed. Vitest 1005 passed in 44 files. The web build and the no-eval check pass.
+- `make changelog-check`: pass (2 fragments).
+- `.github/scripts/validate_pr.py` with a synthetic event for this branch: "PR validation passed."
+- A Python style check of the five files: no sentence over 25 words, no semicolon, modal verb, Latin abbreviation or contraction.
+- `git diff --name-only origin/main...HEAD`: the five packet files only.
