@@ -1,0 +1,38 @@
+# Packet 071: AT-108 history state and storage before the first frame
+
+## 2026-12-20: what "before the first frame" means in headless Chromium
+
+- Headless Chromium shows every tab as visible and paints frames in a background tab (packet 034 probe). A hidden tab in a browser of a person paints none until it is shown.
+- So the first frame of a background tab is its first animation frame after it learns of the session end. Frames before that moment show the old view, which AC-29 rule 9 accepts, and the tab has not reacted yet.
+- The recorder starts the watch of a document at its first signal. A signal is the logout answer, a 401 answer, a session channel message or a live close with a 4xxx code. It adds its listeners before the application, so the `signal` snapshot shows the state before the purge. This is also the live negative control of every case.
+- "Renders anything" is the first change of the document after the signal. A MutationObserver callback reads the state after that change and before the next paint.
+
+## 2026-12-20: the Cache Storage needs a time, not only a name list
+
+- `caches.keys()` answers asynchronously. A list that holds the seed proves that the cache was still there at the moment. An empty list can come from a delete that ended after the moment.
+- The recorder therefore wraps `CacheStorage.prototype.delete` and reports when each delete ended, on `performance.timeOrigin + performance.now()`. A cache counts as gone only when a delete ended at or before the snapshot.
+
+## 2026-12-20: result, and why the Cache Storage checks are expected to fail
+
+- History state, localStorage and sessionStorage: clean at the first render and frame in every case and every tab.
+- Cache Storage: the seeded cache is still in the name list at the first render of tab one after the sign-out. In the switch and expiry cases it is still there at the first frame too.
+- Cause: `clearBrowserState()` in `web/src/api.ts` clears the storage and the history state synchronously, then awaits `caches.keys()` and each delete. `endSession()` and the account-change path in `web/src/App.tsx` set the loading view first, and React commits it before the Cache Storage answers. The Vitest `test.fails` case shows the same order with held answers.
+- The brief says: do not fix the application. The Cache Storage checks are separate `test.fail` cases with the case IDs. The history and storage checks stay hard checks.
+- The three companion cases read the findings of their main case from a module map. When the main case does not record its snapshots, the companion case is skipped, so it never passes on no data.
+- Risk: the application stores nothing in the Cache Storage today. Only the seeded test entry is exposed. The gap matters as soon as a packet stores pages there.
+
+## 2026-12-20: tab one can hear of its own sign-out from tab two
+
+- In one run, tab one got the session channel message of tab two before it handled its own logout answer. Tab two got its 4001 close first and posted the signal.
+- The first signal starts the watch, whatever it is. The cache control at the signal needs the seeded cache, so it runs only when the logout answer came first. Before that, no tab has purged.
+
+## 2026-12-20: inventory tests
+
+- `tests/test_e2e_at108.py` lists every AT-108 spec file and checks each one. The new file joins `CASES` and `LIVE_CASES`. So it also runs the strict frame check, the address check, the history write phases and the `no-store` check, as the other live cases do.
+
+## 2026-12-20: run evidence
+
+- Full `make e2e-dev` on this branch: 88 passed, 11 skipped (the `test.fixme` cases of packet 063), result PASSED. The three companion cases failed as expected.
+- Sign-out: the seeded cache was in the name list at the first render of tab one (logout answer) and of tab two (4001). At the first frame of tab two no delete had ended yet.
+- Account switch and expiry: the seeded cache was in the name list of both tabs of A. This was true at the first render and at the first frame.
+- Three earlier runs of the new file alone gave the same Cache Storage result. One of them found the session channel signal of tab one (refer to the entry above).
