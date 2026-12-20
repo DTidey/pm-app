@@ -713,7 +713,10 @@ Rejected alternative: a `kind` column and a `comment_id` column in `notification
 - C (AC-27 entitlement rule, DEC-29.3): a column frame goes only to a recipient who can read at least one changed task of that column. The check runs at hand-off, under the `disclosure_revision` row lock.
 - New: the screening of section a applies to these frames before they enter the queue.
 - New: the check is one `EXISTS` query over the visible tasks of the recipient, with the column's task IDs as one array parameter. It never falls back to a board check (section a, "Frame checks through coalescing"). I3-20 measures it at 50,000 tasks.
-- New (round 7): the grouped event keeps the originating scope of each change: the project and team of the task when the job changed it. The check of an ordinary frame uses that scope as the old scope (as `_old_scope()` does). A task that moved from a restricted project afterwards does not reach an ungranted watcher with the earlier column event. Test (I3-19): a delayed outbox read across such a move (AC-27 rules 7 and 14).
+- New (round 7): the grouped event keeps the originating scope of each change: the project and team of the task when the job changed it.
+- New (round 8): at hand-off, a frame from a CF-10 change reaches a watcher only when the watcher passes both checks for the same task. These are current task access and access to the originating scope (`old_scope`).
+- New (round 8): the OR rule of `_passes()` in `api/src/pm/live/checks.py` (current access or old-scope access) does not apply to these frames. A task that moved later therefore never carries an earlier restricted change to a watcher.
+- New test (I3-19): a task moves from a restricted project to a project that the team board watcher can read. The earlier frame from the restricted project is absent for that watcher (AC-27 rules 7 and 14).
 - Reason: one outbox row keeps the outbox lock short (C, DEC-37.10). One row for each task holds the lock for 50,000 inserts. Then other writers can reach `lock_timeout` and get `503`.
 - Rejected alternative B: one outbox event for each changed task. It is simple, and `OutQueue` folds the frames. But it holds the commit lock for the whole insert.
 
@@ -1156,3 +1159,4 @@ Cases for the build packets (New), at least three adversarial cases beyond the e
 - 2026-12-20 (round 6): a move purges removed values (I3-12). A bulk team change raises `detail_revision`. The CF-10 run count only rises, and cancelled or missing jobs end `failed`. Timeouts come before the helper's first lock. The queue schema is frozen with its migration.
 - 2026-12-20 (round 7, PM-194 A): the hand-off recomputes a fold, and grouped events keep the originating scope. Purge eligibility follows the deployed board features. Purges use their own channel.
 - 2026-12-20 (round 7): the link payload carries the source project. Combined link and value `PATCH` requests are refused.
+- 2026-12-20 (round 8, PM-195 A): a CF-10 frame needs both current task access and access to the originating scope at hand-off. The OR rule of `_passes()` does not apply to it.

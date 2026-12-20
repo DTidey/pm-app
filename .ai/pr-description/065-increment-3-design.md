@@ -138,6 +138,9 @@
 - Fixes of the mapping: the I3-01 test uses `project`. AT-99 maps to I3-17. AT-105 runs in I3-06. The migration summary keeps `0012` for bulk actions.
 - Risks: the live-event and client-purge rules are best effort at design level. The AC-27 and AC-29 tests of each build packet are the binding control.
 
+## Review round 8 (PM-195 A)
+- A frame from a CF-10 change needs both current task access and originating-scope access at hand-off. Findings 2 to 7 are open items of their build packets.
+
 ## Open items
 The design states each obligation. The build packet closes it with code and tests:
 - I3-05: screen and fold under the committed revision lock. Choose the outgoing frame at hand-off from authorised changes only.
@@ -145,6 +148,13 @@ The design states each obligation. The build packet closes it with code and test
 - I3-09 and I3-19: the `timeouts` argument of `run_protected_write()`, tested with the disclosure lock held.
 - I3-18: the frozen 3.12.0 schema file and the injected-failure test.
 - I3-19: the run count that only rises, and the terminal states for cancelled, aborted and missing jobs.
+- I3-19 (round 8): a CF-10 frame needs current task access and originating-scope access, not the OR rule of `_passes()`. Test the move to a readable project.
+- I3-05: when the sole survivor of a fold is `task.left_board`, keep that frame type. Apply the normal fold rules to the authorised changes alone, and test both cases against a run without the burst.
+- I3-15: use `show_on_cards` for organisation fields on both board types, and `card_field_keys` only for project custom fields. Test a displayed organisation field on a project board before I3-17.
+- I3-06: bind the purge channel to the current application session. Test that an old tab's purge reaches only tabs of that session.
+- I3-08: ship the `from_project_id` producer, the `access.changed` allowlist (`PAYLOAD_KEYS` in `outbox.py`) and the `undo()` change together, before the new notification writers. Test that a stalled refetch leaves no stale title or count.
+- I3-19: count each execution before a requeue, also repeated deaths before the claim on one job ID. Test three consecutive deaths before the claim.
+- I3-21: list the AT-99 report target-date assertion with the Increment 5 report cases.
 
 ## Not in this PR (Follow-ups)
 - The DEC with David's answers and the document changes in the spec, "Follow-ups". They touch the register, ADR-0008 status, ADR-0009, ARCHITECTURE.md 3.2, 4.5, 5.1, 5.2, 5.5, 6.1, 6.6, 7.2 and 12.1, and 01 and 06.

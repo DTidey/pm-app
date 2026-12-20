@@ -117,3 +117,8 @@ Choices:
 - A combined link and value `PATCH` is refused, the same rule as for the description, title and team.
 - The spec Risks now state that the live and purge rules are best effort at design level. The build packet tests are the binding control (PM-194 A).
 
+## 2026-12-20: round 8, PM-195 A
+
+- Fact on main: `_passes()` in `api/src/pm/live/checks.py` passes a task check when the task is readable now or its old scope is readable. For a CF-10 frame, that OR lets an earlier restricted change through after a move to a readable project.
+- Fix: a CF-10 frame needs both checks for the same task. David decided that findings 2 to 7 become open items of their build packets, with no spec change.
+
