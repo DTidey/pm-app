@@ -57,3 +57,13 @@
 - Consistency hits: the `comments` change is in ADR-0009 and ARCHITECTURE.md 6.1. The outbox purge is in ARCHITECTURE.md 5.1, 5.5, 7.2 and 16.1 and ADR-0008 item 5, and now in ADR-0009. The `done` state is in ARCHITECTURE.md 5.2 (state list) and 7.2. All agree with spec 065, sections b and g.
 - The round 2 log entry says "a completed third run marks the row done". That entry is history. This entry states the corrected rule.
 - Test result: the round 5 `make test` run passed (exit 0): pytest 4235, Vitest 1005, build and no-eval check. The round 4 run had one Vitest timeout under load. The PR draft now records both runs.
+
+## 2026-12-20: round 6, outbox purge phase and DEC-52.1 marker scope
+
+- Outbox purge: before the jobs consumer exists, it has no cursor. The 7.2 row now states the 24-hour rule as C (DEC-45.10, DEC-45.17). The cursor condition is P (spec 025, section c) and applies only when the jobs consumer exists. The words follow section 5.5. The existing superseded note stays.
+- The same condition now qualifies the cursor sentence in the ARCHITECTURE.md `outbox` row (5.1), the 16.1 N-009 item, ADR-0008 item 5, the section 19 row, the ADR-0009 history row and the PR draft. Section 5.5 and the ADR-0009 additions bullet already had it.
+- DEC-52.1 marker scope: Decision 1 A accepts ADR-0008 and builds the `worker` service with Procrastinate and the relay jobs consumer. CF-10 as the first job and the export timing come from spec 065, section g. They are now P (spec 065, DEC-52.16).
+- Markers changed: ADR-0008 "Validation" gate sentence and "Validation result" first-job sentence, ARCHITECTURE.md 3.2 and 7.2 (CF-10 first job), and two bullets of the DEC-52.1 record in 07. The ADR-0008 status row, the contract-table paragraph and the 12.1 `worker` row keep C, because they repeat the option words.
+- KX-07 store key: a P sentence in ARCHITECTURE.md 6.6 points to PR open item 10. The I3-04 packet confirms the key against AC-29 rule 10 or asks for a DEC.
+- Test plan: one Manual AC6 row reads the DEC-52 entries in 07 and the 06 range.
+- Test result: the round 6 `make test` run on the final text passed (exit 0): pytest 4235, Vitest 1005, build and no-eval check.
