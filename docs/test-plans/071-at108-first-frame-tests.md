@@ -6,6 +6,7 @@ Path: `docs/test-plans/071-at108-first-frame-tests.md`
 - `e2e/tests/first-frame.ts` (new): the recorder of the `start`, `signal`, `render` and `frame` snapshots. It also holds the checks of the history state, the storage and the Cache Storage.
 - `e2e/tests/at108-first-frame.spec.ts` (new): three Playwright cases and three companion cases that are expected to fail.
 - `web/src/AppFirstRender.test.tsx` (new): Vitest tests of the purge order.
+- `e2e/tests/leak-check.spec.ts`: four negative controls of the first-render snapshot.
 - `tests/test_e2e_at108.py`: the new spec file joins `CASES` and `LIVE_CASES`.
 - No application code changes.
 
@@ -27,7 +28,8 @@ The ten cases of DEC-50.21, row 3, from `docs/acceptance/increment-2-catalogue.m
 
 ## How each moment is observed
 - `signal`: the recorder adds its listener in the constructor of `BroadcastChannel` and `WebSocket`. It adds its handler to the fetch promise before the application awaits it. So the snapshot shows the state before the purge.
-- `render`: a MutationObserver callback after the first change of the document. It runs before the next paint.
+- `render`: inside the first wrapped DOM write to a node of the document after the signal, before the write runs. The wrappers cover the node, element, character data and style write methods, the markup and text setters, and the form field setters.
+- A MutationObserver finds a change that no wrapper covers. Then the `render` snapshot has the source `observer`, and `expectWrittenRender()` fails the case.
 - `frame`: a `requestAnimationFrame` callback after the signal. It runs before the paint of that frame.
 - Cache Storage: a name in the list read at the moment proves that the cache was there. The clear counts only when a delete of the cache ended at or before the moment.
 - Vitest: the test wraps `Storage.prototype.clear`, `History.prototype.replaceState` and the DOM methods that React calls, so the order is the call order.
@@ -40,6 +42,11 @@ The ten cases of DEC-50.21, row 3, from `docs/acceptance/increment-2-catalogue.m
 - AC5: `web/src/AppFirstRender.test.tsx`, three order cases and five negative controls ("the order check refuses ...").
 - AC6: `knownCacheFailure()` declares three `test.fail` cases in Playwright. `test.fails` marks the Vitest Cache Storage case. Both pass while the application renders first. Both fail when the application gets the fix, so the mark must go then.
 - AC7: `tests/test_e2e_at108.py` (`test_at108_project`, `test_each_case_checks_frames_addresses_and_caching`, `test_focus_check_only_for_focus_cases`, `test_every_live_case_records_and_checks_its_frames`, `test_each_case_checks_history_writes` and `test_round3_hold_query_phases_and_account`).
+- AC8: `e2e/tests/leak-check.spec.ts` on static pages. Each page seeds the storage and a history state, gets a `401` answer, then writes and clears:
+  - a clear in a microtask after the write: the check finds the seed and the state
+  - a clear in the same task after the write, as a layout effect does: the check finds them
+  - a clear before the write: the check passes
+  - an unwrapped style change first: the `render` snapshot has the source `observer`.
 
 ## Edge cases
 - From spec:

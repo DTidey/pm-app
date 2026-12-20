@@ -6,6 +6,7 @@ import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
 import {
   type HistoryWrite,
+  SEED,
   addressProblems,
   focusLeaks,
   historyWriteProblems,
@@ -13,6 +14,13 @@ import {
   restoreFrameProblems,
   returnStateProblems,
 } from "./browser-state";
+import {
+  type Snapshot,
+  historyProblems,
+  recordFirstFrames,
+  storageProblems,
+  waitForWatch,
+} from "./first-frame";
 import { type Report, forbiddenTexts, installRecorder, leakingReports } from "./leaks";
 import { SIGN_OUT, SIGNED_IN_PREFIX, USERS } from "./support";
 
@@ -415,4 +423,72 @@ test("two restores of the same page with one first-frame report fail the restore
   expect(restoreFrameProblems([first, frame, second, { ...frame, show: "d:3" }])).toEqual([]);
   expect(restoreFrameProblems([first, frame, frame])).not.toEqual([]);
   expect(restoreFrameProblems([{ ...first, show: undefined }, frame])).not.toEqual([]);
+});
+
+// Packet 071, review round 1: the negative controls of the first-render check of first-frame.ts.
+// A static page seeds the storage and a history state, gets a 401 answer (the signal), then
+// writes to the document and clears. A clear after the first write, in a later microtask or in
+// the same task as a React layout effect does, must fail the check. A clear before the write
+// passes. A first change that no wrapper covers gives a render snapshot of the source "observer".
+const FIRST_FRAME = `${ORIGIN}/first-frame`;
+const CLEAR = "localStorage.clear(); sessionStorage.clear(); history.replaceState(null, \"\");";
+const WRITE = 'document.body.appendChild(document.createElement("p"));';
+const FIRST_FRAME_ACTIONS: Record<string, string> = {
+  "clear-in-a-microtask-after-the-write": `${WRITE} queueMicrotask(() => { ${CLEAR} });`,
+  "clear-in-the-same-task-after-the-write": `${WRITE} ${CLEAR}`,
+  "clear-before-the-write": `${CLEAR} ${WRITE}`,
+  "unwrapped-change-first": `document.body.style.color = "red"; ${CLEAR} ${WRITE}`,
+};
+
+function firstFramePage(action: string): string {
+  const seed = JSON.stringify(SEED);
+  return (
+    "<!doctype html><body><p>page</p><script>" +
+    `localStorage.setItem(${seed}, "A"); sessionStorage.setItem(${seed}, "A");` +
+    'history.replaceState({ account: "a" }, "");' +
+    `fetch("/first-frame/signal").then(() => { ${action} });` +
+    "</script></body>"
+  );
+}
+
+async function firstRenderOf(page: Page, context: BrowserContext, action: string): Promise<Snapshot> {
+  const frames = await recordFirstFrames(context);
+  await context.route(`${FIRST_FRAME}/**`, (route) => {
+    const name = new URL(route.request().url()).pathname.split("/").pop() ?? "";
+    return name === "signal"
+      ? route.fulfill({ status: 401, body: "" })
+      : route.fulfill({ contentType: "text/html", body: firstFramePage(FIRST_FRAME_ACTIONS[name]) });
+  });
+  await page.goto(`${FIRST_FRAME}/${action}`);
+  await waitForWatch(frames, page, 0, ["signal", "render"], action);
+  const render = frames.of(page).find((item) => item.moment === "render");
+  return render as Snapshot;
+}
+
+for (const action of ["clear-in-a-microtask-after-the-write", "clear-in-the-same-task-after-the-write"]) {
+  test(`a storage clear after the first DOM write fails the first-render check (${action})`, async ({
+    page,
+    context,
+  }) => {
+    const render = await firstRenderOf(page, context, action);
+    expect(render.source, "the render snapshot of the wrapped write").toBe("write");
+    expect(storageProblems(render).join("\n"), "the seed at the first render").toContain(SEED);
+    expect(historyProblems(render), "the history state at the first render").toHaveLength(1);
+    // The end state alone looks clean.
+    expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+  });
+}
+
+test("a storage clear before the first DOM write passes the first-render check", async ({ page, context }) => {
+  const render = await firstRenderOf(page, context, "clear-before-the-write");
+  expect(render.source).toBe("write");
+  expect([...storageProblems(render), ...historyProblems(render)]).toEqual([]);
+});
+
+test("a first change that no wrapper covers gives an observer render, which fails the case", async ({
+  page,
+  context,
+}) => {
+  const render = await firstRenderOf(page, context, "unwrapped-change-first");
+  expect(render.source, "an unwrapped style change is found only by the observer").toBe("observer");
 });

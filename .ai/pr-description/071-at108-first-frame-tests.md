@@ -14,11 +14,14 @@
 - `e2e/tests/first-frame.ts` (new): the recorder and its checks. It wraps `fetch`, `WebSocket`, `BroadcastChannel` and `CacheStorage.prototype.delete` in the test browser. So it finds the moment of the session end and the end time of each cache delete.
 - `e2e/tests/at108-first-frame.spec.ts` (new): the sign-out, account switch and session expiry cases, and three companion `test.fail` cases for the Cache Storage.
 - `web/src/AppFirstRender.test.tsx` (new): the order of the purge steps and the first change of the document. It has five negative controls and one `test.fails` case for the Cache Storage.
+- `e2e/tests/leak-check.spec.ts`: four negative controls of the first-render snapshot. A clear after the first DOM write, in a microtask or in the same task, must fail the check.
 - `tests/test_e2e_at108.py`: the new spec file joins `CASES` and `LIVE_CASES`.
 - `docs/changelog/unreleased/071-at108-first-frame-tests.md` and `log/071-at108-first-frame-tests.md` (new).
 
 ## Tests
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 88 passed, 11 skipped (the existing packet 063 `test.fixme` cases), PASSED. The three companion cases failed as expected.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 92 passed, 11 skipped (the existing packet 063 `test.fixme` cases), PASSED.
+  - The three companion cases failed as expected.
+  - The four first-render controls in `leak-check.spec.ts` passed.
 - `npm --prefix web test -- src/AppFirstRender.test.tsx`: 8 passed, 1 expected fail.
 - `tests/test_e2e_at108.py` and `tests/test_e2e_runner.py`: pass.
 
@@ -35,5 +38,6 @@
 - [x] AC5: Vitest tests show the order of the purge steps and the first change of the document. They cover the own sign-out, a session channel message and a 4001 live close. Negative controls show that the order check finds a wrong order.
 - [x] AC6: A check that fails because of the application is a separate test that is expected to fail. Its title names the case IDs. The packet changes no application code.
 - [x] AC7: `tests/test_e2e_at108.py` lists the new spec file as an AT-108 case file and as a live case file. The new file passes the existing checks of these lists.
+- [x] AC8: The `render` snapshot comes from inside the first wrapped DOM write after the signal. A clear after that write, in a microtask or in the same task, fails the check. A first change through an unwrapped method fails the case.
 - [x] Security review: tests only, no meaningful security impact. The run finds a real Cache Storage gap, recorded under Follow-ups.
 - [x] `make lint`, `make test`, `make security`, `make changelog-check` and `flock /dev/shm/pm-e2e.lock make e2e-dev` pass.

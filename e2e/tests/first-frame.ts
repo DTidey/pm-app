@@ -5,8 +5,12 @@
 // - signal: the tab learns of the end. The answer of POST /auth/logout, a 401 answer, a message
 //   of the session channel of another tab, or a live close with a 4xxx code. The recorder runs
 //   before the handler of the application, so this snapshot shows the state before the purge.
-// - render: the first change of the document after the signal. A MutationObserver callback runs
-//   after the change and before the next paint, so this is the state "before it renders".
+// - render: the first change of the document after the signal. The recorder wraps the DOM write
+//   methods and setters, and takes this snapshot inside the first write to a node of the
+//   document, before the write runs. So a clear in a later microtask or in a React layout effect
+//   (both run after the write) cannot pass the check. A MutationObserver only finds changes that
+//   no wrapper saw. Such a render snapshot has the source "observer" and fails the case, because
+//   its state comes too late to prove anything.
 // - frame: the first animation frame after the signal. It runs before the paint of that frame.
 // - start: the start of each document, before any script of the page.
 // Cache Storage answers asynchronously. A name list read at a moment comes back later, so it can
@@ -32,6 +36,9 @@ export interface Snapshot {
   local: [string, string][];
   session: [string, string][];
   caches: string[];
+  // Only for "render": "write" when a wrapped DOM write took it, "observer" when a change came
+  // through a method that no wrapper covers.
+  source?: "write" | "observer";
 }
 
 // A delete of a Cache Storage cache by the application, and the time at which its promise
@@ -95,10 +102,11 @@ function installFirstFrameRecorder(): void {
       return [["unreadable", ""]];
     }
   };
-  const snapshot = (moment: string, signal: string) => {
+  const snapshot = (moment: string, signal: string, source?: string) => {
     const taken = {
       kind: "snapshot",
       moment,
+      source,
       document: documentId,
       path: location.pathname,
       signal,
@@ -120,15 +128,93 @@ function installFirstFrameRecorder(): void {
       return;
     }
     signal = kind;
+    // Changes from before the signal are not a render after it.
+    observer.takeRecords();
     snapshot("signal", kind);
     requestAnimationFrame(() => snapshot("frame", kind));
   };
-  new MutationObserver(() => {
-    if (signal !== "" && !rendered) {
+  const observer = new MutationObserver((records) => {
+    if (signal !== "" && !rendered && records.length > 0) {
       rendered = true;
-      snapshot("render", signal);
+      snapshot("render", signal, "observer");
     }
-  }).observe(document, { childList: true, subtree: true, characterData: true, attributes: true });
+  });
+  observer.observe(document, { childList: true, subtree: true, characterData: true, attributes: true });
+  // The first write to a node of the document after the signal, before the write runs. A write
+  // to a detached node changes nothing on the screen yet. A pending observer record means that
+  // an unwrapped change came first.
+  const beforeWrite = (node: unknown) => {
+    if (signal === "" || rendered || (node instanceof Node && !node.isConnected)) {
+      return;
+    }
+    rendered = true;
+    snapshot("render", signal, observer.takeRecords().length > 0 ? "observer" : "write");
+  };
+  const wrapMethod = (proto: object, name: string) => {
+    const original = (proto as Record<string, unknown>)[name];
+    if (typeof original !== "function") {
+      return;
+    }
+    (proto as Record<string, unknown>)[name] = function (this: unknown, ...args: unknown[]) {
+      beforeWrite(this);
+      return (original as (...items: unknown[]) => unknown).apply(this, args);
+    };
+  };
+  const wrapSetter = (proto: object, name: string) => {
+    const described = Object.getOwnPropertyDescriptor(proto, name);
+    const setter = described?.set;
+    if (described === undefined || setter === undefined) {
+      return;
+    }
+    Object.defineProperty(proto, name, {
+      ...described,
+      set(this: unknown, value: unknown) {
+        beforeWrite(this);
+        setter.call(this, value);
+      },
+    });
+  };
+  for (const name of ["appendChild", "insertBefore", "removeChild", "replaceChild", "normalize"]) {
+    wrapMethod(Node.prototype, name);
+  }
+  for (const name of ["textContent", "nodeValue"]) {
+    wrapSetter(Node.prototype, name);
+  }
+  const elementMethods = [
+    "setAttribute", "setAttributeNS", "removeAttribute", "removeAttributeNS", "toggleAttribute",
+    "setAttributeNode", "removeAttributeNode", "append", "prepend", "before", "after",
+    "replaceWith", "remove", "replaceChildren", "insertAdjacentElement", "insertAdjacentHTML",
+    "insertAdjacentText", "setHTMLUnsafe",
+  ];
+  for (const name of elementMethods) {
+    wrapMethod(Element.prototype, name);
+  }
+  for (const name of ["innerHTML", "outerHTML", "className", "id", "slot"]) {
+    wrapSetter(Element.prototype, name);
+  }
+  for (const name of ["innerText", "outerText", "hidden", "title", "lang", "dir"]) {
+    wrapSetter(HTMLElement.prototype, name);
+  }
+  for (const name of ["appendData", "insertData", "deleteData", "replaceData", "before", "after", "replaceWith", "remove"]) {
+    wrapMethod(CharacterData.prototype, name);
+  }
+  wrapSetter(CharacterData.prototype, "data");
+  for (const name of ["append", "prepend", "replaceChildren"]) {
+    wrapMethod(Document.prototype, name);
+    wrapMethod(DocumentFragment.prototype, name);
+  }
+  // React writes these as properties. They change the screen with no DOM mutation.
+  for (const proto of [HTMLInputElement.prototype, HTMLTextAreaElement.prototype, HTMLSelectElement.prototype]) {
+    for (const name of ["value", "checked", "selectedIndex", "defaultValue", "defaultChecked"]) {
+      wrapSetter(proto, name);
+    }
+  }
+  wrapSetter(HTMLOptionElement.prototype, "selected");
+  // A style object has no owner node here, so every style write counts.
+  for (const name of ["setProperty", "removeProperty"]) {
+    wrapMethod(CSSStyleDeclaration.prototype, name);
+  }
+  wrapSetter(CSSStyleDeclaration.prototype, "cssText");
 
   // The listeners below are added in the constructor, before the application sets its own
   // handler, so they run first.
@@ -210,8 +296,15 @@ export function firstWatch(
   const render = ofDocument.find((item) => item.moment === "render");
   const frame = ofDocument.find((item) => item.moment === "frame");
   expect(render, `${name}: a render after the signal`).toBeDefined();
+  expectWrittenRender(render as Snapshot, name);
   expect(frame, `${name}: a frame after the signal`).toBeDefined();
   return { signal, render, frame } as { signal: Snapshot; render: Snapshot; frame: Snapshot };
+}
+
+// The render snapshot came from a wrapped DOM write. A change through an unwrapped method shows
+// up only in the MutationObserver, after layout effects and microtasks, so it proves nothing.
+export function expectWrittenRender(render: Snapshot, name: string): void {
+  expect(render.source, `${name}: the first render came through a wrapped DOM write`).toBe("write");
 }
 
 // The history state of a snapshot is empty. The purge replaces it with null, and no /me answer
