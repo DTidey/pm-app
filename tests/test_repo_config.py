@@ -683,7 +683,7 @@ def test_makefile_targets() -> None:
         "changelog-check": ["uv run python .github/scripts/changelog_fragments.py check"],
         "changelog-preview": ["@uv run python .github/scripts/changelog_fragments.py preview"],
         "changelog-release": [
-            'uv run python .github/scripts/changelog_fragments.py release "$$VERSION"'
+            'uv run python .github/scripts/changelog_fragments.py release -- "$$VERSION"'
         ],
     }
 

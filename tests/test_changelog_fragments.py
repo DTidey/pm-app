@@ -7,6 +7,8 @@ copy in tmp_path, never on the real CHANGELOG.md.
 from __future__ import annotations
 
 import importlib.util
+import os
+import shutil
 import subprocess  # nosec B404
 import sys
 from pathlib import Path
@@ -48,6 +50,7 @@ MOD = _load()
 
 
 def _tree(tmp_path: Path, fragments: dict[str, str], changelog: str = CHANGELOG) -> Path:
+    tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "CHANGELOG.md").write_text(changelog, encoding="utf-8")
     folder = tmp_path / "docs" / "changelog" / "unreleased"
     folder.mkdir(parents=True)
@@ -61,7 +64,16 @@ def _tree(tmp_path: Path, fragments: dict[str, str], changelog: str = CHANGELOG)
     return tmp_path
 
 
+REPO = Path(__file__).resolve().parents[1]
+
+
+def _not_repo(root: Path) -> None:
+    # Round 2: release and make changelog-release never run on the real repository.
+    assert not root.resolve().is_relative_to(REPO), root
+
+
 def _run(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    _not_repo(root)
     return subprocess.run(  # nosec B603
         [sys.executable, "-I", str(SCRIPT.resolve()), "--root", str(root), *args],
         capture_output=True,
@@ -157,7 +169,7 @@ def test_name_refused(name: str) -> None:
 
 # AC2: check passes on a good tree, and README.md is not a fragment
 def test_check_good_tree(tmp_path: Path) -> None:
-    root = _tree(tmp_path, {"067-x.md": "### Added\n- New.\n"})
+    root = _tree(tmp_path, {"067-x.md": "### Added\n- New (packet `067-x`).\n"})
     result = _run(root, "check")
     assert result.returncode == 0, result.stderr
     assert "1 fragment" in result.stdout
@@ -229,8 +241,10 @@ def test_preview_without_fragments_is_unchanged(tmp_path: Path) -> None:
 # AC3: the preview merges by heading order, then by file name, after the old content
 def test_preview_order(tmp_path: Path) -> None:
     fragments = {
-        "067-b.md": "### Security\n- Sec B.\n\n### Added\n- Add B.\n",
-        "066-a.md": "### Fixed\n- Fix A.\n\n### Changed\n- Change A.\n  - detail A\n",
+        "067-b.md": "### Security\n- Sec B.\n\n### Added\n- Add B (packet `067-b`).\n",
+        "066-a.md": (
+            "### Fixed\n- Fix A.\n\n### Changed\n- Change A (packet `066-a`).\n  - detail A\n"
+        ),
         "fix-z.md": "### Deprecated\n- Dep Z.\n\n### Removed\n- Rem Z.\n\n### Added\n- Add Z.\n",
     }
     result = _run(_tree(tmp_path, fragments), "preview")
@@ -238,8 +252,8 @@ def test_preview_order(tmp_path: Path) -> None:
     assert result.stdout == (
         "## Unreleased\n\n"
         "### Added\n- Old added one (packet `001-a`):\n  - nested detail\n- Old added two.\n"
-        "- Add B.\n- Add Z.\n\n"
-        "### Changed\n- Change A.\n  - detail A\n\n"
+        "- Add B (packet `067-b`).\n- Add Z.\n\n"
+        "### Changed\n- Change A (packet `066-a`).\n  - detail A\n\n"
         "### Deprecated\n- Dep Z.\n\n"
         "### Removed\n- Rem Z.\n\n"
         "### Fixed\n- Old fix.\n- Fix A.\n\n"
@@ -257,7 +271,10 @@ def test_preview_refuses_bad_fragment(tmp_path: Path) -> None:
 
 # AC4: release writes the version section under an empty Unreleased and deletes the fragments
 def test_release(tmp_path: Path) -> None:
-    fragments = {"067-b.md": "### Added\n- Add B.\n", "fix-z.md": "### Fixed\n- Fix Z.\n"}
+    fragments = {
+        "067-b.md": "### Added\n- Add B (packet `067-b`).\n",
+        "fix-z.md": "### Fixed\n- Fix Z.\n",
+    }
     root = _tree(tmp_path, fragments)
     result = _run(root, "release", "0.2.0", "--date", "2026-12-20")
     assert result.returncode == 0, result.stderr
@@ -266,7 +283,7 @@ def test_release(tmp_path: Path) -> None:
         "## Unreleased\n\n"
         "## 0.2.0 - 2026-12-20\n\n"
         "### Added\n- Old added one (packet `001-a`):\n  - nested detail\n- Old added two.\n"
-        "- Add B.\n\n"
+        "- Add B (packet `067-b`).\n\n"
         "### Fixed\n- Old fix.\n- Fix Z.\n\n"
         "## 0.1.0 - 2026-01-01\n\n### Added\n- First release.\n"
     )
@@ -278,7 +295,7 @@ def test_release(tmp_path: Path) -> None:
 
 # AC4: a second release after the first one sees an empty Unreleased
 def test_release_twice(tmp_path: Path) -> None:
-    root = _tree(tmp_path, {"067-b.md": "### Added\n- Add B.\n"})
+    root = _tree(tmp_path, {"067-b.md": "### Added\n- Add B (packet `067-b`).\n"})
     assert _run(root, "release", "0.2.0", "--date", "2026-12-20").returncode == 0
     (root / "docs/changelog/unreleased/fix-c.md").write_text("### Fixed\n- C.\n", "utf-8")
     assert _run(root, "release", "0.3.0", "--date", "2026-12-21").returncode == 0
@@ -302,7 +319,7 @@ def test_release_twice(tmp_path: Path) -> None:
     ],
 )
 def test_release_refuses_version(tmp_path: Path, version: str, message: str) -> None:
-    root = _tree(tmp_path, {"067-b.md": "### Added\n- Add B.\n"})
+    root = _tree(tmp_path, {"067-b.md": "### Added\n- Add B (packet `067-b`).\n"})
     result = _run(root, "release", version, "--date", "2026-12-20")
     assert result.returncode == 1
     assert message in result.stderr
@@ -312,7 +329,9 @@ def test_release_refuses_version(tmp_path: Path, version: str, message: str) -> 
 
 # AC4 adversarial: release refuses a bad fragment, a bad date and an empty release
 def test_release_refuses_bad_input(tmp_path: Path) -> None:
-    root = _tree(tmp_path, {"067-b.md": "### Added\n- Add B.\n", "fix-c.md": "text\n"})
+    root = _tree(
+        tmp_path, {"067-b.md": "### Added\n- Add B (packet `067-b`).\n", "fix-c.md": "text\n"}
+    )
     result = _run(root, "release", "0.2.0", "--date", "2026-12-20")
     assert result.returncode == 1 and "fix-c.md" in result.stderr
     (root / "docs/changelog/unreleased/fix-c.md").unlink()
@@ -341,12 +360,215 @@ def test_release_refuses_empty(tmp_path: Path) -> None:
 # AC4 adversarial: a version heading with text after the version still counts as existing
 def test_release_existing_version_with_suffix(tmp_path: Path) -> None:
     changelog = CHANGELOG.replace("## 0.1.0 - 2026-01-01", "## 0.1.0")
-    root = _tree(tmp_path, {"067-b.md": "### Added\n- Add B.\n"}, changelog)
+    root = _tree(tmp_path, {"067-b.md": "### Added\n- Add B (packet `067-b`).\n"}, changelog)
     result = _run(root, "release", "0.1.0", "--date", "2026-12-20")
     assert result.returncode == 1 and "already exists" in result.stderr
 
 
-# AC5: the real tree passes the check, so CI fails on a bad fragment
+# AC2: a numbered fragment names its packet file stem in a top-level bullet
+@pytest.mark.parametrize(
+    "text",
+    [
+        "### Added\n- New.\n",
+        "### Added\n- New.\n  - detail (packet `067-x`)\n",
+        "### Added\n- New (packet `067-y`).\n",
+    ],
+)
+def test_check_numbered_fragment_needs_reference(tmp_path: Path, text: str) -> None:
+    root = _tree(tmp_path, {"067-x.md": text})
+    result = _run(root, "check")
+    assert result.returncode == 1
+    assert "067-x.md: no top-level bullet names the packet" in result.stderr
+
+
+# AC2: a branch fragment needs no packet reference
+def test_check_branch_fragment_needs_no_reference(tmp_path: Path) -> None:
+    result = _run(_tree(tmp_path, {"fix-ci-cache.md": "### Fixed\n- The CI cache.\n"}), "check")
+    assert result.returncode == 0, result.stderr
+
+
+def _outside(tmp_path: Path) -> Path:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "fix-a.md").write_text("### Fixed\n- A.\n", "utf-8")
+    return outside
+
+
+# AC2, AC4 adversarial: a linked folder on the fragment path is refused, and release deletes
+# nothing through it
+@pytest.mark.parametrize("linked", ["docs", "docs/changelog", "docs/changelog/unreleased"])
+def test_linked_folder_refused(tmp_path: Path, linked: str) -> None:
+    root = _tree(tmp_path / "repo", {"fix-a.md": "### Fixed\n- A.\n"})
+    elsewhere = tmp_path / "elsewhere"
+    (root / linked).rename(elsewhere)
+    (root / linked).symlink_to(elsewhere, target_is_directory=True)
+    fragment = root / "docs/changelog/unreleased/fix-a.md"
+    assert fragment.resolve().is_relative_to(elsewhere)
+    for command in (["check"], ["release", "0.2.0", "--date", "2026-12-20"]):
+        result = _run(root, *command)
+        assert result.returncode == 1, command
+        assert f"{linked}: is a symbolic link" in result.stderr, command
+    assert fragment.read_text("utf-8") == "### Fixed\n- A.\n"
+    assert (root / "CHANGELOG.md").read_text("utf-8") == CHANGELOG
+
+
+# AC2, AC4 adversarial: a fragment entry that is a link is refused, and its target stays
+def test_linked_fragment_refused(tmp_path: Path) -> None:
+    outside = _outside(tmp_path)
+    root = _tree(tmp_path / "repo", {})
+    (root / "docs/changelog/unreleased/fix-a.md").symlink_to(outside / "fix-a.md")
+    for command in (["check"], ["release", "0.2.0", "--date", "2026-12-20"]):
+        result = _run(root, *command)
+        assert result.returncode == 1, command
+        assert "fix-a.md: is a symbolic link" in result.stderr, command
+    assert (root / "docs/changelog/unreleased/fix-a.md").is_symlink()
+    assert (outside / "fix-a.md").read_text("utf-8") == "### Fixed\n- A.\n"
+    assert (root / "CHANGELOG.md").read_text("utf-8") == CHANGELOG
+
+
+def _snapshot(root: Path) -> dict[str, bytes]:
+    return {
+        str(path.relative_to(root)): path.read_bytes()
+        for path in sorted((root / "docs/changelog").rglob("*"))
+        if path.is_file()
+    } | {"CHANGELOG.md": (root / "CHANGELOG.md").read_bytes()}
+
+
+# AC4 fault injection: the second fragment cannot move. Release changes no file, puts the first
+# fragment back and leaves no staging folder.
+def test_release_fault_on_fragment_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fragments = {
+        "067-b.md": "### Added\n- Add B (packet `067-b`).\n",
+        "fix-z.md": "### Fixed\n- Z.\n",
+    }
+    root = _tree(tmp_path, fragments)
+    before = _snapshot(root)
+    real_replace, real_unlink = os.replace, Path.unlink
+
+    def replace(source: object, target: object) -> None:
+        if Path(str(source)).name == "fix-z.md":
+            raise OSError("injected move failure")
+        real_replace(source, target)  # type: ignore[arg-type]
+
+    def unlink(self: Path, missing_ok: bool = False) -> None:
+        if self.name == "fix-z.md":
+            raise OSError("injected delete failure")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(MOD.os, "replace", replace)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    _not_repo(root)
+    with pytest.raises(MOD.FragmentError, match="changed no file"):
+        MOD.release(root, "0.2.0", "2026-12-20")
+    assert _snapshot(root) == before
+    assert sorted(p.name for p in (root / "docs/changelog").iterdir()) == ["unreleased"]
+
+
+# AC4 fault injection: the changelog write fails after both fragments moved. Both come back.
+def test_release_fault_on_write_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fragments = {
+        "067-b.md": "### Added\n- Add B (packet `067-b`).\n",
+        "fix-z.md": "### Fixed\n- Z.\n",
+    }
+    root = _tree(tmp_path, fragments)
+    before = _snapshot(root)
+    real_replace = os.replace
+
+    def replace(source: object, target: object) -> None:
+        if Path(str(target)).name == "CHANGELOG.md":
+            raise OSError("injected write failure")
+        real_replace(source, target)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(MOD.os, "replace", replace)
+    _not_repo(root)
+    with pytest.raises(MOD.FragmentError, match="changed no file"):
+        MOD.release(root, "0.2.0", "2026-12-20")
+    assert _snapshot(root) == before
+    assert sorted(p.name for p in (root / "docs/changelog").iterdir()) == ["unreleased"]
+    assert sorted(p.name for p in root.iterdir()) == ["CHANGELOG.md", "docs"]
+
+
+# AC4: a version heading above `## Unreleased` counts for the duplicate and lower checks
+@pytest.mark.parametrize(
+    ("version", "message"), [("0.3.0", "already exists"), ("0.2.0", "not higher than 0.3.0")]
+)
+def test_release_sees_versions_above_unreleased(tmp_path: Path, version: str, message: str) -> None:
+    changelog = CHANGELOG.replace("## Unreleased", "## 0.3.0 - 2026-06-01\n\n## Unreleased")
+    root = _tree(tmp_path, {"fix-z.md": "### Fixed\n- Z.\n"}, changelog)
+    result = _run(root, "release", version, "--date", "2026-12-20")
+    assert result.returncode == 1 and message in result.stderr
+    assert (root / "CHANGELOG.md").read_text("utf-8") == changelog
+
+
+# AC4: the text after the new section stays byte for byte, also its end
+@pytest.mark.parametrize("end", ["", "\n", "\n\n", "\n\n\n"])
+def test_release_keeps_later_sections(tmp_path: Path, end: str) -> None:
+    changelog = CHANGELOG.removesuffix("\n") + end
+    root = _tree(tmp_path, {"fix-z.md": "### Fixed\n- Z.\n"}, changelog)
+    assert _run(root, "release", "0.2.0", "--date", "2026-12-20").returncode == 0
+    text = (root / "CHANGELOG.md").read_text("utf-8")
+    after = changelog[changelog.index("## 0.1.0") :]
+    assert text.endswith("- Old fix.\n- Z.\n\n" + after)
+
+
+def _make_copy(tmp_path: Path) -> Path:
+    """A temporary copy with the Makefile and the script, so Make never runs on the real tree."""
+    root = _tree(tmp_path, {"067-b.md": "### Added\n- Add B (packet `067-b`).\n"})
+    shutil.copy("Makefile", root / "Makefile")
+    (root / ".github/scripts").mkdir(parents=True)
+    shutil.copy(SCRIPT, root / SCRIPT)
+    return root
+
+
+def _make_release(root: Path, version: str) -> subprocess.CompletedProcess[str]:
+    _not_repo(root)
+    env = {**os.environ, "UV_PYTHON": sys.executable, "UV_NO_SYNC": "1"}
+    return subprocess.run(  # nosec B603 B607
+        [
+            "make",
+            "--no-print-directory",
+            "-C",
+            str(root),
+            "changelog-release",
+            f"VERSION={version}",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+
+
+# AC5 adversarial: `make changelog-release` passes VERSION as raw text and after `--`. Make
+# does not run a `$(shell ...)` value, an option-like value is not an option, and no file
+# changes. Make runs on a temporary copy only.
+@pytest.mark.parametrize("version", ["$(shell touch {marker})", "--help", "-x", "--date"])
+def test_make_release_refuses_bad_values(tmp_path: Path, version: str) -> None:
+    marker = tmp_path / "ran"
+    root = _make_copy(tmp_path / "repo")
+    before = _snapshot(root)
+    result = _make_release(root, version.format(marker=marker))
+    assert result.returncode != 0, result.stdout
+    assert "MAJOR.MINOR.PATCH" in result.stderr
+    assert not marker.exists()
+    assert _snapshot(root) == before
+
+
+# AC5: `make changelog-release` works on a temporary copy
+def test_make_release_on_copy(tmp_path: Path) -> None:
+    root = _make_copy(tmp_path)
+    result = _make_release(root, "0.2.0")
+    assert result.returncode == 0, result.stderr
+    assert "## 0.2.0 - " in (root / "CHANGELOG.md").read_text("utf-8")
+    assert not (root / "docs/changelog/unreleased/067-b.md").exists()
+
+
+# AC5: the real tree passes the check, so CI fails on a bad fragment. No assertion names a
+# packet, so the test stays true after a release and after later packets.
 def test_real_tree_check() -> None:
     result = subprocess.run(  # nosec B603
         [sys.executable, "-I", str(SCRIPT), "check"], capture_output=True, text=True, check=False
@@ -354,46 +576,38 @@ def test_real_tree_check() -> None:
     assert result.returncode == 0, result.stderr
 
 
-# AC5: the real preview keeps every line of the current Unreleased section
+# AC5: the real preview keeps every line of the current Unreleased section, whatever it holds
 def test_real_preview_keeps_unreleased() -> None:
     result = subprocess.run(  # nosec B603
         [sys.executable, "-I", str(SCRIPT), "preview"], capture_output=True, text=True, check=False
     )
     assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("## Unreleased\n")
     text = Path("CHANGELOG.md").read_text("utf-8")
     unreleased = text[text.index("## Unreleased") :]
     for line in unreleased.splitlines():
         if line.startswith("## ") and line != "## Unreleased":
             break
         assert line in result.stdout.splitlines(), line
-    assert "packet `067-changelog-fragments`" in result.stdout
 
 
-# AC6: this packet writes a fragment and a log file, not a CHANGELOG.md entry or a daily log
-def test_packet_067_files() -> None:
-    fragment = Path("docs/changelog/unreleased/067-changelog-fragments.md")
-    assert "packet `067-changelog-fragments`" in fragment.read_text("utf-8")
-    assert "067-changelog-fragments" not in Path("CHANGELOG.md").read_text("utf-8")
+# AC7: the packet log file has dated entries, and no old daily log file names packet 067.
+# A release never touches log/, so these stay true.
+def test_packet_067_log() -> None:
     log = Path("log/067-changelog-fragments.md").read_text("utf-8")
     assert log.startswith("# ") and "\n## 2026-12-20" in log
     for daily in Path("log").glob("changelog-*.md"):
         assert "067-changelog-fragments" not in daily.read_text("utf-8"), daily
 
 
-# AC5 adversarial: `make changelog-release` passes VERSION as raw text. Make does not run a
-# `$(shell ...)` value, and the script refuses it, so CHANGELOG.md and the fragments stay.
-def test_make_release_refuses_make_text(tmp_path: Path) -> None:
-    marker = tmp_path / "ran"
-    before = Path("CHANGELOG.md").read_bytes()
-    fragments = sorted(Path("docs/changelog/unreleased").iterdir())
-    result = subprocess.run(  # nosec B603 B607
-        ["make", "--no-print-directory", "changelog-release", f"VERSION=$(shell touch {marker})"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode != 0
-    assert "MAJOR.MINOR.PATCH" in result.stderr
-    assert not marker.exists()
-    assert Path("CHANGELOG.md").read_bytes() == before
-    assert sorted(Path("docs/changelog/unreleased").iterdir()) == fragments
+# AC7: the 067 fragment, on a temporary copy, passes the check and a release moves it into the
+# version section and out of Unreleased
+def test_packet_067_fragment_on_copy(tmp_path: Path) -> None:
+    text = "### Added\n- Changelog fragments (packet `067-changelog-fragments`):\n  - the script\n"
+    root = _tree(tmp_path, {"067-changelog-fragments.md": text})
+    assert _run(root, "check").returncode == 0
+    assert _run(root, "release", "0.2.0", "--date", "2026-12-20").returncode == 0
+    changelog = (root / "CHANGELOG.md").read_text("utf-8")
+    released = changelog.split("## 0.2.0 - 2026-12-20", 1)
+    assert "067-changelog-fragments" not in released[0]
+    assert "- Changelog fragments (packet `067-changelog-fragments`):" in released[1]

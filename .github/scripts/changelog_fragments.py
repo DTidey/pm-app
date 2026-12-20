@@ -13,12 +13,15 @@ import argparse
 import datetime
 import os
 import re
+import shutil
 import sys
 import tempfile
 from pathlib import Path
 
 SECTIONS = ("Added", "Changed", "Deprecated", "Removed", "Fixed", "Security")
 FRAGMENT_DIR = Path("docs/changelog/unreleased")
+# Release deletes files in the fragment folder, so no part of its path may be a link.
+GUARDED_PATHS = (Path("docs"), Path("docs/changelog"), FRAGMENT_DIR, Path("CHANGELOG.md"))
 FOLDER_README = "README.md"
 UNRELEASED = "## Unreleased"
 # Explicit ASCII classes: Unicode digits and upper case fail, as in validate_pr.py.
@@ -125,8 +128,20 @@ def name_error(name: str) -> str | None:
     )
 
 
+def reference_errors(sections: Sections, name: str) -> list[str]:
+    """A numbered fragment names its packet file stem in at least one top-level bullet."""
+    if not PACKET_PREFIX.match(name):
+        return []
+    stem = name.removesuffix(".md")
+    if any(stem in item.split("\n", 1)[0] for items in sections.values() for item in items):
+        return []
+    return [f"{name}: no top-level bullet names the packet, for example (packet `{stem}`)"]
+
+
 def _fragment_errors(root: Path, path: Path) -> tuple[Sections, list[str]]:
     name = path.name
+    if path.is_symlink():
+        return {}, [f"{name}: is a symbolic link, the folder holds fragment files only"]
     if not path.is_file():
         return {}, [f"{name}: not a file, the folder holds fragment files only"]
     if error := name_error(name):
@@ -138,13 +153,16 @@ def _fragment_errors(root: Path, path: Path) -> tuple[Sections, list[str]]:
         sections = parse_sections(_read(path), name)
     except (FragmentError, UnicodeDecodeError) as error:
         return {}, [str(error)]
-    return sections, round_errors(sections, name)
+    return sections, round_errors(sections, name) + reference_errors(sections, name)
 
 
 def load_fragments(root: Path) -> tuple[list[tuple[Path, Sections]], list[str]]:
     """Return the fragments sorted by file name, and every error found."""
     fragments: list[tuple[Path, Sections]] = []
     errors: list[str] = []
+    links = [f"{path}: is a symbolic link" for path in GUARDED_PATHS if (root / path).is_symlink()]
+    if links:
+        return [], links
     if not (root / FRAGMENT_DIR).is_dir():
         return [], [f"{FRAGMENT_DIR}: the fragment folder is missing"]
     entries = sorted((root / FRAGMENT_DIR).iterdir(), key=lambda p: p.name)
@@ -194,7 +212,7 @@ def gather(root: Path) -> tuple[str, Sections, str, list[tuple[Path, Sections]]]
     try:
         before, body, after = split_changelog(_read(root / "CHANGELOG.md"))
         base = parse_sections(body, "CHANGELOG.md (Unreleased)", allow_empty=True)
-    except FragmentError as error:
+    except (FragmentError, OSError, UnicodeDecodeError) as error:
         errors.append(str(error))
     if errors:
         raise FragmentError("\n".join(errors))
@@ -210,7 +228,7 @@ def _versions(text: str) -> list[tuple[int, ...]]:
     return found
 
 
-def check_release_request(version: str, date: str, after: str) -> None:
+def check_release_request(version: str, date: str, changelog: str) -> None:
     if not VERSION_PATTERN.fullmatch(version):
         raise FragmentError(f"version '{version}' must be MAJOR.MINOR.PATCH, for example 0.2.0")
     try:
@@ -220,7 +238,7 @@ def check_release_request(version: str, date: str, after: str) -> None:
     if not valid_date:
         raise FragmentError(f"date '{date}' must be a real date in the form YYYY-MM-DD")
     wanted = tuple(int(part) for part in version.split("."))
-    existing = _versions(after)
+    existing = _versions(changelog)
     if wanted in existing:
         raise FragmentError(f"version {version} already exists in CHANGELOG.md")
     if existing and wanted < max(existing):
@@ -239,15 +257,53 @@ def write_atomic(path: Path, text: str) -> None:
         raise
 
 
+def release_text(before: str, merged: Sections, after: str, heading: str) -> str:
+    """Only the new section is normalised. The text before and after stays byte for byte."""
+    section = render(heading, merged).rstrip("\n") + "\n"
+    return before + f"{UNRELEASED}\n\n" + section + ("\n" + after if after else "")
+
+
+def _restore(moved: list[tuple[Path, Path]], staging: Path) -> None:
+    for staged, original in reversed(moved):
+        os.replace(staged, original)
+    staging.rmdir()
+
+
+def write_and_remove(changelog: Path, text: str, fragments: list[Path]) -> None:
+    """Move the fragments to a staging folder, write the changelog, then delete the staging
+    folder. On any error, the fragments go back and the changelog stays unchanged."""
+    staging = Path(tempfile.mkdtemp(dir=changelog.parent / FRAGMENT_DIR.parent, prefix=".release-"))
+    moved: list[tuple[Path, Path]] = []
+    try:
+        for path in fragments:
+            os.replace(path, staging / path.name)
+            moved.append((staging / path.name, path))
+        write_atomic(changelog, text)
+    except BaseException:
+        try:
+            _restore(moved, staging)
+        except OSError as error:
+            message = f"release failed, move the fragments back from {staging}"
+            raise FragmentError(message) from error
+        raise
+    try:
+        shutil.rmtree(staging)
+    except OSError as error:
+        message = f"wrote CHANGELOG.md, but delete the staging folder {staging}"
+        raise FragmentError(message) from error
+
+
 def release(root: Path, version: str, date: str) -> int:
     before, merged, after, fragments = gather(root)
-    check_release_request(version, date, after)
+    changelog = root / "CHANGELOG.md"
+    check_release_request(version, date, _read(changelog))
     if not merged:
         raise FragmentError("nothing to release: no fragment and an empty Unreleased section")
-    text = before + f"{UNRELEASED}\n\n" + render(f"## {version} - {date}", merged) + after
-    write_atomic(root / "CHANGELOG.md", text.rstrip("\n") + "\n")
-    for path, _sections in fragments:
-        path.unlink()
+    text = release_text(before, merged, after, f"## {version} - {date}")
+    try:
+        write_and_remove(changelog, text, [path for path, _sections in fragments])
+    except OSError as error:
+        raise FragmentError(f"release failed and changed no file: {error}") from error
     return len(fragments)
 
 

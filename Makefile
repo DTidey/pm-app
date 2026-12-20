@@ -91,6 +91,7 @@ measure-at130:
 # `make test` runs the check through tests/test_changelog_fragments.py. Run the release only on
 # an explicit release request. VERSION reaches the recipe as raw exported text, as in dev-certs,
 # so Make never expands a value such as `$(...)`. The script refuses all but MAJOR.MINOR.PATCH.
+# `--` keeps a value such as `--help` from reaching argparse as an option.
 changelog-check:
 	uv run python .github/scripts/changelog_fragments.py check
 
@@ -99,4 +100,4 @@ changelog-preview:
 
 changelog-release: override export VERSION := $(value VERSION)
 changelog-release:
-	uv run python .github/scripts/changelog_fragments.py release "$$VERSION"
+	uv run python .github/scripts/changelog_fragments.py release -- "$$VERSION"
