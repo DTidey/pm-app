@@ -292,19 +292,13 @@ def check_release_request(version: str, date: str, changelog: str) -> None:
         raise FragmentError(f"version {version} is not higher than {newest}")
 
 
-def write_temporary(path: Path, text: str) -> Path:
-    """Write the new text next to `path`, with the permission bits of `path`."""
-    handle, name = tempfile.mkstemp(dir=path.parent, prefix=".changelog-", text=True)
-    temporary = Path(name)
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as file:
-            file.write(text)
-        # mkstemp creates mode 0600. The release keeps the mode of the existing file.
-        os.chmod(temporary, stat.S_IMODE(path.stat().st_mode))
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
-    return temporary
+def write_temporary(handle: int, temporary: Path, path: Path, text: str) -> None:
+    """Write the new text to the open temporary file, with the permission bits of `path`. The
+    caller owns the temporary file and deletes it on an error."""
+    with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as file:
+        file.write(text)
+    # mkstemp creates mode 0600. The release keeps the mode of the existing file.
+    os.chmod(temporary, stat.S_IMODE(path.stat().st_mode))
 
 
 def release_text(before: str, merged: Sections, after: str, heading: str) -> str:
@@ -313,11 +307,38 @@ def release_text(before: str, merged: Sections, after: str, heading: str) -> str
     return before + f"{UNRELEASED}\n\n" + section + ("\n" + after if after else "")
 
 
-def _restore(moved: list[tuple[Path, Path]], staging: Path) -> None:
+def _restore(moved: list[tuple[Path, Path]], staging: Path) -> bool:
+    """Move each staged fragment back. A failed move does not stop the next one. Return True
+    when every fragment is back and the staging folder is gone."""
+    restored = True
     for staged, original in reversed(moved):
-        if staged.exists():  # an interrupt can stop a recorded move before it runs
+        if not staged.exists():  # an interrupt can stop a recorded move before it runs
+            continue
+        try:
             os.replace(staged, original)
-    staging.rmdir()
+        except OSError:
+            restored = False
+    if restored:
+        try:
+            staging.rmdir()
+        except OSError:
+            restored = False
+    return restored
+
+
+def _roll_back(moved: list[tuple[Path, Path]], staging: Path, temporary: Path | None) -> None:
+    """Undo steps 1 and 2 before the rename. Both cleanups run, even when one fails. Raise
+    FragmentError with every path that needs manual recovery."""
+    left: list[str] = []
+    if temporary is not None:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            left.append(f"delete the temporary file {temporary}")
+    if not _restore(moved, staging):
+        left.append(f"move each fragment in {staging} back to {FRAGMENT_DIR}, then delete it")
+    if left:
+        raise FragmentError("release failed, CHANGELOG.md is unchanged, " + " and ".join(left))
 
 
 def write_and_remove(changelog: Path, text: str, fragments: list[Path]) -> None:
@@ -330,20 +351,16 @@ def write_and_remove(changelog: Path, text: str, fragments: list[Path]) -> None:
         for path in fragments:
             moved.append((staging / path.name, path))  # recorded before the move
             os.replace(path, staging / path.name)
-        temporary = write_temporary(changelog, text)
+        handle, name = tempfile.mkstemp(dir=changelog.parent, prefix=".changelog-", text=True)
+        temporary = Path(name)
+        write_temporary(handle, temporary, changelog, text)
         os.replace(temporary, changelog)
     except BaseException as error:
         if temporary is not None and not temporary.exists():
             # The new CHANGELOG.md is in place and holds the fragments, so never restore them.
             message = f"wrote CHANGELOG.md, but delete the staging folder {staging}"
             raise FragmentError(message) from error
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-        try:
-            _restore(moved, staging)
-        except OSError as error:
-            message = f"release failed, move the fragments back from {staging}"
-            raise FragmentError(message) from error
+        _roll_back(moved, staging, temporary)
         raise
     try:
         shutil.rmtree(staging)

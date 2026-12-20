@@ -830,3 +830,49 @@ def test_release_keeps_changelog_mode(tmp_path: Path, mode: int) -> None:
     (root / "CHANGELOG.md").chmod(mode)
     assert _run(root, "release", "0.2.0", "--date", "2026-12-20").returncode == 0
     assert stat.S_IMODE((root / "CHANGELOG.md").stat().st_mode) == mode
+
+
+# AC4, round 6: the rename of CHANGELOG.md fails and the delete of the temporary file fails too.
+# The fragment restore still runs. The message names every path to recover and never says
+# "changed no file". With `restore_fails`, the moves back fail as well.
+@pytest.mark.parametrize("restore_fails", [False, True])
+def test_release_rollback_steps_run_independently(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, restore_fails: bool
+) -> None:
+    fragments = {
+        "067-b.md": "### Added\n- Add B (packet `067-b`).\n",
+        "fix-z.md": "### Fixed\n- Z.\n",
+    }
+    root = _tree(tmp_path, fragments)
+    before = _snapshot(root)
+    real_replace, real_unlink = os.replace, Path.unlink
+
+    def replace(source: object, target: object) -> None:
+        if Path(str(target)).name == "CHANGELOG.md":
+            raise OSError("injected rename failure")
+        if restore_fails and Path(str(source)).parent.name.startswith(".release-"):
+            raise OSError("injected restore failure")
+        real_replace(source, target)  # type: ignore[arg-type]
+
+    def unlink(self: Path, missing_ok: bool = False) -> None:
+        if self.name.startswith(".changelog-"):
+            raise OSError("injected delete failure")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(MOD.os, "replace", replace)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    _not_repo(root)
+    with pytest.raises(MOD.FragmentError) as caught:
+        MOD.release(root, "0.2.0", "2026-12-20")
+    message = str(caught.value)
+    assert "changed no file" not in message
+    (temporary,) = [p for p in root.iterdir() if p.name.startswith(".changelog-")]
+    assert f"delete the temporary file {temporary}" in message
+    assert (root / "CHANGELOG.md").read_bytes() == before["CHANGELOG.md"]
+    if restore_fails:
+        (staging,) = [p for p in (root / "docs/changelog").iterdir() if p.name != "unreleased"]
+        assert f"move each fragment in {staging} back" in message
+        assert sorted(p.name for p in staging.iterdir()) == ["067-b.md", "fix-z.md"]
+    else:
+        assert "move each fragment" not in message
+        assert _snapshot(root) == before
