@@ -21,11 +21,15 @@ Path: `docs/test-plans/067-changelog-fragments.md`
   - `test_round_bullets_refused` (3 cases) and `test_round_lookalikes_allowed`
   - `test_name_accepted` (4 cases) and `test_name_refused` (10 cases)
   - `test_check_good_tree`, `test_check_bad_tree`, `test_check_numbered_fragment_needs_spec`, `test_check_refuses_other_entries`, `test_check_refuses_crlf_file`, `test_check_bad_changelog` and `test_check_needs_one_unreleased` (2 cases).
+  - Round 2: `test_check_numbered_fragment_needs_reference` (3 cases), `test_check_branch_fragment_needs_no_reference`, `test_linked_folder_refused` (3 cases) and `test_linked_fragment_refused`.
 - AC3: `test_preview_without_fragments_is_unchanged`, `test_preview_order` and `test_preview_refuses_bad_fragment`.
 - AC4: `test_release`, `test_release_twice`, `test_release_first_version`, `test_release_refuses_version` (9 cases), `test_release_refuses_bad_input`, `test_release_refuses_empty` and `test_release_existing_version_with_suffix`. Every release test runs on a copy in `tmp_path`.
-- AC5: `test_real_tree_check`, `test_real_preview_keeps_unreleased` and `test_make_release_refuses_make_text`. `tests/test_repo_config.py::test_makefile_targets` pins the targets, the recipes and the `override export` line. `tests/test_workflow_docs.py::test_claude_md_names_every_make_target` checks that `CLAUDE.md` names them.
+  - Round 2: `test_release_fault_on_fragment_changes_nothing` and `test_release_fault_on_write_changes_nothing` inject an `OSError` with `monkeypatch`. `CHANGELOG.md` and every fragment stay byte for byte, and no staging folder stays.
+  - Round 2: `test_release_sees_versions_above_unreleased` (2 cases) and `test_release_keeps_later_sections` (4 file ends).
+  - Round 2: `_run`, `_make_release` and the fault tests assert that the root is outside the repository.
+- AC5: `test_real_tree_check` and `test_real_preview_keeps_unreleased` run on the real tree and name no packet. `test_make_release_refuses_bad_values` (4 cases) and `test_make_release_on_copy` run Make with `-C` on a temporary copy of the `Makefile` and the script. `tests/test_repo_config.py::test_makefile_targets` pins the targets, the recipes and the `override export` line. `tests/test_workflow_docs.py::test_claude_md_names_every_make_target` checks that `CLAUDE.md` names them.
 - AC6: `tests/test_workflow_docs.py::test_changelog_fragment_rules`, `test_adversarial_old_entry_rules_detected` (4 cases) and the unchanged `test_agents_product_section` and `test_agents_sections`.
-- AC7: `test_packet_067_files`.
+- AC7: `test_packet_067_log` (the log file and the old daily files, which a release never touches) and `test_packet_067_fragment_on_copy` (a 067 fragment on a temporary copy). Review checks the real fragment.
 
 ## Edge cases
 - From spec:
@@ -36,7 +40,9 @@ Path: `docs/test-plans/067-changelog-fragments.md`
   - The first release of a file: `test_release_first_version`.
   - Two releases in a row: `test_release_twice`.
 - Additional adversarial cases:
-  - Make text in `VERSION`: `test_make_release_refuses_make_text` runs `make changelog-release VERSION=$(shell touch <file>)`. The file does not exist after the run. `CHANGELOG.md` and the fragments do not change.
+  - Make text in `VERSION`: the `$(shell touch {marker})` case of `test_make_release_refuses_bad_values`. The file does not exist after the run. `CHANGELOG.md` and the fragments do not change.
+  - Option-like `VERSION` values: the `--help`, `-x` and `--date` cases of `test_make_release_refuses_bad_values`.
+  - A link on the fragment path or a linked fragment: `test_linked_folder_refused` and `test_linked_fragment_refused`. The files outside the checkout stay.
   - A CRLF file on disk: `test_check_refuses_crlf_file`. Text mode turns CRLF into LF, so the script reads bytes.
   - Unicode digits in a version or a name: the `１.2.3` case of `test_release_refuses_version` and the `０６７-x.md` case of `test_name_refused`.
   - A version with a trailing newline or a leading zero: cases of `test_release_refuses_version`.
@@ -46,9 +52,17 @@ Path: `docs/test-plans/067-changelog-fragments.md`
 
 ## Scratch runs (not committed)
 - Before the script existed, `tests/test_changelog_fragments.py` failed at collection with `FileNotFoundError`.
-- Before the fragment and the log file existed, `test_real_tree_check`, `test_real_preview_keeps_unreleased` and `test_packet_067_files` failed.
+- Before the fragment and the log file existed, `test_real_tree_check`, `test_real_preview_keeps_unreleased` and the round 1 test `test_packet_067_files` failed.
+- Round 2: the round 1 script (`dd63024`) ran against the new tests. 14 tests failed:
+  - `test_check_numbered_fragment_needs_reference` (3 cases), finding 7
+  - `test_linked_folder_refused` (3 cases) and `test_linked_fragment_refused`, finding 3
+  - both fault tests, finding 2
+  - `test_release_sees_versions_above_unreleased` (2 cases), finding 5a
+  - `test_release_keeps_later_sections` with no newline, two newlines and three newlines at the end, finding 5b.
+- The `\n` case of `test_release_keeps_later_sections` passed with the round 1 script, because round 1 also wrote one newline at the end.
+- Round 2: the new script with the round 1 recipe (no `--`) failed the `--help`, `-x` and `--date` cases of `test_make_release_refuses_bad_values`, finding 6. The `$(shell ...)` case passed, as in round 1.
 - A scratch Makefile showed the reason for the `override export` line. `make x "VERSION=$(shell touch m1)"` with `"$(VERSION)"` in the recipe created `m1`. The exported form printed the raw text and created no file.
 
 ## Notes
-- Flaky risks: none known. The tests use `tmp_path`, subprocesses of the current Python and one `make` run. They use no network and no Docker.
+- Flaky risks: none known. The tests use `tmp_path`, subprocesses of the current Python and `make` runs on temporary copies. They use no network and no Docker.
 - Determinism considerations: every release test passes `--date`. Only the default of `--date` reads the clock.

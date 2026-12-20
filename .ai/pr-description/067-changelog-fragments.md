@@ -1,4 +1,4 @@
-# feat(changelog): add changelog fragments and packet log files (packet 067)
+# feat(changelog): add fragments and one log file per packet (packet 067)
 
 ## Summary
 - David decided on 2026-12-19 that two packets never edit the same changelog file or the same log file.
@@ -7,12 +7,13 @@
 - A fragment records the outcome once. Later rounds edit it in place and never add a "review round N" bullet. The round reasoning goes in the packet log file.
 - New script `.github/scripts/changelog_fragments.py`, standard library only:
   - `check`: checks each fragment and the `## Unreleased` section of `CHANGELOG.md`. The rules cover:
-    - the file name, and the spec of a numbered fragment
+    - the file name, the spec of a numbered fragment and the packet reference in its bullets
     - the Keep a Changelog headings, the bullets and their indent
-    - an empty file, CRLF and round bullets.
+    - an empty file, CRLF, round bullets and symbolic links.
   - `preview`: the existing `## Unreleased` content merged with every fragment, in the order Added, Changed, Deprecated, Removed, Fixed, Security, with the fragments sorted by file name.
-  - `release <MAJOR.MINOR.PATCH>`: refuses a bad, an existing or a lower version, writes `## <version> - <date>` below an empty `## Unreleased` and deletes the fragments it used. On a refusal, it changes no file.
-- Make targets `changelog-check`, `changelog-preview` and `changelog-release VERSION=x.y.z`. The release target passes `VERSION` as raw exported text, as `make dev-certs` does.
+  - `release <MAJOR.MINOR.PATCH>`: refuses a bad, an existing or a lower version anywhere in the file. It writes `## <version> - <date>` below an empty `## Unreleased`.
+  - `release` moves the used fragments to a staging folder, writes `CHANGELOG.md`, then deletes the staging folder. On a refusal or a failed write, it changes no file.
+- Make targets `changelog-check`, `changelog-preview` and `changelog-release VERSION=x.y.z`. The release target passes `VERSION` as raw exported text after `--`, so Make text and option-like values never take effect.
 - CI runs the check through `tests/test_changelog_fragments.py::test_real_tree_check`. No workflow file changes.
 - `AGENTS.md`, `CLAUDE.md`, the two PR templates in `.ai/templates/`, `.github/PULL_REQUEST_TEMPLATE.md` and the `CHANGELOG.md` release policy state the new rules.
 - The existing `## Unreleased` content of `CHANGELOG.md` stays where it is. This packet cuts no release, and its own entry is the first fragment.
@@ -43,7 +44,7 @@
 - [x] AC1: The spec, the test plan and the PR draft exist with the prefix 067. The spec states that the packet covers no product requirement ID and that it has no meaningful security impact.
 - [x] AC2: `check` accepts a valid fragment tree. It refuses each broken rule of "Fragment format" and of the `check` output rules with a clear message and exit 1.
 - [x] AC3: `preview` prints the existing Unreleased content merged with all fragments. The heading order is Added, Changed, Deprecated, Removed, Fixed, Security, and the fragments are sorted by file name. With no fragment, the output equals the current section. Only one blank line at the end differs, when the section ends the file.
-- [x] AC4: `release` on a temporary copy writes `## <version> - <date>` with the merged content below an empty `## Unreleased` and deletes the fragments it used. It refuses a bad, an existing or a lower version, a bad date, a bad fragment and an empty release, and then changes no file.
+- [x] AC4: `release` on a temporary copy writes `## <version> - <date>` with the merged content below an empty `## Unreleased`. It deletes the fragments that it used. It refuses a bad, an existing or a lower version, a bad date, a bad fragment and an empty release. After a refusal or a failed write, it changes no file.
 - [x] AC5: The Make targets `changelog-check`, `changelog-preview` and `changelog-release` exist, and `CLAUDE.md` names them. A test under `tests/` runs `check` and `preview` on the real tree, so CI fails on a bad fragment.
 - [x] AC6: `AGENTS.md`, `CLAUDE.md`, the `.ai/` templates, the PR template and the `CHANGELOG.md` release policy state the new rules. These are the fragment rule, the log file rule and decision 3. `AGENTS.md` and `CLAUDE.md` no longer send new entries to `log/changelog-YYYY-MM-DD.md` or to `CHANGELOG.md`.
 - [x] AC7: This packet writes its own entry as the fragment `docs/changelog/unreleased/067-changelog-fragments.md` and its reasoning in `log/067-changelog-fragments.md`. It adds no entry to `CHANGELOG.md` and does not edit any old daily log file.
@@ -55,33 +56,51 @@
 - [ ] Secrets or credential handling changed
 - [ ] Input validation, data exposure, file access, network access, or dependencies changed
 - Reviewer focus:
-  - `release` writes `CHANGELOG.md` through a temporary file and an atomic rename. It deletes only the fragment files that it parsed, never the folder `README.md`.
-  - `make changelog-release` never expands `VERSION` as Make text. `test_make_release_refuses_make_text` runs a `$(shell touch ...)` value. No file appears, and nothing changes.
+  - `release` stages the fragments, then writes `CHANGELOG.md` through a temporary file and an atomic rename. It deletes only the fragment files that it parsed, never the folder `README.md`.
+  - `release` refuses symbolic links on the fragment path and as fragments. So it cannot delete files outside the checkout.
+  - `make changelog-release` never expands `VERSION` as Make text, and `--` stops option parsing. `test_make_release_refuses_bad_values` runs on a temporary copy. No file appears, and nothing changes.
   - The script runs no shell and evaluates no input. It uses fixed regular expressions with ASCII classes.
 
 ## Validation
 - [x] `make lint`
-- [ ] `make test`: no single full run passed in this worktree, because it has no `web/node_modules`. Every step passed in parts. Refer to the split results below.
+- [x] `make test`
 - [x] `make security`
-- Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`. The shared `.venv` did not change. No npm install ran, as the brief requires.
-- The worktree has no `web/node_modules`. The web steps of `make lint` and `make test` ran in the main checkout. That checkout was clean at `39b789b`, the base of this branch, and this packet changes no file in `web/`.
-- `make lint`: Ruff found no issue, and 691 files were formatted. mypy found no issue in 365 source files. Import-linter kept 4 of 4 contracts. tsc and ESLint passed.
-- `make test`: the full pytest run in the worktree passed 4174 tests and failed 8. The 8 are the ESLint tests of `tests/test_web_config.py`. They import `eslint` from `web/node_modules`, which the worktree does not have.
-- The same 8 tests passed in the main checkout. Neither `web/` nor `tests/test_web_config.py` changes in this packet.
-- Vitest passed 1005 tests in 44 files. `vite build` wrote to `/dev/shm`, not to the `web/dist` of the main checkout. The no-eval check passed on that output.
-- `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
-- `make precommit`: passed.
-- `make changelog-check`: passed, "1 fragment file(s) and the Unreleased section pass the check."
-- `make changelog-preview`: 445 lines. It starts with the packet 001 bullets under `### Added`. The packet 067 bullets end `### Added` and `### Changed`, and the packet 062 bullets end `### Fixed`.
-- Without the packet 067 fragment, the preview equals the current section, with one more blank line at the end.
-- A release ran on a temporary copy of `CHANGELOG.md`, `docs/specs/`, the fragment folder and the script:
-  - `release 0.1` exit 1, "must be MAJOR.MINOR.PATCH".
-  - `release 0.1.0 --date 2026-12-20` exit 0. The diff adds 8 lines and removes none:
-    - `## 0.1.0 - 2026-12-20` and a blank line below `## Unreleased`
-    - the 5 lines of the 067 `### Added` bullet
-    - the 1 line of the 067 `### Changed` bullet.
-  - The fragment folder then holds only `README.md`. A second `release 0.1.0` exit 1, "already exists". `check` passes with 0 fragments.
-- `.github/scripts/validate_pr.py` passed on this PR draft as the PR body, with a fake event for base `39b789b` and the branch head.
+- Round 2 runs, on the round 2 commits:
+  - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`. The shared `.venv` did not change.
+  - `npm ci` filled `web/node_modules` in the worktree from the existing lock file. No lock file changed.
+  - `make lint`: Ruff found no issue, and 692 files were formatted. mypy found no issue in 365 source files. Import-linter kept 4 of 4 contracts. tsc and ESLint passed.
+  - `make test`: one full run in the worktree passed. pytest passed 4203 tests with no failure. Vitest passed 1005 tests in 44 files. The build and the no-eval check passed.
+  - `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
+  - `make precommit`: passed.
+  - `make changelog-check`: passed, "1 fragment file(s) and the Unreleased section pass the check."
+  - `make changelog-preview`: 446 lines. It starts with `## Unreleased`, `### Added` and the packet 001 bullet, that is, the existing Unreleased content.
+  - Scratch runs, not committed: the round 1 script failed 14 of the new tests. The round 1 recipe failed 3 cases of the Make test. Refer to the test plan, "Scratch runs".
+  - A release ran on a temporary copy:
+    - `release -- --help` exit 1, "must be MAJOR.MINOR.PATCH".
+    - `release 0.1.0 --date 2026-12-20` exit 0. The diff adds 9 lines and removes none: the version heading, a blank line and the 7 lines of the 067 bullets.
+    - The fragment folder then holds only `README.md`, and no staging folder stays. A second `release 0.1.0` exit 1, "already exists".
+  - `.github/scripts/validate_pr.py` passed on this PR draft as the PR body, with a fake event for base `39b789b` and the branch head.
+- Round 1 runs, on the round 1 commits. No full `make test` passed in round 1:
+  - The worktree had no `web/node_modules`. The web steps ran in the main checkout, which was clean at `39b789b`.
+  - The full pytest run passed 4174 tests and failed 8. The 8 were the ESLint tests of `tests/test_web_config.py`, which import `eslint` from `web/node_modules`. They passed in the main checkout.
+  - Vitest passed 1005 tests in 44 files. The build and the no-eval check passed.
+  - `make lint`, `make security`, `make precommit` and `make changelog-check` passed.
+  - A release on a temporary copy added 8 lines and removed none. A second `release 0.1.0` exit 1, "already exists".
+
+## Review rounds
+- Round 2 (Codex review of `dd63024`):
+  - Finding 1: the real-tree tests name no packet, so a release does not break CI. The 067 fragment assertions run on a temporary copy.
+  - Finding 2: `release` stages the fragments before it writes `CHANGELOG.md`. On a failure, they move back. Two fault-injection tests prove that no file changes.
+  - Finding 3: the script refuses a symbolic link at `docs`, `docs/changelog`, `docs/changelog/unreleased`, `CHANGELOG.md` or as a fragment.
+  - Finding 4: the Make tests run `make -C` on a temporary copy of the `Makefile` and the script. A guard in the tests refuses a root inside the repository.
+  - Finding 5: the version checks read the whole file. The text after the new section stays byte for byte.
+  - Finding 6: the recipe passes `--` before the version. `VERSION=--help`, `-x` and `--date` exit non-zero and change no file.
+  - Finding 7: a numbered fragment must name its packet file stem in a top-level bullet. The spec and the folder README state the rule.
+  - Finding 8: the release policy, `AGENTS.md` and the folder README say that new entries go only in fragments. The README lists every rule that CI checks.
+  - Finding 9: the title has 71 characters. The AC4 sentences have 25 words or fewer.
+  - Finding 10: the spec says "This packet must obey it."
+  - Not done: `preview` with no fragment keeps the fixed heading order. The brief defines it as the section that the release writes.
+  - The 067 fragment is edited in place. The round reasoning is in `log/067-changelog-fragments.md`.
 
 ## GitHub Checks
 - Required checks for `main`:
@@ -96,7 +115,8 @@
 
 ## Open Risks
 - Open PRs that started before this packet still add bullets to `CHANGELOG.md` and to a daily log file. No PR is open now. A branch that starts from an older `main` can still do it, and no CI rule refuses it yet.
-- If a fragment deletion fails after `release` writes `CHANGELOG.md`, the leftover fragment stays. The next `check` shows it, and a person deletes it.
+- If the staging folder cannot be deleted after a good write, it stays in `docs/changelog/` with the released fragments. The message names it, and a person deletes it. The next release does not use it.
+- A failed move back after a failed write leaves the fragments in the staging folder. The message names the folder, and a person moves them back.
 - The round bullet rule matches "round" followed by a number. A real outcome bullet with these words, for example "round 2 of the import", fails the check and needs other words.
 
 ## Follow-ups
