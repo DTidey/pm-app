@@ -32,8 +32,9 @@ The test closes AT-64.8 and AT-64.10. It proves exactly the two catalogue cases.
 1. B signs in once in its own browser context, which only reads the user ID of B. The context then closes.
 2. A (owner) creates an organisation project and a restricted project, with one task for each title in the organisation project.
 3. A assigns B to both tasks. B gets two notifications.
-4. A moves the hidden task to the restricted project (`POST /api/v1/tasks/{id}/project-link` with `If-Match`). B cannot read it now. The test checks the 404 for B.
-5. The live watch of B starts. B signs in and opens the inbox. The readable row shows, and the hidden row does not. The test waits for the confirmed user subscription.
+4. A moves the hidden task to the restricted project (`POST /api/v1/tasks/{id}/project-link` with `If-Match`). B cannot read it now.
+5. B signs in on a separate page, checks the 404 and closes that page.
+6. The live watch and the feed recorder start on a new page. That page opens the inbox. The readable row shows, and the hidden row does not. The test waits for the confirmed user subscription.
 
 ## Adversarial cases (beyond the spec edge cases)
 - `test_adversarial_purge_request_refused` (8 cases): SQL text with a quote, a psql meta-command (`\!`), a newline, an extra key, a 121-character title, a number, a JSON list and text that is not JSON. Each gets an error answer, and no command runs.
@@ -48,6 +49,9 @@ The test closes AT-64.8 and AT-64.10. It proves exactly the two catalogue cases.
 - The browser case rules out a reconnect refetch: one socket and one user subscription. A reconnect would also remove the row without a frame.
 - Review round 2: the recorder keeps every user subscribe request of the inbox socket and counts every `notifications.changed` frame on it. The test asserts one subscribe request and one confirmation.
 - Review round 2: the baseline unread count comes from a successful count read and is above 0. After the readable purge, a successful count read returns the baseline minus 1 before the test checks the label.
+- Review round 3: the live watch is on the inbox page from the start of its document. The test asserts one socket, one user subscribe request, one confirmation and one frame for that document.
+- Review round 3: after the readable purge, only feed reads that start after a mark count. Every count and list read must answer 200. The page must show no alert and must show the inbox list.
+- The hidden purge step also checks that no feed read started after it.
 
 ## Commands
 - `UV_NO_SYNC=1 PYTHONPATH=api/src uv run --no-sync pytest tests/test_e2e_runner.py -q`
