@@ -28,6 +28,7 @@ import ssl
 import subprocess  # nosec B404 - fixed argument lists, no shell
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -80,6 +81,21 @@ STEP_TIMEOUT = 600
 PINNED_REFERENCE = re.compile(r"[^@\s]+@sha256:[0-9a-f]{64}")
 READY_TIMEOUT = 300
 PLAYWRIGHT_TIMEOUT = 1800
+# Packet 070 (AT-64.8, AT-64.10): the purge channel. The runner asks the host to age the
+# notifications of one task title and to run the `notifications-purge` operator command.
+CHANNEL_MOUNT = "/run/pm-e2e/channel"
+CHANNEL_POLL_SECONDS = 0.2
+CHANNEL_REQUEST = re.compile(r"[a-z0-9-]{1,40}\.request")
+CHANNEL_REQUEST_BYTES = 1024
+# Only the task titles of the purge test: letters, digits, spaces, dots and hyphens.
+CHANNEL_TITLE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .-]{0,119}")
+# 2184 hours (91 days) is older than the 2160 hours of RETENTION in
+# api/src/pm/modules/notifications/purge.py. psql quotes the title (:'title'), never Python.
+AGE_SQL = (
+    "WITH aged AS (UPDATE notification SET created_at = now() - interval '2184 hours'\n"
+    "  WHERE task_id IN (SELECT id FROM task WHERE title = :'title') RETURNING id)\n"
+    "SELECT count(*) FROM aged;\n"
+)
 # Packet 034 (AT-108 session expiry): the shortest idle limit that the API accepts
 # (MIN_IDLE_SECONDS in api/src/pm/config.py). Only the e2e stack uses it.
 SESSION_IDLE_SECONDS = 60
@@ -130,6 +146,11 @@ class Run:
     def results(self) -> Path:
         """The result folder of this run only: traces, screenshots and stack.log."""
         return RESULTS / self.run_id
+
+    @property
+    def channel(self) -> Path:
+        """Packet 070: the purge channel folder, in the private folder of the run."""
+        return self.folder / "channel"
 
     @property
     def network(self) -> str:
@@ -254,13 +275,18 @@ def compose_command(run: Run, *args: str) -> list[str]:
     ]
 
 
-def runner_command(run: Run, uid: int, gid: int) -> list[str]:
+def runner_command(run: Run, uid: int, gid: int, *, channel: bool = False) -> list[str]:
     """Playwright in the runner image, on the network of the run's own Compose project.
 
     Chromium resolves pm.localhost to its own loopback address. A TCP pass-through in the
     container (e2e/forward.mjs) forwards that port to the development proxy. The host network
     is not used: Chromium stops a page with ERR_NETWORK_CHANGED when host interfaces change.
+    Packet 070: `channel` mounts the purge channel folder (refer to `PurgeChannel`).
     """
+    mounts = (
+        *("--volume", f"{run.channel}:{CHANNEL_MOUNT}"),
+        *("--env", f"PM_E2E_CHANNEL={CHANNEL_MOUNT}"),
+    )
     return [
         *("docker", "run", "--rm", "--name", run.runner_container),
         *("--label", f"{PROJECT_LABEL}={run.project}", "--network", run.network),
@@ -270,6 +296,7 @@ def runner_command(run: Run, uid: int, gid: int) -> list[str]:
         *("--env", f"PM_E2E_PROXY_HOST={PROXY_SERVICE}"),
         *("--volume", f"{run.ca_file}:/run/pm-e2e/ca.pem:ro"),
         *("--volume", f"{run.results}:/e2e/test-results"),
+        *(mounts if channel else ()),
         run.runner_image,
         *run.playwright_args,
     ]
@@ -531,15 +558,106 @@ def start_stack(run: Run) -> None:
 def run_playwright(run: Run) -> int:
     log("run Playwright (Chromium, one worker)")
     run.results.mkdir(parents=True, exist_ok=True)
-    command = runner_command(run, os.getuid(), os.getgid())
-    completed = subprocess.run(  # nosec B603 - fixed argument list, no shell
-        command,
-        cwd=ROOT,
-        env=child_environment(os.environ),
-        timeout=PLAYWRIGHT_TIMEOUT,
-        start_new_session=True,
-    )
+    run.channel.mkdir(mode=0o700, exist_ok=True)
+    command = runner_command(run, os.getuid(), os.getgid(), channel=True)
+    with PurgeChannel(run):
+        completed = subprocess.run(  # nosec B603 - fixed argument list, no shell
+            command,
+            cwd=ROOT,
+            env=child_environment(os.environ),
+            timeout=PLAYWRIGHT_TIMEOUT,
+            start_new_session=True,
+        )
     return completed.returncode
+
+
+# ---- purge channel (packet 070) ----
+
+
+def channel_title(text: str) -> str:
+    """The task title of one request file. ValueError for anything but {"title": "<title>"}."""
+    request = json.loads(text)
+    if not isinstance(request, dict) or list(request) != ["title"]:
+        raise ValueError("a request holds only a title")
+    title = request["title"]
+    if not isinstance(title, str) or CHANNEL_TITLE.fullmatch(title) is None:
+        raise ValueError("refused title")
+    return title
+
+
+def age_notifications(run: Run, title: str) -> int:
+    """Set the notifications of the tasks with this title to 91 days old. Return their count."""
+    command = compose_command(
+        run, "exec", "-T", "db", "psql", "-v", "ON_ERROR_STOP=1", "-At", "-U", "postgres"
+    )
+    command += ["-v", f"title={title}", "-d", DATABASE_NAME]
+    return int(execute(command, "notification ageing", stdin=AGE_SQL).stdout.strip())
+
+
+def purge_notifications(run: Run) -> str:
+    """One run of the operator command. Return its last output line. The operator settings
+    refuse the Dex issuer outside development, as for `dev-seed`."""
+    command = compose_command(
+        run,
+        *("run", "--rm", "--pull", "never", "--env", "PM_ENVIRONMENT=development"),
+        *("--env", f"PM_OIDC_ISSUER={run.issuer}", "operator"),
+    )
+    result = execute([*command, "notifications-purge"], "notifications-purge")
+    lines = result.stdout.strip().splitlines()
+    return lines[-1] if lines else ""
+
+
+def answer_request(run: Run, request: Path) -> dict[str, object]:
+    """Age the rows of the requested title, run the purge and return what both reported."""
+    try:
+        if request.stat().st_size > CHANNEL_REQUEST_BYTES:
+            raise ValueError("request too large")
+        title = channel_title(request.read_text("utf-8"))
+        aged = age_notifications(run, title)
+        return {"aged": aged, "purge": purge_notifications(run)}
+    except (*STEP_ERRORS, OSError, ValueError) as error:
+        return {"error": summary(error)}
+
+
+def answer_requests(run: Run) -> None:
+    """Answer each request file once: `<name>.request` gets `<name>.response`, then goes."""
+    for request in sorted(run.channel.glob("*.request")):
+        if CHANNEL_REQUEST.fullmatch(request.name) is None:
+            continue
+        answer = answer_request(run, request)
+        response = request.with_suffix(".response")
+        partial = request.with_suffix(".partial")
+        partial.write_text(json.dumps(answer), "utf-8")
+        partial.replace(response)
+        request.unlink()
+
+
+class PurgeChannel:
+    """Packet 070: a host thread that answers the purge requests of the runner during the run.
+
+    The runner has no database client and no Docker. It writes a request file into the channel
+    folder. The thread runs only the fixed ageing statement and the fixed operator command.
+    """
+
+    def __init__(self, run: Run) -> None:
+        self._run = run
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, name="purge-channel", daemon=True)
+
+    def __enter__(self) -> PurgeChannel:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._stop.set()
+        self._thread.join()
+
+    def _loop(self) -> None:
+        while not self._stop.wait(CHANNEL_POLL_SECONDS):
+            try:
+                answer_requests(self._run)
+            except OSError as error:
+                log(f"purge channel: {summary(error)}")
 
 
 # ---- cleanup ----
