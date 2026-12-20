@@ -22,15 +22,18 @@ Path: `docs/test-plans/067-changelog-fragments.md`
   - `test_name_accepted` (4 cases) and `test_name_refused` (10 cases)
   - `test_check_good_tree`, `test_check_bad_tree`, `test_check_numbered_fragment_needs_spec`, `test_check_refuses_other_entries`, `test_check_refuses_crlf_file`, `test_check_bad_changelog` and `test_check_needs_one_unreleased` (2 cases).
   - Round 2: `test_check_numbered_fragment_needs_reference` (3 cases), `test_check_branch_fragment_needs_no_reference`, `test_linked_folder_refused` (3 cases) and `test_linked_fragment_refused`.
+  - Round 4: `test_parse_reports_every_bad_line` checks three messages for three bad lines. `test_round_bullets_refused` adds two spaces and a tab. `test_check_numbered_fragment_needs_reference` adds `067-x-v2` and `1067-x`.
   - Round 3: `test_linked_changelog_never_read` (3 commands) links `CHANGELOG.md` to a FIFO. Each command exits 1 with only the link error, within a 10-second limit, so no command opens the target.
 - AC3: `test_preview_without_fragments_keeps_bullets`, `test_preview_order` and `test_preview_refuses_bad_fragment`.
+  - Round 4: `test_preview_order` runs in process and lists the folder in reverse name order. Only the sort in the script gives the expected order.
   - Round 3: `test_preview_without_fragments_uses_fixed_order` has no fragment and the headings out of order. The output uses the fixed heading order and keeps the bullet text and order.
 - AC4: `test_release`, `test_release_twice`, `test_release_first_version`, `test_release_refuses_version` (9 cases), `test_release_refuses_bad_input`, `test_release_refuses_empty` and `test_release_existing_version_with_suffix`. Every release test runs on a copy in `tmp_path`.
   - Round 2: `test_release_fault_on_fragment_changes_nothing` and `test_release_fault_on_write_changes_nothing` inject an `OSError` with `monkeypatch`. `CHANGELOG.md` and every fragment stay byte for byte, and no staging folder stays.
   - Round 2: `test_release_sees_versions_above_unreleased` (2 cases) and `test_release_keeps_later_sections` (4 file ends).
   - Round 2: `_run`, `_make_release` and the fault tests assert that the root is outside the repository.
+  - Round 4: `test_release_keeps_unicode_separator_in_bullet` (5 separators) releases a bullet with `## Unreleased` after the separator. The file keeps one `## Unreleased` line and passes the next check.
   - Round 3: `test_release_sees_spaced_version_headings` (6 cases) checks a duplicate and a lower version. The headings have a tab after the version, two spaces after `##` or a tab after `##`.
-- AC5: `test_real_tree_check` and `test_real_preview_keeps_unreleased` run on the real tree and name no packet. Round 3: the preview test reads the exact `## Unreleased` heading line. The bullet lines of the preview must equal the section bullets plus the fragment bullets. `test_section_lines_skips_inline_mention` pins the heading search. `test_make_release_refuses_bad_values` (4 cases) and `test_make_release_on_copy` run Make with `-C` on a temporary copy of the `Makefile` and the script. `tests/test_repo_config.py::test_makefile_targets` pins the targets, the recipes and the `override export` line. `tests/test_workflow_docs.py::test_claude_md_names_every_make_target` checks that `CLAUDE.md` names them.
+- AC5: `test_real_tree_check` and `test_real_preview_keeps_unreleased` run on the real tree and name no packet. Round 3: the preview test reads the exact `## Unreleased` heading line. The bullet lines of the preview must equal the section bullets plus the fragment bullets. `test_section_lines_skips_inline_mention` pins the heading search. Round 4: the helper uses the script line rule and `LEVEL2_HEADING`, and `test_section_lines_ends_at_tab_heading` pins it. `test_make_release_refuses_bad_values` (4 cases) and `test_make_release_on_copy` run Make with `-C` on a temporary copy of the `Makefile` and the script. `tests/test_repo_config.py::test_makefile_targets` pins the targets, the recipes and the `override export` line. `tests/test_workflow_docs.py::test_claude_md_names_every_make_target` checks that `CLAUDE.md` names them.
 - AC6: `tests/test_workflow_docs.py::test_changelog_fragment_rules`, `test_adversarial_old_entry_rules_detected` (4 cases) and the unchanged `test_agents_product_section` and `test_agents_sections`.
 - AC7: `test_packet_067_log` (the log file and the old daily files, which a release never touches) and `test_packet_067_fragment_on_copy` (a 067 fragment on a temporary copy). Review checks the real fragment.
 
@@ -71,6 +74,12 @@ Path: `docs/test-plans/067-changelog-fragments.md`
   - `test_release_sees_spaced_version_headings` (6 cases), finding 2.
 - Round 3: with `merge` keeping the file order of the headings, `test_preview_without_fragments_uses_fixed_order` failed, finding 3.
 - Round 3: with `preview` printing the fragment bullets only, the new `test_real_preview_keeps_unreleased` failed. The round 2 version of the test passed, because it stopped at the inline mention in the policy, finding 4.
+- Round 4: each fix was removed in turn. The new tests failed:
+  - with `splitlines()` in `split_changelog`: all 5 cases of `test_release_keeps_unicode_separator_in_bullet`, finding 1
+  - with `startswith("## ")` in the test helper: `test_section_lines_ends_at_tab_heading`, finding 2
+  - with `round [0-9]+`: the two-space and tab cases of `test_round_bullets_refused`, finding 3
+  - with a substring test: the `067-x-v2` and `1067-x` cases of `test_check_numbered_fragment_needs_reference`, finding 4
+  - without the sort: `test_preview_order`, finding 6.
 
 ## Notes
 - Flaky risks: none known. The tests use `tmp_path`, subprocesses of the current Python and `make` runs on temporary copies. They use no network and no Docker.

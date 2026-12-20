@@ -65,6 +65,16 @@
 - [x] `make lint`
 - [x] `make test`
 - [x] `make security`
+- Round 4 runs, on the round 4 commits:
+  - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`. The shared `.venv` did not change.
+  - `make lint`: Ruff found no issue, and 692 files were formatted. mypy found no issue in 365 source files. Import-linter kept 4 of 4 contracts. tsc and ESLint passed.
+  - `make test`: one full run in the worktree passed. pytest passed 4226 tests with no failure. Vitest passed 1005 tests in 44 files. The build and the no-eval check passed.
+  - `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
+  - `make precommit`: passed.
+  - `make changelog-check`: passed, "1 fragment file(s) and the Unreleased section pass the check."
+  - `make changelog-preview`: 446 lines. It starts with `## Unreleased`, `### Added` and the packet 001 bullet, that is, the existing Unreleased content.
+  - Scratch runs, not committed: with each fix for findings 1, 2, 3, 4 and 6 removed, its new tests failed. Refer to the test plan, "Scratch runs".
+  - `.github/scripts/validate_pr.py` passed on this PR draft as the PR body, with a fake event for base `39b789b` and the branch head.
 - Round 3 runs, on the round 3 commits:
   - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`. The shared `.venv` did not change. `web/node_modules` came from the round 2 `npm ci`.
   - `make lint`: Ruff found no issue, and 692 files were formatted. mypy found no issue in 365 source files. Import-linter kept 4 of 4 contracts. tsc and ESLint passed.
@@ -119,6 +129,15 @@
   - Finding 5: the adoption template points to the release notes of the adopting repository. The repeated `git grep` found no other old rule text.
   - Not done: a release lock, and a check of an unnumbered fragment name against the PR branch. The second one is a follow-up.
   - The 067 fragment does not change, because its outcome text stays true.
+- Round 4 (Codex review of `73171d1`):
+  - Finding 1: the script splits on LF only, in every command. A U+2028 or a form feed in a bullet stays in that bullet, and the released file passes the next check.
+  - Finding 2: the test helper uses the line rule and the heading syntax of the script.
+  - Finding 3: the round check allows spaces or tabs before the number.
+  - Finding 4: the packet reference must be the complete stem. `067-x-v2` and `1067-x` do not name `067-x`.
+  - Finding 5: the parser reports every bad line of a fragment.
+  - Finding 6: the order test lists the folder in reverse name order, so it fails without the sort.
+  - Finding 7: the folder README says that an unnumbered name is checked for its syntax only.
+  - The 067 fragment does not change.
 
 ## GitHub Checks
 - Required checks for `main`:

@@ -58,3 +58,24 @@
 - Finding 5: the generic adoption template now points to the release notes and the packet log of the adopting repository. The repeated `git grep` covered `.ai/`, `AGENTS.md`, `CLAUDE.md`, the PR templates, `docs/specs/README.md` and `README.md`. It found no other rule text that sends entries to `CHANGELOG.md` or to a daily log file.
 - Not done: a lock against two parallel releases, and a check of an unnumbered fragment name against the PR branch. The spec names the second one as a follow-up.
 - The 067 fragment does not change, because its outcome text stays true.
+
+## 2026-12-20: round 4, Codex review of `73171d1`
+
+- Finding 1: the fragment parser split on LF, but `split_changelog` and `_versions` used `str.splitlines()`. A U+2028 in a bullet then became a line break in the released file, and the next check failed.
+  - Choice: one line rule, LF only, in every command. Refusing separators was the other option, but it refuses input that the rest of the script can keep.
+  - `lines_of()` is the one split. Generalising check of the script:
+    - `parse_sections`: `lines_of(text)`
+    - `_add_bullet`: `lines_of(items[-1])[-1]`, was `rsplit("\n", 1)`
+    - `round_errors`: `lines_of(item)`, was `split("\n")`
+    - `reference_errors`: `lines_of(item)[0]`, was `split("\n", 1)[0]`
+    - `split_changelog`: `lines_of(text)`, was `splitlines(keepends=True)`
+    - `_versions`: `lines_of(text)`, was `splitlines()`
+    - `_parser`: `lines_of(__doc__)[0]`, was `splitlines()[0]`.
+  - The regular expressions use `.`, which also matches U+2028. So the heading and bullet patterns agree with the split.
+- Finding 2: the test helper `_section_lines` now uses `MOD.lines_of` and `MOD.LEVEL2_HEADING`. The real preview test also uses `MOD.lines_of`.
+- Finding 3: `ROUND_PATTERN` is `\bround[ \t]+[0-9]+\b`, case-insensitive.
+- Finding 4: the reference must be the complete stem, with no letter, digit or hyphen next to it.
+- Finding 5: the parser collects every line error. A bad heading still owns the bullets below it, and an empty bullet stays in place. So one bad line does not cause more messages.
+- Finding 6: the order test runs in process with `Path.iterdir` patched to list in reverse name order.
+- Finding 7: the folder README says that the check tests an unnumbered name for its syntax only.
+- The 067 fragment does not change, because its outcome text stays true.

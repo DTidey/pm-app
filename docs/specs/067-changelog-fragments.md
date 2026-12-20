@@ -98,9 +98,12 @@ Out of scope / non-goals:
   - Each heading has one or more `- ` bullets. A heading occurs once in a fragment.
   - A nested bullet is indented by 2 spaces for each level. It is at most one level deeper than the line above.
   - Blank lines are allowed. Nothing else is allowed: no title, no text line, no tab indent and no CRLF.
-  - No bullet line contains "round" followed by a number, for example "Review round 2" (decision 3).
+  - Line rule: the script splits every text on LF only. A Unicode separator, for example U+2028 or a form feed, stays inside its line.
+  - So a release never makes a new line from a separator, and the released file passes the next check.
+  - No bullet line contains "round", one or more spaces or tabs, then a number, for example "Review round 2" (decision 3).
   - The packet reference stays in the bullet text, for example "(packet `067-changelog-fragments`)".
-  - A numbered fragment names its packet file stem in at least one top-level bullet. A nested bullet does not count.
+  - A numbered fragment names its complete packet file stem in at least one top-level bullet. A nested bullet does not count.
+  - The stem must not touch a letter, a digit or a hyphen on either side. So `067-x-v2` and `1067-x` do not name `067-x`.
 - The folder `README.md` is not a fragment. The script skips it. Any other file or folder in the folder fails the check.
 - No symbolic link is allowed:
   - `docs`, `docs/changelog`, `docs/changelog/unreleased` and `CHANGELOG.md` must not be symbolic links.
@@ -114,6 +117,7 @@ Out of scope / non-goals:
   - `CHANGELOG.md` needs exactly one `## Unreleased` line. The section body follows the content rule, but it can be empty and it can contain round bullets.
   - Success: one summary line on stdout, exit 0.
   - Failure: one line for each problem on stderr, `<file>: line <n>: <rule>` where a line applies, exit 1.
+  - The parser reports every bad line of a fragment, not only the first one.
 - `preview`:
   - Prints `## Unreleased` and the merged content on stdout.
   - Merge order: the headings in the order Added, Changed, Deprecated, Removed, Fixed, Security.
@@ -200,10 +204,10 @@ make changelog-release VERSION=0.2.0   # only on an explicit release request
 
 ## Test guidance
 - AC1 -> the validation run of `validate_pr.py` in the PR draft, and review
-- AC2 -> `test_parse_valid_fragment`, `test_parse_errors`, `test_round_bullets_refused`, `test_round_lookalikes_allowed`, `test_name_accepted`, `test_name_refused`, `test_check_good_tree`, `test_check_bad_tree`, `test_check_numbered_fragment_needs_spec`, `test_check_refuses_other_entries`, `test_check_refuses_crlf_file`, `test_check_bad_changelog`, `test_check_needs_one_unreleased`, `test_check_numbered_fragment_needs_reference`, `test_check_branch_fragment_needs_no_reference`, `test_linked_folder_refused`, `test_linked_fragment_refused`, `test_linked_changelog_never_read`
+- AC2 -> `test_parse_valid_fragment`, `test_parse_errors`, `test_round_bullets_refused`, `test_round_lookalikes_allowed`, `test_name_accepted`, `test_name_refused`, `test_check_good_tree`, `test_check_bad_tree`, `test_check_numbered_fragment_needs_spec`, `test_check_refuses_other_entries`, `test_check_refuses_crlf_file`, `test_check_bad_changelog`, `test_check_needs_one_unreleased`, `test_check_numbered_fragment_needs_reference`, `test_check_branch_fragment_needs_no_reference`, `test_linked_folder_refused`, `test_linked_fragment_refused`, `test_linked_changelog_never_read`, `test_parse_reports_every_bad_line`
 - AC3 -> `test_preview_without_fragments_keeps_bullets`, `test_preview_without_fragments_uses_fixed_order`, `test_preview_order`, `test_preview_refuses_bad_fragment`
-- AC4 -> `test_release`, `test_release_twice`, `test_release_first_version`, `test_release_refuses_version`, `test_release_refuses_bad_input`, `test_release_refuses_empty`, `test_release_existing_version_with_suffix`, `test_release_fault_on_fragment_changes_nothing`, `test_release_fault_on_write_changes_nothing`, `test_release_sees_versions_above_unreleased`, `test_release_keeps_later_sections`, `test_release_sees_spaced_version_headings`, `test_linked_folder_refused`, `test_linked_fragment_refused`
-- AC5 -> `test_real_tree_check`, `test_real_preview_keeps_unreleased`, `test_section_lines_skips_inline_mention`, `test_make_release_refuses_bad_values`, `test_make_release_on_copy`, `tests/test_repo_config.py::test_makefile_targets`, `tests/test_workflow_docs.py::test_claude_md_names_every_make_target`
+- AC4 -> `test_release`, `test_release_twice`, `test_release_first_version`, `test_release_refuses_version`, `test_release_refuses_bad_input`, `test_release_refuses_empty`, `test_release_existing_version_with_suffix`, `test_release_fault_on_fragment_changes_nothing`, `test_release_fault_on_write_changes_nothing`, `test_release_sees_versions_above_unreleased`, `test_release_keeps_later_sections`, `test_release_sees_spaced_version_headings`, `test_release_keeps_unicode_separator_in_bullet`, `test_linked_folder_refused`, `test_linked_fragment_refused`
+- AC5 -> `test_real_tree_check`, `test_real_preview_keeps_unreleased`, `test_section_lines_skips_inline_mention`, `test_section_lines_ends_at_tab_heading`, `test_make_release_refuses_bad_values`, `test_make_release_on_copy`, `tests/test_repo_config.py::test_makefile_targets`, `tests/test_workflow_docs.py::test_claude_md_names_every_make_target`
 - AC6 -> `tests/test_workflow_docs.py::test_changelog_fragment_rules`, `test_agents_product_section`
 - AC7 -> `test_packet_067_log`, `test_packet_067_fragment_on_copy`, and review of the fragment
 
@@ -230,6 +234,11 @@ make changelog-release VERSION=0.2.0   # only on an explicit release request
   - The generic adoption template points to the release notes of the adopting repository.
   - Not done: a lock against two parallel releases. A person runs `release` once, on request.
   - Not done: a check of an unnumbered fragment name against the PR branch. Refer to "Follow-ups".
+- 2026-12-20, round 4 (Codex review of `73171d1`):
+  - The script splits on LF only, in every command. Reason: one rule for the check and the release, with no new input refused.
+  - The round check allows spaces or tabs before the number.
+  - The packet reference must be the complete stem.
+  - The parser reports every bad line of a fragment.
 
 ## Follow-ups
 - An unnumbered fragment name is checked for its syntax only. A CI check can compare it with the PR head branch. That needs PR event data and a workflow change, which are out of scope here.
