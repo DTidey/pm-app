@@ -31,6 +31,7 @@ This packet runs no acceptance test. The spec, "Acceptance mapping", maps every 
 - A design statement with a C marker whose source is P. Method: check each C citation of the spec against the marker of its source.
 - An option in "Decisions for David" that contradicts a C rule. Method: check each option against the rule that it names. Round 1 removed one such option (a status notification only for some states, against NT-01). Round 2 moved the history-state option of Decision 15 to B, with the DEC that it needs.
 - A design path that closes a subscription for a user who still passes the policy, or sends a control frame to an unaffected view. Method: the round 3 generalising check.
+- A preview token that misses an input of what it shows, or a build window between two packets that exposes data. Method: the round 4 generalising check.
 - A design path that shows data to a user without access. Method: the round 2 generalising check of team boards, comments, history, fields, notifications, bulk results, live frames and the history state.
 - An AT part of Increment 3 that the mapping misses. Method: compare the mapping with the catalogue, section 10, rows with "3".
 

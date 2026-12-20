@@ -59,10 +59,10 @@
 - I3-03 Team board drag and reorder (one PR with I3-04).
 - I3-04 KX-07 usable position (one PR with I3-03).
 - I3-05 Live team board (own PR, risky).
-- I3-06 Comments API, `task.discussion_revision` and the tolerant inbox reader, migration `0011` (own PR).
+- I3-06 Comments API, `task.discussion_revision`, the tolerant inbox reader and the server link preview checks, migration `0011` (own PR).
 - I3-07 Comments screen (one PR with I3-08).
 - I3-08 Status and comment notifications and the AT-84 comment case, after I3-05 (one PR with I3-07).
-- I3-09 Bulk actions API and `task.assignee_replaced`, migration `0012`, after I3-06 (own PR, risky).
+- I3-09 Bulk actions API and `task.assignee_replaced`, migration `0012`, after I3-05 and I3-06 (own PR, risky).
 - I3-10 Bulk selection and the team retirement checklist (own PR).
 - I3-11 Field definitions API, migration `0013` (own PR).
 - I3-12 Field values API and the CF-17 removal (own PR).
@@ -72,9 +72,9 @@
 - I3-16 Board field filters and Sort by, API (own PR).
 - I3-17 Board field filters and Sort by, screen (own PR).
 - I3-18 Job worker foundation, migration `0014` on Alembic's connection (own PR, risky).
-- I3-19 CF-10 job with admission, attempt ownership and recovery, migration `0015` (own PR, risky).
-- I3-20 FIX-02 field data and measurement (own PR).
-- I3-21 Increment 3 atomic catalogue, after the Q3 and Q4 answers (own PR).
+- I3-19 CF-10 job with admission, run budget, job-ID fencing and recovery, migration `0015`, after I3-13 (own PR, risky).
+- I3-20 FIX-01 and FIX-02 data and measurement (own PR).
+- I3-21 Increment 3 atomic catalogue, after I3-20 and the Q3 and Q4 answers (own PR).
 - I3-22 AT-101 validation packet (own PR).
 - I3-23 Increment 3 acceptance run, after every feature and measurement packet (own PR).
 
@@ -100,6 +100,16 @@
 - Decision 7 B also compares the assignees. A new action `task.assignee_replaced` records both sides (migration `0012`).
 - The inbox reader becomes tolerant of unknown kinds in I3-06. The rollback limit is in the spec's risks.
 - AT-10 and AT-72 are split by dependency. The moderation actor and time are P (AT-29).
+
+## Review round 4
+- The link token binds the task, the destination scope and its effective audience, on both save paths. I3-06 ships these checks with comments.
+- A comment hide purges the discussion and the cached link preview in every tab. A field retirement also purges filter and sort state.
+- Stale queue screens are screened again before a fold, a refetch collapse or a slow-client closure.
+- One supported-kind selector serves the inbox list, count, cursors and both mark routes.
+- The bulk preview reads one snapshot. Comments raise `change_revision`, as DEC-45.9 requires.
+- The CF-10 job counts runs as `attempts + 1` and across job IDs. It separates `pending_dispatch` from `dispatched` and sets lock, statement and idle timeouts.
+- The I3-18 image is the rollback floor once a `field_change` exists.
+- New dependencies: I3-09 after I3-05, I3-19 after I3-13. The AT-57, AT-61 and AT-123 child parts each have a packet or a later increment.
 
 ## Not in this PR (Follow-ups)
 - The DEC with David's answers and the document changes in the spec, "Follow-ups". They touch the register, ADR-0008 status, ADR-0009, ARCHITECTURE.md 3.2, 4.5, 5.1, 5.2, 5.5, 6.1, 6.6, 7.2 and 12.1, and 01 and 06.

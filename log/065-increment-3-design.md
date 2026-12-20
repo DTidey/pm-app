@@ -69,3 +69,17 @@ Choices:
 - Finding 11: one new action, `task.assignee_replaced`, in its own migration `0012`. The later migrations move up by one. The rule of `0005` (the second packet to merge renumbers) still applies.
 - Finding 12: the tolerant reader goes into I3-06, the first packet that the writers of new kinds depend on.
 
+## 2026-12-20: round 4, third Codex review
+
+Facts checked on main and in Procrastinate 3.12.0:
+- `mark_all_read()` in `api/src/pm/modules/notifications/marks.py` marks every row of `own_visible()`, with no kind filter. A rolled-back reader therefore marks rows that it hides.
+- `lock_timeout` is set only in `publish()` (`SET_LOCK_TIMEOUT` in `api/src/pm/live/outbox.py`). `SET_BACKSTOP` in `api/src/pm/live/handoff.py` sets the idle backstop of the hand-off only.
+- Procrastinate 3.12.0 (`uv.lock`): `procrastinate_jobs.attempts` has the default 0. `schema.sql` raises it when a `doing` job ends or is retried. The running execution number is therefore `attempts + 1`.
+
+Choices:
+- Finding 2: the server link checks move into I3-06. Gating comment creation adds a flag for a short window, and the checks are small.
+- Finding 3: a `comments` change event acts as the purge signal. The event already goes only to entitled readers, so no new control frame is needed.
+- Finding 4: every board that offers a field for filters or sorting counts as affected. The server does not know the filter state of each board view.
+- Finding 8: comments raise `change_revision`, as DEC-45.9 requires. The round 3 text that excluded them narrowed the DEC.
+- Finding 9: the budget counts executions, not claims, so a death before the claim also counts.
+
