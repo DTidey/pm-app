@@ -23,23 +23,23 @@ This packet records DEC-52 (C): the answers of David Tidey, 2026-12-20, to the 1
   - KX-06: the optional "More fields" section (DEC-52.11). CF-05: one sentence replaced (DEC-52.11).
   - BK-01: C (DEC-52.5) Increment 3 scope and C (DEC-52.6) meaning of the replacement.
   - ON-02 and ON-03: the queue, the filter and `needs_active_assignee` from P to C (DEC-52.9).
-  - Section 12.1: comment limit C, and new C rows for the field label, help text, option label and filter count (DEC-52.13).
+  - Section 12.1: comment limit C, and new C rows for the field label, help text, option label and filter count (DEC-52.13). CF-11 refers to them.
   - Change table: one row.
 - `docs/requirements/06-delivery-and-acceptance.md` (CRLF): section 1 range DEC-01–DEC-52, the Increment 4 row names bulk archive (DEC-52.5), one change table row.
-- `docs/adr/0008-job-queue.md` (CRLF): Status Accepted with the date. Related row. The contract-table marker paragraph: Procrastinate C with its pin. "Validation result": the status decision and CF-10 as the first job. Change history row.
+- `docs/adr/0008-job-queue.md` (CRLF): Status Accepted with the date. Related row. The contract-table marker paragraph: Procrastinate C with its pin. "Validation result": the status decision and CF-10 as the first job. "Validation": the re-open gate applies to each job kind, with the old gate in a superseded note. Change history row.
 - `docs/adr/0009-live-updates.md` (CRLF): the Related row names ADR-0008 as Accepted. New section "Increment 3 additions (DEC-52)": team board topic, `comments` change and the grouped `field.values_changed` event. Change history row.
-- `docs/ARCHITECTURE.md` (CRLF): 3.2 Procrastinate pin. 4.5 field definition lock step (P note). 5.1 `task_comment`, `field_definition`, `field_change`, `outbox_relay_progress`, `outbox_job_effect`, `activity` and `admin_audit`. 5.2 key form, option palette, `card_field_keys` type, `field_change` state. 5.5 outbox purge cursor. 6.1 team board topic, `comments` change, grouped event. 6.6 KX-07 position store. 7.2 CF-10 job row. 12.1 `worker` row. 19 change log row.
+- `docs/ARCHITECTURE.md` (CRLF): 3.2 Procrastinate pin. 4.5 field definition lock step (P note). 5.1 `task_comment`, `field_definition`, `field_change`, `outbox_relay_progress`, `outbox_job_effect`, `activity` and `admin_audit`. 5.2 key form, option palette, `card_field_keys` type, `field_change` state. 5.5 outbox purge cursor. 6.1 team board topic, `comments` change, grouped event. 6.6 KX-07 position store. 7.2 CF-10 job row with its retry conditions, and the purge rows in the API process. 12.1 `worker` row. 19 change log row.
 - `docs/specs/065-increment-3-design.md`: "Answered 2026-12-20, DEC-52.11" notes in the I3-12 and I3-15 rows and the AT-56 row only.
-- `tests/test_absolute_expiry_docs.py`, `tests/test_demo_public_origin_docs.py`: the range assertions move from DEC-51 to DEC-52.
+- Two docs tests update their DEC range to DEC-52 (approved scope exception).
 - New: spec, test plan, this PR draft, `docs/changelog/unreleased/068-dec-52-i3-design.md` and `log/068-dec-52-i3-design.md`.
 
 ## Items for the approver
 
-1. DEC-52.11 wording. The answer said "Title and responsible team stay the only required inputs". KX-06 also requires a Project or Operational choice on a team board. The text says "No custom field is a required input" and keeps that choice. Please confirm.
+1. DEC-52.11 (decided). No custom field is a required input. The required inputs of KX-06 stay title and responsible team, and on a team board the Project or Operational choice. David Tidey kept this team board rule on 2026-12-20.
 2. ARCHITECTURE.md 4.5. The lock order list is C (DEC-29.4). The field definition step between steps 2 and 3 is a P note after the list, not a list item. A later DEC can make it C.
 3. ADR-0008 marker paragraph. It said "This ADR stays Proposed". It now marks the choice of Procrastinate C (DEC-52.1, DEC-52.2), with a superseded note. The brief named only the status and "Validation result".
 4. ON-02 and ON-03. DEC-52.9 makes the queue, the filter and the `needs_active_assignee` condition C. The report and CSV sentence of ON-03 stays P.
-5. Scope deviation: tests. Two doc tests pin the range DEC-51. The range DEC-52 breaks them, so their assertions change, as packet 061 did. The brief listed tests as out of scope.
+5. Tests (approved scope exception). Two docs tests update their DEC range to DEC-52, as for packet 061. David Tidey allowed this on 2026-12-20.
 6. Scope deviation: spec. `validate_pr.py` counts `log/` and the tests as code, so this packet adds `docs/specs/068-dec-52-i3-design.md`. The brief did not name a spec.
 7. DEC ranges. 06, section 1, now gives DEC-01–DEC-52, because this packet changes 06. 00-overview still stops at DEC-47 and does not change. DEC-48–DEC-51 never updated either document.
 
@@ -47,7 +47,6 @@ This packet records DEC-52 (C): the answers of David Tidey, 2026-12-20, to the 1
 
 - The P marker of the queue library in the 06 Increment 3 row, in JOB-01 and in ARCHITECTURE.md section 7. A later docs packet aligns them with DEC-52.1 and DEC-52.2.
 - 00-overview: the DEC ranges, the purpose sentence and the DEC paragraphs stop at DEC-47.
-- The CF-11 notes in 01 for the DEC-52.13 limits. Section 12.1 holds them.
 - `docs/acceptance/`: the Increment 3 catalogue (I3-21).
 - The build packets I3-01 to I3-23, including the Procrastinate dependency in `pyproject.toml` and `uv.lock` (I3-18).
 

@@ -155,7 +155,7 @@ The outbox already guarantees consistency, and creating every job from the relay
 
     If the sandbox cannot run there, choose the separate render container (ARCHITECTURE.md section 7.6).
 
-If the spike fails on points 2–9, re-open this ADR. A Redis-backed fallback (Taskiq or SAQ) will conflict with JOB-01's "no additional broker". It will also need a recorded decision change. The outbox design stays the same in either case.
+C (DEC-52.1): The gate applies to each job kind. The CF-10 job needs points 1, 2, 3, 4, 6, 7 and 9, and they pass. Points 5, 8 and 10 gate the export jobs in Increment 6, with the DEC-34 fixes. If a point that a job kind needs fails, re-open this ADR for that job kind. (revised 2026-12-20, DEC-52.1) Superseded by DEC-52.1: "If the spike fails on points 2–9, re-open this ADR." A Redis-backed fallback (Taskiq or SAQ) will conflict with JOB-01's "no additional broker". It will also need a recorded decision change. The outbox design stays the same in either case.
 
 ## Validation result
 
@@ -191,7 +191,7 @@ C (DEC-52.1): The first job is the CF-10 option mapping and type conversion (01-
 | 2026-12-04 | DEC-31 marker part 7: the contracts JOB-01–JOB-05 are C (DEC-08). Procrastinate and WeasyPrint stay P. The Okta user-status check is not adopted (DEC-31.3, OI-04 closed). Status stays Proposed |
 | 2026-12-05 | DEC-34, the answers to follow-ups 2 and 7 of the validation spike. JOB-05 row and the risk "Render isolation": the separate render container with `network_mode: none`, no secrets and input over a pipe or socket (C, DEC-34.2). Context, How it is used items 3, 5 and 6, and the risk "Stuck jobs": the periodic check of running exports (C, DEC-34.1). Its queue (`default`), action, period and detection query stay P. The stalled-job retry checks the attempt budget (P). New "Validation result" section: points 1–4, 6, 7 and 9 Pass, point 5 Partial, points 8 and 10 Fail. Related row names DEC-34 and the spike record. Status stays Proposed. Old text is in "Superseded by DEC-34" notes |
 | 2026-12-08 | DEC-45, the live updates design (ADR-0009, Accepted). "Context" and item 5: the API process runs the outbox and session purges until the worker exists (C, DEC-45.17). "How it is used" item 3: the live consumer moves to ADR-0009, and the relay keeps the jobs consumer only (C, DEC-45.3). "Validation" points 2 and 4: notes that their live parts no longer apply. The Related row names ADR-0009. Status stays Proposed (DEC-45.4). Old text is in "Superseded by DEC-45" notes |
-| 2026-12-20 | DEC-52.1 and DEC-52.2, the Increment 3 design answers (spec 065). Status Accepted. The Date and Related rows name DEC-52. The marker paragraph of the contract table: the choice of Procrastinate is C, pinned as `procrastinate==3.12.0`. "Validation result": the approver decided the status, and CF-10 is the first job. Old text is in "Superseded by DEC-52.1" notes |
+| 2026-12-20 | DEC-52.1 and DEC-52.2, the Increment 3 design answers (spec 065). Status Accepted. The Date and Related rows name DEC-52. The marker paragraph of the contract table: the choice of Procrastinate is C, pinned as `procrastinate==3.12.0`. "Validation result": the approver decided the status, and CF-10 is the first job. The re-open gate of "Validation" applies to each job kind. Old text is in "Superseded by DEC-52.1" notes |
 
 ### STE-based (advisory) language pass, 2026-12-02
 

@@ -16,3 +16,12 @@
 - Spec and tests: `log/` is not under `docs/`, so `validate_pr.py` counts this packet as code. It then needs a spec, a test plan and a PR draft with the same prefix. Two doc tests pin the range DEC-51. The brief requires the range DEC-52, so the assertions change, as packet 061 did. The brief listed tests as out of scope. The PR draft names this deviation.
 - Spec 065: only the I3-12, I3-15 and AT-56 rows get an "Answered 2026-12-20, DEC-52.11" note. The design text of section f ("task creation stays unchanged") stays, as the brief asks.
 - No PM-nnn reference is in an added line.
+
+## 2026-12-20: round 2, review findings and David's answers
+
+- David allowed the two docs test changes as a scope exception, as for packet 061. David kept the KX-06 Project or Operational choice on team boards. DEC-52.11, KX-06 and CF-05 now state the required inputs directly. The KX-06 superseded note quotes the old text, so the plain rule stands in the C sentence before it.
+- Grouped CF-10 frames: spec 065, round 8, needs both current task access and originating-scope access for the same task. Round 1 wrote it for column frames only. ARCHITECTURE.md 6.1 and ADR-0009 now apply it to column frames and task-page frames.
+- ADR-0008 gate: point 8 failed, but its case is an export case. The gate now applies to each job kind. The old sentence is in a "Superseded by DEC-52.1" note.
+- Section 7.2: the purge rows named the `default` queue and two relay consumers. DEC-45.3 removed the live consumer, and spec 065 keeps the purges in the API process. The rows now say so, with "Superseded by DEC-52.16" notes. The start-up catch-up row covers the worker tasks only.
+- CF-10 retries: a completed third run marks the row `done`. The periodic check reads only rows in `dispatched` or `running` whose job ended or is missing.
+- CF-11 refers to the DEC-52.13 limits in section 12.1, so the values have one source.
