@@ -25,3 +25,13 @@
 - Section 7.2: the purge rows named the `default` queue and two relay consumers. DEC-45.3 removed the live consumer, and spec 065 keeps the purges in the API process. The rows now say so, with "Superseded by DEC-52.16" notes. The start-up catch-up row covers the worker tasks only.
 - CF-10 retries: a completed third run marks the row `done`. The periodic check reads only rows in `dispatched` or `running` whose job ended or is missing.
 - CF-11 refers to the DEC-52.13 limits in section 12.1, so the values have one source.
+
+## 2026-12-20: round 3, purges, lock order and markers
+
+- Purges: some passages still put the purges on the worker or after two relay consumers. These are the ARCHITECTURE.md `outbox` row, the 16.1 N-009 item and ADR-0008 ("Context", items 4 and 5). Spec 065 keeps the outbox, notification and session purges in the API process. `purge_outbox()` keeps the rows after the jobs consumer cursor. Each passage now says so as P (spec 065, DEC-52.16), with "Superseded by DEC-52.16" notes. The DEC-45.17 C sentences do not change.
+- The N-009 rows of the change logs (sections 19 and 20) and the R-017 row are history. They stay as they are. The 16.1 N-009 item states a current check, so it changes.
+- Lock order: the 4.5 P note now also places the `field_change` row of the CF-10 job. It comes after the `field_definition` row and before the task rows (spec 065, section g, steps 6 and 7). The other new locks of spec 065 follow the C list: projects, board columns, task rows in ID order, and comment rows as other rows.
+- ADR-0008 gate: DEC-52.1 decides only the acceptance, CF-10 as the first job and the export fixes in Increment 6. That sentence stays C. The gate for each job kind and the point lists are P (spec 065, DEC-52.16). The old gate sentence is only in the superseded note.
+- DEC-52.13: section 12.1 already holds C limits, for example the initial column load (KX-04) and the nonblank title. The text now says that the remaining proposed (P) limits stay P. The 01 row note and the CF-11 note name only the DEC-52.13 limits, so they stay.
+- Marker audit: each C (DEC-52.n) sentence of this packet repeats an answer. One exception: "Dependabot covers it" in ARCHITECTURE.md 3.2 comes from the "Changes" line of the spec, not from the answer. It is now P.
+- DEC-50.3 and DEC-50.4 already place two AT-130 samples (team board, two boards) in Increment 3. They also place the AT-95 comment and team-change cases there. The PR draft records this. The I3-21 packet assigns them. Spec 065 and DEC-52.16 do not change.

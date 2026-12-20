@@ -26,22 +26,25 @@ This packet records DEC-52 (C): the answers of David Tidey, 2026-12-20, to the 1
   - Section 12.1: comment limit C, and new C rows for the field label, help text, option label and filter count (DEC-52.13). CF-11 refers to them.
   - Change table: one row.
 - `docs/requirements/06-delivery-and-acceptance.md` (CRLF): section 1 range DEC-01–DEC-52, the Increment 4 row names bulk archive (DEC-52.5), one change table row.
-- `docs/adr/0008-job-queue.md` (CRLF): Status Accepted with the date. Related row. The contract-table marker paragraph: Procrastinate C with its pin. "Validation result": the status decision and CF-10 as the first job. "Validation": the re-open gate applies to each job kind, with the old gate in a superseded note. Change history row.
+- `docs/adr/0008-job-queue.md` (CRLF): Status Accepted with the date. Related row. The contract-table marker paragraph: Procrastinate C with its pin. "Validation result": the status decision and CF-10 as the first job. "Validation": the re-open gate applies (P, spec 065) to each job kind, with the old gate in a superseded note. Change history row.
 - `docs/adr/0009-live-updates.md` (CRLF): the Related row names ADR-0008 as Accepted. New section "Increment 3 additions (DEC-52)": team board topic, `comments` change and the grouped `field.values_changed` event. Change history row.
 - `docs/ARCHITECTURE.md` (CRLF): 3.2 Procrastinate pin. 4.5 field definition lock step (P note). 5.1 `task_comment`, `field_definition`, `field_change`, `outbox_relay_progress`, `outbox_job_effect`, `activity` and `admin_audit`. 5.2 key form, option palette, `card_field_keys` type, `field_change` state. 5.5 outbox purge cursor. 6.1 team board topic, `comments` change, grouped event. 6.6 KX-07 position store. 7.2 CF-10 job row with its retry conditions, and the purge rows in the API process. 12.1 `worker` row. 19 change log row.
 - `docs/specs/065-increment-3-design.md`: "Answered 2026-12-20, DEC-52.11" notes in the I3-12 and I3-15 rows and the AT-56 row only.
 - Two docs tests update their DEC range to DEC-52 (approved scope exception).
+- Purges and cursor (P, spec 065, DEC-52.16): the purges stay in the API process, and the outbox purge keeps the rows after the jobs consumer cursor. This applies to ARCHITECTURE.md 5.1 (`outbox`), 7.2 and 16.1 (N-009), and to ADR-0008 "Context", items 4 and 5.
 - New: spec, test plan, this PR draft, `docs/changelog/unreleased/068-dec-52-i3-design.md` and `log/068-dec-52-i3-design.md`.
 
 ## Items for the approver
 
 1. DEC-52.11 (decided). No custom field is a required input. The required inputs of KX-06 stay title and responsible team, and on a team board the Project or Operational choice. David Tidey kept this team board rule on 2026-12-20.
-2. ARCHITECTURE.md 4.5. The lock order list is C (DEC-29.4). The field definition step between steps 2 and 3 is a P note after the list, not a list item. A later DEC can make it C.
+2. ARCHITECTURE.md 4.5. The lock order list is C (DEC-29.4). A P note after the list places the CF-10 locks. The `field_definition` rows come between steps 2 and 3. The `field_change` row of the CF-10 job comes after its `field_definition` row and before the task rows. A later DEC can make the note C.
 3. ADR-0008 marker paragraph. It said "This ADR stays Proposed". It now marks the choice of Procrastinate C (DEC-52.1, DEC-52.2), with a superseded note. The brief named only the status and "Validation result".
 4. ON-02 and ON-03. DEC-52.9 makes the queue, the filter and the `needs_active_assignee` condition C. The report and CSV sentence of ON-03 stays P.
 5. Tests (approved scope exception). Two docs tests update their DEC range to DEC-52, as for packet 061. David Tidey allowed this on 2026-12-20.
 6. Scope deviation: spec. `validate_pr.py` counts `log/` and the tests as code, so this packet adds `docs/specs/068-dec-52-i3-design.md`. The brief did not name a spec.
 7. DEC ranges. 06, section 1, now gives DEC-01–DEC-52, because this packet changes 06. 00-overview still stops at DEC-47 and does not change. DEC-48–DEC-51 never updated either document.
+8. Purges. The API process runs the outbox, notification and session purges, also after the worker exists. `purge_outbox()` keeps the rows after the cursor of the jobs consumer. This is P (spec 065, DEC-52.16). DEC-45.17 does not change.
+9. Acceptance mapping. Spec 065 still shows catalogue Q3 and Q4 as pending. DEC-50.3 and DEC-50.4 already place the team-board and two-board AT-130 samples and the AT-95 comment and team-change cases in Increment 3. The I3-21 acceptance packet assigns these cases. Spec 065 and DEC-52.16 do not change.
 
 ## Not in this PR (Follow-ups)
 
