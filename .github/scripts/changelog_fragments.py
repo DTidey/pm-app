@@ -31,6 +31,8 @@ VERSION_PATTERN = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)
 DATE_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 HEADING_PATTERN = re.compile(r"### (.*)")
 BULLET_PATTERN = re.compile(r"( *)- (.*)")
+# A level-2 heading and its first word, after any spaces or tabs.
+LEVEL2_HEADING = re.compile(r"##[ \t]+(\S+)")
 ROUND_PATTERN = re.compile(r"\bround [0-9]+\b", flags=re.IGNORECASE)
 
 Sections = dict[str, list[str]]
@@ -156,13 +158,14 @@ def _fragment_errors(root: Path, path: Path) -> tuple[Sections, list[str]]:
     return sections, round_errors(sections, name) + reference_errors(sections, name)
 
 
+def link_errors(root: Path) -> list[str]:
+    return [f"{path}: is a symbolic link" for path in GUARDED_PATHS if (root / path).is_symlink()]
+
+
 def load_fragments(root: Path) -> tuple[list[tuple[Path, Sections]], list[str]]:
     """Return the fragments sorted by file name, and every error found."""
     fragments: list[tuple[Path, Sections]] = []
     errors: list[str] = []
-    links = [f"{path}: is a symbolic link" for path in GUARDED_PATHS if (root / path).is_symlink()]
-    if links:
-        return [], links
     if not (root / FRAGMENT_DIR).is_dir():
         return [], [f"{FRAGMENT_DIR}: the fragment folder is missing"]
     entries = sorted((root / FRAGMENT_DIR).iterdir(), key=lambda p: p.name)
@@ -183,7 +186,8 @@ def split_changelog(text: str) -> tuple[str, str, str]:
     if len(starts) != 1:
         raise FragmentError(f"CHANGELOG.md: needs exactly one `{UNRELEASED}` line")
     start = starts[0]
-    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    later = range(start + 1, len(lines))
+    end = next((i for i in later if LEVEL2_HEADING.match(lines[i])), len(lines))
     before, body, after = lines[:start], lines[start + 1 : end], lines[end:]
     return "".join(before), "".join(body), "".join(after)
 
@@ -206,6 +210,9 @@ def render(heading: str, sections: Sections) -> str:
 def gather(root: Path) -> tuple[str, Sections, str, list[tuple[Path, Sections]]]:
     """Check everything. Return the text before, the merged sections, the text after and the
     fragments. Raise FragmentError with every problem found."""
+    # Round 3: a linked guarded path is refused before any file is opened or listed.
+    if links := link_errors(root):
+        raise FragmentError("\n".join(links))
     fragments, errors = load_fragments(root)
     before, body, after = "", "", ""
     base: Sections = {}
@@ -222,9 +229,9 @@ def gather(root: Path) -> tuple[str, Sections, str, list[tuple[Path, Sections]]]
 def _versions(text: str) -> list[tuple[int, ...]]:
     found = []
     for line in text.splitlines():
-        if line.startswith("## ") and (word := line[3:].split(" ", 1)[0]):
-            if VERSION_PATTERN.fullmatch(word):
-                found.append(tuple(int(part) for part in word.split(".")))
+        heading = LEVEL2_HEADING.match(line)
+        if heading and VERSION_PATTERN.fullmatch(word := heading.group(1)):
+            found.append(tuple(int(part) for part in word.split(".")))
     return found
 
 

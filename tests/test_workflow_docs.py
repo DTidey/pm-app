@@ -823,7 +823,7 @@ def _new_entry_rules(text: str) -> list[str]:
         line
         for line in text.splitlines()
         if re.search(r"(Record|reasoning)[^\n]*`log/changelog-YYYY-MM-DD\.md`\.$", line)
-        or re.search(r"(Add to|Keep changes under)[^\n]*(CHANGELOG\.md|## Unreleased)", line)
+        or re.search(r"(Add to|Keep [^\n]*under)[^\n]*(CHANGELOG\.md|## Unreleased)", line)
     ]
 
 
@@ -844,7 +844,13 @@ def test_changelog_fragment_rules() -> None:
         ]:
             assert phrase in text, phrase
     assert "dated heading" in agents and "dated heading" in tooling
-    for path in ("AGENTS.md", "CLAUDE.md"):
+    # Round 3: also the generic adoption template and the PR templates.
+    for path in (
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".ai/templates/adoption_agents_template.md",
+        *PR_TEMPLATES,
+    ):
         assert _new_entry_rules(_read(path)) == [], path
     holds = _holds_now()
     assert "`docs/changelog/unreleased/`" in holds
@@ -866,6 +872,7 @@ def test_changelog_fragment_rules() -> None:
         "  - Implementation reasoning: `log/changelog-YYYY-MM-DD.md`.",
         "- [ ] Add to `CHANGELOG.md` `Unreleased` if the change needs a note.",
         "- `CHANGELOG.md` uses `MAJOR.MINOR.PATCH`. Keep changes under `## Unreleased` until.",
+        "- Keep unreleased work under `## Unreleased` in `CHANGELOG.md` if the repo uses notes.",
     ],
 )
 def test_adversarial_old_entry_rules_detected(line: str) -> None:

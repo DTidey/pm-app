@@ -65,6 +65,7 @@ def _tree(tmp_path: Path, fragments: dict[str, str], changelog: str = CHANGELOG)
 
 
 REPO = Path(__file__).resolve().parents[1]
+FRAGMENTS = REPO / "docs/changelog/unreleased"
 
 
 def _not_repo(root: Path) -> None:
@@ -79,7 +80,16 @@ def _run(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         check=False,
+        timeout=60,
     )
+
+
+def _section_lines(text: str, heading: str) -> list[str]:
+    """The lines under the exact heading line, up to the next level-2 heading."""
+    lines = text.splitlines()
+    start = lines.index(heading) + 1
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+    return lines[start:end]
 
 
 # AC2: a valid fragment parses into its sections, with nested bullets kept verbatim
@@ -230,12 +240,29 @@ def test_check_needs_one_unreleased(tmp_path: Path, changelog: str) -> None:
     assert "one `## Unreleased` line" in result.stderr
 
 
-# AC3: with no fragment, the preview is the Unreleased section unchanged
-def test_preview_without_fragments_is_unchanged(tmp_path: Path) -> None:
+# AC3: with no fragment, the preview holds the same bullets in the same order. The fixture
+# headings are already in the fixed order, so the output equals the section.
+def test_preview_without_fragments_keeps_bullets(tmp_path: Path) -> None:
     result = _run(_tree(tmp_path, {}), "preview")
     assert result.returncode == 0, result.stderr
-    start = CHANGELOG.index("## Unreleased")
-    assert result.stdout == CHANGELOG[start : CHANGELOG.index("## 0.1.0")]
+    start = CHANGELOG.index("\n## Unreleased\n") + 1
+    assert result.stdout == CHANGELOG[start : CHANGELOG.index("\n## 0.1.0") + 1]
+
+
+# AC3: with no fragment and headings out of order, the preview uses the fixed heading order and
+# keeps the bullet text and the bullet order inside each heading
+def test_preview_without_fragments_uses_fixed_order(tmp_path: Path) -> None:
+    unreleased = (
+        "## Unreleased\n\n### Fixed\n- Fix one.\n- Fix two.\n  - nested\n\n"
+        "### Security\n- Sec.\n\n### Added\n- Add one.\n- Add two.\n\n"
+    )
+    changelog = "# Changelog\n\n" + unreleased + "## 0.1.0 - 2026-01-01\n\n### Added\n- x\n"
+    result = _run(_tree(tmp_path, {}, changelog), "preview")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == (
+        "## Unreleased\n\n### Added\n- Add one.\n- Add two.\n\n"
+        "### Fixed\n- Fix one.\n- Fix two.\n  - nested\n\n### Security\n- Sec.\n\n"
+    )
 
 
 # AC3: the preview merges by heading order, then by file name, after the old content
@@ -511,7 +538,7 @@ def test_release_keeps_later_sections(tmp_path: Path, end: str) -> None:
     root = _tree(tmp_path, {"fix-z.md": "### Fixed\n- Z.\n"}, changelog)
     assert _run(root, "release", "0.2.0", "--date", "2026-12-20").returncode == 0
     text = (root / "CHANGELOG.md").read_text("utf-8")
-    after = changelog[changelog.index("## 0.1.0") :]
+    after = changelog[changelog.index("\n## 0.1.0") + 1 :]
     assert text.endswith("- Old fix.\n- Z.\n\n" + after)
 
 
@@ -583,12 +610,27 @@ def test_real_preview_keeps_unreleased() -> None:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith("## Unreleased\n")
-    text = Path("CHANGELOG.md").read_text("utf-8")
-    unreleased = text[text.index("## Unreleased") :]
-    for line in unreleased.splitlines():
-        if line.startswith("## ") and line != "## Unreleased":
-            break
-        assert line in result.stdout.splitlines(), line
+    # Round 3: the exact heading line, not an inline mention in the release policy. The bullet
+    # lines of the preview must equal those of the section plus those of every fragment, so an
+    # empty or skipped section cannot pass.
+    section = _section_lines(Path("CHANGELOG.md").read_text("utf-8"), "## Unreleased")
+    fragments = [p for p in FRAGMENTS.iterdir() if p.name != "README.md"]
+    expected = _bullet_lines(section) + [
+        line for path in fragments for line in _bullet_lines(path.read_text("utf-8").splitlines())
+    ]
+    shown = _bullet_lines(result.stdout.splitlines())
+    assert sorted(shown) == sorted(expected)
+
+
+# AC5, round 3: the section helper finds the exact heading line, not an inline mention, and the
+# content it returns is not empty
+def test_section_lines_skips_inline_mention() -> None:
+    text = "Policy: the `## Unreleased` section below.\n\n## Unreleased\n\n- a\n  - b\n\n## 0.1.0\n"
+    assert _bullet_lines(_section_lines(text, "## Unreleased")) == ["- a", "  - b"]
+
+
+def _bullet_lines(lines: list[str]) -> list[str]:
+    return [line for line in lines if line and not line.startswith("#")]
 
 
 # AC7: the packet log file has dated entries, and no old daily log file names packet 067.
@@ -596,7 +638,9 @@ def test_real_preview_keeps_unreleased() -> None:
 def test_packet_067_log() -> None:
     log = Path("log/067-changelog-fragments.md").read_text("utf-8")
     assert log.startswith("# ") and "\n## 2026-12-20" in log
-    for daily in Path("log").glob("changelog-*.md"):
+    dailies = sorted(Path("log").glob("changelog-*.md"))
+    assert dailies, "the old daily log files stay"
+    for daily in dailies:
         assert "067-changelog-fragments" not in daily.read_text("utf-8"), daily
 
 
@@ -608,6 +652,50 @@ def test_packet_067_fragment_on_copy(tmp_path: Path) -> None:
     assert _run(root, "check").returncode == 0
     assert _run(root, "release", "0.2.0", "--date", "2026-12-20").returncode == 0
     changelog = (root / "CHANGELOG.md").read_text("utf-8")
-    released = changelog.split("## 0.2.0 - 2026-12-20", 1)
+    released = changelog.split("\n## 0.2.0 - 2026-12-20\n", 1)
     assert "067-changelog-fragments" not in released[0]
     assert "- Changelog fragments (packet `067-changelog-fragments`):" in released[1]
+
+
+# AC2 adversarial, round 3: a linked CHANGELOG.md is refused before it is opened. The target is
+# a FIFO, so a read blocks and the subprocess time limit fails the test.
+@pytest.mark.parametrize("command", [["check"], ["preview"], ["release", "0.2.0"]])
+def test_linked_changelog_never_read(tmp_path: Path, command: list[str]) -> None:
+    root = _tree(tmp_path / "repo", {"fix-a.md": "### Fixed\n- A.\n"})
+    fifo = tmp_path / "pipe"
+    os.mkfifo(fifo)
+    (root / "CHANGELOG.md").unlink()
+    (root / "CHANGELOG.md").symlink_to(fifo)
+    result = _run_quick(root, *command)
+    assert result.returncode == 1
+    assert result.stderr == "CHANGELOG.md: is a symbolic link\n"
+    assert (root / "docs/changelog/unreleased/fix-a.md").exists()
+
+
+def _run_quick(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    _not_repo(root)
+    return subprocess.run(  # nosec B603
+        [sys.executable, "-I", str(SCRIPT.resolve()), "--root", str(root), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+
+
+# AC4, round 3: a version heading after a tab or after two spaces counts for the duplicate and
+# the lower-version checks
+@pytest.mark.parametrize(
+    "heading", ["## 0.1.0\t- 2026-01-01", "##  0.1.0 - 2026-01-01", "##\t0.1.0 - 2026-01-01"]
+)
+@pytest.mark.parametrize(
+    ("version", "message"), [("0.1.0", "already exists"), ("0.0.9", "not higher than 0.1.0")]
+)
+def test_release_sees_spaced_version_headings(
+    tmp_path: Path, heading: str, version: str, message: str
+) -> None:
+    changelog = CHANGELOG.replace("## 0.1.0 - 2026-01-01", heading)
+    root = _tree(tmp_path, {"fix-z.md": "### Fixed\n- Z.\n"}, changelog)
+    result = _run(root, "release", version, "--date", "2026-12-20")
+    assert result.returncode == 1 and message in result.stderr, result.stderr
+    assert (root / "CHANGELOG.md").read_text("utf-8") == changelog
