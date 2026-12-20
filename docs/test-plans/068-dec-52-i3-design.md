@@ -18,6 +18,7 @@ This packet runs no acceptance test. DEC-52.11 keeps the AT-56 named check. DEC-
 | AC1, AC6 | `tests/test_absolute_expiry_docs.py::test_register_records_dec49` and `tests/test_demo_public_origin_docs.py::test_register_records_dec51`: the ranges run to DEC-52 | pytest |
 | AC1 | Read section 5.31: 16 parts, each with question, answer in option words and source. DEC-52.16 names the P parts | Manual |
 | AC2 | `grep -c "Superseded by DEC-52.11" docs/requirements/01-work-management.md` gives 2 | Script |
+| AC2 | Read KX-06 and CF-05. Check the closed "More fields" section, no required custom field, only fields that the creator can write and project fields after the project selection. Check quick creation with the KX-06 inputs alone. Check that CF-05 keeps "required when created" for projects and risks/issues | Manual |
 | AC3, AC4, AC5 | Read the changed paragraphs. A search of the added lines for "as built" and "is built" finds no claim of built Increment 3 behaviour | Manual |
 | AC7 | ID-loss script: every `REQ`, `AT-nn`, `DEC-nn` and `OI-nn` ID of `origin/main` in the changed files still exists | Script |
 | AC7 | CRLF script: the changed CRLF files have no bare LF | Script |

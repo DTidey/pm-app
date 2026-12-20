@@ -46,3 +46,14 @@
 - Summaries: 00-overview and 06 have no line that lists decided field limits or DEC-52 content. The 07 section 2 summary was the only one.
 - Two sentences of round 2 and 3 had 27 words. They are now split. The 25-word check ran over every sentence that this packet added.
 - The PR draft asks the I3-04 packet to confirm that a random key in the history state fits AC-29 rule 10.
+
+## 2026-12-20: round 5, purges, client purge, marker scope and the test result
+
+- ADR-0009 gets a P bullet: when the jobs consumer exists, the outbox purge keeps the rows after its cursor. It uses the words of ARCHITECTURE.md 5.5. Decision item 7 keeps its schedule and its 24-hour value, so it has no superseded note.
+- ADR-0009 and ARCHITECTURE.md 6.1 now state the client purge of a `comments` change from spec 065, section b. The client drops the cached comment pages and link preview, raises its purge generation and discards older responses.
+- ON-03: Decision 9 A decides the flag, its condition and the board filter value. It does not decide the archive scope. "applying the selected archive scope" is now a separate P sentence. "in authorised task views" left the C sentence, because the P sentence after it already says it. The superseded note quotes the old sentence exactly.
+- Marker audit: every other C (DEC-52.n) sentence repeats the option words or the spec text that the option names. Only ON-03 changed. ON-02 stays, because spec 065, section e, names the administrator list as the content of Decision 9 A.
+- CF-10 `done`: only the run that passes the fencing check and commits the field change marks the row `done`. An obsolete run can complete its Procrastinate job without the change (spec 065, section g).
+- Consistency hits: the `comments` change is in ADR-0009 and ARCHITECTURE.md 6.1. The outbox purge is in ARCHITECTURE.md 5.1, 5.5, 7.2 and 16.1 and ADR-0008 item 5, and now in ADR-0009. The `done` state is in ARCHITECTURE.md 5.2 (state list) and 7.2. All agree with spec 065, sections b and g.
+- The round 2 log entry says "a completed third run marks the row done". That entry is history. This entry states the corrected rule.
+- Test result: the round 5 `make test` run passed (exit 0): pytest 4235, Vitest 1005, build and no-eval check. The round 4 run had one Vitest timeout under load. The PR draft now records both runs.

@@ -22,7 +22,7 @@ This packet records DEC-52 (C): the answers of David Tidey, 2026-12-20, to the 1
   - CO-01: C (DEC-52.3) edit and delete rules, C (DEC-52.4) oldest first.
   - KX-06: the optional "More fields" section (DEC-52.11). CF-05: one sentence replaced (DEC-52.11).
   - BK-01: C (DEC-52.5) Increment 3 scope and C (DEC-52.6) meaning of the replacement.
-  - ON-02 and ON-03: the queue, the filter and `needs_active_assignee` from P to C (DEC-52.9).
+  - ON-02 and ON-03: the queue, the filter and the `needs_active_assignee` condition, card flag and board filter from P to C (DEC-52.9). Its archive scope stays P.
   - Section 12.1: comment limit C, and new C rows for the field label, help text, option label and filter count (DEC-52.13). CF-11 refers to them.
   - Change table: one row.
 - `docs/requirements/06-delivery-and-acceptance.md` (CRLF): section 1 range DEC-01–DEC-52, the Increment 4 row names bulk archive (DEC-52.5), one change table row.
@@ -31,6 +31,8 @@ This packet records DEC-52 (C): the answers of David Tidey, 2026-12-20, to the 1
 - `docs/ARCHITECTURE.md` (CRLF): 3.2 Procrastinate pin. 4.5 field definition lock step (P note). 5.1 `task_comment`, `field_definition`, `field_change`, `outbox_relay_progress`, `outbox_job_effect`, `activity` and `admin_audit`. 5.2 key form, option palette, `card_field_keys` type, `field_change` state. 5.5 outbox purge cursor. 6.1 team board topic, `comments` change, grouped event. 6.6 KX-07 position store. 7.2 CF-10 job row with its retry conditions, and the purge rows in the API process. 12.1 `worker` row. 19 change log row.
 - `docs/specs/065-increment-3-design.md`: "Answered 2026-12-20, DEC-52.11" notes in the I3-12 and I3-15 rows and the AT-56 row only.
 - Two docs tests update their DEC range to DEC-52 (approved scope exception).
+- Client purge and outbox purge (P, spec 065): ADR-0009 and ARCHITECTURE.md 6.1 state the client purge of a `comments` change. ADR-0009 states that the outbox purge keeps the rows after the jobs consumer cursor.
+- CF-10 `done`: only the run that passes the fencing check and commits the field change marks the row `done` (ARCHITECTURE.md 7.2, P).
 - Clean-up and validation: ADR-0008 item 8 keeps the job rows of active `field_change` rows, and point 8 gates the export jobs, not CF-10 (P). ARCHITECTURE.md section 7 names the API process for the purges, with a separate notification purge row (P). The 07 policy summary lists the DEC-52.13 limits as C.
 - Purges and cursor (P, spec 065, DEC-52.16): the purges stay in the API process. The outbox purge keeps the rows after the jobs consumer cursor. This applies to ARCHITECTURE.md 5.1 (`outbox`), 7.2 and 16.1 (N-009), and to ADR-0008 "Context", items 4 and 5.
 - New: spec, test plan, this PR draft, `docs/changelog/unreleased/068-dec-52-i3-design.md` and `log/068-dec-52-i3-design.md`.
@@ -40,7 +42,7 @@ This packet records DEC-52 (C): the answers of David Tidey, 2026-12-20, to the 1
 1. DEC-52.11 (decided). No custom field is a required input. The required inputs of KX-06 stay title and responsible team, and on a team board the Project or Operational choice. David Tidey kept this team board rule on 2026-12-20.
 2. ARCHITECTURE.md 4.5. The lock order list is C (DEC-29.4). A P note after the list places the CF-10 locks. The `field_definition` rows come between steps 2 and 3. The `field_change` row of the CF-10 job comes after its `field_definition` row and before the task rows. A later DEC can make the note C.
 3. ADR-0008 marker paragraph. It said "This ADR stays Proposed". It now marks the choice of Procrastinate C (DEC-52.1, DEC-52.2), with a superseded note. The brief named only the status and "Validation result".
-4. ON-02 and ON-03. DEC-52.9 makes the queue, the filter and the `needs_active_assignee` condition C. The report and CSV sentence of ON-03 stays P.
+4. ON-02 and ON-03. DEC-52.9 makes the queue, the filter and the `needs_active_assignee` condition, card flag and board filter C. The archive scope and the report and CSV sentence of ON-03 stay P.
 5. Tests (approved scope exception). Two docs tests update their DEC range to DEC-52, as for packet 061. David Tidey allowed this on 2026-12-20.
 6. Scope deviation: spec. `validate_pr.py` counts `log/` and the tests as code, so this packet adds `docs/specs/068-dec-52-i3-design.md`. The brief did not name a spec.
 7. DEC ranges. 06, section 1, now gives DEC-01–DEC-52, because this packet changes 06. 00-overview still stops at DEC-47 and does not change. DEC-48–DEC-51 never updated either document.
@@ -58,7 +60,8 @@ This packet records DEC-52 (C): the answers of David Tidey, 2026-12-20, to the 1
 ## Checks
 
 - `make lint`: pass.
-- `make test`: pass. pytest 4235 passed, Vitest 1005 passed, web build and the no-eval check pass.
+- `make test` (round 5 run, exit 0): pytest 4235 passed, Vitest 44 files and 1005 tests passed, web build and the no-eval check pass.
+- Round 4 history: the round 4 `make test` run failed with one Vitest timeout in `scripts/eslint-config.test.mjs` under high host load. That test passed alone, and the full web suite passed with `--maxWorkers=2`. This packet changes no `web/` file.
 - `make changelog-check`: pass (4 fragments).
 - `validate_pr.py` with a fake event (`base.sha` = `origin/main`, `head.sha` = `HEAD`): "PR validation passed."
 - ID-loss script: no requirement, AT, DEC or OI ID lost in the changed documents.

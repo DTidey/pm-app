@@ -1877,7 +1877,7 @@ Findings and open items for DEC-52: (added 2026-12-20, DEC-52)
 Marker changes for DEC-52: (added 2026-12-20, DEC-52)
 
 - 01-work-management: CO-01 gets C (DEC-52.3) and C (DEC-52.4) sentences. Its other P parts stay P. BK-01 gets C (DEC-52.5) and C (DEC-52.6) sentences.
-- 01-work-management: in ON-02 and ON-03, the administrator queue, the task filter and the `needs_active_assignee` condition change from P to C (DEC-52.9). KX-06 and CF-05 change (DEC-52.11).
+- 01-work-management, ON-02 and ON-03: the administrator queue and the task filter change from P to C (DEC-52.9). The `needs_active_assignee` condition, card flag and board filter also change to C. The archive scope of `needs_active_assignee` stays P. KX-06 and CF-05 change (DEC-52.11).
 - 01-work-management, section 12.1: the comment limit changes from P to C. Three limits are new C rows (DEC-52.13).
 - 06-delivery-and-acceptance: section 1 gives the range DEC-01–DEC-52. The Increment 4 row names bulk archive (DEC-52.5).
 - ADR-0008: Status Accepted (DEC-52.1). The choice of Procrastinate, with its pin, changes from P to C (DEC-52.1, DEC-52.2). "Validation result" names CF-10 as the first job. The re-open gate of "Validation" applies to each job kind, as P (spec 065, DEC-52.16). "Context" and items 4 and 5 keep the purges in the API process, as P.
@@ -1898,7 +1898,7 @@ DEC-52 supersedes these texts. The owning documents keep the old text in "Supers
 
 - KX-06, 01-work-management: "Create task opens a clearly labelled form: title (required), description (optional), responsible team (required), project/origin, and optional multiple assignees." (DEC-52.11)
 - CF-05, 01-work-management: "Thus quick task creation (KX-06) stays unchanged." (DEC-52.11)
-- ON-02 and ON-03, 01-work-management: the marker "P" of the decided sentences (DEC-52.9).
+- ON-02 and ON-03, 01-work-management: the marker "P" of the decided sentences. ON-03 keeps the old sentence: "P: Add needs_active_assignee as state not Done and no stored assignee currently eligible, applying the selected archive scope." (DEC-52.9).
 - Section 12.1, 01-work-management: the comment limit was P under the section heading (DEC-52.13).
 - This register, section 2, "Product and information policy": "P: Design, the display timezone and the other field limits in 01-work-management, section 12.1." (DEC-52.13)
 - ADR-0008, "Validation result": "Point 8 is in the range 2–9 of the rule above." (DEC-52.1)
