@@ -33,7 +33,7 @@ HEADING_PATTERN = re.compile(r"### (.*)")
 BULLET_PATTERN = re.compile(r"( *)- (.*)")
 # A level-2 heading and its first word, after any spaces or tabs.
 LEVEL2_HEADING = re.compile(r"##[ \t]+(\S+)")
-ROUND_PATTERN = re.compile(r"\bround [0-9]+\b", flags=re.IGNORECASE)
+ROUND_PATTERN = re.compile(r"\bround[ \t]+[0-9]+\b", flags=re.IGNORECASE)
 
 Sections = dict[str, list[str]]
 
@@ -58,53 +58,84 @@ def _add_bullet(
     line, indent, text = bullet.group(0), len(bullet.group(1)), bullet.group(2)
     if heading is None:
         raise _line_error(name, number, "a bullet needs a heading above it")
-    if not text.strip():
-        raise _line_error(name, number, "empty bullet")
     items = sections[heading]
     if indent == 0:
         items.append(line)
+        _check_text(text, at)
         return
     if indent % 2:
         raise _line_error(name, number, "indent is not a multiple of 2")
     if not items:
         raise _line_error(name, number, "a nested bullet needs a bullet above it")
-    previous = items[-1].rsplit("\n", 1)[-1]
+    previous = lines_of(items[-1])[-1]
     if indent > len(previous) - len(previous.lstrip(" ")) + 2:
         raise _line_error(name, number, "indent more than one level")
     items[-1] += "\n" + line
+    _check_text(text, at)
+
+
+def _check_text(text: str, at: tuple[str, int]) -> None:
+    if not text.strip():
+        raise _line_error(*at, "empty bullet")
 
 
 def _start_section(sections: Sections, heading: str, at: tuple[str, int]) -> None:
     name, number = at
+    repeats = heading in sections
+    # The section exists even on an error, so the bullets below it are still checked.
+    sections.setdefault(heading, [])
     if heading not in SECTIONS:
         raise _line_error(name, number, f"unknown heading, use one of {', '.join(SECTIONS)}")
-    if heading in sections:
+    if repeats:
         raise _line_error(name, number, "heading repeats")
-    sections[heading] = []
+
+
+def lines_of(text: str) -> list[str]:
+    """The one line rule of this script: split on LF only. Unicode separators such as U+2028
+    stay inside their line, in every command, so a release never makes a new line."""
+    return text.split("\n")
+
+
+def _parse_line(
+    sections: Sections, heading: str | None, line: str, at: tuple[str, int]
+) -> str | None:
+    """Parse one non-empty line. Return the current heading."""
+    if found := HEADING_PATTERN.fullmatch(line):
+        _start_section(sections, found.group(1), at)
+        return found.group(1)
+    if bullet := BULLET_PATTERN.fullmatch(line):
+        _add_bullet(sections, heading, bullet, at)
+        return heading
+    raise _line_error(*at, "not a heading or a bullet")
 
 
 def parse_sections(text: str, name: str, *, allow_empty: bool = False) -> Sections:
-    """Parse `### <Section>` headings, each followed by `- ` bullets. Nothing else."""
+    """Parse `### <Section>` headings, each followed by `- ` bullets. Nothing else. Report every
+    bad line, not only the first one."""
     if "\r" in text:
         raise FragmentError(f"{name}: has CRLF or CR line endings, use LF")
     sections: Sections = {}
     heading: str | None = None
     starts: dict[str, int] = {}
-    for number, line in enumerate(text.split("\n"), start=1):
-        at = (name, number)
+    errors: list[str] = []
+    for number, line in enumerate(lines_of(text), start=1):
         if not line:
             continue
-        if found := HEADING_PATTERN.fullmatch(line):
-            heading = found.group(1)
-            _start_section(sections, heading, at)
-            starts[heading] = number
-        elif bullet := BULLET_PATTERN.fullmatch(line):
-            _add_bullet(sections, heading, bullet, at)
-        else:
-            raise _line_error(name, number, "not a heading or a bullet")
-    for section, items in sections.items():
-        if not items:
-            raise _line_error(name, starts[section], "heading with no bullet")
+        try:
+            heading = _parse_line(sections, heading, line, (name, number))
+        except FragmentError as error:
+            errors.append(str(error))
+            if found := HEADING_PATTERN.fullmatch(line):
+                heading = found.group(1)  # a bad heading still owns the bullets below it
+        if heading is not None:
+            starts.setdefault(heading, number)
+    errors += [
+        str(_line_error(name, starts[section], "heading with no bullet"))
+        for section, items in sections.items()
+        if not items
+    ]
+    if errors:
+        raise FragmentError("\n".join(errors))
     if not sections and not allow_empty:
         raise FragmentError(f"{name}: is empty")
     return sections
@@ -116,7 +147,7 @@ def round_errors(sections: Sections, name: str) -> list[str]:
         f"{name}: '{line.strip()}' looks like a review round, write the outcome instead"
         for items in sections.values()
         for item in items
-        for line in item.split("\n")
+        for line in lines_of(item)
         if ROUND_PATTERN.search(line)
     ]
 
@@ -135,7 +166,9 @@ def reference_errors(sections: Sections, name: str) -> list[str]:
     if not PACKET_PREFIX.match(name):
         return []
     stem = name.removesuffix(".md")
-    if any(stem in item.split("\n", 1)[0] for items in sections.values() for item in items):
+    # The complete stem: `067-x` does not match `067-x-v2` or `1067-x`.
+    pattern = re.compile(rf"(?<![A-Za-z0-9-]){re.escape(stem)}(?![A-Za-z0-9-])")
+    if any(pattern.search(lines_of(item)[0]) for items in sections.values() for item in items):
         return []
     return [f"{name}: no top-level bullet names the packet, for example (packet `{stem}`)"]
 
@@ -181,8 +214,9 @@ def load_fragments(root: Path) -> tuple[list[tuple[Path, Sections]], list[str]]:
 
 def split_changelog(text: str) -> tuple[str, str, str]:
     """Split CHANGELOG.md into the text before, the Unreleased body and the text after."""
-    lines = text.splitlines(keepends=True)
-    starts = [i for i, line in enumerate(lines) if line.rstrip("\n") == UNRELEASED]
+    parts = lines_of(text)
+    lines = [part + "\n" for part in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
+    starts = [i for i, line in enumerate(lines) if line.removesuffix("\n") == UNRELEASED]
     if len(starts) != 1:
         raise FragmentError(f"CHANGELOG.md: needs exactly one `{UNRELEASED}` line")
     start = starts[0]
@@ -228,7 +262,7 @@ def gather(root: Path) -> tuple[str, Sections, str, list[tuple[Path, Sections]]]
 
 def _versions(text: str) -> list[tuple[int, ...]]:
     found = []
-    for line in text.splitlines():
+    for line in lines_of(text):
         heading = LEVEL2_HEADING.match(line)
         if heading and VERSION_PATTERN.fullmatch(word := heading.group(1)):
             found.append(tuple(int(part) for part in word.split(".")))
@@ -315,7 +349,7 @@ def release(root: Path, version: str, date: str) -> int:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=lines_of(__doc__)[0])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="check every fragment and the Unreleased section")

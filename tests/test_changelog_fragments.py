@@ -85,10 +85,12 @@ def _run(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _section_lines(text: str, heading: str) -> list[str]:
-    """The lines under the exact heading line, up to the next level-2 heading."""
-    lines = text.splitlines()
+    """The lines under the exact heading line, up to the next level-2 heading. Round 4: the same
+    line rule and heading syntax as the script."""
+    lines = MOD.lines_of(text)
     start = lines.index(heading) + 1
-    end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+    later = range(start, len(lines))
+    end = next((i for i in later if MOD.LEVEL2_HEADING.match(lines[i])), len(lines))
     return lines[start:end]
 
 
@@ -136,7 +138,14 @@ def test_parse_errors(text: str, message: str) -> None:
 
 # AC2, decision 3: a fragment records the outcome, never a review round
 @pytest.mark.parametrize(
-    "bullet", ["- Review round 2: x.", "- Round 3 (Codex): x.", "  - round 10 fixes"]
+    "bullet",
+    [
+        "- Review round 2: x.",
+        "- Review round  2: x.",
+        "- Review round\t2: x.",
+        "- Round 3 (Codex): x.",
+        "  - round 10 fixes",
+    ],
 )
 def test_round_bullets_refused(bullet: str) -> None:
     text = f"### Added\n- Feature.\n{bullet}\n"
@@ -266,7 +275,7 @@ def test_preview_without_fragments_uses_fixed_order(tmp_path: Path) -> None:
 
 
 # AC3: the preview merges by heading order, then by file name, after the old content
-def test_preview_order(tmp_path: Path) -> None:
+def test_preview_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fragments = {
         "067-b.md": "### Security\n- Sec B.\n\n### Added\n- Add B (packet `067-b`).\n",
         "066-a.md": (
@@ -274,9 +283,12 @@ def test_preview_order(tmp_path: Path) -> None:
         ),
         "fix-z.md": "### Deprecated\n- Dep Z.\n\n### Removed\n- Rem Z.\n\n### Added\n- Add Z.\n",
     }
-    result = _run(_tree(tmp_path, fragments), "preview")
-    assert result.returncode == 0, result.stderr
-    assert result.stdout == (
+    root = _tree(tmp_path, fragments)
+    # Round 4: the folder lists in reverse name order, so only the sort gives the right order.
+    listing = Path.iterdir
+    monkeypatch.setattr(Path, "iterdir", lambda self: iter(sorted(listing(self), reverse=True)))
+    _before, merged, _after, _fragments = MOD.gather(root)
+    assert MOD.render(MOD.UNRELEASED, merged) == (
         "## Unreleased\n\n"
         "### Added\n- Old added one (packet `001-a`):\n  - nested detail\n- Old added two.\n"
         "- Add B (packet `067-b`).\n- Add Z.\n\n"
@@ -399,6 +411,8 @@ def test_release_existing_version_with_suffix(tmp_path: Path) -> None:
         "### Added\n- New.\n",
         "### Added\n- New.\n  - detail (packet `067-x`)\n",
         "### Added\n- New (packet `067-y`).\n",
+        "### Added\n- New (packet `067-x-v2`).\n",
+        "### Added\n- New (packet `1067-x`).\n",
     ],
 )
 def test_check_numbered_fragment_needs_reference(tmp_path: Path, text: str) -> None:
@@ -616,9 +630,9 @@ def test_real_preview_keeps_unreleased() -> None:
     section = _section_lines(Path("CHANGELOG.md").read_text("utf-8"), "## Unreleased")
     fragments = [p for p in FRAGMENTS.iterdir() if p.name != "README.md"]
     expected = _bullet_lines(section) + [
-        line for path in fragments for line in _bullet_lines(path.read_text("utf-8").splitlines())
+        line for path in fragments for line in _bullet_lines(MOD.lines_of(path.read_text("utf-8")))
     ]
-    shown = _bullet_lines(result.stdout.splitlines())
+    shown = _bullet_lines(MOD.lines_of(result.stdout))
     assert sorted(shown) == sorted(expected)
 
 
@@ -699,3 +713,36 @@ def test_release_sees_spaced_version_headings(
     result = _run(root, "release", version, "--date", "2026-12-20")
     assert result.returncode == 1 and message in result.stderr, result.stderr
     assert (root / "CHANGELOG.md").read_text("utf-8") == changelog
+
+
+# AC2, round 4: every bad line of a fragment gets its own message
+def test_parse_reports_every_bad_line() -> None:
+    text = "### Added\n* star\n- ok\nplain text\n### Notes\n- x\n"
+    with pytest.raises(MOD.FragmentError) as error:
+        MOD.parse_sections(text, "bad.md")
+    assert str(error.value).split("\n") == [
+        "bad.md: line 2: not a heading or a bullet",
+        "bad.md: line 4: not a heading or a bullet",
+        "bad.md: line 5: unknown heading, use one of " + ", ".join(MOD.SECTIONS),
+    ]
+
+
+# AC2, AC4, round 4: a Unicode line separator inside a bullet stays in that bullet. The release
+# writes it into one line, and the released file passes the next check.
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\u0085", "\x0c", "\x1e"])
+def test_release_keeps_unicode_separator_in_bullet(tmp_path: Path, separator: str) -> None:
+    bullet = f"- Text{separator}## Unreleased"
+    root = _tree(tmp_path, {"fix-u.md": f"### Fixed\n{bullet}\n"})
+    assert _run(root, "check").returncode == 0
+    result = _run(root, "release", "0.2.0", "--date", "2026-12-20")
+    assert result.returncode == 0, result.stderr
+    text = (root / "CHANGELOG.md").read_text("utf-8", newline="")
+    assert text.split("\n").count("## Unreleased") == 1
+    assert f"- Old fix.\n{bullet}\n\n## 0.1.0" in text
+    assert _run(root, "check").returncode == 0, _run(root, "check").stderr
+
+
+# AC5, round 4: the helper ends the section at a level-2 heading after a tab, as the script does
+def test_section_lines_ends_at_tab_heading() -> None:
+    text = "## Unreleased\n\n- a\n\n##\t0.1.0 - 2026-01-01\n\n- old\n"
+    assert _bullet_lines(_section_lines(text, "## Unreleased")) == ["- a"]
