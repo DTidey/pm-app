@@ -41,3 +41,20 @@
 - Finding 8: the release policy, `AGENTS.md` and the folder README now say that new entries go only in fragments. The next release moves the old Unreleased content with the fragments.
 - Not done: `preview` with no fragment does not return the original Unreleased text. The brief defines `preview` as the section that the release writes, in the fixed heading order.
 - `npm ci` filled `web/node_modules` in the worktree from the existing lock file, so the full `make test` runs here this round.
+
+## 2026-12-20: round 3, Codex review of `dc1ed97`
+
+- Finding 1: `gather` collected the link errors from `load_fragments`, but it still opened `CHANGELOG.md`. A link to a FIFO then blocked the command.
+  - `link_errors()` now runs first in `gather`. When a guarded path is a link, `gather` raises at once and opens or lists no file.
+  - Generalising check: `check`, `preview` and `release` all call `gather` first. `release` reads `CHANGELOG.md` and moves files only after `gather` returns.
+  - The test links `CHANGELOG.md` to a FIFO. A read blocks, so a 10-second subprocess limit turns a read into a failure.
+- Finding 2: version headings now match `##`, one or more spaces or tabs, then the first word. `split_changelog` uses the same pattern to end the Unreleased section, so `##<TAB>0.1.0` ends it too.
+- Finding 3: AC3 now describes the fixed heading order with no fragment. The code does not change. A new test puts `### Fixed` before `### Added` and checks the fixed order and the unchanged bullets.
+- Finding 4: the real preview test used `index("## Unreleased")`. That found the inline mention in the release policy, and the loop stopped before any check.
+  - The test now finds the exact heading line. The bullet lines of the preview must equal the section bullets plus the fragment bullets, as multisets.
+  - A plain "not empty" assertion is not used on the real tree. After a release with no new fragment, the section and the preview are both empty, and CI must still pass.
+  - A fixture test pins that the helper skips an inline mention and returns content.
+  - Generalising check: the other `index` and `split` calls in the packet 067 tests now anchor on a line start. The daily-log loop asserts that at least one daily file exists.
+- Finding 5: the generic adoption template now points to the release notes and the packet log of the adopting repository. The repeated `git grep` covered `.ai/`, `AGENTS.md`, `CLAUDE.md`, the PR templates, `docs/specs/README.md` and `README.md`. It found no other rule text that sends entries to `CHANGELOG.md` or to a daily log file.
+- Not done: a lock against two parallel releases, and a check of an unnumbered fragment name against the PR branch. The spec names the second one as a follow-up.
+- The 067 fragment does not change, because its outcome text stays true.

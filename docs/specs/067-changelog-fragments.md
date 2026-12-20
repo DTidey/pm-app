@@ -104,6 +104,7 @@ Out of scope / non-goals:
 - The folder `README.md` is not a fragment. The script skips it. Any other file or folder in the folder fails the check.
 - No symbolic link is allowed:
   - `docs`, `docs/changelog`, `docs/changelog/unreleased` and `CHANGELOG.md` must not be symbolic links.
+  - Every command checks these four paths first. When one is a link, the command stops with the link errors and opens no file.
   - A fragment entry must not be a symbolic link.
   - Reason: `release` deletes files in the fragment folder, and a link can point outside the checkout.
 
@@ -118,12 +119,14 @@ Out of scope / non-goals:
   - Merge order: the headings in the order Added, Changed, Deprecated, Removed, Fixed, Security.
   - Under each heading: first the existing bullets of `CHANGELOG.md`, then the bullets of the fragments, with the fragments sorted by file name.
   - A heading with no bullet is left out. Each heading is followed by its bullets and one blank line.
-  - With no fragment, the output is the current Unreleased section, byte for byte. When the section ends the file, the output has one more blank line at the end.
+  - With no fragment, the output holds the same bullets in the same order inside each heading. The headings follow the fixed order above.
+  - When the current headings already follow the fixed order, the output equals the section. When the section ends the file, the output has one more blank line at the end.
   - It runs the same checks as `check` first. On an error, it prints nothing on stdout and exits 1.
 - `release <version>`:
   - Runs the same checks as `check` first.
   - Refuses a version that is not `MAJOR.MINOR.PATCH` with ASCII digits and no leading zero.
   - Refuses a version that already has a `## <version>` heading anywhere in `CHANGELOG.md`, also above `## Unreleased`.
+  - A version heading is `##`, one or more spaces or tabs, then the version as the first word.
   - Refuses a version that is lower than the newest existing version anywhere in the file.
   - Refuses a date that is not a real `YYYY-MM-DD` date. The default date is today.
   - Refuses a release with no fragment and an empty Unreleased section.
@@ -164,7 +167,7 @@ make changelog-release VERSION=0.2.0   # only on an explicit release request
 ## Acceptance criteria
 - AC1: The spec, the test plan and the PR draft exist with the prefix 067. The spec states that the packet covers no product requirement ID and that it has no meaningful security impact.
 - AC2: `check` accepts a valid fragment tree. It refuses each broken rule of "Fragment format" and of the `check` output rules with a clear message and exit 1.
-- AC3: `preview` prints the existing Unreleased content merged with all fragments. The heading order is Added, Changed, Deprecated, Removed, Fixed, Security, and the fragments are sorted by file name. With no fragment, the output equals the current section. Only one blank line at the end differs, when the section ends the file.
+- AC3: `preview` prints the existing Unreleased content merged with all fragments. The headings follow the fixed order Added, Changed, Deprecated, Removed, Fixed, Security. The fragments are sorted by file name. With no fragment, the output holds the same bullets in the same order inside each heading.
 - AC4: `release` on a temporary copy writes `## <version> - <date>` with the merged content below an empty `## Unreleased`. It deletes the fragments that it used. It refuses a bad, an existing or a lower version, a bad date, a bad fragment and an empty release. After a refusal or a failed write, it changes no file.
 - AC5: The Make targets `changelog-check`, `changelog-preview` and `changelog-release` exist, and `CLAUDE.md` names them. A test under `tests/` runs `check` and `preview` on the real tree, so CI fails on a bad fragment.
 - AC6: `AGENTS.md`, `CLAUDE.md`, the `.ai/` templates, the PR template and the `CHANGELOG.md` release policy state the new rules. These are the fragment rule, the log file rule and decision 3. `AGENTS.md` and `CLAUDE.md` no longer send new entries to `log/changelog-YYYY-MM-DD.md` or to `CHANGELOG.md`.
@@ -187,7 +190,7 @@ make changelog-release VERSION=0.2.0   # only on an explicit release request
 - Security notes for reviewers/testers: no meaningful security impact. The packet changes workflow files, a local tool and tests only.
 
 ## Edge cases
-- No fragment: `check` passes, and `preview` prints the current section unchanged.
+- No fragment: `check` passes. `preview` prints the same bullets in the fixed heading order.
 - A fragment with only a heading: refused, "heading with no bullet".
 - A fragment that repeats a heading: refused.
 - Two fragments with the same heading: both sets of bullets go under one heading, in file name order.
@@ -197,10 +200,10 @@ make changelog-release VERSION=0.2.0   # only on an explicit release request
 
 ## Test guidance
 - AC1 -> the validation run of `validate_pr.py` in the PR draft, and review
-- AC2 -> `test_parse_valid_fragment`, `test_parse_errors`, `test_round_bullets_refused`, `test_round_lookalikes_allowed`, `test_name_accepted`, `test_name_refused`, `test_check_good_tree`, `test_check_bad_tree`, `test_check_numbered_fragment_needs_spec`, `test_check_refuses_other_entries`, `test_check_refuses_crlf_file`, `test_check_bad_changelog`, `test_check_needs_one_unreleased`, `test_check_numbered_fragment_needs_reference`, `test_check_branch_fragment_needs_no_reference`, `test_linked_folder_refused`, `test_linked_fragment_refused`
-- AC3 -> `test_preview_without_fragments_is_unchanged`, `test_preview_order`, `test_preview_refuses_bad_fragment`
-- AC4 -> `test_release`, `test_release_twice`, `test_release_first_version`, `test_release_refuses_version`, `test_release_refuses_bad_input`, `test_release_refuses_empty`, `test_release_existing_version_with_suffix`, `test_release_fault_on_fragment_changes_nothing`, `test_release_fault_on_write_changes_nothing`, `test_release_sees_versions_above_unreleased`, `test_release_keeps_later_sections`, `test_linked_folder_refused`, `test_linked_fragment_refused`
-- AC5 -> `test_real_tree_check`, `test_real_preview_keeps_unreleased`, `test_make_release_refuses_bad_values`, `test_make_release_on_copy`, `tests/test_repo_config.py::test_makefile_targets`, `tests/test_workflow_docs.py::test_claude_md_names_every_make_target`
+- AC2 -> `test_parse_valid_fragment`, `test_parse_errors`, `test_round_bullets_refused`, `test_round_lookalikes_allowed`, `test_name_accepted`, `test_name_refused`, `test_check_good_tree`, `test_check_bad_tree`, `test_check_numbered_fragment_needs_spec`, `test_check_refuses_other_entries`, `test_check_refuses_crlf_file`, `test_check_bad_changelog`, `test_check_needs_one_unreleased`, `test_check_numbered_fragment_needs_reference`, `test_check_branch_fragment_needs_no_reference`, `test_linked_folder_refused`, `test_linked_fragment_refused`, `test_linked_changelog_never_read`
+- AC3 -> `test_preview_without_fragments_keeps_bullets`, `test_preview_without_fragments_uses_fixed_order`, `test_preview_order`, `test_preview_refuses_bad_fragment`
+- AC4 -> `test_release`, `test_release_twice`, `test_release_first_version`, `test_release_refuses_version`, `test_release_refuses_bad_input`, `test_release_refuses_empty`, `test_release_existing_version_with_suffix`, `test_release_fault_on_fragment_changes_nothing`, `test_release_fault_on_write_changes_nothing`, `test_release_sees_versions_above_unreleased`, `test_release_keeps_later_sections`, `test_release_sees_spaced_version_headings`, `test_linked_folder_refused`, `test_linked_fragment_refused`
+- AC5 -> `test_real_tree_check`, `test_real_preview_keeps_unreleased`, `test_section_lines_skips_inline_mention`, `test_make_release_refuses_bad_values`, `test_make_release_on_copy`, `tests/test_repo_config.py::test_makefile_targets`, `tests/test_workflow_docs.py::test_claude_md_names_every_make_target`
 - AC6 -> `tests/test_workflow_docs.py::test_changelog_fragment_rules`, `test_agents_product_section`
 - AC7 -> `test_packet_067_log`, `test_packet_067_fragment_on_copy`, and review of the fragment
 
@@ -219,7 +222,16 @@ make changelog-release VERSION=0.2.0   # only on an explicit release request
   - The release recipe puts `--` before the version.
   - A numbered fragment must name its packet file stem in a top-level bullet.
   - Not done: `preview` with no fragment keeps the fixed heading order. The brief defines it as the section that the release writes.
+- 2026-12-20, round 3 (Codex review of `dc1ed97`):
+  - Every command checks the guarded paths for links before it opens a file.
+  - Version headings allow spaces or tabs after `##`.
+  - AC3 describes the fixed heading order with no fragment. The code does not change.
+  - The real preview test reads the exact `## Unreleased` heading line and compares every bullet line.
+  - The generic adoption template points to the release notes of the adopting repository.
+  - Not done: a lock against two parallel releases. A person runs `release` once, on request.
+  - Not done: a check of an unnumbered fragment name against the PR branch. Refer to "Follow-ups".
 
 ## Follow-ups
+- An unnumbered fragment name is checked for its syntax only. A CI check can compare it with the PR head branch. That needs PR event data and a workflow change, which are out of scope here.
 - A CI rule that refuses a PR that adds lines to the `## Unreleased` section of `CHANGELOG.md` outside a release. This needs a change to `validate_pr.py`, which is out of scope here.
 - The next release moves the existing `## Unreleased` content into the version section with `make changelog-release`.

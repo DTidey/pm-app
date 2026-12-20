@@ -27,7 +27,7 @@
 - `CLAUDE.md`, "Tooling" (`CHANGELOG.md` and the log rule): changed, with decision 3. "Commands" names the three new targets.
 - `CLAUDE.md:129` (`CHANGELOG.md` is documentation for the validator): still true, not changed.
 - `.ai/templates/pr_draft_template.md:37`, `.ai/templates/pr_description_template.md:38` and `.github/PULL_REQUEST_TEMPLATE.md:32`: the changelog box now points to the fragment.
-- `.ai/templates/adoption_agents_template.md:58`: not changed. It is a generic template for other repositories, which do not have the script.
+- `.ai/templates/adoption_agents_template.md:58`: round 3 changed it. It now points to the release notes and the packet log of the adopting repository, without the script.
 - `.github/scripts/validate_pr.py:15` and `tests/test_validate_pr.py:28`: out of scope, not changed.
 - `tests/test_workflow_docs.py:105`: not changed. `AGENTS.md` keeps the old path in the "stay unchanged" sentence.
 - `tests/test_packet_029_docs.py`: reads a packet 029 entry and old daily files. Not changed.
@@ -43,7 +43,7 @@
 ## Acceptance Criteria
 - [x] AC1: The spec, the test plan and the PR draft exist with the prefix 067. The spec states that the packet covers no product requirement ID and that it has no meaningful security impact.
 - [x] AC2: `check` accepts a valid fragment tree. It refuses each broken rule of "Fragment format" and of the `check` output rules with a clear message and exit 1.
-- [x] AC3: `preview` prints the existing Unreleased content merged with all fragments. The heading order is Added, Changed, Deprecated, Removed, Fixed, Security, and the fragments are sorted by file name. With no fragment, the output equals the current section. Only one blank line at the end differs, when the section ends the file.
+- [x] AC3: `preview` prints the existing Unreleased content merged with all fragments. The headings follow the fixed order Added, Changed, Deprecated, Removed, Fixed, Security. The fragments are sorted by file name. With no fragment, the output holds the same bullets in the same order inside each heading.
 - [x] AC4: `release` on a temporary copy writes `## <version> - <date>` with the merged content below an empty `## Unreleased`. It deletes the fragments that it used. It refuses a bad, an existing or a lower version, a bad date, a bad fragment and an empty release. After a refusal or a failed write, it changes no file.
 - [x] AC5: The Make targets `changelog-check`, `changelog-preview` and `changelog-release` exist, and `CLAUDE.md` names them. A test under `tests/` runs `check` and `preview` on the real tree, so CI fails on a bad fragment.
 - [x] AC6: `AGENTS.md`, `CLAUDE.md`, the `.ai/` templates, the PR template and the `CHANGELOG.md` release policy state the new rules. These are the fragment rule, the log file rule and decision 3. `AGENTS.md` and `CLAUDE.md` no longer send new entries to `log/changelog-YYYY-MM-DD.md` or to `CHANGELOG.md`.
@@ -65,6 +65,16 @@
 - [x] `make lint`
 - [x] `make test`
 - [x] `make security`
+- Round 3 runs, on the round 3 commits:
+  - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`. The shared `.venv` did not change. `web/node_modules` came from the round 2 `npm ci`.
+  - `make lint`: Ruff found no issue, and 692 files were formatted. mypy found no issue in 365 source files. Import-linter kept 4 of 4 contracts. tsc and ESLint passed.
+  - `make test`: one full run in the worktree passed. pytest passed 4215 tests with no failure. Vitest passed 1005 tests in 44 files. The build and the no-eval check passed.
+  - `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
+  - `make precommit`: passed.
+  - `make changelog-check`: passed, "1 fragment file(s) and the Unreleased section pass the check."
+  - `make changelog-preview`: 446 lines. It starts with `## Unreleased`, `### Added` and the packet 001 bullet, that is, the existing Unreleased content.
+  - Scratch runs, not committed: the round 2 script failed 9 of the new tests. A mutation of each pinned behaviour failed the finding 3 and finding 4 tests. Refer to the test plan, "Scratch runs".
+  - `.github/scripts/validate_pr.py` passed on this PR draft as the PR body, with a fake event for base `39b789b` and the branch head.
 - Round 2 runs, on the round 2 commits:
   - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`. The shared `.venv` did not change.
   - `npm ci` filled `web/node_modules` in the worktree from the existing lock file. No lock file changed.
@@ -101,6 +111,14 @@
   - Finding 10: the spec says "This packet must obey it."
   - Not done: `preview` with no fragment keeps the fixed heading order. The brief defines it as the section that the release writes.
   - The 067 fragment is edited in place. The round reasoning is in `log/067-changelog-fragments.md`.
+- Round 3 (Codex review of `dc1ed97`):
+  - Finding 1: every command checks the guarded paths for links before it opens a file. A test links `CHANGELOG.md` to a FIFO, and no command reads it.
+  - Finding 2: version headings allow spaces or tabs after `##`. The duplicate and lower-version checks see them.
+  - Finding 3: AC3 now describes the fixed heading order with no fragment. A new test puts `### Fixed` before `### Added`.
+  - Finding 4: the real preview test reads the exact `## Unreleased` heading line and compares every bullet line, so it cannot pass vacuously.
+  - Finding 5: the adoption template points to the release notes of the adopting repository. The repeated `git grep` found no other old rule text.
+  - Not done: a release lock, and a check of an unnumbered fragment name against the PR branch. The second one is a follow-up.
+  - The 067 fragment does not change, because its outcome text stays true.
 
 ## GitHub Checks
 - Required checks for `main`:
@@ -120,5 +138,6 @@
 - The round bullet rule matches "round" followed by a number. A real outcome bullet with these words, for example "round 2 of the import", fails the check and needs other words.
 
 ## Follow-ups
+- An unnumbered fragment name is checked for its syntax only. A CI check can compare it with the PR head branch. That needs PR event data and a workflow change, which are out of scope here.
 - A CI rule in `validate_pr.py` that refuses a PR that adds lines to the `## Unreleased` section of `CHANGELOG.md` outside a release.
 - The next release runs `make changelog-release VERSION=x.y.z`. It moves the existing `## Unreleased` content and the fragments into the version section.
