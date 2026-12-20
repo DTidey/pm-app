@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (replaces the arq choice in ARCHITECTURE.md v0.1) |
-| **Date** | 2026-12-02 (revised for architecture v0.6, the re-check of the independent review and DEC-29. Revised for architecture v0.7 and DEC-30. Revised for architecture v0.8 and DEC-31.5. Revised for DEC-34 on 2026-12-05) |
-| **Related** | ARCHITECTURE.md v0.8 sections 4.5 (lock order), 5.3 (manual card order and rank repair), 6 (real-time and outbox, especially 6.2 ordering and relay), 7 (background work and JOB-01–JOB-05), 12 (deployment), 16.1 (engineering items). Specification contracts JOB-01–JOB-05, decisions DEC-08, DEC-29, DEC-30, DEC-31 and DEC-34 (07-decision-register). Spike results: `docs/reviews/adr-0008-spike.md`. ADR-0009 (live updates, Accepted) takes over the live consumer (DEC-45.3) (revised 2026-12-08, DEC-45) |
+| **Status** | Accepted (DEC-52.1, 2026-12-20). It replaces the arq choice in ARCHITECTURE.md v0.1 (revised 2026-12-20, DEC-52.1) Superseded by DEC-52.1: "Proposed (replaces the arq choice in ARCHITECTURE.md v0.1)" |
+| **Date** | 2026-12-02 (revised for architecture v0.6, the re-check of the independent review and DEC-29. Revised for architecture v0.7 and DEC-30. Revised for architecture v0.8 and DEC-31.5. Revised for DEC-34 on 2026-12-05. Accepted on 2026-12-20, DEC-52.1) |
+| **Related** | ARCHITECTURE.md v0.8 sections 4.5 (lock order), 5.3 (manual card order and rank repair), 6 (real-time and outbox, especially 6.2 ordering and relay), 7 (background work and JOB-01–JOB-05), 12 (deployment), 16.1 (engineering items). Specification contracts JOB-01–JOB-05, decisions DEC-08, DEC-29, DEC-30, DEC-31 and DEC-34 (07-decision-register). Spike results: `docs/reviews/adr-0008-spike.md`. ADR-0009 (live updates, Accepted) takes over the live consumer (DEC-45.3) (revised 2026-12-08, DEC-45) DEC-52 (07-decision-register) accepts this ADR (revised 2026-12-20, DEC-52) |
 
 ## Context
 
@@ -59,7 +59,7 @@ Use **Procrastinate** with the **psycopg 3** async connector. Use psycopg 3 as t
 
 ### How Procrastinate satisfies the specification's job contracts
 
-C (DEC-08, selected by DEC-31.1): the contracts JOB-01–JOB-05 in the first column. P (DEC-08, DEC-31.2): the renderer library of JOB-05 (WeasyPrint) and the choice of Procrastinate, which is the decision of this ADR. This ADR stays Proposed. (added 2026-12-04, DEC-31) Superseded by DEC-31: the table rows had no marker and were proposed with this ADR.
+C (DEC-08, selected by DEC-31.1): the contracts JOB-01–JOB-05 in the first column. P (DEC-08, DEC-31.2): the renderer library of JOB-05 (WeasyPrint). C (DEC-52.1, DEC-52.2): the choice of Procrastinate, which is the decision of this ADR, pinned exactly as `procrastinate==3.12.0`. This ADR is Accepted. (added 2026-12-04, DEC-31) Superseded by DEC-31: the table rows had no marker and were proposed with this ADR. (revised 2026-12-20, DEC-52.1) Superseded by DEC-52.1: "P (DEC-08, DEC-31.2): the renderer library of JOB-05 (WeasyPrint) and the choice of Procrastinate, which is the decision of this ADR. This ADR stays Proposed."
 
 | Contract | Procrastinate provides | The application adds |
 |---|---|---|
@@ -173,7 +173,9 @@ DEC-34 answers points 8 and 10:
 - DEC-34.1 selects a periodic check of running exports ("How it is used", item 6).
 - DEC-34.2 selects the separate render container (ARCHITECTURE.md section 7.6).
 
-The fixes are not built yet. Point 8 is in the range 2–9 of the rule above. The approver decides the status of this ADR (spike record, follow-up 1). This ADR stays Proposed.
+The fixes are not built yet. Point 8 is in the range 2–9 of the rule above. C (DEC-52.1): The approver decided the status of this ADR on 2026-12-20. It is Accepted. (revised 2026-12-20, DEC-52.1) Superseded by DEC-52.1: "The approver decides the status of this ADR (spike record, follow-up 1). This ADR stays Proposed."
+
+C (DEC-52.1): The first job is the CF-10 option mapping and type conversion (01-work-management, CF-10), in Increment 3. P (spec 065, DEC-52.16): The CF-10 job needs points 1, 2, 3, 4, 6, 7 and 9, and they pass. Points 5, 8 and 10 are export cases for Increment 6, with the DEC-34 fixes. They do not block CF-10, because the CF-10 job renders nothing and stores no file. (added 2026-12-20, DEC-52.1)
 
 ## Change history
 
@@ -189,6 +191,7 @@ The fixes are not built yet. Point 8 is in the range 2–9 of the rule above. Th
 | 2026-12-04 | DEC-31 marker part 7: the contracts JOB-01–JOB-05 are C (DEC-08). Procrastinate and WeasyPrint stay P. The Okta user-status check is not adopted (DEC-31.3, OI-04 closed). Status stays Proposed |
 | 2026-12-05 | DEC-34, the answers to follow-ups 2 and 7 of the validation spike. JOB-05 row and the risk "Render isolation": the separate render container with `network_mode: none`, no secrets and input over a pipe or socket (C, DEC-34.2). Context, How it is used items 3, 5 and 6, and the risk "Stuck jobs": the periodic check of running exports (C, DEC-34.1). Its queue (`default`), action, period and detection query stay P. The stalled-job retry checks the attempt budget (P). New "Validation result" section: points 1–4, 6, 7 and 9 Pass, point 5 Partial, points 8 and 10 Fail. Related row names DEC-34 and the spike record. Status stays Proposed. Old text is in "Superseded by DEC-34" notes |
 | 2026-12-08 | DEC-45, the live updates design (ADR-0009, Accepted). "Context" and item 5: the API process runs the outbox and session purges until the worker exists (C, DEC-45.17). "How it is used" item 3: the live consumer moves to ADR-0009, and the relay keeps the jobs consumer only (C, DEC-45.3). "Validation" points 2 and 4: notes that their live parts no longer apply. The Related row names ADR-0009. Status stays Proposed (DEC-45.4). Old text is in "Superseded by DEC-45" notes |
+| 2026-12-20 | DEC-52.1 and DEC-52.2, the Increment 3 design answers (spec 065). Status Accepted. The Date and Related rows name DEC-52. The marker paragraph of the contract table: the choice of Procrastinate is C, pinned as `procrastinate==3.12.0`. "Validation result": the approver decided the status, and CF-10 is the first job. Old text is in "Superseded by DEC-52.1" notes |
 
 ### STE-based (advisory) language pass, 2026-12-02
 
