@@ -4,7 +4,7 @@
 // read. B opens the inbox. The host ages one notification and runs the purge operator command
 // through the purge channel (purge-channel.ts). The whole live path runs: the purge transaction,
 // the outbox, the hub, Nginx, the WebSocket and the notification feed of the web client.
-import { type BrowserContext, type Page, expect, test } from "@playwright/test";
+import { type BrowserContext, type Page, type Response, expect, test } from "@playwright/test";
 
 import { ageAndPurge, purgeLine } from "./purge-channel";
 import { USERS, openJson, signIn } from "./support";
@@ -12,6 +12,7 @@ import { USERS, openJson, signIn } from "./support";
 const RUN = Date.now().toString(36);
 // The project names hold no task title: the AT-108 cases treat a task title as a leak.
 const PROJECT = `Purge invalidation ${RUN}`;
+const COUNT_PATH = "/api/v1/me/notifications/unread-count";
 
 // One API write in the page of A, with the CSRF token of the session and no user-action marker.
 async function write(
@@ -60,34 +61,47 @@ function inboxLink(page: Page, count: number) {
   return page.getByRole("link", { name: count === 0 ? "Inbox" : `Inbox (${count} unread)`, exact: true });
 }
 
-// The live sockets of B pass through unchanged. The state numbers each socket and records the
-// socket of each confirmed user subscription and of each `notifications.changed` frame.
+// The live sockets of B pass through unchanged. The state numbers each socket. For each socket it
+// records every user subscribe request, every `subscribed` answer to any of these requests and
+// every `notifications.changed` frame (review round 2: a second subscription is never missed).
 async function watchLive(context: BrowserContext) {
-  const state = { sockets: 0, confirmed: [] as number[], frames: [] as number[] };
+  const state = { sockets: 0, subscribes: [] as number[], confirmed: [] as number[], frames: [] as number[] };
   await context.routeWebSocket(/\/api\/v1\/live$/, (route) => {
     state.sockets += 1;
     const socket = state.sockets;
-    let userSub = "";
+    const userSubs = new Set<string>();
     const server = route.connectToServer();
     route.onMessage((message) => {
       const sent = JSON.parse(String(message)) as { type?: string; sub?: string; topic?: string };
       if (sent.type === "subscribe" && String(sent.topic).startsWith("user:")) {
-        userSub = String(sent.sub);
+        userSubs.add(String(sent.sub));
+        state.subscribes.push(socket);
       }
       server.send(message);
     });
     server.onMessage((message) => {
       const frame = JSON.parse(String(message)) as { type?: string; sub?: string };
-      if (frame.sub === userSub && frame.type === "subscribed") {
+      if (frame.type === "subscribed" && userSubs.has(String(frame.sub))) {
         state.confirmed.push(socket);
       }
-      if (frame.sub === userSub && frame.type === "notifications.changed") {
+      if (frame.type === "notifications.changed") {
         state.frames.push(socket);
       }
       route.send(message);
     });
   });
   return state;
+}
+
+// The next answer to an unread-count read of the page. Start it before the action that causes it.
+function nextCount(page: Page): Promise<Response> {
+  return page.waitForResponse((response) => new URL(response.url()).pathname === COUNT_PATH);
+}
+
+// A successful unread-count answer and its count.
+async function countOf(response: Response): Promise<number> {
+  expect(response.status(), "the status of the unread-count read").toBe(200);
+  return ((await response.json()) as { unread: number }).unread;
 }
 
 // A creates the open and the restricted project and one task in the open project for each title.
@@ -149,7 +163,11 @@ test("the purge reaches the open inbox of B live, and a hidden row sends B no fr
   const socket = await test.step("B opens the inbox: the readable row shows, the hidden row does not", async () => {
     await signIn(b, USERS.contributor);
     expect(await readStatus(b, `/api/v1/tasks/${hiddenId}`), "B reads the hidden task").toBe(404);
+    const loaded = nextCount(b);
     await b.goto("/inbox");
+    // Review round 2: the plain "Inbox" label also shows while the count loads or after a failed
+    // read. The baseline is the count of a successful read, and it holds the readable row.
+    expect(await countOf(await loaded), "the unread count of the inbox load").toBeGreaterThan(0);
     await expect(b.getByRole("heading", { level: 2, name: "Inbox" })).toBeVisible();
     await expect(b.getByRole("link", { name: readable })).toBeVisible();
     await expect(b.getByRole("link", { name: hidden })).toHaveCount(0);
@@ -164,6 +182,8 @@ test("the purge reaches the open inbox of B live, and a hidden row sends B no fr
     return live.sockets;
   });
   const framesOnInbox = () => live.frames.filter((found) => found === socket).length;
+  const onInbox = (list: number[]) => list.filter((found) => found === socket);
+  await expect.poll(() => unread(b), { message: "the unread count in the user bar" }).toBeGreaterThan(0);
   const before = await unread(b);
 
   await test.step("AT-64.10: the purge of the hidden row publishes no inbox event", async () => {
@@ -176,9 +196,12 @@ test("the purge reaches the open inbox of B live, and a hidden row sends B no fr
   });
 
   await test.step("AT-64.8: the purge of the readable row removes it from the open inbox live", async () => {
+    const refreshed = nextCount(b);
     const answer = await ageAndPurge(readable);
     expect(answer.aged, "aged rows of the readable task").toBe(1);
     expect(answer.purge).toBe(purgeLine(1));
+    // Review round 2: the live refresh reads the count successfully, and the label shows it.
+    expect(await countOf(await refreshed), "the unread count after the purge").toBe(before - 1);
     await expect(b.getByRole("link", { name: readable })).toHaveCount(0);
     await expect(inboxLink(b, before - 1)).toBeVisible();
     await expect.poll(framesOnInbox, { message: "notifications.changed frames on the inbox socket" }).toBe(1);
@@ -189,7 +212,8 @@ test("the purge reaches the open inbox of B live, and a hidden row sends B no fr
     // first, would therefore arrive before the frame of the readable purge.
     expect(framesOnInbox(), "notifications.changed frames for both purges").toBe(1);
     expect(live.sockets, "live sockets of B").toBe(socket);
-    expect(live.confirmed.filter((found) => found === socket), "user subscriptions").toHaveLength(1);
+    expect(onInbox(live.subscribes), "user subscribe requests on the inbox socket").toHaveLength(1);
+    expect(onInbox(live.confirmed), "confirmed user subscriptions on the inbox socket").toHaveLength(1);
     expect(await b.evaluate(() => (window as unknown as { pmE2eLive?: boolean }).pmE2eLive)).toBe(true);
   });
 
