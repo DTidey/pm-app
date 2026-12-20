@@ -59,7 +59,7 @@
 - I3-03 Team board drag and reorder (one PR with I3-04).
 - I3-04 KX-07 usable position (one PR with I3-03).
 - I3-05 Live team board (own PR, risky).
-- I3-06 Comments API, `task.discussion_revision`, the tolerant inbox reader and the server link preview checks, migration `0011` (own PR).
+- I3-06 Comments API, `task.discussion_revision`, the tolerant inbox reader and the server link preview checks in two deploy steps, migration `0011` (own PR).
 - I3-07 Comments screen (one PR with I3-08).
 - I3-08 Status and comment notifications and the AT-84 comment case, after I3-05 (one PR with I3-07).
 - I3-09 Bulk actions API and `task.assignee_replaced`, migration `0012`, after I3-05 and I3-06 (own PR, risky).
@@ -73,7 +73,7 @@
 - I3-17 Board field filters and Sort by, screen (own PR).
 - I3-18 Job worker foundation, migration `0014` on Alembic's connection (own PR, risky).
 - I3-19 CF-10 job with admission, run budget, job-ID fencing and recovery, migration `0015`, after I3-13 (own PR, risky).
-- I3-20 FIX-01 and FIX-02 data and measurement (own PR).
+- I3-20 FIX-01 and FIX-02 data and measurement, after I3-06 and I3-19 (own PR).
 - I3-21 Increment 3 atomic catalogue, after I3-20 and the Q3 and Q4 answers (own PR).
 - I3-22 AT-101 validation packet (own PR).
 - I3-23 Increment 3 acceptance run, after every feature and measurement packet (own PR).
@@ -110,6 +110,13 @@
 - The CF-10 job counts runs as `attempts + 1` and across job IDs. It separates `pending_dispatch` from `dispatched` and sets lock, statement and idle timeouts.
 - The I3-18 image is the rollback floor once a `field_change` exists.
 - New dependencies: I3-09 after I3-05, I3-19 after I3-13. The AT-57, AT-61 and AT-123 child parts each have a packet or a later increment.
+
+## Review round 5
+- Fold, refetch-collapse and closure decisions read the committed `disclosure_revision` under its row lock, not the watcher's cached value.
+- I3-06 deploys in two steps: the token client first, then the mandatory token with the comment routes. Change project keeps working.
+- Rollback floors: I3-06 for comments and new notification kinds, I3-12 for custom field values, I3-19 for `field_change`.
+- The CF-10 run count is `field_change.runs`. It counts deaths before a claim and adds one run for a missing job.
+- KX-07 uses the default page size for a saved count of 0. I3-20 depends on I3-06. AT-97 maps My tasks and search to I3-16 and I3-17.
 
 ## Not in this PR (Follow-ups)
 - The DEC with David's answers and the document changes in the spec, "Follow-ups". They touch the register, ADR-0008 status, ADR-0009, ARCHITECTURE.md 3.2, 4.5, 5.1, 5.2, 5.5, 6.1, 6.6, 7.2 and 12.1, and 01 and 06.

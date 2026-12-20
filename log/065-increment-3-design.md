@@ -83,3 +83,16 @@ Choices:
 - Finding 8: comments raise `change_revision`, as DEC-45.9 requires. The round 3 text that excluded them narrowed the DEC.
 - Finding 9: the budget counts executions, not claims, so a death before the claim also counts.
 
+## 2026-12-20: round 5, fourth Codex review
+
+Facts checked on main and in the spike:
+- `linkProject()` in `web/src/taskApi.ts` sends only `project_id`. A mandatory token needs a client that sends it first. `updateTask()` in `TaskEditForm.tsx` never sends `project_id`, so the link `PATCH` rule breaks no client.
+- `Limit` in `api/src/pm/modules/boards/router.py` is `Query(ge=1, le=MAX_LIMIT)`, so a `limit` of 0 gets `422`.
+- The spike relay (`spikes/adr-0008/spike0008/relay.py`) reads `JOB_KINDS.get(event_type, ())` and advances its cursor past an unknown event type.
+
+Choices:
+- Finding 1: the decision takes the `disclosure_revision` row `FOR SHARE`, the same lock as the hand-off. This orders it with every revocation, as AC-28 does for writes.
+- Finding 2: two deploy steps inside I3-06, not a split packet. Comments still never exist without the mandatory check.
+- Finding 4: the floor is the I3-19 image. A relay that refuses unknown event types needs a registry of future job types. The floor is simpler, and `field_change` exists only from I3-19 on.
+- Finding 5: the count lives in the application row. A missing job adds one run, the least that it can have used.
+
