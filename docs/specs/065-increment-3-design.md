@@ -1057,7 +1057,7 @@ Open items for the build packets (round 6). The design states the obligation. Th
 - The grouped job event checks a recipient with one `EXISTS` query over up to 50,000 IDs at hand-off. A slow query can reach the 1-second send deadline and close the connection as a slow client. I3-20 measures it.
 - Rollback: the rollback floors of section i apply. They are I3-06 once comments or new notification kinds exist, I3-12 once custom field values exist, and I3-19 once a `field_change` exists. A schema downgrade of `0011`, `0013`, `0014` or `0015` deletes data, so the runbook allows image rollbacks only.
 - The screening of team board items runs one set query for each outbox read batch. I3-05 measures its cost with the AT-130 tool.
-- OI-12 and OI-13 stay open. The worker needs connections and the permission to create the Procrastinate schema on the central instance.
+- OI-12 and OI-13 stay open. The Alembic migration role creates the Procrastinate schema (migration `0014`). The worker needs connections and its runtime grants on the central instance.
 
 ## Follow-ups
 

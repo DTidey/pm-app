@@ -1871,7 +1871,7 @@ Not changed by DEC-52: (added 2026-12-20, DEC-52)
 Findings and open items for DEC-52: (added 2026-12-20, DEC-52)
 
 - No High finding changes its status.
-- OI-12 and OI-13 stay open. The worker needs connections and the permission to create the Procrastinate schema on the central instance.
+- OI-12 and OI-13 stay open. The Alembic migration role creates the Procrastinate schema (migration `0014`). The worker needs connections and its runtime grants on the central instance.
 - No accepted risk changes.
 
 Marker changes for DEC-52: (added 2026-12-20, DEC-52)
