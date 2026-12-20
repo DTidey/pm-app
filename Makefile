@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -o pipefail -c
 
-.PHONY: sync lint test security precommit dev-certs spike-0008 spike-0008-v11 e2e-dev e2e-clean measure-live measure-at130
+.PHONY: sync lint test security precommit dev-certs spike-0008 spike-0008-v11 e2e-dev e2e-clean measure-live measure-at130 changelog-check changelog-preview changelog-release
 
 sync:
 	uv sync --locked
@@ -86,3 +86,17 @@ measure-live:
 # docs/reviews/live-acceptance-measurement.md). Run `make e2e-clean` after an interrupted run.
 measure-at130:
 	@uv run python e2e/run_measure.py $(MEASURE_ARGS)
+
+# Changelog fragments (packet 067). Each packet writes docs/changelog/unreleased/<stem>.md.
+# `make test` runs the check through tests/test_changelog_fragments.py. Run the release only on
+# an explicit release request. VERSION reaches the recipe as raw exported text, as in dev-certs,
+# so Make never expands a value such as `$(...)`. The script refuses all but MAJOR.MINOR.PATCH.
+changelog-check:
+	uv run python .github/scripts/changelog_fragments.py check
+
+changelog-preview:
+	@uv run python .github/scripts/changelog_fragments.py preview
+
+changelog-release: override export VERSION := $(value VERSION)
+changelog-release:
+	uv run python .github/scripts/changelog_fragments.py release "$$VERSION"

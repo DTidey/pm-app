@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""Check, preview and release the changelog fragments of packet 067.
+
+Each packet writes its entry in docs/changelog/unreleased/<packet file stem>.md. This script
+checks the fragments, prints the merged Unreleased section, and on an explicit release request
+writes it into CHANGELOG.md as a version section and deletes the fragments it used.
+Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+SECTIONS = ("Added", "Changed", "Deprecated", "Removed", "Fixed", "Security")
+FRAGMENT_DIR = Path("docs/changelog/unreleased")
+FOLDER_README = "README.md"
+UNRELEASED = "## Unreleased"
+# Explicit ASCII classes: Unicode digits and upper case fail, as in validate_pr.py.
+NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]*\.md")
+PACKET_PREFIX = re.compile(r"[0-9]{3}-")
+VERSION_PATTERN = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+DATE_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+HEADING_PATTERN = re.compile(r"### (.*)")
+BULLET_PATTERN = re.compile(r"( *)- (.*)")
+ROUND_PATTERN = re.compile(r"\bround [0-9]+\b", flags=re.IGNORECASE)
+
+Sections = dict[str, list[str]]
+
+
+class FragmentError(Exception):
+    """A fragment, the Unreleased section or the release request breaks a rule."""
+
+
+def _read(path: Path) -> str:
+    # Bytes first: text mode turns CRLF into LF, and the CRLF rule then never sees it.
+    return path.read_bytes().decode("utf-8")
+
+
+def _line_error(name: str, number: int, rule: str) -> FragmentError:
+    return FragmentError(f"{name}: line {number}: {rule}")
+
+
+def _add_bullet(
+    sections: Sections, heading: str | None, bullet: re.Match[str], at: tuple[str, int]
+) -> None:
+    name, number = at
+    line, indent, text = bullet.group(0), len(bullet.group(1)), bullet.group(2)
+    if heading is None:
+        raise _line_error(name, number, "a bullet needs a heading above it")
+    if not text.strip():
+        raise _line_error(name, number, "empty bullet")
+    items = sections[heading]
+    if indent == 0:
+        items.append(line)
+        return
+    if indent % 2:
+        raise _line_error(name, number, "indent is not a multiple of 2")
+    if not items:
+        raise _line_error(name, number, "a nested bullet needs a bullet above it")
+    previous = items[-1].rsplit("\n", 1)[-1]
+    if indent > len(previous) - len(previous.lstrip(" ")) + 2:
+        raise _line_error(name, number, "indent more than one level")
+    items[-1] += "\n" + line
+
+
+def _start_section(sections: Sections, heading: str, at: tuple[str, int]) -> None:
+    name, number = at
+    if heading not in SECTIONS:
+        raise _line_error(name, number, f"unknown heading, use one of {', '.join(SECTIONS)}")
+    if heading in sections:
+        raise _line_error(name, number, "heading repeats")
+    sections[heading] = []
+
+
+def parse_sections(text: str, name: str, *, allow_empty: bool = False) -> Sections:
+    """Parse `### <Section>` headings, each followed by `- ` bullets. Nothing else."""
+    if "\r" in text:
+        raise FragmentError(f"{name}: has CRLF or CR line endings, use LF")
+    sections: Sections = {}
+    heading: str | None = None
+    starts: dict[str, int] = {}
+    for number, line in enumerate(text.split("\n"), start=1):
+        at = (name, number)
+        if not line:
+            continue
+        if found := HEADING_PATTERN.fullmatch(line):
+            heading = found.group(1)
+            _start_section(sections, heading, at)
+            starts[heading] = number
+        elif bullet := BULLET_PATTERN.fullmatch(line):
+            _add_bullet(sections, heading, bullet, at)
+        else:
+            raise _line_error(name, number, "not a heading or a bullet")
+    for section, items in sections.items():
+        if not items:
+            raise _line_error(name, starts[section], "heading with no bullet")
+    if not sections and not allow_empty:
+        raise FragmentError(f"{name}: is empty")
+    return sections
+
+
+def round_errors(sections: Sections, name: str) -> list[str]:
+    """Decision 3: a fragment records the outcome once, never a review round."""
+    return [
+        f"{name}: '{line.strip()}' looks like a review round, write the outcome instead"
+        for items in sections.values()
+        for item in items
+        for line in item.split("\n")
+        if ROUND_PATTERN.search(line)
+    ]
+
+
+def name_error(name: str) -> str | None:
+    if NAME_PATTERN.fullmatch(name):
+        return None
+    return (
+        f"{name}: the name must be the packet file stem or the branch name without 'hermes/',"
+        " in lower-case ASCII letters, digits and hyphens, with '.md'"
+    )
+
+
+def _fragment_errors(root: Path, path: Path) -> tuple[Sections, list[str]]:
+    name = path.name
+    if not path.is_file():
+        return {}, [f"{name}: not a file, the folder holds fragment files only"]
+    if error := name_error(name):
+        return {}, [error]
+    spec = f"docs/specs/{name}"
+    if PACKET_PREFIX.match(name) and not (root / spec).is_file():
+        return {}, [f"{name}: no packet spec {spec}, use the packet file stem"]
+    try:
+        sections = parse_sections(_read(path), name)
+    except (FragmentError, UnicodeDecodeError) as error:
+        return {}, [str(error)]
+    return sections, round_errors(sections, name)
+
+
+def load_fragments(root: Path) -> tuple[list[tuple[Path, Sections]], list[str]]:
+    """Return the fragments sorted by file name, and every error found."""
+    fragments: list[tuple[Path, Sections]] = []
+    errors: list[str] = []
+    if not (root / FRAGMENT_DIR).is_dir():
+        return [], [f"{FRAGMENT_DIR}: the fragment folder is missing"]
+    entries = sorted((root / FRAGMENT_DIR).iterdir(), key=lambda p: p.name)
+    for path in entries:
+        if path.name == FOLDER_README:
+            continue
+        sections, found = _fragment_errors(root, path)
+        errors.extend(found)
+        if not found:
+            fragments.append((path, sections))
+    return fragments, errors
+
+
+def split_changelog(text: str) -> tuple[str, str, str]:
+    """Split CHANGELOG.md into the text before, the Unreleased body and the text after."""
+    lines = text.splitlines(keepends=True)
+    starts = [i for i, line in enumerate(lines) if line.rstrip("\n") == UNRELEASED]
+    if len(starts) != 1:
+        raise FragmentError(f"CHANGELOG.md: needs exactly one `{UNRELEASED}` line")
+    start = starts[0]
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    before, body, after = lines[:start], lines[start + 1 : end], lines[end:]
+    return "".join(before), "".join(body), "".join(after)
+
+
+def merge(base: Sections, fragments: list[tuple[Path, Sections]]) -> Sections:
+    merged: Sections = {section: list(base.get(section, [])) for section in SECTIONS}
+    for _path, sections in fragments:
+        for section, items in sections.items():
+            merged[section].extend(items)
+    return {section: items for section, items in merged.items() if items}
+
+
+def render(heading: str, sections: Sections) -> str:
+    parts = [f"{heading}\n\n"]
+    for section, items in sections.items():
+        parts.append(f"### {section}\n" + "\n".join(items) + "\n\n")
+    return "".join(parts)
+
+
+def gather(root: Path) -> tuple[str, Sections, str, list[tuple[Path, Sections]]]:
+    """Check everything. Return the text before, the merged sections, the text after and the
+    fragments. Raise FragmentError with every problem found."""
+    fragments, errors = load_fragments(root)
+    before, body, after = "", "", ""
+    base: Sections = {}
+    try:
+        before, body, after = split_changelog(_read(root / "CHANGELOG.md"))
+        base = parse_sections(body, "CHANGELOG.md (Unreleased)", allow_empty=True)
+    except FragmentError as error:
+        errors.append(str(error))
+    if errors:
+        raise FragmentError("\n".join(errors))
+    return before, merge(base, fragments), after, fragments
+
+
+def _versions(text: str) -> list[tuple[int, ...]]:
+    found = []
+    for line in text.splitlines():
+        if line.startswith("## ") and (word := line[3:].split(" ", 1)[0]):
+            if VERSION_PATTERN.fullmatch(word):
+                found.append(tuple(int(part) for part in word.split(".")))
+    return found
+
+
+def check_release_request(version: str, date: str, after: str) -> None:
+    if not VERSION_PATTERN.fullmatch(version):
+        raise FragmentError(f"version '{version}' must be MAJOR.MINOR.PATCH, for example 0.2.0")
+    try:
+        valid_date = bool(DATE_PATTERN.fullmatch(date)) and bool(datetime.date.fromisoformat(date))
+    except ValueError:
+        valid_date = False
+    if not valid_date:
+        raise FragmentError(f"date '{date}' must be a real date in the form YYYY-MM-DD")
+    wanted = tuple(int(part) for part in version.split("."))
+    existing = _versions(after)
+    if wanted in existing:
+        raise FragmentError(f"version {version} already exists in CHANGELOG.md")
+    if existing and wanted < max(existing):
+        newest = ".".join(str(part) for part in max(existing))
+        raise FragmentError(f"version {version} is not higher than {newest}")
+
+
+def write_atomic(path: Path, text: str) -> None:
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".changelog-", text=True)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as file:
+            file.write(text)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def release(root: Path, version: str, date: str) -> int:
+    before, merged, after, fragments = gather(root)
+    check_release_request(version, date, after)
+    if not merged:
+        raise FragmentError("nothing to release: no fragment and an empty Unreleased section")
+    text = before + f"{UNRELEASED}\n\n" + render(f"## {version} - {date}", merged) + after
+    write_atomic(root / "CHANGELOG.md", text.rstrip("\n") + "\n")
+    for path, _sections in fragments:
+        path.unlink()
+    return len(fragments)
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("check", help="check every fragment and the Unreleased section")
+    commands.add_parser("preview", help="print the Unreleased section as a release writes it")
+    release_command = commands.add_parser("release", help="write a version section")
+    release_command.add_argument("version", help="MAJOR.MINOR.PATCH, for example 0.2.0")
+    release_command.add_argument("--date", default=datetime.date.today().isoformat())
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    root: Path = args.root
+    try:
+        if args.command == "check":
+            fragments = gather(root)[3]
+            print(f"{len(fragments)} fragment file(s) and the Unreleased section pass the check.")
+        elif args.command == "preview":
+            _before, merged, _after, _fragments = gather(root)
+            sys.stdout.write(render(UNRELEASED, merged))
+        else:
+            used = release(root, args.version, args.date)
+            print(f"Wrote {args.version} to CHANGELOG.md and deleted {used} fragment file(s).")
+    except FragmentError as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
