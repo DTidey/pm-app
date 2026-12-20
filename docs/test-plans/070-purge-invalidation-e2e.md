@@ -7,7 +7,7 @@ Path: `docs/test-plans/070-purge-invalidation-e2e.md`
 - `e2e/tests/purge-channel.ts` (new): the runner side of the channel.
 - `e2e/tests/purge-invalidation.spec.ts` (new): the browser case.
 - `e2e/playwright.config.ts`: the project `purge-invalidation`.
-- `tests/test_e2e_runner.py`: six new tests of the channel.
+- `tests/test_e2e_runner.py`: nine new tests of the channel.
 
 ## Acceptance tests (06)
 | AT case | Test | What it proves |
@@ -41,6 +41,9 @@ The test closes AT-64.8 and AT-64.10. It proves exactly the two catalogue cases.
   - a request over 1024 bytes is refused
   - a file name outside `[a-z0-9-]{1,40}\.request` is never read or answered
   - a failed psql step answers with its step name only, without the error details, and the purge does not run.
+- Review round 1: `test_adversarial_symlinked_request_skipped`. A symbolic link to a host file and a FIFO as requests are skipped. No command runs, and the host file is not read.
+- Review round 1: `test_adversarial_planted_response_link` (2 cases). A symbolic link at the response path or at the old temporary path never makes the host write a host file. The response is a regular file.
+- Review round 1: `test_adversarial_response_folder_runs_the_purge_once`. A folder at the response path fails the write. The purge runs once, and no temporary file stays.
 - The browser case checks the purge summary "deleted 1 notifications". A purge of 0 rows would also publish 0 events, so this check stops a false pass of AT-64.10.
 - The browser case rules out a reconnect refetch: one socket and one user subscription. A reconnect would also remove the row without a frame.
 

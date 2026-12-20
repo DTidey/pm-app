@@ -11,10 +11,11 @@
 
 ## Changes
 - `e2e/run_e2e.py`: `Run.channel`, the `channel` option of `runner_command()`, and `PurgeChannel` with its functions. Only `make e2e-dev` mounts the channel. `run_measure.py` does not change.
+  - Review round 1: the host opens a request without following a symbolic link and reads only a regular file. It writes each answer in a host-only folder and renames it into the channel.
 - `e2e/tests/purge-channel.ts` (new): `ageAndPurge()` and `purgeLine()`.
 - `e2e/tests/purge-invalidation.spec.ts` (new): the browser case.
 - `e2e/playwright.config.ts`: the project `purge-invalidation`.
-- `tests/test_e2e_runner.py`: six channel tests, two of them adversarial with nine refused inputs in total.
+- `tests/test_e2e_runner.py`: nine channel tests. Five are adversarial. They cover nine refused inputs, a symbolic link and a FIFO as requests, a symbolic link at the response path and a folder at the response path.
 - The spec, the test plan, this draft, the changelog fragment and `log/070-purge-invalidation-e2e.md`.
 
 ## Acceptance Criteria
@@ -26,7 +27,7 @@
 
 ## Tests
 - AT-64.8 and AT-64.10: `e2e/tests/purge-invalidation.spec.ts` "the purge reaches the open inbox of B live, and a hidden row sends B no frame (AT-64.8, AT-64.10)".
-- The channel: `tests/test_e2e_runner.py`, the six packet 070 tests.
+- The channel: `tests/test_e2e_runner.py`, the nine packet 070 tests.
 
 ## Security Review
 - [x] Security considerations were reviewed and updated in the linked spec
@@ -37,6 +38,7 @@
 - Reviewer focus:
   - The channel is test harness code only. It accepts only `{"title": "<title>"}` with a strict title pattern and a size limit. psql quotes the title as a literal. The commands are fixed argument lists with no shell.
   - The runner gets one more writable mount, a new subfolder of the private run folder. The env file and the CA key stay unmounted.
+  - The host follows no name in the channel folder. It opens requests with `O_NOFOLLOW` and writes answers through a host-only temporary file and a rename.
 
 ## Not in this PR (Follow-ups)
 - `docs/reviews/increment-2-acceptance.md` and `docs/reviews/increment-2-catalogue-run.md` still show AT-64.8 and AT-64.10 as Gap. They change to Pass after a recorded `E2E` run on the acceptance commit (DEC-47.11).

@@ -25,6 +25,7 @@ import shutil
 import signal
 import socket
 import ssl
+import stat
 import subprocess  # nosec B404 - fixed argument lists, no shell
 import sys
 import tempfile
@@ -151,6 +152,12 @@ class Run:
     def channel(self) -> Path:
         """Packet 070: the purge channel folder, in the private folder of the run."""
         return self.folder / "channel"
+
+    @property
+    def channel_host(self) -> Path:
+        """Packet 070: the host-only folder of the channel answers. The runner never sees it.
+        It is on the same file system as `channel`, so a rename moves an answer at once."""
+        return self.folder / "channel-host"
 
     @property
     def network(self) -> str:
@@ -559,6 +566,7 @@ def run_playwright(run: Run) -> int:
     log("run Playwright (Chromium, one worker)")
     run.results.mkdir(parents=True, exist_ok=True)
     run.channel.mkdir(mode=0o700, exist_ok=True)
+    run.channel_host.mkdir(mode=0o700, exist_ok=True)
     command = runner_command(run, os.getuid(), os.getgid(), channel=True)
     with PurgeChannel(run):
         completed = subprocess.run(  # nosec B603 - fixed argument list, no shell
@@ -607,29 +615,56 @@ def purge_notifications(run: Run) -> str:
     return lines[-1] if lines else ""
 
 
-def answer_request(run: Run, request: Path) -> dict[str, object]:
+def read_request(request: Path) -> bytes | None:
+    """The bytes of a regular request file, opened without following a symbolic link. None for
+    a symbolic link, a FIFO, a folder or any other file type. The runner can write the channel
+    folder, so the host never follows a name in it (review round 1)."""
+    try:
+        descriptor = os.open(request, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    with os.fdopen(descriptor, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            return None
+        return handle.read(CHANNEL_REQUEST_BYTES + 1)
+
+
+def answer_request(run: Run, data: bytes) -> dict[str, object]:
     """Age the rows of the requested title, run the purge and return what both reported."""
     try:
-        if request.stat().st_size > CHANNEL_REQUEST_BYTES:
+        if len(data) > CHANNEL_REQUEST_BYTES:
             raise ValueError("request too large")
-        title = channel_title(request.read_text("utf-8"))
+        title = channel_title(data.decode("utf-8"))
         aged = age_notifications(run, title)
         return {"aged": aged, "purge": purge_notifications(run)}
     except (*STEP_ERRORS, OSError, ValueError) as error:
         return {"error": summary(error)}
 
 
+def write_response(run: Run, response: Path, answer: Mapping[str, object]) -> None:
+    """Write the answer in the host-only folder, then rename it into the channel. A rename
+    replaces a symbolic link at `response` and never writes through it."""
+    descriptor, temporary = tempfile.mkstemp(suffix=".response", dir=run.channel_host)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(answer, handle)
+        os.replace(temporary, response)
+    except OSError:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
 def answer_requests(run: Run) -> None:
-    """Answer each request file once: `<name>.request` gets `<name>.response`, then goes."""
+    """Answer each regular request file once: `<name>.request` goes, `<name>.response` comes.
+    The request goes before the purge runs, so a failed answer never repeats the purge."""
     for request in sorted(run.channel.glob("*.request")):
         if CHANNEL_REQUEST.fullmatch(request.name) is None:
             continue
-        answer = answer_request(run, request)
-        response = request.with_suffix(".response")
-        partial = request.with_suffix(".partial")
-        partial.write_text(json.dumps(answer), "utf-8")
-        partial.replace(response)
+        data = read_request(request)
+        if data is None:
+            continue
         request.unlink()
+        write_response(run, request.with_suffix(".response"), answer_request(run, data))
 
 
 class PurgeChannel:
