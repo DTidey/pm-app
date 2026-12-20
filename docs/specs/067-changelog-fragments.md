@@ -143,6 +143,8 @@ Out of scope / non-goals:
     3. It deletes the staging folder.
   - If step 1 or step 2 fails before the rename of step 2, it moves the fragments back and deletes the staging folder. `CHANGELOG.md` and every fragment stay unchanged.
   - The same applies to an interrupt, for example Ctrl+C. A recorded move that did not run is skipped.
+  - The rollback deletes the temporary file and moves each fragment back. Each step runs, also when another step fails.
+  - If a path still needs manual recovery, the message names it: the temporary file, the staging folder or both. Then the message never says "changed no file".
   - After the rename of step 2, the new `CHANGELOG.md` holds the fragments. Then no fragment goes back, and the message names the staging folder to delete.
   - It keeps the folder `README.md`.
   - On every refusal and every failure of step 1 or step 2, it changes no file and exits 1.
@@ -209,7 +211,7 @@ make changelog-release VERSION=0.2.0   # only on an explicit release request
 - AC1 -> the validation run of `validate_pr.py` in the PR draft, and review
 - AC2 -> `test_parse_valid_fragment`, `test_parse_errors`, `test_round_bullets_refused`, `test_round_lookalikes_allowed`, `test_name_accepted`, `test_name_refused`, `test_check_good_tree`, `test_check_bad_tree`, `test_check_numbered_fragment_needs_spec`, `test_check_refuses_other_entries`, `test_check_refuses_crlf_file`, `test_check_bad_changelog`, `test_check_needs_one_unreleased`, `test_check_numbered_fragment_needs_reference`, `test_check_branch_fragment_needs_no_reference`, `test_linked_folder_refused`, `test_linked_fragment_refused`, `test_linked_changelog_never_read`, `test_parse_reports_every_bad_line`, `test_check_reports_round_next_to_syntax_error`
 - AC3 -> `test_preview_without_fragments_keeps_bullets`, `test_preview_without_fragments_uses_fixed_order`, `test_preview_order`, `test_preview_refuses_bad_fragment`
-- AC4 -> `test_release`, `test_release_twice`, `test_release_first_version`, `test_release_refuses_version`, `test_release_refuses_bad_input`, `test_release_refuses_empty`, `test_release_existing_version_with_suffix`, `test_release_fault_on_fragment_changes_nothing`, `test_release_fault_on_write_changes_nothing`, `test_release_sees_versions_above_unreleased`, `test_release_keeps_later_sections`, `test_release_sees_spaced_version_headings`, `test_release_keeps_unicode_separator_in_bullet`, `test_release_interrupt_at_fragment_move`, `test_release_interrupt_after_changelog_write`, `test_release_keeps_changelog_mode`, `test_linked_folder_refused`, `test_linked_fragment_refused`
+- AC4 -> `test_release_rollback_steps_run_independently`, `tests/test_packet_029_docs.py::test_changelog_entry_ends_before_released_fragment`, `test_release`, `test_release_twice`, `test_release_first_version`, `test_release_refuses_version`, `test_release_refuses_bad_input`, `test_release_refuses_empty`, `test_release_existing_version_with_suffix`, `test_release_fault_on_fragment_changes_nothing`, `test_release_fault_on_write_changes_nothing`, `test_release_sees_versions_above_unreleased`, `test_release_keeps_later_sections`, `test_release_sees_spaced_version_headings`, `test_release_keeps_unicode_separator_in_bullet`, `test_release_interrupt_at_fragment_move`, `test_release_interrupt_after_changelog_write`, `test_release_keeps_changelog_mode`, `test_linked_folder_refused`, `test_linked_fragment_refused`
 - AC5 -> `test_real_tree_check`, `test_real_preview_keeps_unreleased`, `test_section_lines_skips_inline_mention`, `test_section_lines_ends_at_tab_heading`, `test_make_release_refuses_bad_values`, `test_make_release_on_copy`, `tests/test_repo_config.py::test_makefile_targets`, `tests/test_workflow_docs.py::test_claude_md_names_every_make_target`
 - AC6 -> `tests/test_workflow_docs.py::test_changelog_fragment_rules`, `test_agents_product_section`
 - AC7 -> `test_packet_067_log`, `test_packet_067_fragment_on_copy`, and review of the fragment
@@ -247,8 +249,13 @@ make changelog-release VERSION=0.2.0   # only on an explicit release request
   - The round check reads the raw lines, with line numbers.
   - `release` keeps the permission bits of `CHANGELOG.md`.
   - Not done: signal handlers or a release lock.
+- 2026-12-20, round 6 (Codex review of `0e482cd`):
+  - The rollback steps run independently. A path that needs manual recovery is in the message, and the message does not say "changed no file".
+  - The packet 029 changelog check ends at the next top-level bullet or heading. Reason: a release adds fragment bullets after the 029 entry.
+  - Not done: a release lock. Refer to "Follow-ups".
 
 ## Follow-ups
+- A release lock, so that two `release` runs in the same checkout cannot overlap. A person runs `release` once, on request, so this packet adds none.
 - An unnumbered fragment name is checked for its syntax only. A CI check can compare it with the PR head branch. That needs PR event data and a workflow change, which are out of scope here.
 - A CI rule that refuses a PR that adds lines to the `## Unreleased` section of `CHANGELOG.md` outside a release. This needs a change to `validate_pr.py`, which is out of scope here.
 - The next release moves the existing `## Unreleased` content into the version section with `make changelog-release`.

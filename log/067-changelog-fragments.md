@@ -92,3 +92,22 @@
 - Finding 3: `write_temporary` copies the permission bits of `CHANGELOG.md` to the temporary file before the rename. `mkstemp` creates mode 0600.
 - The fault test wrapper raises only once. A real interrupt happens once, and a second raise inside the rollback hid the result.
 - The 067 fragment does not change, because its outcome text stays true.
+
+## 2026-12-20: round 6, Codex review of `0e482cd`
+
+- Finding 1: the rename of `CHANGELOG.md` failed, and then the delete of the temporary file failed too. The second `OSError` left the rollback before the fragments moved back.
+  - `release` then said "changed no file", which was false.
+  - `_roll_back` now deletes the temporary file and restores the fragments as two separate steps. Each step runs, also when the other fails.
+  - `_restore` moves each fragment on its own. It deletes the staging folder only when every fragment is back.
+  - When a path still needs manual recovery, `_roll_back` raises a `FragmentError` that names it. `release` only says "changed no file" for an `OSError`, so it no longer says it in this case.
+- Generalising check of every error path in `write_and_remove`:
+  - `mkdtemp` fails: nothing exists yet, so "changed no file" is true.
+  - A fragment move fails: the rollback runs. A clean rollback re-raises the first error, and "changed no file" is true. A partial rollback names the paths.
+  - The temporary write fails: `write_temporary` deleted its own file, and a failed delete there replaced the first error before the rollback. The temporary file now belongs to `write_and_remove` from `mkstemp` on, so the rollback deletes it with the other steps.
+  - The rename fails: as above.
+  - After the rename: no fragment goes back, and the message names the staging folder.
+  - The staging folder delete after a good write fails: the message names the staging folder.
+- Finding 2: `_changelog_entry` in `tests/test_packet_029_docs.py` now ends at the next top-level bullet or heading. A release puts fragment bullets after the 029 entry, and the old slice read them as packet 029 text.
+  - Generalising check: no other test slices `CHANGELOG.md` from a fixed bullet. `tests/test_workflow_docs.py` reads the policy text above `## Unreleased`, which a release keeps byte for byte.
+- A release lock is a follow-up. A person runs `release` once, on request.
+- The 067 fragment does not change, because its outcome text stays true.

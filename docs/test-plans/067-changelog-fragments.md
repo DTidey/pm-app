@@ -32,6 +32,9 @@ Path: `docs/test-plans/067-changelog-fragments.md`
   - Round 2: `test_release_fault_on_fragment_changes_nothing` and `test_release_fault_on_write_changes_nothing` inject an `OSError` with `monkeypatch`. `CHANGELOG.md` and every fragment stay byte for byte, and no staging folder stays.
   - Round 2: `test_release_sees_versions_above_unreleased` (2 cases) and `test_release_keeps_later_sections` (4 file ends).
   - Round 2: `_run`, `_make_release` and the fault tests assert that the root is outside the repository.
+  - Round 6: `test_release_rollback_steps_run_independently` (2 cases) fails the rename of `CHANGELOG.md` and the delete of the temporary file. In one case, the moves back fail too.
+  - The fragments are back, or the message names the staging folder. `CHANGELOG.md` is unchanged, and the message never says "changed no file".
+  - Round 6: `tests/test_packet_029_docs.py::test_changelog_entry_ends_before_released_fragment` releases a valid 25-word fragment bullet after a 029 entry. The 029 slice does not contain it.
   - Round 5: `test_release_interrupt_at_fragment_move` (2 cases) raises `KeyboardInterrupt` before or after the real move of the second fragment. Every fragment is back, and `CHANGELOG.md` is unchanged.
   - Round 5: `test_release_interrupt_after_changelog_write` raises `KeyboardInterrupt` after the real rename of `CHANGELOG.md`. The new file stays, no fragment comes back, and the message names the staging folder.
   - Round 5: `test_release_keeps_changelog_mode` (modes 0644 and 0664) checks the mode after `release`.
@@ -91,6 +94,9 @@ Path: `docs/test-plans/067-changelog-fragments.md`
   - round check only after a clean parse: `test_check_reports_round_next_to_syntax_error`
   - no `chmod`: both cases of `test_release_keeps_changelog_mode`.
 - Round 5: the first version of the interrupt-after-write test let a `KeyboardInterrupt` stop the whole pytest session. The test now catches `BaseException` and checks the type.
+- Round 6: each fix was removed in turn. The new tests failed:
+  - with the round 5 script: both cases of `test_release_rollback_steps_run_independently`. The message said "release failed and changed no file".
+  - with the old 029 slice to the next `### ` heading: `test_changelog_entry_ends_before_released_fragment`.
 
 ## Notes
 - Flaky risks: none known. The tests use `tmp_path`, subprocesses of the current Python and `make` runs on temporary copies. They use no network and no Docker.

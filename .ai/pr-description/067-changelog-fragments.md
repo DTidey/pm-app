@@ -65,6 +65,16 @@
 - [x] `make lint`
 - [x] `make test`
 - [x] `make security`
+- Round 6 runs, on the round 6 commits:
+  - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`. The shared `.venv` did not change.
+  - `make lint`: Ruff found no issue, and 692 files were formatted. mypy found no issue in 365 source files. Import-linter kept 4 of 4 contracts. tsc and ESLint passed.
+  - `make test`: one full run in the worktree passed. pytest passed 4235 tests with no failure. Vitest passed 1005 tests in 44 files. The build and the no-eval check passed.
+  - `make security`: passed. Bandit found no issue. pip-audit and both npm audits found no vulnerability.
+  - `make precommit`: passed.
+  - `make changelog-check`: passed, "1 fragment file(s) and the Unreleased section pass the check."
+  - `make changelog-preview`: 446 lines. It starts with `## Unreleased`, `### Added` and the packet 001 bullet, that is, the existing Unreleased content.
+  - Scratch runs, not committed: with each of the two fixes removed in turn, its new test failed. Refer to the test plan, "Scratch runs".
+  - `.github/scripts/validate_pr.py` passed on this PR draft as the PR body, with a fake event for base `39b789b` and the branch head.
 - Round 5 runs, on the round 5 commits:
   - Checks ran with `UV_NO_SYNC=1 PYTHONPATH=api/src`. The shared `.venv` did not change.
   - `make lint`: Ruff found no issue, and 692 files were formatted. mypy found no issue in 365 source files. Import-linter kept 4 of 4 contracts. tsc and ESLint passed.
@@ -155,6 +165,12 @@
   - Finding 2: the round check reads the raw lines. `check` reports a round line next to a syntax error, each with its line number.
   - Finding 3: `release` keeps the permission bits of `CHANGELOG.md`.
   - Not done: signal handlers or a release lock. The 067 fragment does not change.
+- Round 6 (Codex review of `0e482cd`):
+  - Finding 1: the rollback deletes the temporary file and moves each fragment back. A failure of one step does not skip the other.
+  - If a path still needs manual recovery, the message names the temporary file, the staging folder or both. It never says "changed no file" then.
+  - Generalising check: every error path in `write_and_remove`. The temporary file now belongs to `write_and_remove` from `mkstemp` on, so a failed write is rolled back too.
+  - Finding 2: the packet 029 changelog check ends at the next top-level bullet or heading. It was the only test that slices `CHANGELOG.md` from a fixed bullet.
+  - Not done: signal handlers or a release lock. The release lock is a follow-up. The 067 fragment does not change.
 
 ## GitHub Checks
 - Required checks for `main`:
@@ -174,6 +190,7 @@
 - The round bullet rule matches "round" followed by a number. A real outcome bullet with these words, for example "round 2 of the import", fails the check and needs other words.
 
 ## Follow-ups
+- A release lock, so that two `release` runs in the same checkout cannot overlap. A person runs `release` once, on request, so this packet adds none.
 - An unnumbered fragment name is checked for its syntax only. A CI check can compare it with the PR head branch. That needs PR event data and a workflow change, which are out of scope here.
 - A CI rule in `validate_pr.py` that refuses a PR that adds lines to the `## Unreleased` section of `CHANGELOG.md` outside a release.
 - The next release runs `make changelog-release VERSION=x.y.z`. It moves the existing `## Unreleased` content and the fragments into the version section.
