@@ -853,7 +853,8 @@ def test_changelog_fragment_rules() -> None:
         lines = _read(path).splitlines()
         (box,) = [line for line in lines if line.startswith("- [ ]") and "changelog" in line]
         assert FRAGMENT_PATH in box and "Do not edit `CHANGELOG.md`" in box, path
-    policy = _read("CHANGELOG.md").split("## Unreleased", 1)[0]
+    policy = _read("CHANGELOG.md").split("\n## Unreleased\n", 1)[0]
+    assert "New entries go only in fragments" in policy
     assert FRAGMENT_PATH in policy and "make changelog-release VERSION=x.y.z" in policy
 
 

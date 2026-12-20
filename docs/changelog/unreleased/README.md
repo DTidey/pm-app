@@ -1,22 +1,26 @@
 # Unreleased changelog fragments
 
-This folder holds one changelog fragment for each packet or branch (packet 067). `make changelog-release VERSION=x.y.z` moves them into `CHANGELOG.md`. Only an explicit release request runs it.
+This folder holds one changelog fragment for each packet or branch (packet 067). New changelog entries go only here, not in `CHANGELOG.md`.
 
 File name:
-- For a packet: the packet file stem, for example `067-changelog-fragments.md`.
+- For a packet: the packet file stem, for example `067-changelog-fragments.md`. A spec with the same name must exist in `docs/specs/`.
 - For a branch without a packet number: the branch name without `hermes/`, with `-` for each `/`.
-- Lower-case ASCII letters, digits and hyphens only, then `.md`.
+- Lower-case ASCII letters, digits and hyphens only, then `.md`. The first character is a letter or a digit.
+- The fragment is a plain file. It must not be a symbolic link.
 
 Content:
 - Only the headings `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed` and `### Security`.
-- Each heading is followed by `- ` bullets. A nested bullet uses 2 more spaces for each level.
-- No other text, no title and no CRLF.
-- The packet reference stays in the bullet text, for example "(packet `067-changelog-fragments`)".
+- Each heading occurs once in a fragment and has one or more `- ` bullets.
+- A nested bullet uses 2 more spaces for each level. It is at most one level deeper than the line above.
+- Blank lines are allowed. No other text, no title, no tab indent and no CRLF.
+- A numbered fragment names its packet file stem in at least one top-level bullet, for example "(packet `067-changelog-fragments`)".
+- No bullet contains "round" followed by a number, for example "Review round 2".
 
 Rules:
 - A fragment records the outcome of the packet. Write it once and edit it in place in later rounds.
-- Never add a "review round N" bullet. The reasoning of each round goes in `log/<packet file stem>.md`.
-- `make changelog-check` checks every fragment. CI runs the same check.
-- `make changelog-preview` prints the Unreleased section as the next release writes it.
+- The reasoning of each round goes in `log/<packet file stem>.md`.
+- `make changelog-check` checks every rule above. CI runs the same check in `make test`.
+- `make changelog-preview` prints the next release section.
+- Only an explicit release request runs `make changelog-release VERSION=x.y.z`. It moves the existing `## Unreleased` content of `CHANGELOG.md` and all fragments into the version section. Then it deletes the fragments that it used.
 
 This `README.md` is not a fragment. The script skips it.

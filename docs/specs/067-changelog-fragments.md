@@ -16,7 +16,7 @@
 - David decided the approach on 2026-12-19. Refer to "Decision of 2026-12-19".
 
 ## Decision of 2026-12-19
-David Tidey decided this on 2026-12-19. It is binding for this packet.
+David Tidey decided this on 2026-12-19. This packet must obey it.
 
 1. Changelog fragments:
    - Each packet writes its changelog entry in its own file, `docs/changelog/unreleased/<packet file stem>.md`.
@@ -85,6 +85,7 @@ Out of scope / non-goals:
   - `make changelog-preview`
   - `make changelog-release VERSION=x.y.z`
   - The release target exports the raw `VERSION` text with the `override export` pattern of `make dev-certs`. The script checks the value. Make never expands it as Make text in the shell line.
+  - The recipe puts `--` before `"$VERSION"`. So a value such as `--help` is a version for the script, not an option.
 
 ### Fragment format
 - Path: `docs/changelog/unreleased/<name>.md`.
@@ -99,7 +100,12 @@ Out of scope / non-goals:
   - Blank lines are allowed. Nothing else is allowed: no title, no text line, no tab indent and no CRLF.
   - No bullet line contains "round" followed by a number, for example "Review round 2" (decision 3).
   - The packet reference stays in the bullet text, for example "(packet `067-changelog-fragments`)".
+  - A numbered fragment names its packet file stem in at least one top-level bullet. A nested bullet does not count.
 - The folder `README.md` is not a fragment. The script skips it. Any other file or folder in the folder fails the check.
+- No symbolic link is allowed:
+  - `docs`, `docs/changelog`, `docs/changelog/unreleased` and `CHANGELOG.md` must not be symbolic links.
+  - A fragment entry must not be a symbolic link.
+  - Reason: `release` deletes files in the fragment folder, and a link can point outside the checkout.
 
 ### Inputs / outputs
 - `check`:
@@ -117,13 +123,20 @@ Out of scope / non-goals:
 - `release <version>`:
   - Runs the same checks as `check` first.
   - Refuses a version that is not `MAJOR.MINOR.PATCH` with ASCII digits and no leading zero.
-  - Refuses a version that already has a `## <version>` heading.
-  - Refuses a version that is lower than the newest existing version.
+  - Refuses a version that already has a `## <version>` heading anywhere in `CHANGELOG.md`, also above `## Unreleased`.
+  - Refuses a version that is lower than the newest existing version anywhere in the file.
   - Refuses a date that is not a real `YYYY-MM-DD` date. The default date is today.
   - Refuses a release with no fragment and an empty Unreleased section.
-  - Writes `## Unreleased`, one blank line, then `## <version> - <date>` with the merged content. The earlier release sections follow unchanged.
-  - Writes `CHANGELOG.md` through a temporary file and an atomic rename, then deletes the fragment files that it used. It keeps the folder `README.md`.
-  - On every refusal, it changes no file and exits 1.
+  - Writes `## Unreleased`, one blank line, then `## <version> - <date>` with the merged content.
+  - The new section ends with one newline, then one blank line. The text before `## Unreleased` and the text after the new section stay byte for byte.
+  - Order of the file changes:
+    1. It moves the used fragments into a new staging folder in `docs/changelog/`, on the same file system.
+    2. It writes `CHANGELOG.md` through a temporary file and an atomic rename.
+    3. It deletes the staging folder.
+  - If step 1 or step 2 fails, it moves the fragments back and deletes the staging folder. `CHANGELOG.md` and every fragment stay unchanged.
+  - It keeps the folder `README.md`.
+  - On every refusal and every failure of step 1 or step 2, it changes no file and exits 1.
+  - If step 3 fails, the message names the staging folder. The staging folder is outside the fragment folder, so the next release does not use those fragments again.
 
 ### Rule text
 - `AGENTS.md` and `CLAUDE.md` state:
@@ -152,7 +165,7 @@ make changelog-release VERSION=0.2.0   # only on an explicit release request
 - AC1: The spec, the test plan and the PR draft exist with the prefix 067. The spec states that the packet covers no product requirement ID and that it has no meaningful security impact.
 - AC2: `check` accepts a valid fragment tree. It refuses each broken rule of "Fragment format" and of the `check` output rules with a clear message and exit 1.
 - AC3: `preview` prints the existing Unreleased content merged with all fragments. The heading order is Added, Changed, Deprecated, Removed, Fixed, Security, and the fragments are sorted by file name. With no fragment, the output equals the current section. Only one blank line at the end differs, when the section ends the file.
-- AC4: `release` on a temporary copy writes `## <version> - <date>` with the merged content below an empty `## Unreleased` and deletes the fragments it used. It refuses a bad, an existing or a lower version, a bad date, a bad fragment and an empty release, and then changes no file.
+- AC4: `release` on a temporary copy writes `## <version> - <date>` with the merged content below an empty `## Unreleased`. It deletes the fragments that it used. It refuses a bad, an existing or a lower version, a bad date, a bad fragment and an empty release. After a refusal or a failed write, it changes no file.
 - AC5: The Make targets `changelog-check`, `changelog-preview` and `changelog-release` exist, and `CLAUDE.md` names them. A test under `tests/` runs `check` and `preview` on the real tree, so CI fails on a bad fragment.
 - AC6: `AGENTS.md`, `CLAUDE.md`, the `.ai/` templates, the PR template and the `CHANGELOG.md` release policy state the new rules. These are the fragment rule, the log file rule and decision 3. `AGENTS.md` and `CLAUDE.md` no longer send new entries to `log/changelog-YYYY-MM-DD.md` or to `CHANGELOG.md`.
 - AC7: This packet writes its own entry as the fragment `docs/changelog/unreleased/067-changelog-fragments.md` and its reasoning in `log/067-changelog-fragments.md`. It adds no entry to `CHANGELOG.md` and does not edit any old daily log file.
@@ -161,12 +174,13 @@ make changelog-release VERSION=0.2.0   # only on an explicit release request
 - Auth/authz impact: none. The packet changes no application code.
 - Input handling or injection risk:
   - The script reads Markdown files from the repository and parses them with fixed regular expressions. It runs no shell and evaluates nothing.
-  - `make changelog-release` passes `VERSION` as an exported variable, not as Make text in the shell line. The script refuses every value that is not `MAJOR.MINOR.PATCH`.
+  - `make changelog-release` passes `VERSION` as an exported variable, not as Make text in the shell line. `--` stops option parsing. The script refuses every value that is not `MAJOR.MINOR.PATCH`.
 - Secrets or credential handling: none.
 - Data exposure or privacy impact: none. The script prints only repository text.
 - File system access impact:
   - `check` and `preview` only read.
   - `release` writes `CHANGELOG.md` and deletes files in `docs/changelog/unreleased/` only. It never deletes the folder `README.md`.
+  - `release` refuses symbolic links on the fragment path and as fragments, so it cannot delete files outside the checkout.
   - Only a person runs `release`, on an explicit release request. CI runs `check` and `preview` only.
 - Network or external service impact: none.
 - Dependency or supply-chain impact: none. The script uses the Python standard library only.
@@ -183,12 +197,12 @@ make changelog-release VERSION=0.2.0   # only on an explicit release request
 
 ## Test guidance
 - AC1 -> the validation run of `validate_pr.py` in the PR draft, and review
-- AC2 -> `test_parse_valid_fragment`, `test_parse_errors`, `test_round_bullets_refused`, `test_round_lookalikes_allowed`, `test_name_accepted`, `test_name_refused`, `test_check_good_tree`, `test_check_bad_tree`, `test_check_numbered_fragment_needs_spec`, `test_check_refuses_other_entries`, `test_check_refuses_crlf_file`, `test_check_bad_changelog`, `test_check_needs_one_unreleased`
+- AC2 -> `test_parse_valid_fragment`, `test_parse_errors`, `test_round_bullets_refused`, `test_round_lookalikes_allowed`, `test_name_accepted`, `test_name_refused`, `test_check_good_tree`, `test_check_bad_tree`, `test_check_numbered_fragment_needs_spec`, `test_check_refuses_other_entries`, `test_check_refuses_crlf_file`, `test_check_bad_changelog`, `test_check_needs_one_unreleased`, `test_check_numbered_fragment_needs_reference`, `test_check_branch_fragment_needs_no_reference`, `test_linked_folder_refused`, `test_linked_fragment_refused`
 - AC3 -> `test_preview_without_fragments_is_unchanged`, `test_preview_order`, `test_preview_refuses_bad_fragment`
-- AC4 -> `test_release`, `test_release_twice`, `test_release_first_version`, `test_release_refuses_version`, `test_release_refuses_bad_input`, `test_release_refuses_empty`, `test_release_existing_version_with_suffix`
-- AC5 -> `test_real_tree_check`, `test_real_preview_keeps_unreleased`, `tests/test_repo_config.py::test_makefile_targets`, `tests/test_workflow_docs.py::test_claude_md_names_every_make_target`
+- AC4 -> `test_release`, `test_release_twice`, `test_release_first_version`, `test_release_refuses_version`, `test_release_refuses_bad_input`, `test_release_refuses_empty`, `test_release_existing_version_with_suffix`, `test_release_fault_on_fragment_changes_nothing`, `test_release_fault_on_write_changes_nothing`, `test_release_sees_versions_above_unreleased`, `test_release_keeps_later_sections`, `test_linked_folder_refused`, `test_linked_fragment_refused`
+- AC5 -> `test_real_tree_check`, `test_real_preview_keeps_unreleased`, `test_make_release_refuses_bad_values`, `test_make_release_on_copy`, `tests/test_repo_config.py::test_makefile_targets`, `tests/test_workflow_docs.py::test_claude_md_names_every_make_target`
 - AC6 -> `tests/test_workflow_docs.py::test_changelog_fragment_rules`, `test_agents_product_section`
-- AC7 -> `test_packet_067_files`
+- AC7 -> `test_packet_067_log`, `test_packet_067_fragment_on_copy`, and review of the fragment
 
 ## Decision log
 - 2026-12-19: David chose fragments, one log file for each packet and the outcome-only rule (decision of 2026-12-19).
@@ -196,6 +210,15 @@ make changelog-release VERSION=0.2.0   # only on an explicit release request
 - 2026-12-20: The folder keeps a `README.md`, not a `.gitkeep`. Reason: the validator counts a `.gitkeep` under `docs/` as code, and the README states the format.
 - 2026-12-20: The check refuses "round N" bullets in fragments only. The old `## Unreleased` content keeps its round bullets, because this packet does not rewrite it.
 - 2026-12-20: A numbered fragment needs a spec with the same name. Reason: a typo in the packet stem fails early.
+- 2026-12-20, round 2 (Codex review of `dd63024`):
+  - The real-tree tests name no packet. A release removes the 067 fragment, so the 067 assertions run on a temporary copy.
+  - `release` stages the fragments before it writes `CHANGELOG.md`. A failure then changes no file.
+  - The script refuses symbolic links on the fragment path and as fragments.
+  - No test runs `release` or `make changelog-release` with the real repository as root.
+  - The version checks read the whole file. Only the new section is normalised.
+  - The release recipe puts `--` before the version.
+  - A numbered fragment must name its packet file stem in a top-level bullet.
+  - Not done: `preview` with no fragment keeps the fixed heading order. The brief defines it as the section that the release writes.
 
 ## Follow-ups
 - A CI rule that refuses a PR that adds lines to the `## Unreleased` section of `CHANGELOG.md` outside a release. This needs a change to `validate_pr.py`, which is out of scope here.

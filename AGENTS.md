@@ -169,5 +169,5 @@ Reviewer blockers must include:
 - A packet writes its implementation reasoning in one log file, `log/<packet file stem>.md`.
   - Start each entry with a dated heading, for example `## 2026-12-20: <topic>`.
   - Do not rename, move or edit the old daily files `log/changelog-YYYY-MM-DD.md`.
-- Unreleased work stays in the fragments and under `## Unreleased` until an explicit release request is made.
-- On a release request, run `make changelog-release VERSION=x.y.z`. It writes the version section and deletes the fragments that it used.
+- New entries go only in fragments. The existing `## Unreleased` content of `CHANGELOG.md` is from before packet 067, and nobody adds to it.
+- Only an explicit release request runs `make changelog-release VERSION=x.y.z`. It moves the existing `## Unreleased` content and all fragments into the version section. Then it deletes the fragments that it used.
