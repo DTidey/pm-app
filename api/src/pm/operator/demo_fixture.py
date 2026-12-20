@@ -1,5 +1,8 @@
 """The demo fixture (packet 012): two projects with tasks in all four board columns.
 
+Packet 072 (DEC-50.20 A) adds a third project in the Completed state with three tasks, so the
+browser reaches the real 403 of each denied task write (LIF-01, AT-136.1).
+
 `dev-seed` writes it after the access fixture, so the demo starts with data. Each new task also
 gets its ACT-01 history: a creation event, and a workflow event when it starts outside To Do.
 It is separate from the access fixture, so the packet 008 and 009 expectations do not change.
@@ -45,6 +48,7 @@ class DemoProject:
     visibility: Visibility
     owner: str
     team_grants: tuple[str, ...] = ()
+    status: LifecycleStatus = LifecycleStatus.ACTIVE
 
 
 @dataclass(frozen=True)
@@ -60,10 +64,15 @@ class DemoTask:
 _TODO, _DOING = WorkflowState.TODO, WorkflowState.IN_PROGRESS
 _BLOCKED, _DONE = WorkflowState.BLOCKED, WorkflowState.DONE
 WEBSITE, WAREHOUSE = "Website relaunch", "Data warehouse"
+# Packet 072: Completed, so every task write in it gets 403 while the board stays readable.
+KIOSK = "Kiosk rollout"
 
 DEMO_PROJECTS = (
     DemoProject(_id(0x401), WEBSITE, Visibility.ORGANISATION, "owner"),
     DemoProject(_id(0x402), WAREHOUSE, Visibility.RESTRICTED, "owner", ("Platform",)),
+    DemoProject(
+        _id(0x403), KIOSK, Visibility.ORGANISATION, "owner", status=LifecycleStatus.COMPLETED
+    ),
 )
 DEMO_TASKS = (
     DemoTask(_id(0x501), WEBSITE, "Agree the page list", "Platform", _TODO),
@@ -76,6 +85,9 @@ DEMO_TASKS = (
     DemoTask(_id(0x512), WAREHOUSE, "Load the first extract", "Platform", _DOING),
     DemoTask(_id(0x513), WAREHOUSE, "Fix the date parsing", "Platform", _BLOCKED),
     DemoTask(_id(0x514), WAREHOUSE, "Set up the staging schema", "Platform", _DONE, 5),
+    DemoTask(_id(0x521), KIOSK, "Order the floor stands", "Platform", _TODO),
+    DemoTask(_id(0x522), KIOSK, "Write the visitor guide", "Platform", _TODO),
+    DemoTask(_id(0x523), KIOSK, "Train the front desk", "Platform", _DOING),
 )
 
 
@@ -106,7 +118,7 @@ async def _seed_projects(
                     name=fixture.name,
                     owner_id=users[fixture.owner],
                     visibility=fixture.visibility.value,
-                    lifecycle_status=LifecycleStatus.ACTIVE.value,
+                    lifecycle_status=fixture.status.value,
                     created_by=actor,
                     updated_by=actor,
                 )
