@@ -36,3 +36,12 @@
 - Sign-out: the seeded cache was in the name list at the first render of tab one (logout answer) and of tab two (4001). At the first frame of tab two no delete had ended yet.
 - Account switch and expiry: the seeded cache was in the name list of both tabs of A. This was true at the first render and at the first frame.
 - Three earlier runs of the new file alone gave the same Cache Storage result. One of them found the session channel signal of tab one (refer to the entry above).
+
+## 2026-12-20: review round 1, the render snapshot came too late
+
+- Finding (Codex): the `render` snapshot ran in the MutationObserver callback, a microtask. React runs layout effects after its DOM writes and before that callback. So a purge in a layout effect passed, although it ran after the render.
+- Fix: the init script wraps the DOM write methods and setters. It covers `Node`, `Element`, `HTMLElement`, `CharacterData`, `Document`, `DocumentFragment`, `CSSStyleDeclaration` and the form fields. The first write to a connected node after the signal takes the snapshot before the write runs.
+- A write to a detached node changes nothing on the screen, so it does not count. React builds new nodes detached and then inserts them.
+- The observer stays as a detector. If a change came through a method that no wrapper covers, `takeRecords()` finds it at the next wrapped write, or the callback finds it. The snapshot then has the source `observer`, and `expectWrittenRender()` fails the case.
+- Negative controls in `leak-check.spec.ts`: a clear after the first write fails the check. This is true in a microtask and in the same task. A clear before the write passes. An unwrapped style change gives an `observer` render.
+- The four Cache Storage expected-fail marks stay, as David decided (PM-215 A).

@@ -34,11 +34,12 @@ In scope:
 - `e2e/tests/first-frame.ts` (new): a recorder in every document of a browser context. It takes a snapshot of the history state, localStorage, sessionStorage and the Cache Storage names at four moments:
   - `start`: the start of each document, before any script of the page.
   - `signal`: the moment that the tab learns of the session end, before the handler of the application runs.
-  - `render`: the first change of the document after the signal, before the next paint.
+  - `render`: the first write to the document after the signal. The recorder wraps the DOM write methods and setters. It takes this snapshot inside the first write, before the write runs.
   - `frame`: the first animation frame after the signal, before its paint.
 - The recorder also reports the end time of each Cache Storage delete of the application.
 - `e2e/tests/at108-first-frame.spec.ts` (new): three Playwright cases and three companion cases that are expected to fail.
 - `web/src/AppFirstRender.test.tsx` (new): Vitest tests of the order of the purge steps and the first change of the document.
+- `e2e/tests/leak-check.spec.ts`: four negative controls of the first-render snapshot, on static pages.
 - `tests/test_e2e_at108.py`: the new spec file joins the lists of AT-108 case files and live case files.
 - The packet files: this spec, the test plan, the PR draft, the changelog fragment and the log file.
 
@@ -51,7 +52,8 @@ Out of scope / non-goals:
 ## Assumptions
 - "Cached pages" in AC-29 is the Cache Storage of the origin. The application keeps no other page cache. API answers use `Cache-Control: no-store`, and other AT-108 cases cover the back-forward cache.
 - "Stored query data" is localStorage and sessionStorage. The application stores the board column choice of packet 047 there.
-- "Renders anything" is the first change of the document after the tab learns of the session end. A MutationObserver callback observes it after the change and before the paint.
+- "Renders anything" is the first write to the document after the tab learns of the session end.
+- A MutationObserver callback runs too late for this snapshot. React layout effects and microtasks run after the write and before the callback. The observer only finds changes that no wrapper covers. Such a change fails the case.
 - Headless Chromium shows every tab as visible (packet 034 probe). A background tab therefore paints frames before it learns of the end. A hidden tab in a browser of a person paints none. The "first frame" of a background tab is its first animation frame after it learns of the end.
 - A tab learns of the end through one of these signals:
   - the answer of `POST /auth/logout`
@@ -91,6 +93,7 @@ expect([watch.render, watch.frame].flatMap(storageProblems)).toEqual([]);
 - AC5: Vitest tests show the order of the purge steps and the first change of the document. They cover the own sign-out, a session channel message and a 4001 live close. Negative controls show that the order check finds a wrong order.
 - AC6: A check that fails because of the application is a separate test that is expected to fail. Its title names the case IDs. The packet changes no application code.
 - AC7: `tests/test_e2e_at108.py` lists the new spec file as an AT-108 case file and as a live case file. The new file passes the existing checks of these lists.
+- AC8: The `render` snapshot comes from inside the first wrapped DOM write after the signal. A clear after that write, in a microtask or in the same task, fails the check. A first change through an unwrapped method fails the case.
 
 ## Security considerations
 - Auth/authz impact: none. The packet adds tests only.
@@ -116,6 +119,7 @@ expect([watch.render, watch.frame].flatMap(storageProblems)).toEqual([]);
 - AC5 -> `web/src/AppFirstRender.test.tsx`
 - AC6 -> the three `knownCacheFailure()` cases and the `test.fails` case of `web/src/AppFirstRender.test.tsx`
 - AC7 -> `tests/test_e2e_at108.py`
+- AC8 -> `e2e/tests/leak-check.spec.ts`, the four first-render controls, and `expectWrittenRender()` in every case
 
 ## Follow-ups
 - Application fix (needs a code packet): `clearBrowserState()` in `web/src/api.ts` deletes the Cache Storage caches asynchronously. `endSession()` and the account-change path in `web/src/App.tsx` set the loading view before that delete ends. AT-108.1, AT-108.35, AT-108.37 and AT-108.39 fail on the Cache Storage part.
@@ -123,5 +127,6 @@ expect([watch.render, watch.frame].flatMap(storageProblems)).toEqual([]);
 - Decision: David decides whether the Cache Storage gap is a fix before Increment 2 acceptance or a deferral with the four DEC-37.2 fields.
 
 ## Decision log
+- 2026-12-20, review round 1: the `render` snapshot moved from the MutationObserver callback into the wrapped DOM writes. A layout effect or a microtask that clears after the write no longer passes.
 - 2026-12-20: the Cache Storage checks are separate tests, expected to fail. The history and storage checks stay hard checks, so a regression there still fails the run.
 - 2026-12-20: a cache counts as gone at a moment only when a delete of it ended at or before that moment. The name list alone answers too late to prove the clear.

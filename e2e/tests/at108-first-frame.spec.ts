@@ -44,6 +44,7 @@ import {
   type Snapshot,
   cacheProblems,
   expectStateBeforePurge,
+  expectWrittenRender,
   firstWatch,
   historyProblems,
   recordFirstFrames,
@@ -166,6 +167,8 @@ test("sign-out: tab one before its first render, tab two before its first frame 
     // seeded cache certainly still there.
     expectStateBeforePurge(signal as Snapshot, "tab one", signal?.signal === "sign-out answer");
     const render = after.find((item) => item.moment === "render" && item.document === signal?.document);
+    expect(render, "tab one: a render after the signal").toBeDefined();
+    expectWrittenRender(render as Snapshot, "tab one");
     // The signed-out page of the API is a new document. Its start comes before its first render.
     const signedOut = after.find((item) => item.moment === "start" && item.path === "/auth/signed-out");
     expect(signedOut, "the start of the signed-out page").toBeDefined();
