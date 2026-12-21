@@ -286,17 +286,17 @@ C (DEC-14, TEST-01): The planned increment column shows the first increment in w
 | AT-11 | C | Single counting of a shared task | This document, 5.3 | 3 |
 | AT-12 | C | Risks/issues separate from tasks | This document, 5.3 | 4 |
 | AT-13 | C | New task defaults and transitions | This document, 5.3 | 2 |
-| AT-14 | C | Restricted project grants | 03-access-control | — |
-| AT-15 | P | Removal of access routes | 03-access-control | — |
-| AT-16 | C | Ungranted user and restricted tasks | 03-access-control | — |
-| AT-17 | C | Task project-link authority | 03-access-control | — |
-| AT-18 | C | Permitted project-link change | 03-access-control | — |
-| AT-19 | P | Owner transfer | 03-access-control | — |
-| AT-20 | C | First sign-in admission | 03-access-control | — |
-| AT-21 | C | Issuer/subject identity | 03-access-control | — |
-| AT-22 | C | Viewer at first admission | 03-access-control | — |
-| AT-23 | C / P | User not assigned in Okta | 03-access-control | — |
-| AT-24 | C / P | Local permission changes and suspension | 03-access-control | — |
+| AT-14 | C | Restricted project grants | 03-access-control | 4 |
+| AT-15 | P | Removal of access routes | 03-access-control | 2 (comments in 3) |
+| AT-16 | C | Ungranted user and restricted tasks | 03-access-control | 2 (team board in 3) |
+| AT-17 | C | Task project-link authority | 03-access-control | 2 |
+| AT-18 | C | Permitted project-link change | 03-access-control | 2 (comments in 3) |
+| AT-19 | P | Owner transfer | 03-access-control | 4 |
+| AT-20 | C | First sign-in admission | 03-access-control | 1 |
+| AT-21 | C | Issuer/subject identity | 03-access-control | 1 |
+| AT-22 | C | Viewer at first admission | 03-access-control | 2 |
+| AT-23 | C / P | User not assigned in Okta | 03-access-control | 1 |
+| AT-24 | C / P | Local permission changes and suspension | 03-access-control | 2 (grant change in 4) |
 | AT-25 | C / P | Project archive and task flags | This document, 5.5 | 4 |
 | AT-26 | C | Restore rules for archived work | This document, 5.5 | 4 |
 | AT-27 | C | Archive and restore authority | This document, 5.5 | 4 |
@@ -310,12 +310,12 @@ C (DEC-14, TEST-01): The planned increment column shows the first increment in w
 | AT-35 | C / P | Session limits and suspension | This document, 5.6 | 1 (final in 7) |
 | AT-36 | P | Update and rollback rehearsal | This document, 5.6 | 7 |
 | AT-37 | C / P | Field boundaries and pagination | This document, 5.6 | 2 |
-| AT-38 | C | Viewer is read-only | 03-access-control | — |
-| AT-39 | C / P | Grants do not confer Contributor | 03-access-control | — |
+| AT-38 | C | Viewer is read-only | 03-access-control | 2 (comments in 3, archive, progress updates and risks/issues in 4) |
+| AT-39 | C / P | Grants do not confer Contributor | 03-access-control | 2 (ownership transfer and historical references in 4) |
 | AT-40 | C / P | Newcomer starts local environment | This document, 5.7 | 1 |
-| AT-41 | C | Viewer task counts without details | 03-access-control | — |
+| AT-41 | C | Viewer task counts without details | 03-access-control | 2 (team board and discussion in 3) |
 | AT-42 | C / P | Report counting of shared tasks and projects | This document, 5.8 | 5 |
-| AT-43 | P | Viewer reporting boundary | 03-access-control | — |
+| AT-43 | P | Viewer reporting boundary | 03-access-control | 5 |
 | AT-44 | C | Filters, populations and reconciliation | This document, 5.8 | 5 (exports in 6) |
 | AT-45 | C / P | Target and update date rules | This document, 5.8 | 5 |
 | AT-46 | C | Archive and moves in reports | This document, 5.8 | 5 |
@@ -342,17 +342,48 @@ C (DEC-14, TEST-01): The planned increment column shows the first increment in w
 | AT-67 | C | Custom field report filters and grouping | This document, 5.12 | 5 |
 | AT-68 | C | Custom fields in CSV and PDF | This document, 5.12 | 6 |
 | AT-69 | C | No attention flags from custom fields | This document, 5.12 | 5 (exports in 6) |
-| AT-70–AT-90 | C / P | Access tests for custom fields and live events. AT-73 and AT-88 are C / P. The others are C | 03-access-control | — |
-| AT-91 | C | RAG rating authority and viewer read | 03-access-control | — |
-| AT-92 | C / P | Reorder denial and restricted-board reorder | 03-access-control | — |
+| AT-70 | C | Organisation custom field administration | 03-access-control | 3 |
+| AT-71 | C | Project custom field administration | 03-access-control | 3 |
+| AT-72 | C | Hidden project custom field definitions | 03-access-control | 3 (reports in 5) |
+| AT-73 | C / P | Custom field values on tasks | 03-access-control | 3 |
+| AT-74 | C | Custom field values on projects and risks/issues | 03-access-control | 4 |
+| AT-75 | C | Update with a field key of another project | 03-access-control | 3 |
+| AT-76 | C | "Contributors only" fields for a Portfolio viewer | 03-access-control | 4 (dashboard in 5, PDF and CSV in 6) |
+| AT-77 | C | "Contributors only" field keys in viewer requests | 03-access-control | 4 (reports in 5) |
+| AT-78 | C | Export downloads after a disclosure change | 03-access-control | 3 (export jobs in 6) |
+| AT-79 | C | Operational task custom field values | 03-access-control | 3 (team CSV in 6) |
+| AT-80 | C | Person field and an ungranted person | 03-access-control | 3 |
+| AT-81 | C | Person field with a deactivated user | 03-access-control | 3 |
+| AT-82 | C | Project custom fields after a project move | 03-access-control | 3 |
+| AT-83 | C | Viewer live subscriptions | 03-access-control | 2 (team board in 3, project page in 4) |
+| AT-84 | C | Team board live events and restricted tasks | 03-access-control | 3 |
+| AT-85 | C | Project page live events for a Portfolio viewer | 03-access-control | 4 |
+| AT-86 | C | Operational task live events | 03-access-control | 2 (team board in 3) |
+| AT-87 | C | Live events for a hidden comment and a withdrawn update | 03-access-control | 3 (progress update and project page in 4) |
+| AT-88 | C / P | Subscription closure on access loss | 03-access-control | 2 (grant removal in 4) |
+| AT-89 | C | Live connection and session deadlines | 03-access-control | 2 |
+| AT-90 | C | No replay after access loss | 03-access-control | 2 |
+| AT-91 | C | RAG rating authority and viewer read | 03-access-control | 4 |
+| AT-92 | C / P | Reorder denial and restricted-board reorder | 03-access-control | 2 (team board in 3) |
 | AT-93 | C / P | RAG set, history and reason rules | This document, 5.13 | 4 |
 | AT-94 | C / P | RAG in filters, dashboards, CSV and PDFs | This document, 5.13 | 5 (exports in 6) |
-| AT-95 | C | Manual reorder and per-board order | This document, 5.13 | 2 (team board in 3) |
+| AT-95 | C | Manual reorder and per-board order | This document, 5.13 | 2 (team board, comments and team change in 3, restore in 4) |
 | AT-96 | C | Non-drag reorder, concurrency, live propagation | This document, 5.13 | 2 |
 | AT-97 | C | Board Sort by | This document, 5.13 | 2 (custom fields in 3) |
 | AT-98 | C | Display IDs | This document, 5.13 | 2 (risks/issues in 4) |
 | AT-99 | C | Custom fields as due date, priority and labels | This document, 5.13 | 3 (flags in 5) |
-| AT-100–AT-111 | C / P | Access tests from the independent review, including AC-28 and AC-29 (AT-112–AT-119 are not used). AT-100, AT-101 and AT-103–AT-108 are C. AT-102 and AT-109–AT-111 are C / P | 03-access-control | — |
+| AT-100 | C | No client sequence on live frames | 03-access-control | 2 (team board in 3) |
+| AT-101 | C | Task that leaves a team board | 03-access-control | 3 |
+| AT-102 | C / P | Revocation during hand-off | 03-access-control | 2 (grant removal in 4) |
+| AT-103 | C | RAG history access | 03-access-control | 4 |
+| AT-104 | C | Hidden cards in a team board column | 03-access-control | 3 |
+| AT-105 | C | Project-link attach and visibility confirmation | 03-access-control | 2 (comments in 3) |
+| AT-106 | C | Write authority under concurrent revocation | 03-access-control | 2 (bulk team change in 3, RAG change in 4) |
+| AT-107 | C | Client purge on partial access loss | 03-access-control | 2 (team board in 3, grant removal and project page in 4) |
+| AT-108 | C | Browser state after sign-out and account switch | 03-access-control | 2 |
+| AT-109 | C / P | No team filter for a Portfolio viewer | 03-access-control | 5 |
+| AT-110 | C / P | Administrator bootstrap | 03-access-control | 2 |
+| AT-111 | C / P | Last-administrator recovery | 03-access-control | 2 |
 | AT-120 | C | Action-by-state matrix | This document, 5.14 | 4 |
 | AT-121 | C / P | Parent/child archive truth table | This document, 5.14 | 4 (reports in 5, exports in 6) |
 | AT-122 | C / P | Person-field cardinality and picker | This document, 5.14 | 3 |
@@ -363,7 +394,7 @@ C (DEC-14, TEST-01): The planned increment column shows the first increment in w
 | AT-127 | C | Restore reconciliation and access replay | This document, 5.14 | 7 |
 | AT-128 | C | Display-ID sequence after a restore | This document, 5.14 | 7 |
 | AT-129 | C | Telemetry and log redaction | This document, 5.14 | 7 |
-| AT-130 | C | Live-update metric | This document, 5.14 | 2 (export running in 6, final in 7) |
+| AT-130 | C | Live-update metric | This document, 5.14 | 2 (team board and two-board samples in 3, project page sample in 4, export running in 6, final in 7) |
 | AT-131 | C / P | Performance mix with dashboards and reports | This document, 5.14 | 7 |
 | AT-132 | C / P | One API replica and deploy downtime | This document, 5.14 | 7 |
 | AT-133 | C / P | Start-up catch-up after a restart (revised, DEC-30) | This document, 5.14 | 2 (export file expiry in 6) |
@@ -394,6 +425,21 @@ Index revised 2026-12-06 (DEC-37.3, DEC-37.4, DEC-37.8): the rows of the 03-acce
 Index revised 2026-12-11 (DEC-47.4): AT-06 shows its team board part in Increment 3. Superseded by DEC-47.4: AT-06 "2".
 
 Index revised 2026-12-11 (DEC-47.5): AT-130 shows the part "with an export running" in Increment 6. AT-133 shows the overdue export file expiry in Increment 6. Superseded by DEC-47.5: AT-130 "2 (final in 7)" and AT-133 "2".
+
+Index revised 2026-12-20 (DEC-50.1): each test of 03-access-control shows its planned increment. The AT-70–AT-90 row and the AT-100–AT-111 row split into one row for each test. AT-112–AT-119 are not used. The values apply the TEST-01 rule. A part maps to the first increment that delivers its feature and its fixture data. The sources are these:
+
+- the Increment rows of section 2.3
+- the replacement gates of DEC-37.12 and DEC-45.15, and DEC-47.2
+- the Increment 2 catalogue, sections 9.2 and 10 (DEC-47.10)
+- the Increment 3 plan of spec 065 (DEC-52.16).
+
+Superseded by DEC-50.1: the rows of AT-14–AT-24, AT-38, AT-39, AT-41, AT-43, AT-91 and AT-92 showed "—". The two group rows were "\| AT-70–AT-90 \| C / P \| Access tests for custom fields and live events. AT-73 and AT-88 are C / P. The others are C \| 03-access-control \| — \|" and "\| AT-100–AT-111 \| C / P \| Access tests from the independent review, including AC-28 and AC-29 (AT-112–AT-119 are not used). AT-100, AT-101 and AT-103–AT-108 are C. AT-102 and AT-109–AT-111 are C / P \| 03-access-control \| — \|".
+
+Index revised 2026-12-20 (DEC-50.3): AT-130 shows its team board and two-board samples in Increment 3 and its project page sample in Increment 4. The text of AT-130 does not change. Superseded by DEC-50.3: AT-130 "2 (export running in 6, final in 7)".
+
+Index revised 2026-12-20 (DEC-50.4): AT-95 shows its comment and team-change parts in Increment 3 and its restore part in Increment 4. The text of AT-95 does not change. Superseded by DEC-50.4: AT-95 "2 (team board in 3)".
+
+C (DEC-50.3, DEC-50.4): AT-130.11–AT-130.13 and AT-95.12–AT-95.14 of the Increment 2 catalogue are not Increment 2 cases. (added 2026-12-20, DEC-50)
 
 ### 5.3 Core workflows
 
@@ -1046,6 +1092,7 @@ The §12 "Proposed quality requirements" are in 04-non-functional-and-operations
 | Section 1, AT-98 and AT-137 | DEC-46 (2026-12-09). Section 1: the range of decisions is DEC-01–DEC-46. AT-98 and AT-137: a result note each. The search parts pass in Increment 2 (packet 037, PR #66). DEC-46 records the search decisions in 01-work-management, FND-01. It also records the operator-write rule for AC-25 rule 20. The acceptance test text does not change. The Increment 2 and Increment 4 rows of section 2.3 do not change. No marker changes. Old text kept in a "Superseded by DEC-46" note | DEC-46 |
 | Sections 1, 2.3 and 5.2, AT-31, AT-130, AT-133 and AT-136 | DEC-47 (2026-12-11). Section 1: the range of decisions is DEC-01–DEC-47. Section 2.3: the export file expiry of the Increment 2 row and the AT-133 and AT-130 export parts pass in Increment 6 (DEC-47.5). Section 5.2: AT-06 is "2 (team board in 3)" (DEC-47.4). AT-130 and AT-133 show their export parts in Increment 6. AT-31: the screen sizes and the WCAG 2.2 evaluation are final in Increment 7 (DEC-47.7). AT-136: the packet 033 record holds the Increment 2 part of the UX-01 checklist. The acceptance test text does not change. No marker changes. Old text kept in "Superseded by DEC-47" notes | DEC-47 |
 | Sections 1 and 2.3 | DEC-52 (2026-12-20). Section 1: the range of decisions is DEC-01–DEC-52. DEC-48–DEC-51 changed no text of this document. Section 2.3: the Increment 4 row names bulk archive of Done tasks (BK-01, DEC-52.5). The Increment 3 row does not change. The acceptance test text does not change. AT-56 keeps its named check (DEC-52.11). No marker changes. Old text kept in a "Superseded by DEC-52" note | DEC-52 |
+| Section 5.2 | DEC-50 (2026-12-20), applied by packet 074. Section 5.2: each test of 03-access-control shows its planned increment (DEC-50.1). The AT-70–AT-90 and AT-100–AT-111 rows split into one row for each test. AT-130 shows its team board and two-board samples in Increment 3 and its project page sample in Increment 4 (DEC-50.3). AT-95 shows its comment and team-change parts in Increment 3 and its restore part in Increment 4 (DEC-50.4). AT-130.11–AT-130.13 and AT-95.12–AT-95.14 are not Increment 2 cases. Section 1 keeps DEC-01–DEC-52. The acceptance test text does not change. No marker changes. Old text kept in "Superseded by DEC-50.1", "Superseded by DEC-50.3" and "Superseded by DEC-50.4" notes | DEC-50.1, DEC-50.3, DEC-50.4 |
 
 ### 6.3 Added requirements
 
