@@ -38,6 +38,9 @@ export interface Snapshot {
   // Round 5: the Cache Storage name list, read at the moment. It answers later, so it arrives in
   // a second report. Undefined while no answer came, for example when the document unloaded.
   caches?: string[];
+  // Round 7: the error of a name list that failed. A failed list is no name list: it is missing
+  // evidence, never a cache name.
+  lookupError?: string;
   // The ID of the snapshot, so the second report finds it.
   id: string;
   // Only for "render": "write" when a wrapped DOM write took it, "observer" when a change came
@@ -59,14 +62,17 @@ export interface CacheDelete {
 type FirstFrameReport =
   | ({ kind: "snapshot" } & Snapshot)
   | { kind: "caches"; id: string; caches: string[] }
+  | { kind: "caches-error"; id: string; error: string }
   | { kind: "cache-delete-start"; call: string; name: string; start: number }
   | { kind: "cache-delete"; call: string; done: number; deleted: boolean };
 
 // Round 6: options of the recorder for the static-page controls. `stallCacheLookup`: the name
 // list of every snapshot never answers. The same init script installs it before the recorder
 // reads the lookup, so the order is fixed.
+// Round 7: `failCacheLookup`: the name list of every snapshot fails, in the same way.
 export interface RecorderOptions {
   stallCacheLookup?: boolean;
+  failCacheLookup?: boolean;
 }
 
 export interface FirstFrames {
@@ -95,10 +101,12 @@ export async function recordFirstFrames(
       }
       return;
     }
-    if (report.kind === "caches") {
+    if (report.kind === "caches" || report.kind === "caches-error") {
       const taken = byId.get(report.id);
-      if (taken !== undefined) {
+      if (taken !== undefined && report.kind === "caches") {
         taken.caches = report.caches;
+      } else if (taken !== undefined && report.kind === "caches-error") {
+        taken.lookupError = report.error;
       }
       return;
     }
@@ -108,14 +116,18 @@ export async function recordFirstFrames(
     list.push(snapshot);
     byPage.set(source.page, list);
   });
-  await context.addInitScript(installFirstFrameRecorder, options.stallCacheLookup === true);
+  const lookup = { stall: options.stallCacheLookup === true, fail: options.failCacheLookup === true };
+  await context.addInitScript(installFirstFrameRecorder, lookup);
   return { of: (page) => byPage.get(page) ?? [], deletes };
 }
 
 // The script of each document. It must stay self-contained: Playwright sends its source text.
-function installFirstFrameRecorder(stallCacheLookup: boolean): void {
-  if (stallCacheLookup && "caches" in window) {
+function installFirstFrameRecorder(lookup: { stall: boolean; fail: boolean }): void {
+  if (lookup.stall && "caches" in window) {
     CacheStorage.prototype.keys = () => new Promise<string[]>(() => undefined);
+  }
+  if (lookup.fail && "caches" in window) {
+    CacheStorage.prototype.keys = () => Promise.reject(new Error("the name list failed"));
   }
   const target = window as unknown as { pmE2eFirstFrame?: (report: unknown) => Promise<void> };
   const report = (item: unknown) => void target.pmE2eFirstFrame?.(item);
@@ -172,7 +184,7 @@ function installFirstFrameRecorder(stallCacheLookup: boolean): void {
     const names = originalKeys === null ? Promise.resolve([]) : originalKeys.call(caches);
     void names.then(
       (list) => report({ kind: "caches", id, caches: list }),
-      () => report({ kind: "caches", id, caches: ["unreadable"] }),
+      (error: unknown) => report({ kind: "caches-error", id, error: String(error) }),
     );
   };
   let signal = "";
@@ -341,7 +353,7 @@ export async function waitForWatch(
 // missing evidence, so this wait never turns a missing report into a pass.
 export async function waitForCacheAnswers(snapshots: Snapshot[], deletes: CacheDelete[] = []): Promise<void> {
   const answered = () =>
-    snapshots.every((item) => item.caches !== undefined) && deletes.every((item) => item.done !== undefined);
+    snapshots.every((item) => item.caches !== undefined || item.lookupError !== undefined) && deletes.every((item) => item.done !== undefined);
   try {
     await expect.poll(answered, { timeout: 5_000 }).toBe(true);
   } catch {
@@ -451,7 +463,13 @@ export function cacheEvidence(snapshot: Snapshot, deletes: CacheDelete[]): { def
   if (defects.length > 0) {
     return { defects, missing: [] };
   }
-  const list = snapshot.caches === undefined ? "the name list never answered" : "the name list is empty";
+  // Round 7: a failed name list is missing evidence, like a list that never answered.
+  const list =
+    snapshot.lookupError !== undefined
+      ? `the name list failed (${snapshot.lookupError})`
+      : snapshot.caches === undefined
+        ? "the name list never answered"
+        : "the name list is empty";
   return { defects, missing: [`${at} ${list}, and no delete report says when the seeded cache went`] };
 }
 

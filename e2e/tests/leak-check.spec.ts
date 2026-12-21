@@ -16,6 +16,7 @@ import {
 } from "./browser-state";
 import {
   type CacheDelete,
+  type RecorderOptions,
   type Snapshot,
   cacheEvidence,
   historyProblems,
@@ -476,8 +477,13 @@ async function routeFirstFrame(context: BrowserContext): Promise<void> {
   });
 }
 
-async function firstRenderOf(page: Page, context: BrowserContext, action: string): Promise<Snapshot> {
-  const frames = await recordFirstFrames(context);
+async function firstRenderOf(
+  page: Page,
+  context: BrowserContext,
+  action: string,
+  options: RecorderOptions = {},
+): Promise<Snapshot> {
+  const frames = await recordFirstFrames(context, options);
   await routeFirstFrame(context);
   await page.goto(`${FIRST_FRAME}/${action}`);
   await waitForWatch(frames, page, 0, ["signal", "render"], action);
@@ -590,4 +596,28 @@ test("the cache evidence sorts defects, clean evidence and missing evidence", ()
   expect(cacheEvidence(snapshotAt(10), removed(9)).missing, "a delete with no end report").toHaveLength(1);
   const notRemoving: CacheDelete[] = [{ call: "c", name: SEED, start: 11, done: 12, deleted: false }];
   expect(cacheEvidence(snapshotAt(10), notRemoving).missing, "a delete that removed nothing").toHaveLength(1);
+});
+
+// Round 7: a name list that fails is a lookup error, not a cache name. The page keeps its seeded
+// cache, but with a failed list and no delete report the evidence is missing, never a defect.
+test("a failed cache lookup is missing evidence, not a cache defect", async ({ page, context }) => {
+  const render = await firstRenderOf(page, context, "clear-in-the-same-task-after-the-write", {
+    failCacheLookup: true,
+  });
+  await waitForCacheAnswers([render]);
+  expect(render.caches, "a failed list gives no name list").toBeUndefined();
+  expect(render.lookupError, "the lookup error").toContain("the name list failed");
+  const evidence = cacheEvidence(render, []);
+  expect(evidence.defects, "no observed defect").toEqual([]);
+  expect(evidence.missing.join("\n")).toContain("the name list failed");
+});
+
+test("a failed cache lookup is resolved only by a delete report", () => {
+  const failed = { ...snapshotAt(10), lookupError: "Error: the name list failed" };
+  const ended: CacheDelete[] = [{ call: "c", name: SEED, start: 8, done: 9, deleted: true }];
+  const late: CacheDelete[] = [{ call: "c", name: SEED, start: 11, done: 12, deleted: true }];
+  expect(cacheEvidence(failed, []).missing, "no delete report").toHaveLength(1);
+  expect(cacheEvidence(failed, []).defects, "no delete report").toEqual([]);
+  expect(cacheEvidence(failed, ended), "a delete that ended before").toEqual({ defects: [], missing: [] });
+  expect(cacheEvidence(failed, late).defects, "a delete that started after").toHaveLength(1);
 });

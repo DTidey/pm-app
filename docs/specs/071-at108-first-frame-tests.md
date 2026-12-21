@@ -39,7 +39,7 @@ In scope:
 - The recorder also reports the end time of each Cache Storage delete of the application.
 - `e2e/tests/at108-first-frame.spec.ts` (new): three Playwright cases and three companion cases that are expected to fail.
 - `web/src/AppFirstRender.test.tsx` (new): Vitest tests of the order of the purge steps and the first change of the document.
-- `e2e/tests/leak-check.spec.ts`: eight negative controls of the first-render snapshot and the cache evidence, on static pages and synthetic data.
+- `e2e/tests/leak-check.spec.ts`: ten negative controls of the first-render snapshot and the cache evidence, on static pages and synthetic data.
 - `tests/test_e2e_at108.py`: the new spec file joins the lists of AT-108 case files and live case files.
 - The packet files: this spec, the test plan, the PR draft, the changelog fragment and the log file.
 
@@ -122,9 +122,9 @@ expect([watch.render, watch.frame].flatMap(storageProblems)).toEqual([]);
 - AC3 -> "account switch: both tabs of A before their first frame (AT-108)"
 - AC4 -> "session expiry: both tabs of A before their first frame (AT-108)"
 - AC5 -> `web/src/AppFirstRender.test.tsx`
-- AC6 -> the three `knownCacheFailure()` cases, fed only by observed defects, and the `test.fails` case of `web/src/AppFirstRender.test.tsx`
+- AC6 -> the three `knownCacheFailure()` cases, fed only by observed defects. Also the `test.fails` case of `web/src/AppFirstRender.test.tsx`, fed only by an order that an unmarked check validated
 - AC7 -> `tests/test_e2e_at108.py`
-- AC8 -> `e2e/tests/leak-check.spec.ts`, the eight first-render and cache evidence controls, `expectWrittenRender()` in every case and `navigationRenderProblems()` in the sign-out case
+- AC8 -> `e2e/tests/leak-check.spec.ts`, the ten first-render and cache evidence controls, `expectWrittenRender()` in every case and `navigationRenderProblems()` in the sign-out case
 
 ## Follow-ups
 - Application fix (needs a code packet): `clearBrowserState()` in `web/src/api.ts` deletes the Cache Storage caches asynchronously. `endSession()` and the account-change path in `web/src/App.tsx` set the loading view before that delete ends. AT-108.1, AT-108.35, AT-108.37 and AT-108.39 fail on the Cache Storage part.
@@ -132,6 +132,7 @@ expect([watch.render, watch.frame].flatMap(storageProblems)).toEqual([]);
 - Decision: David decides whether the Cache Storage gap is a fix before Increment 2 acceptance or a deferral with the four DEC-37.2 fields.
 
 ## Decision log
+- 2026-12-21, review round 7: a failed name list is a lookup error, recorded apart from the cache names. It is missing evidence. The Vitest expected-fail case reads only an order with a render and a cache delete, which an unmarked check validates.
 - 2026-12-21, review round 6: a missing cache report no longer counts as the known defect. Only observed defects feed the expected-fail cases. Missing evidence fails the main case as inconclusive.
 - 2026-12-21, review round 5: each snapshot is reported at once, before any await. The Cache Storage name list follows in a second report. So an old render before a navigation is never lost.
 - 2026-12-20, review round 4: the sign-out case no longer needs a render of the old document in tab one. It waits for the start of the signed-out page.

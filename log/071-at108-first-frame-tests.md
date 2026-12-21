@@ -78,3 +78,13 @@
 - The end time of a delete is an upper limit, because the promise settles after the browser removed the cache. A delete that ended after T counts as "deleted too late", as the review asked.
 - Non-blocking finding: the stalled lookup of the navigation control was a separate init script, with an undefined order. The recorder script now takes a `stallCacheLookup` option and installs the stall first.
 - New controls: the stale-render page with no evidence gives missing, not a defect. A page that deletes the cache before it renders, then navigates with no list, gives clean evidence. Synthetic data covers each kind.
+
+## 2026-12-21: review round 7, lookup errors and the Vitest expected failure
+
+- Finding 1 (Codex): a failed name list became the name "unreadable". The classifier read it as a cache name, so a lookup error alone gave a defect.
+- Fix: the recorder sends a failed list as a lookup error in its own report. The snapshot keeps no name list. `cacheEvidence()` then gives missing evidence, unless a delete report resolves the snapshot.
+- Controls: a static page with a failing lookup gives missing evidence and no defect. A synthetic control shows the effect of a delete report that ended before or started after the snapshot.
+- Finding 2 (Codex): the Vitest expected-fail case passed also with no cache delete, and it used the render index without a render.
+- Fix: an unmarked check runs the held-answers case and requires a render and a cache delete. Only then does it keep the order. The `test.fails` case compares the two indexes of that order. With no order, it is skipped, not passed.
+- I checked both paths by a temporary edit. With no order, the case was skipped. With the mark removed, it failed on "expected 59 to be less than 3". The file was restored.
+- The four expected-fail marks stay unchanged (PM-215 A). Finding 3 (the pooled sign-out companion) is a Follow-up in the PR draft.
