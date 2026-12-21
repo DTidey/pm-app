@@ -65,3 +65,16 @@
 - The tab-one check moved to `renderAcrossNavigation()` and `navigationRenderProblems()`, so the sign-out case and the new control use the same code.
 - New control: the recorder gets a `caches.keys()` that never answers. The page renders with the seed, clears and navigates in the same task. The old render arrives with no name list, and the check finds the seed. The new document alone is clean.
 - Doc finding: the test plan still gave the live logout signal the cache evidence. It now points to the static-page controls.
+
+## 2026-12-21: review round 6, only observed defects feed the expected failures
+
+- Finding (Codex, round 5): a missing name list was a cache problem. So a lost report alone made the expected-fail cases pass, with no observed defect.
+- Fix: `cacheEvidence()` sorts the evidence of each snapshot at its time T.
+  - Defect: the list read at T holds a cache. Or the delete that removed the seed started after T, or it ended after T.
+  - Clean: the delete that removed the seed ended at or before T.
+  - Missing: neither, for example no list and no delete report.
+- The recorder now reports each delete twice. The call gives the start time. The end gives the end time and whether it removed a cache. The start report goes out at once, so a document that unloads still gives it.
+- `recordCacheFindings()` fails the main case when any evidence is missing (inconclusive). Only the defects go to the companion case. If the main case fails, the companion case is skipped. The four expected-fail marks stay unchanged (PM-215 A).
+- The end time of a delete is an upper limit, because the promise settles after the browser removed the cache. A delete that ended after T counts as "deleted too late", as the review asked.
+- Non-blocking finding: the stalled lookup of the navigation control was a separate init script, with an undefined order. The recorder script now takes a `stallCacheLookup` option and installs the stall first.
+- New controls: the stale-render page with no evidence gives missing, not a defect. A page that deletes the cache before it renders, then navigates with no list, gives clean evidence. Synthetic data covers each kind.

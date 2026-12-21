@@ -15,8 +15,9 @@ import {
   returnStateProblems,
 } from "./browser-state";
 import {
+  type CacheDelete,
   type Snapshot,
-  cacheProblems,
+  cacheEvidence,
   historyProblems,
   navigationRenderProblems,
   recordFirstFrames,
@@ -444,6 +445,9 @@ const FIRST_FRAME_ACTIONS: Record<string, string> = {
   "unwrapped-change-first": `document.body.style.color = "red"; ${CLEAR} ${WRITE}`,
   // Round 5: a render with the stale state, then a clear and a navigation in the same task.
   "stale-render-then-navigate": `${WRITE} ${CLEAR} location.replace("/first-frame/signed-out");`,
+  // Round 6: the seeded cache goes first, then the render, the clear and the navigation.
+  "delete-then-render-then-navigate":
+    `caches.delete(${JSON.stringify(SEED)}).then(() => { ${CLEAR} ${WRITE} location.replace("/first-frame/signed-out"); });`,
 };
 // The page after the navigation: no seed and no script.
 const CLEAN_PAGE = "<!doctype html><body><p>signed out</p></body>";
@@ -490,13 +494,13 @@ for (const action of ["clear-in-a-microtask-after-the-write", "clear-in-the-same
     expect(render.source, "the render snapshot of the wrapped write").toBe("write");
     expect(storageProblems(render).join("\n"), "the seed at the first render").toContain(SEED);
     expect(historyProblems(render), "the history state at the first render").toHaveLength(1);
-    // The cache control: the name list holds the seed, and no delete of it had ended. Round 5:
-    // the name list arrives in its own report after the snapshot.
+    // The cache control: the name list holds the seed, an observed defect. Round 5: the name
+    // list arrives in its own report after the snapshot.
     await waitForCacheAnswers([render]);
-    expect(cacheProblems(render, []), "the cache check at the first render").toEqual([
-      `render of ${new URL(page.url()).pathname} (401 /first-frame/signal): Cache Storage holds ${SEED}`,
-      `render of ${new URL(page.url()).pathname} (401 /first-frame/signal): no delete of the seeded cache had ended`,
-    ]);
+    expect(cacheEvidence(render, []), "the cache evidence at the first render").toEqual({
+      defects: [`render of ${new URL(page.url()).pathname} (401 /first-frame/signal): Cache Storage holds ${SEED}`],
+      missing: [],
+    });
     // The end state alone looks clean.
     expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
   });
@@ -524,21 +528,66 @@ test("an old render before a navigation is reported and fails, also with an open
   page,
   context,
 }) => {
-  // Before the recorder, so the recorder reads this never-answering lookup.
-  await context.addInitScript(() => {
-    CacheStorage.prototype.keys = () => new Promise<string[]>(() => undefined);
-  });
-  const frames = await recordFirstFrames(context);
-  await routeFirstFrame(context);
-  await page.goto(`${FIRST_FRAME}/stale-render-then-navigate`);
-  const nextStart = () =>
-    frames.of(page).some((item) => item.moment === "start" && item.path === "/first-frame/signed-out");
-  await expect.poll(nextStart, { message: "the start of the new document" }).toBe(true);
-  const watch = renderAcrossNavigation(frames.of(page), 0, "/first-frame/signed-out");
+  const { watch } = await navigateWithStalledLookup(page, context, "stale-render-then-navigate");
   expect(watch.render, "the old render is reported").toBeDefined();
   expect(watch.render?.source).toBe("write");
   expect(watch.render?.caches, "the cache lookup of the old render never answered").toBeUndefined();
   expect(navigationRenderProblems(watch).join("\n"), "the check fails on the old render").toContain(SEED);
   expect(historyProblems(watch.render as Snapshot), "the history state of the old render").toHaveLength(1);
   expect([...historyProblems(watch.next), ...storageProblems(watch.next)], "the new document alone").toEqual([]);
+});
+
+// Round 6: the recorder with a never-answering name list, in one init script (stub first), and a
+// page that navigates to the signed-out page after its signal.
+async function navigateWithStalledLookup(page: Page, context: BrowserContext, action: string) {
+  const frames = await recordFirstFrames(context, { stallCacheLookup: true });
+  await routeFirstFrame(context);
+  await page.goto(`${FIRST_FRAME}/${action}`);
+  const nextStart = () =>
+    frames.of(page).some((item) => item.moment === "start" && item.path === "/first-frame/signed-out");
+  await expect.poll(nextStart, { message: "the start of the new document" }).toBe(true);
+  return { frames, watch: renderAcrossNavigation(frames.of(page), 0, "/first-frame/signed-out") };
+}
+
+// Round 6: missing cache evidence is never a defect. With no name list and no delete report, the
+// old render gives `missing`, which fails the main case as inconclusive. It gives no defect, so
+// it cannot satisfy the expected-fail case.
+test("an old render with no cache evidence is inconclusive, not a cache defect", async ({ page, context }) => {
+  const { frames, watch } = await navigateWithStalledLookup(page, context, "stale-render-then-navigate");
+  const evidence = cacheEvidence(watch.render as Snapshot, frames.deletes);
+  expect(evidence.defects, "no observed defect").toEqual([]);
+  expect(evidence.missing.join("\n")).toContain("the name list never answered");
+});
+
+// Round 6: a tab that deletes the cache before it renders, then navigates before its name list
+// answers. The delete report proves the clear: no defect and no missing evidence.
+test("a cache delete that ends before the render is clean evidence, with no name list", async ({
+  page,
+  context,
+}) => {
+  const { frames, watch } = await navigateWithStalledLookup(page, context, "delete-then-render-then-navigate");
+  expect(watch.render, "the old render is reported").toBeDefined();
+  expect(watch.render?.caches).toBeUndefined();
+  expect(cacheEvidence(watch.render as Snapshot, frames.deletes)).toEqual({ defects: [], missing: [] });
+});
+
+// Round 6: the three kinds of cache evidence on synthetic snapshots and delete reports.
+function snapshotAt(time: number, caches?: string[]): Snapshot {
+  const base = { moment: "render" as const, document: "d", path: "/x", signal: "s", time, state: null };
+  return { ...base, local: [], session: [], caches, id: "d:1", source: "write" };
+}
+
+test("the cache evidence sorts defects, clean evidence and missing evidence", () => {
+  const removed = (start: number, done?: number): CacheDelete[] => [
+    { call: "c", name: SEED, start, done, deleted: done === undefined ? undefined : true },
+  ];
+  expect(cacheEvidence(snapshotAt(10, [SEED]), []).defects, "the name list holds the seed").toHaveLength(1);
+  expect(cacheEvidence(snapshotAt(10), removed(11, 12)).defects, "the delete started after").toHaveLength(1);
+  expect(cacheEvidence(snapshotAt(10), removed(9, 12)).defects, "the delete was still running").toHaveLength(1);
+  expect(cacheEvidence(snapshotAt(10), removed(8, 9)), "the delete ended before").toEqual({ defects: [], missing: [] });
+  expect(cacheEvidence(snapshotAt(10), []).missing, "no list and no delete").toHaveLength(1);
+  expect(cacheEvidence(snapshotAt(10, []), []).missing, "an empty list and no delete").toHaveLength(1);
+  expect(cacheEvidence(snapshotAt(10), removed(9)).missing, "a delete with no end report").toHaveLength(1);
+  const notRemoving: CacheDelete[] = [{ call: "c", name: SEED, start: 11, done: 12, deleted: false }];
+  expect(cacheEvidence(snapshotAt(10), notRemoving).missing, "a delete that removed nothing").toHaveLength(1);
 });
