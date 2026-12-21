@@ -13,13 +13,14 @@ import { Link } from "./Link";
 import { type Navigate, projectPath, taskPath } from "./route";
 import type { SearchPage, SearchProject, SearchResult, SearchTask } from "./searchApi";
 import { useSearch } from "./useSearch";
+import type { OnSignedOut } from "./api";
 
 interface SearchProps {
   // Null when no search ran in this page memory, for example after a reload of /search.
   term: string | null;
   readsTasks: boolean;
   navigate: Navigate;
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
 }
 
 export function Search({ term, readsTasks, navigate, onSignedOut }: SearchProps) {

@@ -16,8 +16,10 @@ import {
   deferred,
   headersOf,
   json,
+  projectSummary,
   settle,
   stubApi,
+  UNREAD_COUNT,
 } from "./testSupport";
 
 const ME = CONTRIBUTOR; // csrf_token "csrf-abc"
@@ -257,7 +259,7 @@ function holdCacheStorage() {
     configurable: true,
     value: { keys, delete: () => Promise.resolve(true) },
   });
-  return held;
+  return Object.assign(held, { started: () => calls > 0 });
 }
 
 const ANSWERS: Record<string, () => Response> = { session_changed: SESSION_CHANGED, unauthenticated: UNAUTHENTICATED };
@@ -273,7 +275,9 @@ describe.each(Object.keys(ANSWERS))("a %s answer while the purge waits", (answer
     expect(await screen.findByText("A secret")).toBeTruthy();
     const purge = holdCacheStorage();
     await refreshBoard();
-    await waitFor(() => expect(screen.queryByText("A secret")).toBeNull());
+    // Packet 073 (AC-29 rule 7): the tab renders nothing while the purge waits.
+    await waitFor(() => expect(purge.started()).toBe(true));
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
     REPLACEMENTS[name]();
     await waitFor(() => expect(callsTo(mock, ME_PATH)).toHaveLength(2));
     expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
@@ -316,7 +320,8 @@ test.each(Object.keys(ANSWERS))("a late %s answer to the old token keeps the new
 
 // Round 4 (finding 1): the 401 reason belongs to the response that carried it. A superseded
 // Projects load answers first, and the screen discards it. The later load answers with the other
-// reason, and only that reason decides. Both orders.
+// reason, and only that reason decides. Both orders. Packet 073 round 2: the first 401 starts the
+// purge at once, but it chooses nothing (packet 051 rule restored).
 const LIST = "GET /api/v1/projects?limit=200";
 test.each([
   ["session_changed", "unauthenticated"],
@@ -342,4 +347,169 @@ test.each([
     await waitFor(() => expect(callsTo(mock, ME_PATH)).toHaveLength(2));
     expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
   }
+});
+
+// Packet 073 round 3 (Codex finding 1, AC4, DEC-48): the Cache Storage step of the purge is held.
+// The newest Projects load answers first and starts the purge. The superseded load answers last,
+// during the held purge, with the other reason. After the purge, only the answer that the screen
+// keeps chooses: the discarded answer that arrived last never replaces its reason.
+describe("the kept answer chooses after a held purge", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(window, "caches");
+  });
+  test.each([
+    ["session_changed", "unauthenticated"],
+    ["unauthenticated", "session_changed"],
+  ])("a kept %s answer, then a discarded %s answer that arrives last", async (kept, discarded) => {
+    window.history.replaceState(null, "", "/projects");
+    const [older, newer] = [deferred(), deferred()];
+    const mock = stubApi({
+      [ME_PATH]: sequence(() => json(ME), () => json(ME)),
+      [LIST]: sequence(() => older.promise, () => newer.promise, () => json({ items: [], total: 0, next_cursor: null })),
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(callsTo(mock, LIST)).toHaveLength(2));
+    const purge = holdCacheStorage();
+    await act(async () => newer.resolve(ANSWERS[kept]()));
+    await waitFor(() => expect(purge.started()).toBe(true));
+    await act(async () => older.resolve(ANSWERS[discarded]()));
+    await settle();
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+    await act(async () => purge.resolve(new Response(null)));
+    if (kept === "session_changed") {
+      await waitFor(() => expect(callsTo(mock, ME_PATH)).toHaveLength(2));
+      expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+      await settle();
+      expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+    } else {
+      expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+      await settle();
+      expect(callsTo(mock, ME_PATH)).toHaveLength(1);
+    }
+  });
+});
+
+// Packet 073 round 4 (Codex finding 1 of 2c2f674, AC4, DEC-48): the superseded `unauthenticated`
+// answer reads its body while the kept `session_changed` answer reaches the screen. The sweep
+// moves the body read over 0 to 15 microtasks after the purge ends, so one offset lands between
+// the hand-over of the kept answer and the read of its reason. The reason travels on the kept
+// answer only, so every offset gives the /me recovery and no Sign in.
+describe("a superseded 401 body that resolves during the hand-over of the kept answer", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(window, "caches");
+  });
+  test.each(Array.from({ length: 16 }, (_, hops) => hops))("after %i microtasks", async (hops) => {
+    window.history.replaceState(null, "", "/projects");
+    const [older, newer] = [deferred(), deferred()];
+    const mock = stubApi({
+      [ME_PATH]: sequence(() => json(ME), () => json(ME)),
+      [LIST]: sequence(() => older.promise, () => newer.promise, () => json({ items: [], total: 0, next_cursor: null })),
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(callsTo(mock, LIST)).toHaveLength(2));
+    const purge = holdCacheStorage();
+    await act(async () => newer.resolve(ANSWERS.session_changed()));
+    await waitFor(() => expect(purge.started()).toBe(true));
+    // The body of the superseded answer resolves only after the purge ends, plus `hops` microtasks.
+    const late = Object.assign(new Response(null, { status: 401 }), {
+      json: async () => {
+        await purge.promise;
+        for (let hop = 0; hop < hops; hop += 1) {
+          await Promise.resolve();
+        }
+        return { type: "unauthenticated" };
+      },
+    });
+    await act(async () => older.resolve(late));
+    await act(async () => purge.resolve(new Response(null)));
+    await waitFor(() => expect(callsTo(mock, ME_PATH)).toHaveLength(2));
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    await settle();
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  });
+});
+
+// Packet 073 round 5 (Codex finding 1 of ed7c957, AC4, AC-29 rule 7): the 401 of a Projects load
+// arrives, but its body stalls. The session end starts on the 401 status: the purge runs before
+// the body is read. The unread count of the old session answers meanwhile and never shows. Then
+// the body gives the reason, and the recovery follows it.
+describe("a 401 whose body stalls", () => {
+  afterEach(() => {
+    Reflect.deleteProperty(window, "caches");
+  });
+  test.each(["session_changed", "unauthenticated"])("with a %s body", async (reason) => {
+    window.history.replaceState(null, "", "/projects");
+    const [count, list, body] = [deferred(), deferred(), deferred()];
+    const mock = stubApi({
+      [ME_PATH]: sequence(() => json(ME), () => json(ME)),
+      [UNREAD_COUNT]: sequence(() => count.promise, () => json({ unread: 0 })),
+      [LIST]: sequence(() => json({ items: [], total: 0, next_cursor: null }), () => list.promise, () => json({ items: [], total: 0, next_cursor: null })),
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(callsTo(mock, LIST)).toHaveLength(2));
+    window.sessionStorage.setItem("seed", "A");
+    const purge = holdCacheStorage();
+    const stalled = Object.assign(new Response(null, { status: 401 }), {
+      json: async () => {
+        await body.promise;
+        return { type: reason };
+      },
+    });
+    await act(async () => list.resolve(stalled));
+    // The purge started on the status: the storage is clear while the body still stalls.
+    expect(window.sessionStorage.length).toBe(0);
+    expect(purge.started()).toBe(true);
+    await act(async () => count.resolve(json({ unread: 7 })));
+    await settle();
+    expect(screen.queryByText(/7 unread/)).toBeNull();
+    await act(async () => body.resolve(new Response(null)));
+    await act(async () => purge.resolve(new Response(null)));
+    if (reason === "session_changed") {
+      await waitFor(() => expect(callsTo(mock, ME_PATH)).toHaveLength(2));
+      expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+      expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+    } else {
+      expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+      expect(callsTo(mock, ME_PATH)).toHaveLength(1);
+    }
+    expect(screen.queryByText(/7 unread/)).toBeNull();
+  });
+});
+
+// Packet 073 round 5 (Codex finding 2 of ed7c957, AC8): the superseded Projects load gets a 401
+// and the screen discards it. The unread count of the session is still in flight, so the recovery
+// waits. After the purge, the newer load answers with a new row. That answer belongs to the ended
+// session, so the row never shows. The count then answers, and the fallback chooses.
+test("a data answer of the ended session never shows while the recovery waits", async () => {
+  window.history.replaceState(null, "", "/projects");
+  const [count, older, newer] = [deferred(), deferred(), deferred()];
+  const mock = stubApi({
+    [ME_PATH]: sequence(() => json(ME), () => json(ME)),
+    [UNREAD_COUNT]: sequence(() => count.promise, () => json({ unread: 0 })),
+    [LIST]: sequence(
+      () => json({ items: [], total: 0, next_cursor: null }),
+      () => older.promise,
+      () => newer.promise,
+      () => json({ items: [], total: 0, next_cursor: null }),
+    ),
+  });
+  render(<App />);
+  const refresh = await screen.findByRole("button", { name: "Refresh" });
+  fireEvent.click(refresh);
+  fireEvent.click(refresh);
+  await waitFor(() => expect(callsTo(mock, LIST)).toHaveLength(3));
+  await act(async () => older.resolve(UNAUTHENTICATED()));
+  await settle();
+  const row = { ...projectSummary(), name: "Ended row" };
+  await act(async () => newer.resolve(json({ items: [row], total: 1, next_cursor: null })));
+  await settle();
+  expect(screen.queryByText("Ended row")).toBeNull();
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  await act(async () => count.resolve(json({ unread: 7 })));
+  expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+  expect(screen.queryByText("Ended row")).toBeNull();
+  expect(screen.queryByText(/7 unread/)).toBeNull();
 });

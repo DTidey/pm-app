@@ -400,9 +400,11 @@ test("a second loss cancels the pending /me of the first loss", async () => {
   expect(screen.queryByText("Checking your access.")).toBeNull();
 });
 
-// An account switch waits on clearBrowserState(). A loss happens meanwhile. The switch must not
-// open the admin screens when the clearing ends: only the /me of the loss decides.
-test("an account switch held behind clearBrowserState() does not reopen after a loss", async () => {
+// An account switch waits on clearBrowserState(). A 403 of a request of user A answers meanwhile.
+// Packet 073 (AC-29 rule 7): every answer waits for the purge, so the screen of A renders nothing
+// before it ends. The switch then applies the /me answer of B. The held 403 belongs to the
+// session of A (DEC-48), so it reports no loss for B and sends no re-check.
+test("an account switch held behind clearBrowserState() applies B, and a held 403 of A changes nothing", async () => {
   window.history.replaceState(null, "", "/admin/users");
   const OTHER = { ...ADMIN, id: "0190-other", name: "Bea Admin" };
   const clearing = deferred();
@@ -415,48 +417,33 @@ test("an account switch held behind clearBrowserState() does not reopen after a 
     },
     delete: () => Promise.resolve(true),
   });
-  const recheck = deferred();
   const reload = deferred();
   let listCall = 0;
   const fetchMock = stubApi({
-    // Page load: user A. Focus: user B (an account switch). After the loss: the re-check.
-    [ME]: meAnswers(() => json(ADMIN), () => json(OTHER), () => recheck.promise),
+    // Page load: user A. Focus: user B (an account switch).
+    [ME]: meAnswers(() => json(ADMIN), () => json(OTHER)),
     [USERS]: () => {
       listCall += 1;
       return listCall === 2 ? reload.promise : json(page([SELF, GRACE]));
     },
   });
   render(<App />);
-  // Packet 040: wait for the first list load of user A. The Users heading renders before the
-  // first-load effect runs. A switch before that effect closes the gate, so the effect sends no
-  // read and the 403 below reaches the screen of user B instead.
+  // Packet 040: wait for the first list load of user A.
   await screen.findByText("Grace Hopper");
   // The focus sends /me (user B) and reloads the list. The switch now waits on the clearing.
   await act(async () => window.dispatchEvent(new Event("focus")));
   await waitFor(() => expect(listCall).toBe(2));
-  // Packet 040: the switch has reached the clearing and its hide has rendered. The screen of
-  // user A is gone, so the "Loading." is the one of the App. One waitFor, because the clearing
-  // starts before React commits the hide.
-  // Round 3: the user bar and the data of user A are gone from the DOM too, not only hidden.
-  await waitFor(() => {
-    expect(firstClear).toBe(false);
-    expect(screen.queryByRole("heading", { name: "Users" })).toBeNull();
-    expect(screen.queryByText(/Signed in as/)).toBeNull();
-    expect(screen.queryByText("Ada Admin")).toBeNull();
-    expect(signOutInDom()).toBeNull();
-    expect(screen.queryByText("Grace Hopper")).toBeNull();
-    expect(screen.getByText("Loading.")).toBeTruthy();
-  });
-  // The list reload of user A answers 403 during the clearing: a loss. It sends the re-check.
+  await waitFor(() => expect(firstClear).toBe(false));
+  // The list reload of user A answers 403 during the clearing. Nothing renders, and no /me goes out.
   await act(async () => reload.resolve(json({ type: "forbidden" }, 403)));
-  await waitFor(() => expect(callsTo(fetchMock, ME)).toHaveLength(3));
-  await act(async () => clearing.resolve(new Response()));
-  // Packet 040: the rest of the clearing and the held switch need no I/O.
   await settle();
-  expectAdminClosed();
   expect(screen.queryByText(/Bea Admin/)).toBeNull();
-  // The re-check of the loss decides: user B, an administrator.
-  await act(async () => recheck.resolve(json(OTHER)));
+  expect(screen.queryByText("Checking your access.")).toBeNull();
+  expect(callsTo(fetchMock, ME)).toHaveLength(2);
+  await act(async () => clearing.resolve(new Response()));
   expect(await screen.findByText(/Bea Admin/)).toBeTruthy();
   expect(await screen.findByRole("link", { name: "Administration" })).toBeTruthy();
+  await settle();
+  expect(screen.queryByText("Checking your access.")).toBeNull();
+  expect(callsTo(fetchMock, ME)).toHaveLength(2);
 });

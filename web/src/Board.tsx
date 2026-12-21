@@ -31,7 +31,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
-import { type ApiResult, type Me, type SessionHandle, canWrite, isCurrentSession } from "./api";
+import { type OnSignedOut, type ApiResult, type Me, type SessionHandle, canWrite, isCurrentSession } from "./api";
 import type {
   BoardTarget,
   BoardColumn as Column,
@@ -85,7 +85,7 @@ export type TextMemory = Map<string, string>;
 interface ScreenProps {
   me: Me;
   navigate: Navigate;
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
   textMemory?: TextMemory;
   // Packet 079 (KX-07): the session-bound position store. The app shell owns it with the text
   // memory, so sign-out, an account switch and a session end drop it.
@@ -445,7 +445,7 @@ function useTeamFilterUpkeep(
   change: (next: BoardFilters) => void,
   refresh: () => void,
   guarded: <T>(call: () => Promise<T>) => Promise<T | null>,
-  onSignedOut: () => void,
+  onSignedOut: OnSignedOut,
 ) {
   // Round 6: the refusal answer itself, not a flag. Two refusals in a row are two answers, so each
   // one reloads the choices and checks the unlisted projects again.
@@ -517,7 +517,7 @@ function useTeamFilterUpkeep(
           return;
         }
         if (answer.kind === "signed-out") {
-          latest.current.onSignedOut();
+          latest.current.onSignedOut(answer.reason);
           return;
         }
         if (answer.kind === "ok") {

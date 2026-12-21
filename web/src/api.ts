@@ -51,9 +51,14 @@ const ME_PATH = "/api/v1/me";
 // never ends a newer one.
 export type SessionEnd = "session_changed" | "unauthenticated";
 
+// Packet 073 round 4: a screen that keeps a signed-out answer passes the reason of that answer.
+export type OnSignedOut = (reason: SessionEnd) => void;
+
+// Round 4 (packet 073): `ended` is a flag only. The 401 reason travels on the answer that the
+// caller gets, never on the handle, so an answer that a screen discards cannot change it.
 export interface SessionHandle {
   readonly token: string;
-  ended: SessionEnd | null;
+  ended: boolean;
 }
 
 let current: SessionHandle | null = null;
@@ -64,7 +69,7 @@ export function setSessionToken(token: string | null): void {
   if (token === null) {
     current = null;
   } else if (current?.token !== token) {
-    current = { token, ended: null };
+    current = { token, ended: false };
   }
 }
 
@@ -73,9 +78,60 @@ export function currentSession(): SessionHandle | null {
   return bound !== undefined ? bound : current;
 }
 
-// The 401 reason that a request of the current session got, or null.
-export function currentSessionEnd(): SessionEnd | null {
-  return current?.ended ?? null;
+// True when a request of the current session got a 401.
+export function currentSessionEnded(): boolean {
+  return current?.ended ?? false;
+}
+
+// Packet 073: the App learns of a 401 of the current session before the screen gets the answer.
+// Round 2 (packet 051, DEC-48): the purge start and the recovery choice are separate.
+// - `started`: the first 401 of the current session. The App stops the old-session work and starts
+//   its purge, with no render. It chooses nothing yet.
+// - `settled`: no answer of that ended session is in flight any more, and no screen kept one. The
+//   App then chooses with the reason of the 401 of the newest request, by start order.
+// An answer that a screen keeps chooses at once: the screen passes the `reason` of that answer to
+// `onSignedOut(reason)` (round 4).
+export interface SessionEndListener {
+  started: () => void;
+  settled: (reason: SessionEnd) => void;
+}
+
+const NO_LISTENER: SessionEndListener = { started: () => undefined, settled: () => undefined };
+
+// Round 4: the start number of each request, and for each session the 401 reason of its newest
+// request by start order. Only the fallback of `settled` reads it.
+let requestCount = 0;
+const newestEnd = new WeakMap<SessionHandle, { order: number; reason: SessionEnd }>();
+
+function recordEnd(session: SessionHandle, order: number, reason: SessionEnd): void {
+  const known = newestEnd.get(session);
+  if (known === undefined || known.order < order) {
+    newestEnd.set(session, { order, reason });
+  }
+}
+let sessionEndListener: SessionEndListener = NO_LISTENER;
+
+// Round 2: the requests of each session that have not given their answer to the screen yet.
+const inFlight = new WeakMap<SessionHandle, number>();
+
+function track(session: SessionHandle | null, change: 1 | -1): number {
+  if (session === null) {
+    return 0;
+  }
+  const count = (inFlight.get(session) ?? 0) + change;
+  inFlight.set(session, count);
+  return count;
+}
+
+// Returns the function that restores the listener before this one.
+export function registerSessionEnd(next: SessionEndListener): () => void {
+  const previous = sessionEndListener;
+  sessionEndListener = next;
+  return () => {
+    if (sessionEndListener === next) {
+      sessionEndListener = previous;
+    }
+  };
 }
 
 // Round 3: true while `session` is the current session of the tab. A write keeps the session of
@@ -157,7 +213,9 @@ export interface ValidationItem {
 
 export type ApiResult<T> =
   | { kind: "ok"; data: T }
-  | { kind: "signed-out" }
+  // Packet 073 round 4: `reason` is the 401 type of this answer. A screen that keeps the answer
+  // passes it to `onSignedOut(reason)`.
+  | { kind: "signed-out"; reason: SessionEnd }
   | { kind: "forbidden" }
   | { kind: "not-found" }
   // Packet 018: `problem` is the `type` of the 409 body, so a screen can name the conflict.
@@ -183,22 +241,52 @@ function validationItems(body: unknown): ValidationItem[] | null {
   return Array.isArray(detail) ? (detail as ValidationItem[]) : null;
 }
 
-async function failureOf<T>(response: Response, session: SessionHandle | null): Promise<ApiResult<T>> {
+async function failureOf<T>(
+  response: Response,
+  session: SessionHandle | null,
+  order: number,
+): Promise<ApiResult<T>> {
+  if (response.status === 401) {
+    return unauthorised(response, session, order);
+  }
+  return otherFailureOf<T>(response);
+}
+
+async function unauthorised<T>(
+  response: Response,
+  session: SessionHandle | null,
+  order: number,
+): Promise<ApiResult<T>> {
+  // Packet 051: both 401 types take the signed-out path of the screen. After
+  // `session_changed`, the App reads /me again instead of showing the sign-in link at once.
+  // Round 2: the answer marks the session that sent the request, never another one.
+  // Round 3: a 401 of a session that is no longer current says nothing about the current one,
+  // so the screen gets a retryable failure.
+  // Packet 073 (AC-29 rule 7, DEC-29.5): the session of the tab ended. The App stops the old
+  // work and starts its purge now, so requestJson() holds this answer until the purge ends.
+  // Round 5: on the 401 status, before the body read. A body that stalls holds nothing back.
+  const first = session !== null && !session.ended;
+  if (session !== null) {
+    session.ended = true;
+  }
+  if (first && isCurrentSession(session)) {
+    sessionEndListener.started();
+  }
+  const body = (await readBody(response)) as { type?: unknown } | null;
+  const reason: SessionEnd = body?.type === "session_changed" ? "session_changed" : "unauthenticated";
+  // Packet 073 round 4 (packet 051 round 4, DEC-48): the reason belongs to this answer only. The
+  // fallback notes it by start order.
+  if (session !== null) {
+    recordEnd(session, order, reason);
+  }
+  if (!isCurrentSession(session)) {
+    return { kind: "failed" };
+  }
+  return { kind: "signed-out", reason };
+}
+
+async function otherFailureOf<T>(response: Response): Promise<ApiResult<T>> {
   switch (response.status) {
-    case 401: {
-      // Packet 051: both 401 types take the signed-out path of the screen. After
-      // `session_changed`, the App reads /me again instead of showing the sign-in link at once.
-      // Round 2: the answer marks the session that sent the request, never another one.
-      // Round 3: every 401 records its reason. A 401 of a session that is no longer current says
-      // nothing about the current one, so the screen gets a retryable failure.
-      const body = (await readBody(response)) as { type?: unknown } | null;
-      // Round 4: the reason belongs to the response that carried it. Each 401 replaces the reason
-      // of an earlier one, which a screen can have discarded.
-      if (session !== null) {
-        session.ended = body?.type === "session_changed" ? "session_changed" : "unauthenticated";
-      }
-      return isCurrentSession(session) ? { kind: "signed-out" } : { kind: "failed" };
-    }
     case 403:
       return { kind: "forbidden" };
     case 404:
@@ -224,9 +312,56 @@ async function failureOf<T>(response: Response, session: SessionHandle | null): 
 
 // One request, read as JSON on success. A network error is a failure, never an exception. So is a
 // request that was not sent because its session is not the current session (packet 051).
+// Packet 073 (AC-29 rule 7, DEC-29.5): a screen renders its answer at once. An answer that comes
+// while a session-end purge runs waits for the whole purge, also the Cache Storage step.
+// Round 2 (packet 051 round 4, DEC-48): the screen that gets a 401 answer can keep or discard it.
+// Round 4: a kept answer chooses through `onSignedOut(reason)`. When no screen keeps any answer of
+// an ended session, the fallback runs after every caller had its turn.
 export async function requestJson<T>(path: string, options: RequestOptions): Promise<ApiResult<T>> {
   // Round 2: the session is fixed when the call starts, before the first await.
   const session = sessionOf(options);
+  const order = ++requestCount;
+  track(session, 1);
+  const result = await requestOnce<T>(path, options, session, order);
+  await purgeEnd();
+  if (session === null || !session.ended) {
+    track(session, -1);
+    return result;
+  }
+  void afterCallers().then(() => {
+    // No screen kept an answer of the session, and none is in flight: the newest request chooses.
+    const newest = newestEnd.get(session);
+    if (track(session, -1) === 0 && isCurrentSession(session) && newest !== undefined) {
+      sessionEndListener.settled(newest.reason);
+    }
+  });
+  if (result.kind === "signed-out") {
+    return result;
+  }
+  // Round 5 (AC8): any other answer of an ended session shows no data. The caller gets a failure
+  // at once. A wait for the choice can block a screen that awaits several requests together.
+  return { kind: "failed" };
+}
+
+// Resolves in a later task, after every microtask of the callers ran. A message task, not a
+// timer, so a test clock that holds the timers does not hold it.
+function afterCallers(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      resolve();
+    };
+    channel.port2.postMessage(null);
+  });
+}
+
+async function requestOnce<T>(
+  path: string,
+  options: RequestOptions,
+  session: SessionHandle | null,
+  order: number,
+): Promise<ApiResult<T>> {
   let response: Response;
   try {
     response = await apiFetch(path, { ...options, session });
@@ -234,7 +369,7 @@ export async function requestJson<T>(path: string, options: RequestOptions): Pro
     return { kind: "failed" };
   }
   if (!response.ok) {
-    return failureOf<T>(response, session);
+    return failureOf<T>(response, session, order);
   }
   // Packet 018: a 204 answer (a membership removal) has no body.
   if (response.status === 204) {
@@ -260,11 +395,40 @@ export async function fetchMe(interaction: Interaction): Promise<Me | null> {
   return (await response.json()) as Me;
 }
 
+// Packet 073: the purge that runs now, or null.
+// Round 5: every purge that runs, not only the newest. The own sign-out starts two purges, and
+// the second can end before the first.
+const purging = new Set<Promise<void>>();
+
+// Round 2: true while a purge runs.
+export function purgeRunning(): boolean {
+  return purging.size > 0;
+}
+
+// Resolves when no purge runs. A failed purge ends the wait too: the App then keeps the content
+// hidden (App.tsx).
+export async function purgeEnd(): Promise<void> {
+  while (purging.size > 0) {
+    await Promise.allSettled([...purging]);
+  }
+}
+
 // DEC-29.5: remove every piece of application data that the browser holds. Sign-out goes to
 // "/". An account switch keeps the current path, which holds IDs only.
 // Packet 034 round 3: the history state clears before the asynchronous Cache Storage step, so
 // the synchronous part of the purge is complete when the call returns.
-export async function clearBrowserState(path = "/"): Promise<void> {
+// Packet 073: requestJson() holds every answer until the purge ends.
+export function clearBrowserState(path = "/"): Promise<void> {
+  const purge = purgeBrowserState(path);
+  purging.add(purge);
+  const done = () => {
+    purging.delete(purge);
+  };
+  purge.then(done, done);
+  return purge;
+}
+
+async function purgeBrowserState(path: string): Promise<void> {
   window.localStorage.clear();
   window.sessionStorage.clear();
   window.history.replaceState(null, "", path);
@@ -299,6 +463,8 @@ export async function signOut(csrfToken: string, steps: SignOutSteps): Promise<S
   }
   steps.clearMemory();
   await clearBrowserState();
+  // Round 5: the purge of the App, from `clearMemory`, can still run.
+  await purgeEnd();
   steps.navigate(SIGNED_OUT_PATH);
   return "signed-out";
 }

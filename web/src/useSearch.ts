@@ -7,7 +7,7 @@
 // one term.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { type ApiResult, type Interaction, type SessionHandle, currentSession, inSession } from "./api";
+import { type OnSignedOut, type ApiResult, type Interaction, type SessionHandle, currentSession, inSession } from "./api";
 import { type SearchPage, searchRecords } from "./searchApi";
 import { MountInteraction } from "./useApiData";
 
@@ -18,7 +18,7 @@ export interface SearchData {
   loadMore: () => Promise<void>;
 }
 
-export function useSearch(term: string, onSignedOut: () => void): SearchData {
+export function useSearch(term: string, onSignedOut: OnSignedOut): SearchData {
   const mountInteraction = useContext(MountInteraction);
   const [result, setResult] = useState<ApiResult<SearchPage> | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -40,7 +40,7 @@ export function useSearch(term: string, onSignedOut: () => void): SearchData {
     }
     const answer = await call();
     if (answer.kind === "signed-out") {
-      latest.current(); // the app shell checks that the 401 belongs to its session
+      latest.current(answer.reason); // the app shell checks that the 401 belongs to its session
     }
     return open.current ? answer : null;
   }, []);

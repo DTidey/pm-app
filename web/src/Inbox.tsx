@@ -13,11 +13,12 @@ import type { InboxItem, InboxPage, InboxState } from "./notificationsApi";
 import { type Navigate, taskPath } from "./route";
 import { serverTime } from "./TaskActivity";
 import { useInbox } from "./useInbox";
+import type { OnSignedOut } from "./api";
 
 interface InboxProps {
   me: Me;
   navigate: Navigate;
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
   onCountChanged: () => void;
   // Round 3: a 403 on a mark. The app shell checks the session again.
   onAccessLost?: () => void;

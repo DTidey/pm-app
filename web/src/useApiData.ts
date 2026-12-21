@@ -14,6 +14,7 @@ import {
 } from "react";
 
 import type { ApiResult, Interaction } from "./api";
+import type { OnSignedOut } from "./api";
 
 export type Loader<T> = (interaction: Interaction) => Promise<ApiResult<T>>;
 
@@ -28,7 +29,7 @@ export interface ApiData<T> {
   reload: (interaction: Interaction) => Promise<void>;
 }
 
-export function useApiData<T>(load: Loader<T>, onSignedOut: () => void): ApiData<T> {
+export function useApiData<T>(load: Loader<T>, onSignedOut: OnSignedOut): ApiData<T> {
   const [result, setResult] = useState<ApiResult<T> | null>(null);
   const mountInteraction = useContext(MountInteraction);
   // The first loader and the interaction of the mount. A later loader (for example another Done
@@ -64,7 +65,7 @@ export function useApiData<T>(load: Loader<T>, onSignedOut: () => void): ApiData
           return;
         }
         if (next.kind === "signed-out") {
-          onSignedOutRef.current();
+          onSignedOutRef.current(next.reason);
         }
         setResult(next);
         release();

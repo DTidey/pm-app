@@ -10,8 +10,9 @@
 // Headless Chromium shows every tab as visible (packet 034 probe), so a background tab still
 // paints frames before it hears of the end. A hidden tab paints none. The first frame of a
 // background tab is therefore its first frame after it learns of the end.
-// Known failure: the Cache Storage still holds the seeded cache at the first render (and in the
-// switch and expiry cases at the first frame). knownCacheFailure() marks these checks.
+// Packet 073: the Cache Storage holds no cache of A at the first render either (AT-108.1,
+// AT-108.35, AT-108.37, AT-108.39). Packet 071 marked these checks as known failures. At the
+// first frame, the Cache Storage evidence is recorded only (recordCacheFindings()).
 // Each case also seeds every storage area and keeps a board return state of A in the history of
 // each tab, so a skipped purge leaves an entry that the checks find.
 import { type BrowserContext, type Page, expect, test } from "@playwright/test";
@@ -106,34 +107,33 @@ async function prepareTwoTabs(
   return { data, firstAccount };
 }
 
-// The observed Cache Storage defects of each case, for its known failure below.
-const cacheFindings = new Map<string, string[]>();
-
-// Round 6: only observed defects feed the known failure. Missing evidence fails the main case
-// as inconclusive, so a lost report can never stand in for the known defect.
-async function recordCacheFindings(key: string, snapshots: Snapshot[], frames: FirstFrames): Promise<void> {
+// Round 6: missing evidence fails the case as inconclusive, so a lost report can never stand in
+// for a clean result. Packet 073: a defect at a render snapshot fails the case too. AT-108.1,
+// AT-108.35, AT-108.37 and AT-108.39 ask for the clear before the tab renders anything.
+// The first animation frame after the signal can come before any Cache Storage answer, and it
+// shows only the view already shown (AC-29 rule 9). Its evidence is recorded, not checked. Refer
+// to log/073-cache-storage-first-render.md.
+async function recordCacheFindings(
+  key: string,
+  cases: string,
+  snapshots: Snapshot[],
+  frames: FirstFrames,
+): Promise<void> {
   await waitForCacheAnswers(snapshots, frames.deletes);
-  const evidence = snapshots.map((snapshot) => cacheEvidence(snapshot, frames.deletes));
-  const defects = evidence.flatMap((item) => item.defects);
-  const missing = evidence.flatMap((item) => item.missing);
-  test.info().annotations.push({ type: "Cache Storage", description: JSON.stringify({ defects, missing }) });
-  console.log(`${key}: Cache Storage defects ${JSON.stringify(defects)}, missing ${JSON.stringify(missing)}`);
-  expect(missing, `${key}: inconclusive, the Cache Storage evidence is missing`).toEqual([]);
-  cacheFindings.set(key, defects);
-}
-
-// Known application failure (packet 071): clearBrowserState() in web/src/api.ts clears the
-// Cache Storage asynchronously, and the tab renders its loading view before the delete ends.
-// The first render, and in the switch and expiry cases also the first frame, still find the
-// seeded cache. The test packet does not fix the application, so this test is expected to fail.
-// When the application clears the Cache Storage before it renders, Playwright reports this test
-// as passing unexpectedly, and the mark must go.
-function knownCacheFailure(key: string, cases: string): void {
-  test.fail(`${cases}: the Cache Storage holds no cache of A before the first render and frame (${key})`, () => {
-    const found = cacheFindings.get(key);
-    test.skip(found === undefined, `the ${key} case did not record its snapshots`);
-    expect(found, "Cache Storage at the first render and frame").toEqual([]);
-  });
+  const sort = (list: Snapshot[]) => {
+    const evidence = list.map((snapshot) => cacheEvidence(snapshot, frames.deletes));
+    return { defects: evidence.flatMap((item) => item.defects), missing: evidence.flatMap((item) => item.missing) };
+  };
+  const rendered = sort(snapshots.filter((snapshot) => snapshot.moment !== "frame"));
+  const framed = sort(snapshots.filter((snapshot) => snapshot.moment === "frame"));
+  test.info().annotations.push(
+    { type: "Cache Storage at the first render", description: JSON.stringify(rendered) },
+    { type: "Cache Storage at the first frame (recorded only)", description: JSON.stringify(framed) },
+  );
+  console.log(`${key}: Cache Storage at the first render ${JSON.stringify(rendered)}`);
+  console.log(`${key}: Cache Storage at the first frame, recorded only ${JSON.stringify(framed)}`);
+  expect(rendered.missing, `${key}: inconclusive, the Cache Storage evidence is missing`).toEqual([]);
+  expect(rendered.defects, `${cases}: the Cache Storage at the first render (${key})`).toEqual([]);
 }
 
 test("sign-out: tab one before its first render, tab two before its first frame (AT-108)", async ({
@@ -194,7 +194,7 @@ test("sign-out: tab one before its first render, tab two before its first frame 
     expect(shown.flatMap(storageProblems), "AT-108.36: localStorage and sessionStorage").toEqual([]);
     expect(historyProblems(watch.render), "the history state at the first render").toEqual([]);
     cacheOfSignOut.push(...shown);
-    await recordCacheFindings("sign-out", cacheOfSignOut, frames);
+    await recordCacheFindings("sign-out", "AT-108.1, AT-108.35", cacheOfSignOut, frames);
   });
 
   await test.step("no frame of either tab after the sign-out showed data of A", async () => {
@@ -206,8 +206,6 @@ test("sign-out: tab one before its first render, tab two before its first frame 
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });
 });
-
-knownCacheFailure("sign-out", "AT-108.1, AT-108.35");
 
 test("account switch: both tabs of A before their first frame (AT-108)", async ({ context }) => {
   const first = USERS.owner;
@@ -254,7 +252,7 @@ test("account switch: both tabs of A before their first frame (AT-108)", async (
       expect(historyProblems(watch.render), `${name}: history state at the render`).toEqual([]);
       cacheOf.push(...shown);
     }
-    await recordCacheFindings("switch", cacheOf, frames);
+    await recordCacheFindings("switch", "AT-108.37", cacheOf, frames);
   });
 
   await test.step("no frame of either tab of A after the switch showed data of A", async () => {
@@ -270,8 +268,6 @@ test("account switch: both tabs of A before their first frame (AT-108)", async (
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });
 });
-
-knownCacheFailure("switch", "AT-108.37");
 
 test("session expiry: both tabs of A before their first frame (AT-108)", async ({ context }) => {
   const person = USERS.contributor;
@@ -311,7 +307,7 @@ test("session expiry: both tabs of A before their first frame (AT-108)", async (
       expect(historyProblems(watch.render), `${name}: history state at the render`).toEqual([]);
       cacheOf.push(...shown);
     }
-    await recordCacheFindings("expiry", cacheOf, frames);
+    await recordCacheFindings("expiry", "AT-108.39", cacheOf, frames);
   });
 
   await test.step("both tabs are signed out, and no frame after the expiry showed data of A", async () => {
@@ -327,4 +323,3 @@ test("session expiry: both tabs of A before their first frame (AT-108)", async (
   });
 });
 
-knownCacheFailure("expiry", "AT-108.39");

@@ -19,8 +19,10 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
+  type OnSignedOut,
   type ApiResult,
   type Interaction,
+  type SessionEnd,
   type SessionHandle,
   currentSession,
   inSession,
@@ -161,7 +163,7 @@ interface Context {
   // still reaches the app shell, because it ends the session.
   request: <T>(call: () => Promise<T>) => Promise<T>;
   setMounted: (on: boolean) => void;
-  signedOut: () => void;
+  signedOut: OnSignedOut;
   report: Report;
   notes: () => BoardNotes;
   drag: DragGate;
@@ -251,9 +253,10 @@ async function followUp<T>(read: () => Promise<T>): Promise<T | null> {
 }
 
 // Round 8 (finding 1): an answer that is dropped as stale still reports its 401 to the app shell.
-function forwardSignedOut(answer: unknown, signedOut: () => void): void {
-  if ((answer as { kind?: unknown } | null)?.kind === "signed-out") {
-    signedOut();
+function forwardSignedOut(answer: unknown, signedOut: OnSignedOut): void {
+  const signed = answer as { kind?: unknown; reason?: unknown } | null;
+  if (signed?.kind === "signed-out") {
+    signedOut(signed.reason === "session_changed" ? "session_changed" : "unauthenticated");
   }
 }
 
@@ -285,7 +288,7 @@ async function read<T>(
   const answer = await ctx.request(() => call(ctx.signal()));
   if (generation !== ctx.generation()) {
     if (answer.kind === "signed-out") {
-      ctx.signedOut();
+      ctx.signedOut(answer.reason);
     }
     throw new FilterChanged();
   }
@@ -301,7 +304,7 @@ async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
     inSession(session, () => getBoard(ctx.target, done, order, interaction, filters, signal)),
   );
   if (answer.kind === "signed-out") {
-    ctx.signedOut();
+    ctx.signedOut(answer.reason);
   }
   if (answer.kind !== "ok") {
     ctx.apply(answer);
@@ -311,7 +314,7 @@ async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
   const restore = ctx.restore?.generation === generation ? ctx.restore : null;
   const extended = restore === null ? { kind: "ok" as const, view: loaded } : await extend(ctx, loaded, restore);
   if (extended.kind !== "ok") {
-    ctx.apply({ kind: extended.kind });
+    ctx.apply(extended.kind === "signed-out" ? extended : { kind: extended.kind });
     return extended.kind;
   }
   ctx.apply({ kind: "ok", data: extended.view });
@@ -328,7 +331,7 @@ async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
 
 type Extended =
   | { kind: "ok"; view: BoardView; alert?: string }
-  | { kind: "signed-out" }
+  | { kind: "signed-out"; reason: SessionEnd }
   | { kind: Denial };
 
 // Packet 079 (KX-07, KX-04): each column of the answer that holds fewer cards than the return
@@ -348,7 +351,7 @@ async function extend(ctx: Context, view: BoardView, restore: ActiveRestore): Pr
       count,
     );
     if (range.kind === "signed-out") {
-      ctx.signedOut();
+      ctx.signedOut(range.reason);
       return range;
     }
     if (range.kind === "failed") {
@@ -404,7 +407,7 @@ async function decideSaved(ctx: Context) {
     throw error;
   }
   if (task.kind === "signed-out") {
-    ctx.signedOut();
+    ctx.signedOut(task.reason);
     return;
   }
   if (task.kind !== "ok") {
@@ -465,7 +468,7 @@ async function reloadColumn(
     fetchColumn(ctx, owner, status, request, "background");
   const answer = await fetchRange(fetch, loaded);
   if (answer.kind === "signed-out") {
-    ctx.signedOut();
+    ctx.signedOut(answer.reason);
     return { kind: "silent" };
   }
   if (answer.kind === "failed") {
@@ -493,7 +496,7 @@ async function loadMore(ctx: Context, status: WorkflowState): Promise<void> {
   ctx.report("", "");
   const outcome = await fetchColumn(ctx, owner, status, { cursor: column.next_cursor }, "user");
   if (outcome.kind === "signed-out") {
-    ctx.signedOut();
+    ctx.signedOut(outcome.reason);
   } else if (outcome.kind === "ok") {
     setColumn(ctx, owner, outcome.data, [...column.items, ...outcome.data.items]);
   } else if (outcome.kind === "forbidden" || outcome.kind === "not-found") {
@@ -522,7 +525,7 @@ async function move(
     return; // round 3 (finding 1): an access change during the write. Nothing more of this card
   }
   if (outcome.kind === "signed-out") {
-    ctx.signedOut();
+    ctx.signedOut(outcome.reason);
     return;
   }
   if (outcome.kind === "ok") {
@@ -547,7 +550,7 @@ async function reorder(ctx: Context, card: TaskCard, placement: Placement, where
     return; // round 3 (finding 1): no announcement of a card after an access change
   }
   if (outcome.kind === "signed-out") {
-    ctx.signedOut();
+    ctx.signedOut(outcome.reason);
     return;
   }
   const notice = outcome.kind === "ok" ? `${card.display_id} moved ${where}.` : "";
@@ -624,7 +627,7 @@ async function stillMatches(
   }
   const task = await read(ctx, view.generation, (signal) => getTask(id, "background", signal));
   if (task.kind === "signed-out") {
-    ctx.signedOut();
+    ctx.signedOut(task.reason);
     return null;
   }
   if (task.kind === "not-found" || task.kind === "forbidden") {
@@ -640,7 +643,7 @@ async function stillMatches(
     }
     const page = await fetchColumn(ctx, view, task.data.status, request, "background");
     if (page.kind === "signed-out") {
-      ctx.signedOut();
+      ctx.signedOut(page.reason);
       return null;
     }
     if (!alive()) {
@@ -769,7 +772,7 @@ export function useBoard(
   target: BoardTarget,
   csrfToken: string,
   chosen: Chosen,
-  onSignedOut: () => void,
+  onSignedOut: OnSignedOut,
   report: Report,
   notes: BoardNotes,
   restore?: Restore,
@@ -859,7 +862,7 @@ export function useBoard(
       setMounted: (on) => {
         mounted = on;
       },
-      signedOut: () => latest.current.onSignedOut(),
+      signedOut: (reason) => latest.current.onSignedOut(reason),
       report: (notice, alert) => {
         if (context.fresh()) {
           latest.current.report(notice, alert);

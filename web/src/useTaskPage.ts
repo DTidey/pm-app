@@ -12,6 +12,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
+  type OnSignedOut,
   type ApiResult,
   type Interaction,
   type SessionHandle,
@@ -63,7 +64,7 @@ const RELOAD_AFTER = new Set(["ok", "conflict", "not-found", "forbidden", "inval
 // window and to replace its notices (TaskDetail), so every purge path ends the same way.
 export function useTaskPage(
   taskId: string,
-  onSignedOut: () => void,
+  onSignedOut: OnSignedOut,
   onPurge: () => void = () => undefined,
 ): TaskPage {
   const mountInteraction = useContext(MountInteraction);
@@ -115,7 +116,7 @@ export function useTaskPage(
       }
       const result = await call();
       if (result.kind === "signed-out") {
-        onSignedOutRef.current(); // the app shell checks that the 401 belongs to its session
+        onSignedOutRef.current(result.reason); // the app shell checks that the 401 belongs to its session
       }
       if (!open.current) {
         return null;

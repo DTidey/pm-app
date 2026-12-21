@@ -11,13 +11,14 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { Link } from "./Link";
 import { getUnreadCount } from "./notificationsApi";
 import { INBOX_PATH, type Navigate } from "./route";
+import type { OnSignedOut } from "./api";
 
 interface UnreadCountReaderProps {
   refresh: number;
   liveRefresh?: number;
   // Round 5: false when a poll must not start its request now.
   liveStart?: () => boolean;
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
   // Round 5 (PM-51 B): a count 403 goes to the shell denial, as every inbox 403 does.
   onAccessLost?: () => void;
   // The count, or null for the plain label. Round 7: App keeps the count with the key of the
@@ -68,7 +69,7 @@ export function UnreadCountReader(props: UnreadCountReaderProps) {
     const request = ++requests.current;
     void getUnreadCount().then((answer) => {
       if (answer.kind === "signed-out") {
-        signedOut.current();
+        signedOut.current(answer.reason);
       }
       if (answer.kind === "forbidden" && active) {
         accessLost.current?.();

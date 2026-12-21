@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 
 import { type AdminTeam, createTeam, updateTeam } from "./adminApi";
 import { conflictMessage, failureMessage } from "./adminMessages";
-import { type ApiResult, type SessionHandle, currentSession } from "./api";
+import { type OnSignedOut, type ApiResult, type SessionHandle, currentSession } from "./api";
 import { FORM_LEVEL, type FieldErrors, fieldErrors } from "./fieldErrors";
 import { FieldError, describedBy } from "./FieldError";
 
@@ -20,7 +20,7 @@ interface TeamFormProps {
   // Packet 051 round 3: the session of the write. The screen reloads only while it is current.
   onSaved: (team: AdminTeam, session: SessionHandle | null) => void;
   onCancel: () => void;
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
   // Round 2: the parent disables its panel controls while a save is pending.
   onPendingChange: (pending: boolean) => void;
 }
@@ -79,7 +79,7 @@ export function TeamForm({
     }
     // adminRequest() already reported a 401 or 403 to the rule (round 5).
     if (result.kind === "signed-out") {
-      onSignedOut();
+      onSignedOut(result.reason);
     } else {
       setErrors(errorsOf(result));
     }

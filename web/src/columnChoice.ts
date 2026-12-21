@@ -8,6 +8,7 @@
 // entries do (route.ts, PM-33 A). Only that account reads it. The board reads it only with the
 // account of a confirmed /me answer.
 import { WORKFLOW_STATES, type WorkflowState } from "./labels";
+import { sessionFrozen } from "./sessionFreeze";
 
 const PREFIX = "pm.board-column.";
 
@@ -56,6 +57,10 @@ export function readColumn(projectId: string, account: string): WorkflowState {
 }
 
 export function saveColumn(projectId: string, account: string, column: WorkflowState): void {
+  // Packet 073 round 2 (AT-108.1, DEC-29.5): a screen of an ended session writes nothing back.
+  if (sessionFrozen()) {
+    return;
+  }
   const stored: StoredChoice = { account, column };
   try {
     window.sessionStorage.setItem(PREFIX + projectId, JSON.stringify(stored));

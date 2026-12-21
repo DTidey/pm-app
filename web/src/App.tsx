@@ -2,15 +2,20 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { flushSync } from "react-dom";
 
 import {
+  type OnSignedOut,
   type Interaction,
   type Me,
+  type SessionEnd,
   ROLE_LABELS,
   type Role,
   SIGN_IN_PATH,
   canWrite,
   clearBrowserState,
   fetchMe,
-  currentSessionEnd,
+  currentSessionEnded,
+  purgeEnd,
+  purgeRunning,
+  registerSessionEnd,
   setSessionToken,
   signOut,
 } from "./api";
@@ -32,6 +37,7 @@ import { MyTasks } from "./MyTasks";
 import { ProjectList } from "./ProjectList";
 import { Search } from "./Search";
 import { SearchForm } from "./SearchForm";
+import { freezeSession, sessionFrozen, thawSession } from "./sessionFreeze";
 import { type SessionSignal, openSessionSignal } from "./sessionSignal";
 import {
   ADMIN_USERS_PATH,
@@ -161,12 +167,35 @@ export function App({ navigate = replaceLocation }: AppProps) {
     mountInteraction.current = "user";
   });
 
+  // Packet 073 round 2 (AC-29 rule 7, DEC-29.5): a session end freezes the screens of the old
+  // session at once, with no render (sessionFreeze.ts). The freeze ends when the App commits a
+  // session view other than the one it froze, so the old screens are gone or replaced by then.
+  const committedSession = useRef(session);
+  const frozenAt = useRef<SessionState | null>(null);
+  // Round 2: true when the purge of a first 401 ended during the current freeze. The freeze
+  // blocks every write of the old screens, so the chosen end needs no second purge.
+  const purgedWhileFrozen = useRef(false);
+  useLayoutEffect(() => {
+    committedSession.current = session;
+    if (frozenAt.current !== null && frozenAt.current !== session) {
+      frozenAt.current = null;
+      purgedWhileFrozen.current = false;
+      thawSession();
+    }
+  });
+  useEffect(() => () => thawSession(), []);
+  const quiesce = useCallback(() => {
+    frozenAt.current ??= committedSession.current;
+    freezeSession();
+  }, []);
+
   // Packet 013: the session is gone. The page shows the sign-in link. Packet 051: after
   // `session_changed` (`changed`), /me decides instead.
   // Packet 029 round 7 (DEC-48): a 4001 live close and a session signal of another tab take this
   // same path with `changed` true, so /me decides. Only a tab that learned of the end itself posts
   // the signal (`post`), so signals never chain between tabs.
   const endSession = useCallback((changed: boolean, post = true) => {
+    quiesce();
     if (post) {
       sessionSignal.current?.post();
     }
@@ -180,16 +209,22 @@ export function App({ navigate = replaceLocation }: AppProps) {
     const change = ++generation.current;
     appliedRead.current = sentReads.current;
     setHistoryAccount(null);
-    setResuming(false);
-    setSearchMemory(null);
     // Packet 034 rounds 3 and 4 (PM-29 A, PM-33 A, AC-29 rule 7): the same purge as the /me
-    // path, also when the 401 of a screen answers before /me. The content hides at once. The
-    // signed-out view shows only after the whole purge, and only when no newer change came.
-    setSession({ status: "loading" });
-    void clearBrowserState(window.location.pathname).then(() => {
+    // path, also when the 401 of a screen answers before /me. The next view shows only after the
+    // whole purge, and only when no newer change came.
+    // Packet 073 (AC-29 rule 7, DEC-29.5): no state change before the purge ends, also the
+    // asynchronous Cache Storage delete, so the tab renders nothing before it. A newer change
+    // renders its own view.
+    const purged = () => {
       if (generation.current !== change) {
         return;
       }
+      // The hide commits now, so every screen of the old session unmounts before /me answers.
+      flushSync(() => {
+        setResuming(false);
+        setSearchMemory(null);
+        setSession({ status: "loading" });
+      });
       // Packet 051 (DEC-48): /me decides. Another user runs the account-change purge below.
       if (changed && rereadSession.current !== null) {
         rereadSession.current();
@@ -197,18 +232,66 @@ export function App({ navigate = replaceLocation }: AppProps) {
         decisionPending.current = false;
         setSession({ status: "signed-out" });
       }
-    });
-  }, []);
+    };
+    // Round 2: after a first 401, the purge already ended. The hide commits in this call, so the
+    // screen that kept the 401 answer unmounts before it renders that answer.
+    if (purgedWhileFrozen.current) {
+      purged();
+      return;
+    }
+    void clearBrowserState(window.location.pathname).then(
+      purged,
+      // A failed Cache Storage step: the content hides, and nothing opens, as before packet 073.
+      () => {
+        if (generation.current === change) {
+          setSession({ status: "loading" });
+        }
+      },
+    );
+  }, [quiesce]);
+
+  // Packet 073 round 2 (packet 051, DEC-48): the first 401 of the current session. The old work
+  // stops and the purge starts now, with no render. The session token stays, so each later 401
+  // of this session still records its reason. The answer that a screen keeps chooses the
+  // recovery later, through `onSignedOut()`. Every /me read in between fails closed.
+  const beginSessionEnd = useCallback(() => {
+    quiesce();
+    decisionPending.current = true;
+    adminOpen.current = false;
+    checking.current = false;
+    generation.current += 1;
+    appliedRead.current = sentReads.current;
+    // A failed purge here changes nothing: the chosen end path purges again and handles it.
+    const frozen = frozenAt.current;
+    clearBrowserState(window.location.pathname).then(
+      () => {
+        if (frozenAt.current === frozen && sessionFrozen()) {
+          purgedWhileFrozen.current = true;
+        }
+      },
+      () => undefined,
+    );
+  }, [quiesce]);
 
   // Packet 013: an API answer 401 of a screen or an admin request. Round 3 (packet 051): it ends
   // the session only when a request of the current session got the 401. A 401 of an older
   // session (for example the old token of the same user) changes nothing.
-  const onSignedOut = useCallback(() => {
-    const ended = currentSessionEnd();
-    if (ended !== null) {
-      endSession(ended === "session_changed");
-    }
-  }, [endSession]);
+  // Packet 073 round 4 (packet 051 round 4, DEC-48): `reason` is the 401 type of the answer that
+  // the screen kept, so only a kept answer chooses the recovery.
+  const onSignedOut = useCallback(
+    (reason: SessionEnd) => {
+      if (currentSessionEnded()) {
+        endSession(reason === "session_changed");
+      }
+    },
+    [endSession],
+  );
+  // Packet 073: a 401 of the current session starts the end before the screen gets the answer.
+  // Round 4: when no screen kept an answer and none is in flight, the newest request chooses.
+  useEffect(
+    () => registerSessionEnd({ started: beginSessionEnd, settled: onSignedOut }),
+    [beginSessionEnd, onSignedOut],
+  );
 
   useEffect(() => {
     let active = true;
@@ -227,12 +310,25 @@ export function App({ navigate = replaceLocation }: AppProps) {
         // clear the browser state, and only then render. The same user changes nothing.
         const previous = lastUser.current;
         if (previous !== null && me?.id !== previous) {
+          // Packet 073 round 2: the old screens freeze now, with no render.
+          quiesce();
           // Packet 051: no request of the old screens carries a token during the purge.
           setSessionToken(null);
           adminOpen.current = false;
-          setSession({ status: "loading" });
+          // Packet 073 (AC-29 rule 7): the whole purge, also the Cache Storage, ends before the
+          // first state change. The view of the new answer then replaces the old one at once.
+          try {
+            await clearBrowserState(window.location.pathname);
+          } catch (error) {
+            if (generation.current === change) {
+              setSession({ status: "loading" });
+            }
+            throw error;
+          }
           setSignOutFailed(false);
-          await clearBrowserState(window.location.pathname);
+        } else if (purgeRunning()) {
+          // Packet 073 round 2 (AC-29 rule 7): an answer during a session-end purge applies after it.
+          await purgeEnd();
         }
         // Round 6 (AC13): the one check before this answer can open anything. A loss, a sign-out
         // or a resume advanced the generation since this answer started, so a newer /me decides.
@@ -241,12 +337,23 @@ export function App({ navigate = replaceLocation }: AppProps) {
         if (!active || generation.current !== change) {
           return;
         }
-        if (lastUser.current !== (me?.id ?? null)) {
+        // Packet 073 round 2: an answer that applies while the screens of an ended session are
+        // frozen starts fresh screens and a fresh session handle, as a session end does.
+        if (lastUser.current !== (me?.id ?? null) || sessionFrozen()) {
           sessionEpoch.current += 1;
         }
+        const replacesEndedSession = sessionFrozen();
+        if (replacesEndedSession) {
+          setSessionToken(null);
+        }
         // Packet 037, round 2: every applied change of the user or the role, and a session end,
-        // drops the search term and its results (DEC-29.5, AC-02, AC-29).
-        if (lastUser.current !== (me?.id ?? null) || lastRole.current !== (me?.role ?? null)) {
+        // drops the search term and its results (DEC-29.5, AC-02, AC-29). Packet 073 round 4: an
+        // answer that replaces a frozen session is a session end too.
+        if (
+          replacesEndedSession ||
+          lastUser.current !== (me?.id ?? null) ||
+          lastRole.current !== (me?.role ?? null)
+        ) {
           setSearchMemory(null);
         }
         // Round 9 (AC16): a new count generation for each confirmed change of the user, the role
@@ -404,13 +511,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
       window.removeEventListener("pagehide", pageHidden);
       document.removeEventListener("visibilitychange", visibilityChanged);
     };
-  }, [endSession]);
+  }, [endSession, quiesce]);
 
   // Round 7: a 401 ends the session only when it comes from the current session.
   const signedOutFor = useCallback(
-    (epoch: number) => {
+    (epoch: number, reason: SessionEnd) => {
       if (epoch === sessionEpoch.current) {
-        onSignedOut();
+        onSignedOut(reason);
       }
     },
     [onSignedOut],
@@ -439,7 +546,10 @@ export function App({ navigate = replaceLocation }: AppProps) {
       check: () => liveSignals.current?.check(),
     },
   );
-  const screenSignedOut = useCallback(() => signedOutFor(screenEpoch), [signedOutFor, screenEpoch]);
+  const screenSignedOut = useCallback(
+    (reason: SessionEnd) => signedOutFor(screenEpoch, reason),
+    [signedOutFor, screenEpoch],
+  );
   // Packet 018, round 4: every admin screen reports a possible loss of admin access here (an
   // admin 403, an own role change or an own suspension). The screens close at once, and /me is
   // read again as background traffic (SES-01 item 3).
@@ -485,7 +595,7 @@ export function App({ navigate = replaceLocation }: AppProps) {
                 accessLost();
               }
             },
-            signedOut: () => signedOutFor(epoch),
+            signedOut: (reason) => signedOutFor(epoch, reason),
           };
         },
       }),
@@ -593,7 +703,8 @@ export function App({ navigate = replaceLocation }: AppProps) {
               )}
             </div>
             <SearchForm
-              key={`${signedIn.me.id}:${signedIn.me.role}`}
+              // Packet 073 round 4: the session epoch too, so a session end resets the typed term.
+              key={`${signedIn.me.id}:${signedIn.me.role}:${signedIn.epoch}`}
               readsTasks={canWrite(signedIn.me.role)}
               initial={searchFor(signedIn.me)?.term ?? ""}
               onSearch={(term) => startSearch(signedIn.me, term)}
@@ -680,7 +791,7 @@ interface ScreenProps {
   visit: number;
   me: Me;
   navigate: Navigate;
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
   onSessionChanged: () => void;
   adminCheck: AdminCheck;
   search: SearchMemory | null;

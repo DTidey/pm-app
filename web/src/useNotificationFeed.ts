@@ -16,6 +16,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 
 import type { LiveClient, LiveFrame } from "./live";
 import { useLiveClient } from "./liveContext";
+import { sessionFrozen } from "./sessionFreeze";
 import { REFETCH_DEBOUNCE_MS } from "./useLiveBoard";
 
 export const POLL_INTERVAL_MS = 60_000;
@@ -153,7 +154,8 @@ function usePolling(
       // Round 4: the connection can have opened, or the tab hidden, before React ran the effect
       // again. Then send nothing. Round 5: check again soon, so polling goes on when the state
       // changes back before React hears of it. A state change that React hears restarts this effect.
-      if (!allowed()) {
+      // Packet 073 round 2 (AC-29 rule 7): no poll of an ended session while its screens are frozen.
+      if (!allowed() || sessionFrozen()) {
         timer = setTimeout(fire, SKIP_RETRY_MS);
         return;
       }

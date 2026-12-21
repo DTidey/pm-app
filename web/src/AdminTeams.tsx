@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 
 import { type AdminTeam, listTeams, retireTeam } from "./adminApi";
 import { AdminNav } from "./AdminNav";
-import { type Me, type SessionHandle, isCurrentSession } from "./api";
+import { type OnSignedOut, type Me, type SessionHandle, isCurrentSession } from "./api";
 import { Link } from "./Link";
 import { type Navigate, adminTeamPath } from "./route";
 import { TeamForm } from "./TeamForm";
@@ -27,7 +27,7 @@ type PanelChoice = Panel extends infer P ? (P extends Panel ? Omit<P, "id"> : ne
 interface AdminTeamsProps {
   me: Me;
   navigate: Navigate;
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
   onSessionChanged: () => void;
 }
 

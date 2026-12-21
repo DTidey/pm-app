@@ -13,7 +13,7 @@
 // of an old filter that answers late neither blocks nor clears the Load more of the new page.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { type ApiResult, type Interaction, type SessionHandle, currentSession, inSession } from "./api";
+import { type OnSignedOut, type ApiResult, type Interaction, type SessionHandle, currentSession, inSession } from "./api";
 import {
   type MyTaskFilters,
   type MyTaskOptions,
@@ -43,7 +43,7 @@ export interface MyTasksData {
   loadMore: () => Promise<void>;
 }
 
-export function useMyTasks(filters: MyTaskFilters, onSignedOut: () => void): MyTasksData {
+export function useMyTasks(filters: MyTaskFilters, onSignedOut: OnSignedOut): MyTasksData {
   const mountInteraction = useContext(MountInteraction);
   const [result, setResult] = useState<ApiResult<MyTaskPage> | null>(null);
   const [options, setOptions] = useState<ApiResult<MyTaskOptions> | null>(null);
@@ -67,7 +67,7 @@ export function useMyTasks(filters: MyTaskFilters, onSignedOut: () => void): MyT
     }
     const answer = await call();
     if (answer.kind === "signed-out") {
-      latest.current.onSignedOut(); // the app shell checks that the 401 belongs to its session
+      latest.current.onSignedOut(answer.reason); // the app shell checks that the 401 belongs to its session
     }
     return open.current ? answer : null;
   }, []);

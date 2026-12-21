@@ -4,7 +4,7 @@
 // Round 5: `adminRequest()` is the one way to send an admin request. It refuses to send while the
 // screens are closed, and it reports a 401 or a 403 the moment that answer arrives: before any
 // combining of answers, before any stale-answer check and before any screen sees the answer.
-import { type ApiResult, type Me, type RequestOptions, requestJson } from "./api";
+import { type OnSignedOut, type ApiResult, type Me, type RequestOptions, requestJson } from "./api";
 
 // "checking": an admin request answered 401 or 403, or the user changed their own role or
 // suspension, and no /me read has answered since. "failed": that /me read failed. Only a /me
@@ -18,7 +18,7 @@ export function adminAvailable(me: Me, check: AdminCheck): boolean {
 // Where a request reports its 401 or 403. The App binds both to the session that sent it.
 export interface AdminReport {
   lost: () => void;
-  signedOut: () => void;
+  signedOut: OnSignedOut;
 }
 
 // The App registers the gate. `open()` is true only while the admin screens are available.
@@ -59,7 +59,7 @@ export async function adminRequest<T>(
   const report = current.capture();
   const result = await requestJson<T>(path, options);
   if (result.kind === "signed-out") {
-    report.signedOut();
+    report.signedOut(result.reason);
   } else if (result.kind === "forbidden") {
     report.lost();
   }

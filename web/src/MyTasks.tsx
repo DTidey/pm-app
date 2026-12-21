@@ -25,10 +25,11 @@ import {
 } from "./myTasksApi";
 import { type Navigate, replaceQuery, taskPath } from "./route";
 import { useMyTasks } from "./useMyTasks";
+import type { OnSignedOut } from "./api";
 
 interface MyTasksProps {
   navigate: Navigate;
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
 }
 
 function toggled<T>(values: T[], value: T, on: boolean): T[] {

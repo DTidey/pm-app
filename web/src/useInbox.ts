@@ -7,6 +7,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
+  type OnSignedOut,
   type ApiResult,
   type Interaction,
   type SessionHandle,
@@ -51,7 +52,7 @@ export interface InboxData {
 }
 
 export interface InboxCallbacks {
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
   // The unread count can have changed: the indicator reads it again.
   onCountChanged: () => void;
   // Round 3 (AC-29): a 403 on a mark. The app shell checks the session and the role again.
@@ -102,7 +103,7 @@ export function useInbox(
     }
     const answer = await call();
     if (answer.kind === "signed-out") {
-      latest.current.callbacks.onSignedOut(); // the app shell checks the session of the 401
+      latest.current.callbacks.onSignedOut(answer.reason); // the app shell checks the session of the 401
     }
     // Round 5 (PM-51 B): one rule for every inbox request. A 403 goes to the shell denial, and
     // the caller sees no answer.

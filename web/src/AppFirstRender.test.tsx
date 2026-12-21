@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
 import { FakeServer, FakeSocket } from "./liveTestSupport";
-import { PROJECT_ID, board, card, json, stubApi } from "./testSupport";
+import { PROJECT_ID, board, card, json, stubApi, stubViewport } from "./testSupport";
 
 const ME = {
   id: "0190-user",
@@ -57,7 +57,12 @@ beforeEach(() => {
   window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
 });
 
-afterEach(() => {
+afterEach(async () => {
+  for (const waiting of heldCaches.splice(0)) {
+    while (waiting.length > 0) {
+      await act(async () => waiting.splice(0).forEach((release) => release()));
+    }
+  }
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -104,6 +109,23 @@ function recordOrder(): { order: string[]; start: () => void } {
       note("render");
       return original.apply(this, args);
     } as never);
+  }
+  // Packet 073: React writes a text change through these setters, for example the live indicator.
+  const textSetters: [object, string][] = [
+    [Node.prototype, "nodeValue"],
+    [Node.prototype, "textContent"],
+    [CharacterData.prototype, "data"],
+  ];
+  for (const [proto, name] of textSetters) {
+    const described = Object.getOwnPropertyDescriptor(proto, name);
+    const setter = described?.set;
+    if (setter === undefined) {
+      throw new Error(`no setter ${name}`);
+    }
+    vi.spyOn(proto as Node, name as "nodeValue", "set").mockImplementation(function (this: Node, value) {
+      note("render");
+      setter.call(this, value);
+    });
   }
   return {
     order,
@@ -176,6 +198,8 @@ test("AT-108.19, AT-108.36: the session signal of another tab clears before the 
   expect(open).toHaveLength(1);
   recorder.start();
   open[0].deliver("session-end");
+  // Packet 073: the render follows the purge, after its Cache Storage step.
+  await waitFor(() => expect(recorder.order).toContain("render"));
   expectPurgeBeforeRender(recorder.order);
 });
 
@@ -187,15 +211,22 @@ test("AT-108.21, AT-108.24, AT-108.38, AT-108.40: a 4001 live close clears befor
   });
   await signedInBoard();
   server.accept();
+  // The render of the open connection belongs before the close.
+  await act(async () => undefined);
   recorder.start();
   server.last.serverClose(4001);
+  await waitFor(() => expect(recorder.order).toContain("render"));
   expectPurgeBeforeRender(recorder.order);
 });
 
 // A Cache Storage that holds one cache. Each step answers only when the test releases it, as a
 // browser answers a little later than the next render.
+// Packet 073: a held purge holds every API answer, so a failed test must not leave one held.
+const heldCaches: (() => void)[][] = [];
+
 function holdCaches(order: string[]): () => Promise<void> {
   const waiting: (() => void)[] = [];
+  heldCaches.push(waiting);
   const later = <T,>(value: T) => new Promise<T>((resolve) => waiting.push(() => resolve(value)));
   let names = ["seed"];
   vi.stubGlobal("caches", {
@@ -214,11 +245,51 @@ function holdCaches(order: string[]): () => Promise<void> {
   };
 }
 
-// The order of the 4001 case with held Cache Storage answers. Round 7: the unmarked check below
-// sets it only when the order holds both a render and a cache delete.
-let heldOrder: string[] | undefined;
+// Packet 073 (AT-108.1, AT-108.35, AT-108.37, AT-108.39): with held Cache Storage answers, the
+// tab renders nothing until the cache delete answers. Packet 071 marked this as a known failure.
+async function expectNoRenderUntilCacheDelete(order: string[], release: () => Promise<void>): Promise<void> {
+  await act(async () => undefined);
+  expect(order, `no render while the Cache Storage answers are held: ${order.join(", ")}`).not.toContain("render");
+  await release();
+  expect(order, "a render after the session end").toContain("render");
+  expect(order, "a cache delete after the session end").toContain("cache");
+  expect(order.indexOf("cache"), `the cache delete before the first render: ${order.join(", ")}`).toBeLessThan(
+    order.indexOf("render"),
+  );
+  expectPurgeBeforeRender(order);
+}
 
-test("with held Cache Storage answers, a 4001 close records a render and a cache delete", async () => {
+test("AT-108.1: the own sign-out clears the Cache Storage before the first render", async () => {
+  const recorder = recordOrder();
+  const release = holdCaches(recorder.order);
+  stubApi({
+    "GET /api/v1/me": () => json(ME),
+    [BOARD]: () => json(board([card(1, "todo")])),
+    "POST /auth/logout": () => {
+      recorder.start();
+      return new Response(null, { status: 204 });
+    },
+  });
+  await signedInBoard();
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  await waitFor(() => expect(recorder.order).toContain("localStorage"));
+  await expectNoRenderUntilCacheDelete(recorder.order, release);
+});
+
+test("AT-108.35: the session signal of another tab clears the Cache Storage before the first render", async () => {
+  const recorder = recordOrder();
+  const release = holdCaches(recorder.order);
+  stubApi({
+    "GET /api/v1/me": () => json(ME),
+    [BOARD]: () => json(board([card(1, "todo")])),
+  });
+  await signedInBoard();
+  recorder.start();
+  FakeChannel.channels.filter((channel) => !channel.closed)[0].deliver("session-end");
+  await expectNoRenderUntilCacheDelete(recorder.order, release);
+});
+
+test("AT-108.37, AT-108.39: a 4001 live close clears the Cache Storage before the first render", async () => {
   const recorder = recordOrder();
   const release = holdCaches(recorder.order);
   stubApi({
@@ -227,27 +298,147 @@ test("with held Cache Storage answers, a 4001 close records a render and a cache
   });
   await signedInBoard();
   server.accept();
+  // The render of the open connection belongs before the close.
+  await act(async () => undefined);
   recorder.start();
   server.last.serverClose(4001);
-  await release();
-  expect(recorder.order, "a render after the close").toContain("render");
-  expect(recorder.order, "a cache delete after the close").toContain("cache");
-  heldOrder = [...recorder.order];
+  await expectNoRenderUntilCacheDelete(recorder.order, release);
 });
 
-// Known application failure (packet 071): clearBrowserState() deletes the Cache Storage caches
-// asynchronously, and the tab renders its loading view first. AT-108.1, AT-108.35, AT-108.37 and
-// AT-108.39 ask for the clear before the tab renders anything. `test.fails` passes while the
-// order is wrong. When the application waits for the delete, this test fails, and the mark must go.
-// Round 7: it reads only the order that the unmarked check validated. With no such order it is
-// skipped, so missing events never pass as the expected failure.
-test.fails(
-  "AT-108.1, AT-108.35, AT-108.37, AT-108.39: the Cache Storage clears before the first render",
-  ({ skip }) => {
-    if (heldOrder === undefined) {
-      skip("the unmarked check recorded no render and cache delete");
-    }
-    const order = heldOrder ?? [];
-    expect(order.indexOf("cache"), "the cache delete before the first render").toBeLessThan(order.indexOf("render"));
-  },
-);
+// Negative control: the check refuses the order of packet 071, a render before the cache delete.
+test("the Cache Storage order check refuses a render before the cache delete", () => {
+  const order = ["localStorage", "sessionStorage", "history", "render", "cache"];
+  expect(order.indexOf("cache")).toBeGreaterThan(order.indexOf("render"));
+  expect(() =>
+    expect(order.indexOf("cache"), "the cache delete before the first render").toBeLessThan(order.indexOf("render")),
+  ).toThrow();
+});
+
+// Adversarial (packet 073): a board reload of A is in flight when the session ends. Its answer
+// holds new data of A and comes during the held purge. It waits for the purge, so the data never
+// shows.
+test("a board answer that comes during the held purge never shows", async () => {
+  const recorder = recordOrder();
+  const release = holdCaches(recorder.order);
+  let reads = 0;
+  let boards = 0;
+  let answerBoard: () => void = () => undefined;
+  const fresh = new Promise<Response>((resolve) => {
+    answerBoard = () => resolve(json(board([{ ...card(2, "todo"), title: "Fresh secret" }])));
+  });
+  stubApi({
+    // The first /me signs A in. A later /me stays pending, so only the purge decides the view.
+    "GET /api/v1/me": () => (++reads === 1 ? json(ME) : new Promise<Response>(() => undefined)),
+    [BOARD]: () => (++boards === 1 ? json(board([card(1, "todo")])) : fresh),
+  });
+  await signedInBoard();
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(boards).toBe(2));
+  recorder.start();
+  FakeChannel.channels.filter((channel) => !channel.closed)[0].deliver("session-end");
+  await act(async () => answerBoard());
+  await act(async () => undefined);
+  expect(screen.queryByText("Fresh secret")).toBeNull();
+  expect(recorder.order, "no render while the purge waits").not.toContain("render");
+  await release();
+  expect(screen.queryByText("Fresh secret")).toBeNull();
+  expect(screen.getByText("Loading.")).toBeTruthy();
+  expect(screen.queryByText("T-1")).toBeNull();
+});
+
+// Adversarial (packet 073): the Cache Storage step fails. The content hides, and nothing opens:
+// no sign-in link and no data of A.
+test("a failed Cache Storage step hides the content and opens nothing", async () => {
+  stubApi({
+    "GET /api/v1/me": () => json(ME),
+    [BOARD]: () => json(board([card(1, "todo")])),
+  });
+  await signedInBoard();
+  vi.stubGlobal("caches", {
+    keys: () => Promise.reject(new Error("storage")),
+    delete: async () => true,
+  });
+  server.accept();
+  await act(async () => undefined);
+  server.last.serverClose(4001);
+  await waitFor(() => expect(screen.getByText("Loading.")).toBeTruthy());
+  await act(async () => undefined);
+  expect(screen.queryByText("T-1")).toBeNull();
+  expect(screen.queryByText("Ada Lovelace")).toBeNull();
+  expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  expect(window.localStorage.length).toBe(0);
+  expect(window.history.state).toBeNull();
+});
+
+// Packet 073 round 2, finding 1 (AC1, AC2): a `task.left_board` frame came before the session
+// signal, so its reload waits in the debounce queue. The session end stops the live client at
+// once. The queued removal never runs, a later frame reaches nothing, and nothing renders.
+test("a live event queued before the session signal changes nothing during the held purge", async () => {
+  const recorder = recordOrder();
+  const release = holdCaches(recorder.order);
+  const one = card(1, "todo");
+  let reads = 0;
+  const mock = stubApi({
+    // A later /me stays pending, so the view after the purge stays "Loading.".
+    "GET /api/v1/me": () => (++reads === 1 ? json(ME) : new Promise<Response>(() => undefined)),
+    [BOARD]: () => json(board([one, card(2, "todo")])),
+  });
+  await signedInBoard();
+  const socket = server.accept();
+  await waitFor(() => expect(screen.getByText("Live")).toBeTruthy());
+  const sub = socket.subOf(`project-board:${PROJECT_ID}`);
+  const calls = mock.mock.calls.length;
+  socket.frame({ type: "task.left_board", sub, task_id: one.id });
+  recorder.start();
+  FakeChannel.channels.filter((channel) => !channel.closed)[0].deliver("session-end");
+  socket.frame({ type: "task.left_board", sub, task_id: card(2, "todo").id });
+  // Longer than the debounce of the live reload (REFETCH_DEBOUNCE_MS).
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+  expect(recorder.order, `no render while the purge waits: ${recorder.order.join(", ")}`).not.toContain("render");
+  expect(screen.getByText("T-1")).toBeTruthy();
+  expect(screen.getByText("T-2")).toBeTruthy();
+  expect(mock.mock.calls.length).toBe(calls);
+  await release();
+  expect(recorder.order.indexOf("cache")).toBeLessThan(recorder.order.indexOf("render"));
+  expect(screen.getByText("Loading.")).toBeTruthy();
+  expect(screen.queryByText("T-1")).toBeNull();
+});
+
+// Packet 073 round 2, finding 2 (AC1, AT-108.1): during the held Cache Storage step of a sign-out,
+// the old screen is inert. A column choice on a narrow board renders no unseen card and writes
+// no choice back to the purged sessionStorage. A link click adds no history entry.
+test("a column choice and a link click during a held sign-out change and store nothing", async () => {
+  stubViewport(true);
+  const recorder = recordOrder();
+  const release = holdCaches(recorder.order);
+  stubApi({
+    "GET /api/v1/me": () => json(ME),
+    [BOARD]: () => json(board([card(1, "todo"), card(2, "blocked")])),
+    "POST /auth/logout": () => {
+      recorder.start();
+      return new Response(null, { status: 204 });
+    },
+  });
+  render(<App navigate={() => undefined} />);
+  const selector = await screen.findByRole("combobox", { name: "Column" });
+  await screen.findByText("T-1");
+  const stored = `pm.board-column.${PROJECT_ID}`;
+  const entries = window.history.length;
+  // The closed Menu of the narrow view holds the user bar. A click reaches a closed panel too.
+  fireEvent.click(screen.getByRole("button", { name: "Sign out", hidden: true }));
+  await waitFor(() => expect(recorder.order).toContain("sessionStorage"));
+  fireEvent.change(selector, { target: { value: "blocked" } });
+  fireEvent.click(screen.getByRole("link", { name: "Projects", hidden: true }));
+  await act(async () => undefined);
+  expect(recorder.order, `no render while the purge waits: ${recorder.order.join(", ")}`).not.toContain("render");
+  expect(screen.queryByText("T-2")).toBeNull();
+  expect(window.sessionStorage.getItem(stored)).toBeNull();
+  expect(window.history.length).toBe(entries);
+  expect(window.location.pathname).not.toBe("/projects");
+  await release();
+  expect(recorder.order.indexOf("cache")).toBeLessThan(recorder.order.indexOf("render"));
+  expect(window.sessionStorage.getItem(stored)).toBeNull();
+  expect(screen.queryByText("T-2")).toBeNull();
+  // After the purge, the next view takes user input again.
+  expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+});

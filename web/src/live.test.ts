@@ -454,6 +454,19 @@ test("the client tells its listeners each state change", async () => {
   expect(seen).toEqual(["open", "waiting", "connecting"]);
 });
 
+// Packet 073 (AC-29 rule 7): a 4001 close tells no listener. A listener would render before the
+// purge of the app ends. The app disposes the client after its purge.
+test("a 4001 close tells no listener, and the state is stopped", () => {
+  start(() => 0);
+  const seen: string[] = [];
+  server.last.open();
+  client.onChange(() => seen.push(client.state));
+  server.last.serverClose(4001);
+  expect(seen).toEqual([]);
+  expect(client.state).toBe("stopped");
+  expect(options.onSessionEnded).toHaveBeenCalledTimes(1);
+});
+
 // Round 3 (finding 6): the /me check after a close before the first valid frame is not a
 // wakeable wait. An online event and a visibility change during the check open no socket
 test("online and visibilitychange during the /me check open no socket", async () => {
@@ -477,4 +490,27 @@ test("online and visibilitychange during the /me check open no socket", async ()
   // After the answer, the wait is a normal backoff wait again, and a wake event ends it
   window.dispatchEvent(new Event("online"));
   expect(server.sockets).toHaveLength(2);
+});
+
+// Packet 073 round 2, finding 1 (AC-29 rule 7): `halt()` stops the client at once, as a 4001 close
+// does. No later frame reaches a subscription, its queued work is reset, no listener is told, and
+// no retry opens a socket.
+test("halt stops the client with no listener told and no later frame", () => {
+  start(() => 0);
+  const seen: string[] = [];
+  const board = handlers();
+  client.subscribe(TOPIC, board);
+  const socket = server.accept();
+  client.onChange(() => seen.push(client.state));
+  const sub = socket.subOf(TOPIC);
+  client.halt();
+  socket.frame({ type: "task.left_board", sub, task_id: "t-1" });
+  expect(board.frame).not.toHaveBeenCalled();
+  expect(board.reset).toHaveBeenCalledWith(true);
+  expect(seen).toEqual([]);
+  expect(client.state).toBe("stopped");
+  expect(socket.closedBy).toBe(1000);
+  vi.advanceTimersByTime(60_000);
+  expect(server.sockets).toHaveLength(1);
+  expect(options.onSessionEnded).not.toHaveBeenCalled();
 });
