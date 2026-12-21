@@ -6,7 +6,7 @@ Path: `docs/test-plans/071-at108-first-frame-tests.md`
 - `e2e/tests/first-frame.ts` (new): the recorder of the `start`, `signal`, `render` and `frame` snapshots. It also holds the checks of the history state, the storage and the Cache Storage.
 - `e2e/tests/at108-first-frame.spec.ts` (new): three Playwright cases and three companion cases that are expected to fail.
 - `web/src/AppFirstRender.test.tsx` (new): Vitest tests of the purge order.
-- `e2e/tests/leak-check.spec.ts`: eight negative controls of the first-render snapshot and the cache evidence.
+- `e2e/tests/leak-check.spec.ts`: ten negative controls of the first-render snapshot and the cache evidence.
 - `tests/test_e2e_at108.py`: the new spec file joins `CASES` and `LIVE_CASES`.
 - No application code changes.
 
@@ -40,7 +40,7 @@ The ten cases of DEC-50.21, row 3, from `docs/acceptance/increment-2-catalogue.m
 - AC2: the Playwright sign-out case and the Vitest cases "AT-108.1" and "AT-108.19, AT-108.36".
 - AC3: the Playwright account switch case and the Vitest 4001 case.
 - AC4: the Playwright session expiry case and the Vitest 4001 case.
-- AC5: `web/src/AppFirstRender.test.tsx`, three order cases and five negative controls ("the order check refuses ...").
+- AC5: `web/src/AppFirstRender.test.tsx`, three order cases, five negative controls ("the order check refuses ...") and the held-answers check.
 - AC6: `knownCacheFailure()` declares three `test.fail` cases in Playwright. Only observed defects of `cacheEvidence()` feed them. Missing evidence fails the main case as inconclusive, so the companion case is then skipped. `test.fails` marks the Vitest Cache Storage case. Both pass while the application renders first. Both fail when the application gets the fix, so the mark must go then.
 - AC7: `tests/test_e2e_at108.py` (`test_at108_project`, `test_each_case_checks_frames_addresses_and_caching`, `test_focus_check_only_for_focus_cases`, `test_every_live_case_records_and_checks_its_frames`, `test_each_case_checks_history_writes` and `test_round3_hold_query_phases_and_account`).
 - AC8: `e2e/tests/leak-check.spec.ts` on static pages. Each page seeds the storage and a history state, gets a `401` answer, then writes and clears:
@@ -70,7 +70,9 @@ The ten cases of DEC-50.21, row 3, from `docs/acceptance/increment-2-catalogue.m
     - a run with no render.
   - The `signal` snapshot of each Playwright case is a live negative control. The same checks must find the seed and the history state of A there.
   - A missing `signal`, `render` or `frame` snapshot fails the case. A check over no snapshot proves nothing.
-  - The Vitest `test.fails` case holds the Cache Storage answers. The first render comes before the delete ends. The test fails with "expected [ 'localStorage', ... ] to include 'cache'" when it is not marked.
+  - The Vitest check "with held Cache Storage answers, a 4001 close records a render and a cache delete" is unmarked. It fails when either event is missing.
+  - The Vitest `test.fails` case reads only the order of that check. With no such order, it is skipped. Unmarked, it fails with "the cache delete before the first render: expected 59 to be less than 3".
+  - Round 7: a failed cache name list is missing evidence, never a cache name. The control "a failed cache lookup is missing evidence, not a cache defect" proves it on a static page. A synthetic control shows that only a delete report resolves it.
 
 ## Commands
 ```bash

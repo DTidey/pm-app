@@ -214,11 +214,11 @@ function holdCaches(order: string[]): () => Promise<void> {
   };
 }
 
-// Known application failure (packet 071): clearBrowserState() deletes the Cache Storage caches
-// asynchronously, and the tab renders its loading view first. AT-108.1, AT-108.35, AT-108.37 and
-// AT-108.39 ask for the clear before the tab renders anything. `test.fails` passes while the
-// order is wrong. When the application waits for the delete, this test fails, and the mark must go.
-test.fails("AT-108.1, AT-108.35, AT-108.37, AT-108.39: the Cache Storage clears before the first render", async () => {
+// The order of the 4001 case with held Cache Storage answers. Round 7: the unmarked check below
+// sets it only when the order holds both a render and a cache delete.
+let heldOrder: string[] | undefined;
+
+test("with held Cache Storage answers, a 4001 close records a render and a cache delete", async () => {
   const recorder = recordOrder();
   const release = holdCaches(recorder.order);
   stubApi({
@@ -230,7 +230,24 @@ test.fails("AT-108.1, AT-108.35, AT-108.37, AT-108.39: the Cache Storage clears 
   recorder.start();
   server.last.serverClose(4001);
   await release();
-  expect(recorder.order).toContain("cache");
-  const firstRender = recorder.order.indexOf("render");
-  expect(recorder.order.slice(0, firstRender)).toContain("cache");
+  expect(recorder.order, "a render after the close").toContain("render");
+  expect(recorder.order, "a cache delete after the close").toContain("cache");
+  heldOrder = [...recorder.order];
 });
+
+// Known application failure (packet 071): clearBrowserState() deletes the Cache Storage caches
+// asynchronously, and the tab renders its loading view first. AT-108.1, AT-108.35, AT-108.37 and
+// AT-108.39 ask for the clear before the tab renders anything. `test.fails` passes while the
+// order is wrong. When the application waits for the delete, this test fails, and the mark must go.
+// Round 7: it reads only the order that the unmarked check validated. With no such order it is
+// skipped, so missing events never pass as the expected failure.
+test.fails(
+  "AT-108.1, AT-108.35, AT-108.37, AT-108.39: the Cache Storage clears before the first render",
+  ({ skip }) => {
+    if (heldOrder === undefined) {
+      skip("the unmarked check recorded no render and cache delete");
+    }
+    const order = heldOrder ?? [];
+    expect(order.indexOf("cache"), "the cache delete before the first render").toBeLessThan(order.indexOf("render"));
+  },
+);

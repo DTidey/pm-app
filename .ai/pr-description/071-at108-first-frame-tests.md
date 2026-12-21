@@ -13,20 +13,21 @@
 ## Changes
 - `e2e/tests/first-frame.ts` (new): the recorder and its checks. It wraps `fetch`, `WebSocket`, `BroadcastChannel` and `CacheStorage.prototype.delete` in the test browser. So it finds the moment of the session end and the end time of each cache delete.
 - `e2e/tests/at108-first-frame.spec.ts` (new): the sign-out, account switch and session expiry cases, and three companion `test.fail` cases for the Cache Storage.
-- `web/src/AppFirstRender.test.tsx` (new): the order of the purge steps and the first change of the document. It has five negative controls and one `test.fails` case for the Cache Storage.
+- `web/src/AppFirstRender.test.tsx` (new): the order of the purge steps and the first change of the document. It has five negative controls and one `test.fails` case for the Cache Storage. Round 7: an unmarked check requires a render and a cache delete. The `test.fails` case reads only that validated order.
 - `e2e/tests/leak-check.spec.ts`: four negative controls of the first-render snapshot. A clear after the first DOM write, in a microtask or in the same task, must fail the check.
 - Review round 4: the sign-out case no longer needs a render of the old document in tab one. It waits for the start of the signed-out page. An old render before that start is checked when it exists.
 - Review round 4: the cache control at the signal of tab one was racy, because tab two can delete the shared seed first. The static-page controls in `leak-check.spec.ts` now hold the cache control.
 - Review round 5: the recorder reports each snapshot at once, before any await. The Cache Storage name list follows in a second report. A new control renders with stale state, then navigates while the cache lookup is still open. The old render is still reported, and the check fails on it.
 - Review round 6: `cacheEvidence()` sorts the Cache Storage evidence into defects, clean evidence and missing evidence. Only observed defects feed the three expected-fail cases. Missing evidence fails the main case as inconclusive. The recorder reports the start and the end of each cache delete. The stalled lookup of the controls is now part of the one recorder script.
+- Review round 7: a failed cache name list is now a lookup error, apart from the cache names. `cacheEvidence()` treats it as missing evidence unless a delete report resolves the snapshot. Two new controls cover it.
 - `tests/test_e2e_at108.py`: the new spec file joins `CASES` and `LIVE_CASES`.
 - `docs/changelog/unreleased/071-at108-first-frame-tests.md` and `log/071-at108-first-frame-tests.md` (new).
 
 ## Tests
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 96 passed, 11 skipped (the existing packet 063 `test.fixme` cases), PASSED.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 98 passed, 11 skipped (the existing packet 063 `test.fixme` cases), PASSED.
   - The three companion cases failed as expected.
-  - The eight first-render and cache evidence controls in `leak-check.spec.ts` passed.
-- `npm --prefix web test -- src/AppFirstRender.test.tsx`: 8 passed, 1 expected fail.
+  - The ten first-render and cache evidence controls in `leak-check.spec.ts` passed.
+- `npm --prefix web test -- src/AppFirstRender.test.tsx`: 9 passed, 1 expected fail.
 - `tests/test_e2e_at108.py` and `tests/test_e2e_runner.py`: pass.
 
 ## Not in this PR (Follow-ups)
@@ -35,6 +36,7 @@
 - The observer of `e2e/tests/first-frame.ts` misses a write with no mutation record, for example `setRangeText()` on a connected text area. The Vitest recorder of `web/src/AppFirstRender.test.tsx` does not record React text writes through `nodeValue` or `textContent`.
 - The expiry case leaves tab two focused during the expiry. A later round must focus a third document before the idle wait, so both tabs are background tabs.
 - Packet 070, not this packet: the hidden-purge step of `e2e/tests/purge-invalidation.spec.ts` can count the normal subscription refresh as a purge read. The socket recorder adds to `confirmed` before it forwards the acknowledgement.
+- The sign-out companion case pools AT-108.1 and AT-108.35. One expected failure covers both tabs. A later round can split it into one case for each tab.
 - Open risk: the application stores nothing in the Cache Storage today, so only the seeded test entry is exposed. The gap matters when a packet stores pages there.
 
 ## Checks
