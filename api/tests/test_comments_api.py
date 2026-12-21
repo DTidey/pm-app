@@ -192,6 +192,15 @@ async def test_at37_body_limits(app: FastAPI, world: World) -> None:
     assert [len(row["body"]) for row in await _comments_in_db(world)] == [10000]
 
 
+# Round 3: the API stores a body of the letter v, and refuses a body of vertical tabs
+async def test_body_of_letter_v(app: FastAPI, world: World) -> None:
+    created = await _task(world, app)
+    owner = await world.browser(app, "owner")
+    stored = await new_comment(owner, created["id"], "v")
+    assert stored["body"] == "v"
+    assert (await add_comment(owner, created["id"], "\v\v")).status == 422
+
+
 # AC2 adversarial: extra fields cannot set the author, the revision or the hidden flag
 async def test_extra_fields_refused(app: FastAPI, world: World) -> None:
     created = await _task(world, app)

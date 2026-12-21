@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from access_support import World, get, run
+from access_support import World, get, run, value
 from asgi_client import Result
 from comment_support import comments, edit_comment, enable_comments, moderate, new_comment
 from detail_support import INTRANET, PLATFORM, PRIVATE, RESEARCH, new_task, patch_task
@@ -143,6 +143,27 @@ async def test_step_one_checks_a_sent_token(app: FastAPI, world: World, path: st
     await run(world.engine, sql, id=uuid.UUID(created["id"]))
     result = await PATHS[path](owner, created["id"], str(INTRANET), {"preview_token": token}, 2)
     assert (result.status, result.json()["type"]) == (409, "link_preview_changed")
+
+
+# Round 3 (AC7, spec 065 deploy step 1): with no comment and the setting false, the new client
+# sends the token of a fresh preview. The move saves on both paths. A stale token in the same
+# step gets `409 link_preview_changed`, and the task keeps its project
+@pytest.mark.parametrize("path", list(PATHS))
+async def test_step_one_fresh_and_stale_token(app: FastAPI, world: World, path: str) -> None:
+    enable_comments(app, False)
+    owner = await world.browser(app, "owner")
+    fresh = await _private_task(app, world)
+    stale = await _private_task(app, world)
+    assert await value(world.engine, "SELECT count(*) FROM task_comment") == 0
+    token = {"preview_token": _token(await _preview(owner, fresh["id"]), INTRANET)}
+    saved = await PATHS[path](owner, fresh["id"], str(INTRANET), token, 2)
+    assert saved.status == 200, saved.body
+    assert (await task_row(world.engine, fresh["id"]))["project_id"] == str(INTRANET)
+    old = {"preview_token": _token(await _preview(owner, stale["id"]), RESEARCH)}
+    await _grant(app, world, stale, {"destination": RESEARCH})  # a new reader of Research
+    refused = await PATHS[path](owner, stale["id"], str(RESEARCH), old, 2)
+    assert (refused.status, refused.json()["type"]) == (409, "link_preview_changed")
+    assert (await task_row(world.engine, stale["id"]))["project_id"] == str(PRIVATE)
 
 
 async def _add(app: FastAPI, world: World, task: dict[str, Any], state: dict[str, Any]) -> None:

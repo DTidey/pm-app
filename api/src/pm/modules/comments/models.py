@@ -27,7 +27,8 @@ from pm.auth.models import metadata
 from pm.modules.comments.enums import COMMENT_BODY_MAX
 
 # Round 2: the ASCII whitespace of a blank body, as the API refuses it (migration 0011).
-BLANK = r"E' \t\n\r\f\v'"
+# Round 3: \013 is the vertical tab. PostgreSQL has no \v escape.
+BLANK = r"E' \t\n\r\f\013'"
 
 
 def _user(name: str, *, nullable: bool = False) -> Column[object]:

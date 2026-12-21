@@ -6,9 +6,10 @@
   - an ordinary reader gets a placeholder for a hidden comment. An administrator gets the retained body and the moderation actor and time
   - each comment change raises `change_revision` and `discussion_revision` and sends the live change `comments`. No event holds comment text.
 - The project-link preview holds the description, the comments and a preview token for each choice. Both save paths check the token, and a changed preview gets `409 link_preview_changed` (packet `077-comments-api`).
-- `GET /api/v1/tasks/{task_id}/project-link-comments` gives the later pages of the preview comments. The client allows the move only after it has loaded every comment (packet `077-comments-api`).
+- `GET /api/v1/tasks/{task_id}/project-link-comments` gives the later pages of the preview comments. The client allows the move only after it loads every comment (packet `077-comments-api`).
 - The setting `PM_COMMENTS_ENABLED` for the two deploy steps of spec 065. The default `false` keeps the comment routes off and the token optional while no comment exists. Once a comment exists, every project-link save needs the token (packet `077-comments-api`).
-- The web client sends the preview token with the revision of the preview, lists the comments of the preview without hidden bodies, and purges a cached preview after a comment change, a refetch, every subscription confirmation and an access loss, in every tab that the change reaches (packet `077-comments-api`).
+- The web client sends the preview token with the revision of the preview. It lists the comments of the preview without hidden bodies (packet `077-comments-api`).
+- The web client purges a cached preview after a comment change, a refetch, a subscription confirmation, an access loss and a closed connection. The purge reaches the other tabs of the browser (packet `077-comments-api`).
 
 ### Changed
 - A task `PATCH` with `project_id` and also `title`, `description` or `team_id` gets `422 link_with_detail_change`. Before, a text change and a link change could save together (packet `077-comments-api`).

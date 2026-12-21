@@ -192,13 +192,19 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
         if (purged === task.id) {
           loads.current += 1;
           setAnswer(null);
-          setRefresh((value) => value + 1);
+          // Round 3: after a close, the preview loads again only after the next `subscribed`.
+          if (!purges.isHeld(task.id)) {
+            setRefresh((value) => value + 1);
+          }
         }
       }),
     [purges, task.id],
   );
   useEffect(() => {
     const load = ++loads.current;
+    if (purges.isHeld(task.id)) {
+      return; // round 3: no load while the connection is gone (useLiveTask.ts, path 5)
+    }
     const stale = () => load !== loads.current;
     void (async () => {
       const result = await request(() => getProjectLinkOptions(task.id, "background"));
@@ -238,7 +244,7 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
         setAnswer({ data, load: task, complete: !hasMore(data) });
       }
     })();
-  }, [request, task, refresh]);
+  }, [request, task, refresh, purges]);
 
   const options = answer?.data ?? null;
   // Round 3 (AC-15, section 2.1): after a task reload, the shown list can belong to an older

@@ -72,7 +72,7 @@ Out of scope / non-goals:
 ### Data (migration `0011`)
 
 - Table `task_comment`: `id` (UUIDv7), `task_id`, `body`, `revision` (integer, starts at 1), `created_at`, `created_by` (the author), `edited_at`, `hidden`, `hidden_at`, `hidden_by`, `updated_at` and `updated_by`.
-- Check `ck_task_comment_body`: not blank and at most 10,000 characters. A body of only spaces, tabs, line breaks, form feeds or vertical tabs is blank (round 2).
+- Check `ck_task_comment_body`: not blank and at most 10,000 characters. A body of only spaces, tabs, line breaks, form feeds or vertical tabs is blank (round 2). The check writes the vertical tab as the octal escape `\013` (round 3).
 - Index `ix_task_comment_task` on (`task_id`, `created_at`, `id`).
 - Column `task.discussion_revision`: `bigint`, not null, default 1.
 - `ck_activity_action` adds `task.comment_added`.
@@ -119,7 +119,7 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
   - The cursor binds the last comment and the `detail_revision` and `discussion_revision` of the tokens.
   - A different revision gives `409 link_preview_changed`. The client then reads the preview again.
   - The task read comes first. An actor who cannot read the task gets `404` before the cursor is read.
-- The client allows the move only after it has loaded every page.
+- The client allows the move only after it loads every page.
 - The preview never holds a hidden body, also for an administrator.
 - The token is the SHA-256 hex digest of the task ID, `detail_revision`, `discussion_revision`, the scope and its audience.
 - The scope is the destination project, or the responsible team for a detachment.
@@ -141,6 +141,7 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 - Step 1 deploys this server and the client that sends the token and shows the comment list.
 - Step 2 sets `PM_COMMENTS_ENABLED=true` in one deploy. Comments then never exist without the mandatory check.
 - A client from before step 1 gets `428` after step 2. The user reloads.
+- In step 1, the save checks a token that the client sends. A stale token gives `409 link_preview_changed` also in step 1.
 - Round 2: the save also requires the token when at least one `task_comment` row exists. A plain `EXISTS` read in the write transaction decides it. So a return to step 1 after comments exist keeps the mandatory check.
 
 ### Downgrade purge (spec 065, section f)
@@ -164,11 +165,12 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
   - It raises the purge generation of the task and runs every listener of the tab.
   - It posts `{view: "task-discussion", task_id}` on the BroadcastChannel `pm-purge`. Other tabs apply the same purge.
   - A message of another shape changes nothing. A purge never uses `SESSION_CHANNEL` and never reads `/me`.
-- `useLiveTask.ts` purges on every path where the page learns that the discussion can have changed:
+- `useLiveTask.ts` purges on every change of the live state where the discussion can change unseen. A detail frame does not purge.
   - `task.changed {change: comments}` and `view.refetch`. Every tab purges.
-  - every `subscribed`: the first one, after a reconnect and after a renew (round 2). A change before the subscribe snapshot sends no frame. This tab purges.
-  - `subscription.closed {access}` and a denied subscribe. This tab purges.
-  - a purge message of another tab.
+  - every `subscribed`: the first one, after a reconnect and after a renew. A change before the subscribe snapshot sends no frame. Every tab purges (round 3). It also ends the hold of a close.
+  - `subscription.closed {access}` and every `error` frame of the subscription, for example `not_found` or `limit`. This tab purges.
+  - `reset`, every close of the connection: an error, a refused handshake, 1006, 1011, 4003, 4001 and a client close (round 3). This tab purges and holds. While the hold lasts, the tab loads no preview. The next `subscribed` of this tab ends the hold.
+  - a purge message of another tab. It does not change the hold.
 - Round 2: each tab has its own `DiscussionPurges` object, from a React context. The app uses one object for the browser tab.
 - The move sends the `detail_revision` of the options snapshot in `If-Match`, the revision that its token binds (round 2).
 - `TaskProjectLink.tsx` drops its cached preview on a purge of its task. An answer to an earlier request changes nothing. A new load follows.
@@ -196,7 +198,7 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 - AC9: The inbox list, the unread count, the cursor anchor, Mark read and Mark all read ignore a row whose action is not in `KINDS`. The row stays unread.
 - AC10: After a downgrade of an administrator, only the open task pages whose task has a hidden comment get `view.refetch`.
 - AC11: The client sends the token of the chosen preview and shows the comment list without hidden bodies. A changed preview gets its own message and a fresh confirmation.
-- AC12: A `comments` frame, a `view.refetch`, every `subscribed`, an access closure and a purge message of another tab drop the cached preview at once. The first two reach every tab. A late answer to an earlier request shows no hidden body. A purge never touches the session channel.
+- AC12: These events drop the cached preview at once: a `comments` frame, a `view.refetch`, every `subscribed`, an access closure or subscription error, every close and a purge message. A `comments` frame, a `view.refetch` and a `subscribed` reach every tab. After a close, the tab loads no preview until its next `subscribed`. A late answer to an earlier request shows no hidden body. A purge never touches the session channel.
 - AC13: The preview shows every comment that becomes visible. With more than 200 comments, the client loads the later pages before it allows the move. A change between pages makes the client read the preview again.
 
 ## Security considerations
@@ -247,3 +249,4 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 - 2026-12-21 (round 2): the preview comments come in pages, each bound to the revisions of the token. A single answer with every comment has no bound. A token over a partial list publishes comments that the user did not see.
 - 2026-12-21 (round 2): the token stays required once any comment exists. The setting alone let a return to step 1 accept tokenless moves.
 - 2026-12-21 (round 2): every `subscribed` purges the discussion in this tab only. Other tabs confirm their own subscriptions.
+- 2026-12-21 (round 3): this replaces the round 2 rule. Every `subscribed` purges in every tab, because a sibling tab can be disconnected and miss the same change. Every close of the connection purges this tab and holds its preview until the next `subscribed`.

@@ -26,7 +26,8 @@ RUNTIME_GRANTS = {"task_comment": "SELECT, INSERT, UPDATE"}
 BODY_MAX = 10000  # DEC-52.13 (C): the comment body limit of 01-work-management, section 12.1
 # Round 2: a body of only spaces, tabs, line breaks, form feeds or vertical tabs is blank, as for
 # the API. One-argument btrim() removes spaces only.
-BLANK = r"E' \t\n\r\f\v'"
+# Round 3: PostgreSQL has no \v escape, so the vertical tab is the octal escape \013.
+BLANK = r"E' \t\n\r\f\013'"
 
 OLD_ACTIONS = (
     "task.created",

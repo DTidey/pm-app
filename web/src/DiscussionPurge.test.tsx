@@ -349,36 +349,118 @@ test("AT-87: the first subscribed purges a preview loaded before it", async () =
   expect(text(tab)).not.toContain(SECRET);
 });
 
-// Round 2, finding 1, generalising check: every path where the page learns that the discussion
-// can have changed purges it. Paths 1 to 4 of useLiveTask.ts: a comments frame, a view.refetch,
-// every subscribed (first, after a reconnect, after a renew) and an access closure. A detail
-// change does not purge
-test("every purge path raises the purge generation", async () => {
-  stubApi(routes(TASK_ID, () => json(options([comment()]))));
+// Round 2, finding 1, and round 3, finding 1, generalising check: every live state change of
+// the paths in useLiveTask.ts purges. A detail change does not. A close holds the preview until
+// the next `subscribed`, and that `subscribed` posts the purge to the other tabs
+test("every live state change purges the discussion", async () => {
+  const fetchMock = stubApi(routes(TASK_ID, () => json(options([comment()]))));
   const tab = renderTab();
   await within(tab.view.container).findByRole("heading", { level: 2, name: "Discussed task (T-77)" });
   const g = () => tab.purges.generation(TASK_ID);
-  const { socket, sub } = connect(tab); // path 3: the first subscribed
-  expect(g()).toBe(1);
+  const posted = () => purgeChannels()[0].posted.length;
+  const { socket, sub } = connect(tab); // path 3: the first subscribed, posted
+  expect([g(), posted()]).toEqual([1, 1]);
   socket.frame({ type: "task.changed", sub, task_id: TASK_ID, change: "detail" });
   expect(g()).toBe(1);
   socket.frame({ type: "task.changed", sub, task_id: TASK_ID, change: "comments" }); // path 1
-  expect(g()).toBe(2);
+  expect([g(), posted()]).toEqual([2, 2]);
   socket.frame({ type: "view.refetch", sub }); // path 2
-  expect(g()).toBe(3);
-  socket.frame({ type: "subscription.closed", sub, reason: "access" }); // path 4
-  expect(g()).toBe(4);
+  expect([g(), posted()]).toEqual([3, 3]);
+  socket.frame({ type: "subscription.closed", sub, reason: "access" }); // path 4, this tab
+  expect([g(), posted()]).toEqual([4, 3]);
   // The reload after the closure answers ok, so the page renews its subscription (path 3)
   await waitFor(() => expect(socket.sent.filter((m) => m.type === "subscribe")).toHaveLength(2));
-  socket.frame({ type: "subscribed", sub: socket.subOf(TOPIC) });
-  expect(g()).toBe(5);
-  socket.serverClose(1011); // a reconnect: its subscribed purges (path 3)
+  const renewed = socket.subOf(TOPIC);
+  socket.frame({ type: "subscribed", sub: renewed });
+  expect([g(), posted()]).toEqual([5, 4]);
+  socket.frame({ type: "error", sub: renewed, code: "limit" }); // path 4, another error code
+  expect([g(), posted()]).toEqual([6, 4]);
+  const optionsBefore = callsTo(fetchMock, P.options).length;
+  socket.serverClose(1011); // path 5: a close holds the preview
+  expect([g(), posted(), tab.purges.isHeld(TASK_ID)]).toEqual([7, 4, true]);
+  act(() => window.dispatchEvent(new Event("focus"))); // a task reload loads no preview while held
   await waitFor(() => expect(tab.server.sockets).toHaveLength(2), { timeout: 3000 });
-  tab.server.accept();
-  expect(g()).toBe(6);
-  // Path 5: a purge message of another tab
-  purgeChannels()[0].deliver({ view: DISCUSSION_VIEW, task_id: TASK_ID });
-  expect(g()).toBe(7);
+  expect(callsTo(fetchMock, P.options)).toHaveLength(optionsBefore);
+  tab.server.accept(); // path 3 after a reconnect ends the hold and posts
+  expect([g(), posted(), tab.purges.isHeld(TASK_ID)]).toEqual([8, 5, false]);
+  await waitFor(() => expect(callsTo(fetchMock, P.options).length).toBeGreaterThan(optionsBefore));
+  purgeChannels()[0].deliver({ view: DISCUSSION_VIEW, task_id: TASK_ID }); // path 6
+  expect([g(), posted()]).toEqual([9, 5]);
+});
+
+// Round 3, finding 1: a socket close drops the cached preview at once, before any reconnect, and
+// a late options answer from before the close changes nothing
+test("a socket close drops the cached preview before any reconnect", async () => {
+  const slow = deferred();
+  let mode: "normal" | "slow" = "normal";
+  stubApi(
+    routes(TASK_ID, () => {
+      const now = mode;
+      mode = "normal";
+      return now === "slow" ? slow.promise : json(options([comment()]));
+    }),
+  );
+  const tab = renderTab();
+  const { socket, sub } = connect(tab);
+  await openPreview(tab);
+  await waitFor(() => expect(text(tab)).toContain(SECRET));
+  mode = "slow";
+  socket.frame({ type: "task.changed", sub, task_id: TASK_ID, change: "detail" });
+  await waitFor(() => expect(mode).toBe("normal"));
+  socket.serverClose(1011);
+  expect(text(tab)).not.toContain(SECRET);
+  await act(async () => slow.resolve(json(options([comment()]))));
+  expect(text(tab)).not.toContain(SECRET);
+  expect(within(tab.view.container).queryByRole("form", { name: "Change project" })).toBeNull();
+});
+
+// Round 3, finding 1 (AT-87): two tabs of one reader both miss a hide, because both sockets
+// close. Tab 1 reconnects, and its `subscribed` purge reaches tab 2. Tab 2 got 4003 and waits for
+// focus. It shows no hidden body, it ignores a late options answer, and it loads nothing while it
+// is not connected
+test("AT-87: a tab that stays disconnected drops the hidden body", async () => {
+  const slow = deferred();
+  let hidden = false;
+  let mode: "normal" | "slow" = "normal";
+  const fetchMock = stubApi(
+    routes(TASK_ID, () => {
+      const now = mode;
+      mode = "normal";
+      return now === "slow" ? slow.promise : json(options([hidden ? HIDDEN : comment()]));
+    }),
+  );
+  const tab1 = renderTab();
+  const tab2 = renderTab();
+  const one = connect(tab1);
+  const two = connect(tab2);
+  await openPreview(tab1);
+  await openPreview(tab2);
+  await waitFor(() => expect(text(tab2)).toContain(SECRET));
+  mode = "slow"; // tab 2 alone asks again, and the answer is late
+  two.socket.frame({ type: "task.changed", sub: two.sub, task_id: TASK_ID, change: "detail" });
+  await waitFor(() => expect(mode).toBe("normal"));
+  // Both sockets close. The administrator hides the comment in the gap: no frame reaches a tab
+  one.socket.serverClose(1011);
+  two.socket.serverClose(4003);
+  hidden = true;
+  expect(text(tab2)).not.toContain(SECRET);
+  const held = tab2.purges.generation(TASK_ID);
+  const optionsBefore = callsTo(fetchMock, P.options).length;
+  await waitFor(() => expect(tab1.server.sockets).toHaveLength(2), { timeout: 3000 });
+  tab1.server.accept(); // tab 1 reconnects. Its subscribed purge reaches tab 2
+  expect(tab2.purges.generation(TASK_ID)).toBe(held + 1);
+  expect(tab2.purges.isHeld(TASK_ID)).toBe(true);
+  await act(async () => slow.resolve(json(options([comment()]))));
+  const form1 = await within(tab1.view.container).findByRole("form", { name: "Change project" });
+  await waitFor(() => expect(within(form1).getByText("Hidden comment.")).toBeTruthy());
+  expect(text(tab1)).not.toContain(SECRET);
+  expect(text(tab2)).not.toContain(SECRET);
+  expect(tab2.server.sockets).toHaveLength(1); // 4003: no reconnect without focus
+  // Tab 2 shows no preview and no control while it is held: it loaded nothing
+  expect(callsTo(fetchMock, P.options).length).toBeGreaterThan(optionsBefore);
+  expect(within(tab2.view.container).queryByRole("form", { name: "Change project" })).toBeNull();
+  expect(within(tab2.view.container).queryByRole("button", { name: "Change project" })).toBeNull();
+  expect(tab2.onSignedOut).not.toHaveBeenCalled();
 });
 
 // Round 2, finding 2 (spec 065 "New test (I3-06)", AT-87): reader B has the task page and a

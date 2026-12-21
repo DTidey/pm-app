@@ -289,8 +289,12 @@ function installFirstFrameRecorder(lookup: { stall: boolean; fail: boolean }): v
     window.BroadcastChannel = class extends Channel {
       constructor(name: string) {
         super(name);
-        this.addEventListener("message", () => start("session channel"));
-        this.addEventListener("messageerror", () => start("session channel"));
+        // Packet 077 round 3: only the session channel signals a session end. The purge channel
+        // `pm-purge` of the discussion carries no session signal.
+        if (name === "pm-session") {
+          this.addEventListener("message", () => start("session channel"));
+          this.addEventListener("messageerror", () => start("session channel"));
+        }
       }
     };
   }

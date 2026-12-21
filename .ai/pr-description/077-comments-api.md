@@ -84,6 +84,7 @@
 
 - Migration `0011`: applying it to `pm_app_demo` needs David's OK.
 - Deploy switch (spec 065 names none): one setting, `PM_COMMENTS_ENABLED`, default `false` (step 1). Step 2 sets it to `true` in one deploy, after the client of step 1 is out. It turns on the comment routes and the mandatory token together.
+- Round 3: a page that subscribes makes the other open tabs of the same task load their preview once more. A closed connection hides the link control until the next `subscribed`.
 - Round 2: the token is also required whenever at least one comment exists, whatever the setting. So a return to `false` after comments exist keeps the mandatory check (spec 065: comments never exist without it). The README and `.env.example` say so.
 - `422 link_with_detail_change` comes from the body alone: `project_id` with `title`, `description` or `team_id`. Spec 065 says "changes". A body with the current project and a new title is therefore refused too. The reason: a check after the task read gives a denied actor another answer than a missing task.
 - The token audience of a project includes administrators, and for an organisation project every enabled Contributor. So a new Contributor or a role change makes an open preview stale. This is stricter than spec 065 lists, never weaker.
@@ -98,7 +99,7 @@
 
 ## Round 2 (Codex review of `111efd9`)
 
-- Finding 1: every `subscribed` purges the discussion. The purge paths are listed in `useLiveTask.ts`. Tests: "AT-87: the first subscribed purges a preview loaded before it", "every purge path raises the purge generation".
+- Finding 1: every `subscribed` purges the discussion. The purge paths are listed in `useLiveTask.ts`. Tests: "AT-87: the first subscribed purges a preview loaded before it", "every live state change purges the discussion".
 - Finding 2: one `DiscussionPurges` object for each tab (React context). Test: "AT-87: two tabs drop a hidden body, and a sibling tab stays signed in".
 - Finding 3: paged preview comments. Tests: `test_at105_every_comment_in_paged_preview`, `test_at105_comment_between_pages_restarts`, `test_preview_page_cursor_rules`, Vitest "AT-105: Move task waits until every preview comment is loaded" and "a changed discussion between pages restarts the preview".
 - Finding 4: the token is required once a comment exists. Test: `test_token_required_once_comments_exist` (both paths).
@@ -106,6 +107,15 @@
 - Finding 6: `If-Match` from the options snapshot. Test: "the move sends the revision of the preview".
 - Finding 7: the blank-body check. Tests: `test_body_check` (6 cases), `test_body_with_whitespace_around_text`.
 - Mutation checks: without the purge on `subscribed`, two tests fail. Without sharing the purge of a `comments` frame, the two-tab test fails.
+
+## Round 3 (Codex review of `8889d3d`)
+
+- Finding 1: every close of the connection purges this tab and holds its preview until the next `subscribed`. Every `subscribed` purge reaches the other tabs. An `error` frame of the subscription purges this tab. Tests: "every live state change purges the discussion", "a socket close drops the cached preview before any reconnect", "AT-87: a tab that stays disconnected drops the hidden body".
+- Finding 2: the vertical tab of `ck_task_comment_body` is the octal escape `\013`. Tests: `test_body_check` (8 cases), `test_body_of_letter_v` (migration, 4 cases, and API). A probe shows that PostgreSQL 17 reads `E'\v'` as a vertical tab, so the round 2 check already worked on this server. The octal form follows the PostgreSQL manual.
+- Finding 3: `test_step_one_fresh_and_stale_token` (both paths). In step 1 a fresh token saves and a stale token gets `409 link_preview_changed`.
+- STE fixes in the spec and the changelog fragment.
+- `e2e/tests/first-frame.ts`: the AT-108 recorder took a message on any BroadcastChannel as the session end. The new `subscribed` purge on `pm-purge` then started its watch too early, and three AT-108 tests failed. The recorder now listens on `pm-session` only.
+- Mutation checks: without the purge on a close, three tests fail. With a `subscribed` purge that stays in its tab, two tests fail.
 
 ## Not in this PR (Follow-ups)
 
@@ -117,7 +127,16 @@
 
 ## Checks
 
-Round 2 (the commit on top of `111efd9`):
+Round 3 (the commit on top of `8889d3d`):
+
+- [x] `make lint`: pass.
+- [x] `make test`: pass. 4464 pytest, 1028 Vitest (1 expected fail), the build and the no-eval check.
+- [x] `make security`: pass. No known vulnerabilities.
+- [x] `make changelog-check`: pass.
+- [x] `flock /dev/shm/pm-e2e.lock make e2e-dev`: pass. 105 passed, 11 skipped. The first run failed 3 AT-108 tests (refer to "Round 3"). The run after the recorder change passed.
+- [x] `.github/scripts/validate_pr.py`: pass, with a fake event (base `origin/main`, head `HEAD`).
+
+Round 2 (`8889d3d`, on top of `111efd9`):
 
 - [x] `make lint`: pass.
 - [x] `make test`: pass. 4455 pytest, 1026 Vitest (1 expected fail), the build and the no-eval check.

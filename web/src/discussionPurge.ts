@@ -37,9 +37,19 @@ export function isDiscussionPurge(data: unknown): data is DiscussionPurge {
   );
 }
 
+// Round 3: how a purge of this tab changes the hold of the task. `hold`: the connection is gone,
+// so no view loads the discussion again until `resume`. `resume`: the subscription is confirmed
+// again, so views load again. A purge message of another tab never changes the hold.
+export interface PurgeOptions {
+  share?: boolean;
+  hold?: boolean;
+  resume?: boolean;
+}
+
 export class DiscussionPurges {
   private readonly listeners = new Set<Listener>();
   private readonly generations = new Map<string, number>();
+  private readonly held = new Set<string>();
   private channel: BroadcastChannel | null = null;
 
   // The purge generation of the discussion of a task in this tab. It only rises.
@@ -47,11 +57,22 @@ export class DiscussionPurges {
     return this.generations.get(taskId) ?? 0;
   }
 
-  // Purge the discussion of the task in this tab. `share`: tell the other tabs too. A purge that
-  // only this tab needs (its own subscription confirmed again) does not go out.
-  purge(taskId: string, share = true): void {
+  // Round 3: true while this tab waits for the next `subscribed` of the task. A view then loads
+  // no discussion data.
+  isHeld(taskId: string): boolean {
+    return this.held.has(taskId);
+  }
+
+  // Purge the discussion of the task in this tab. `share` (default true): tell the other tabs too.
+  purge(taskId: string, options: PurgeOptions = {}): void {
+    if (options.hold === true) {
+      this.held.add(taskId);
+    }
+    if (options.resume === true) {
+      this.held.delete(taskId);
+    }
     this.apply(taskId);
-    if (share) {
+    if (options.share !== false) {
       const message: DiscussionPurge = { view: DISCUSSION_VIEW, task_id: taskId };
       this.channel?.postMessage(message);
     }

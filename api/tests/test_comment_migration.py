@@ -72,13 +72,35 @@ def test_comment_defaults(clean_identity: Engine) -> None:
 # Round 2: tabs, line breaks, form feeds and vertical tabs are blank too, as in the API.
 @pytest.mark.parametrize(
     "body",
-    ["", "   ", "\t\t", "\n\r\n", " \t\n\r\f\v ", "x" * 10001],
-    ids=["empty", "spaces", "tabs", "line-breaks", "mixed-whitespace", "too-long"],
+    ["", "   ", "\t\t", "\n\r\n", "\v\v", "\f", " \t\n\r\f\v ", "x" * 10001],
+    ids=[
+        "empty",
+        "spaces",
+        "tabs",
+        "line-breaks",
+        "vertical-tabs",
+        "form-feed",
+        "mixed-whitespace",
+        "too-long",
+    ],
 )
 def test_body_check(clean_identity: Engine, body: str) -> None:
     user, task = _operational_task(clean_identity)
     with pytest.raises(IntegrityError, match="ck_task_comment_body"):
         _comment(clean_identity, user, task, body)
+
+
+# Round 3: the letter v is text. The check of round 2 trimmed it as if it were a vertical tab
+@pytest.mark.parametrize(
+    "body", ["v", "vvv", " v ", "\vv\v"], ids=["v", "vvv", "spaced", "in-tabs"]
+)
+def test_body_of_letter_v(clean_identity: Engine, body: str) -> None:
+    user, task = _operational_task(clean_identity)
+    comment_id = _comment(clean_identity, user, task, body)
+    assert (
+        scalar(clean_identity, "SELECT body FROM task_comment WHERE id = :id", id=comment_id)
+        == body
+    )
 
 
 # Round 2: text with whitespace around it is not blank
