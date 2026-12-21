@@ -410,6 +410,49 @@ test("a focus check that returns another user drops every draft and all data of 
   expect(headersOf(callsTo(mock, "POST /api/v1/tasks")[0])["X-PM-CSRF-Token"]).toBe("csrf-b");
 });
 
+// Packet 079 (KX-07 usable position, AC-29 rule 7): the position store is session-bound. Back to
+// board restores the loaded pages of user A. After an account switch, a history entry with the
+// key of A restores nothing for user B: the store of A is gone with the screen of A.
+test("KX-07 usable position: Back restores the loaded pages, and an account switch drops them", async () => {
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
+  const todo = Array.from({ length: 120 }, (_, index) => card(index + 1, "todo"));
+  const columns = `GET /api/v1/projects/${PROJECT_ID}/board/columns/todo?done=recent`;
+  const page = (from: number, to: number, next: string | null) =>
+    json({ status: "todo", items: todo.slice(from, to), total: 120, next_cursor: next, done_window: null });
+  const mock = signedIn({
+    "GET /api/v1/me": sequence(() => json(ME), () => json(ME_B)),
+    [BOARD]: () => json(board(todo.slice(0, 50), { todo: 120 }, { todo: "c-50" })),
+    [`${columns}&cursor=c-50`]: () => page(50, 100, "c-100"),
+    [`${columns}&limit=100`]: () => page(0, 100, "c-100"),
+    [`GET /api/v1/tasks/${todo[0].id}`]: () => json({ type: "not_found" }, 404),
+    [`GET /api/v1/tasks/${todo[0].id}/activity?limit=50`]: () => json({ type: "not_found" }, 404),
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Load more in To Do" }));
+  await screen.findByText("T-100");
+  fireEvent.click(screen.getByRole("link", { name: "Task 1" }));
+  await screen.findByText("This task was not found.");
+  const key = (window.history.state as { position: string }).position;
+  act(() => {
+    window.history.back();
+  });
+  await waitFor(() => expect(callsTo(mock, `${columns}&limit=100`)).toHaveLength(1));
+  expect(await screen.findByText("T-100")).toBeTruthy();
+  focus();
+  expect(await screen.findByText("Bea Byte")).toBeTruthy();
+  // B opens an entry that holds the key of A. The board of B opens with its first page.
+  fireEvent.click(screen.getByRole("link", { name: "All projects" }));
+  await screen.findByRole("heading", { name: "Projects" });
+  act(() => {
+    window.history.pushState({ projectId: PROJECT_ID, query: "", position: key }, "", `/projects/${PROJECT_ID}`);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await screen.findByText("T-50");
+  await settle();
+  expect(callsTo(mock, `${columns}&limit=100`)).toHaveLength(1);
+  expect(screen.queryByText("T-51")).toBeNull();
+});
+
 test("a focus check that returns the same user keeps the draft and the board", async () => {
   window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
   // Packet 017 review round 4: two cards, so a reorder and a Move to can follow the rotation.

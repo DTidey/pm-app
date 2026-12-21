@@ -439,7 +439,8 @@ Packet 076 adds the team board screen (KB-02, KX-06). A team board shows the pro
 - `/teams/{team_id}` shows one team board. A team board that you cannot open shows "This team board was not found.", as for a missing team.
 - A card names its project, or shows "Operational".
 - The filters are "Title or ID", "Assigned to", "Origin" and "Project". A chosen project hides the operational work, and the board says so. The address keeps the filters and the sort, never the text.
-- Move to, Sort by, the Done window and the phone layout work as on the project board. Drag, the reorder controls and live updates come in later packets.
+- Move to, Sort by, the Done window and the phone layout work as on the project board. Live updates come in a later packet.
+- Packet 079: drag and the reorder controls (Up, Down, Top and Bottom) work as on the project board. A reorder changes only the team board. A drag to another column places the card at the drop position on the team board. On the project board, the card goes to the bottom of that column. While a sort is active, the reorder controls are off and a drag places the card at the bottom.
 - "Create task" on a team board preselects the team. You must choose a project or "Operational (no project)". The project list holds the open projects that you can see. "Operational" is a choice only for a team whose board you can open.
 
 Do the steps as `contributor`:
@@ -449,6 +450,8 @@ Do the steps as `contributor`:
 3. Select "Show filters". Check a project under "Project". The board shows the tasks of that project only, with the note on operational work.
 4. Choose "Title" under "Sort by". The address shows `?sort=title&dir=asc`.
 5. Open a card and select "Back to board". The team board shows the same sort and filters.
+
+Packet 079 adds the usable position of KX-07 to both boards. "Back to board" and the browser Back button bring back the loaded pages ("Load more") and the scroll position. The position lives in page memory for the current session only. A reload, sign-out, an account switch and a session end drop it. The history state holds only a random key.
 
 ### Search
 
@@ -679,6 +682,7 @@ The certificate of step 4 still works for `pm.localhost`. Run `make dev-certs` w
 - Back after sign-out (N-017). The browser Back button shows no signed-in content and no user data. The back-forward cache of the browser is on for this test, as in a normal browser.
 - The live board (packet 029). User A moves and reorders cards on a new project. The board of user B shows each change with no reload, and shows Live.
 - The team board (packet 076). `contributor` opens the Platform team board, creates an operational task and a project task, filters, sorts and moves a card. A team change moves a card to the Data team board, which `admin` opens. A member of a retired team and `viewer` get the not-found message.
+- The team board order and the board position (packet 079, Playwright project `team-board-order`). `contributor` drags cards and uses the keyboard reorder controls on the Platform team board, with and without Sort by. Then "Back to board" and the browser Back button bring back 60 loaded cards and the scroll position.
 - The browser state cases of AT-108 (packet 034). Each case checks every tab, the browser storage, the history state and the addresses for the data of the old session. Since packet 029, the live channel clears a background tab at once, with no focus:
   - two tabs, with a sign-out in one tab
   - Back and Forward after sign-out, and for the next user in the same tab

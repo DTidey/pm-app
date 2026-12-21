@@ -469,5 +469,6 @@ test("cards show assignees and open the task through the title", async () => {
   const link = within(todo).getByRole("link", { name: "Task 1" });
   expect(link.getAttribute("href")).toBe(`/tasks/${shared.id}`);
   fireEvent.click(link);
-  expect(navigate).toHaveBeenCalledWith(`/tasks/${shared.id}`, { projectId: PROJECT_ID, query: "" });
+  // Packet 079 (KX-07 usable position): the state also holds the random key of the board visit.
+  expect(navigate).toHaveBeenCalledWith(`/tasks/${shared.id}`, { projectId: PROJECT_ID, query: "", position: expect.stringMatching(/^[a-z]{20}$/) });
 });

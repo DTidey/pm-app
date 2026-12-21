@@ -61,6 +61,12 @@ interface TaskDetailProps {
 // board that opened the task, with its filters.
 // Packet 076 (KX-07): a task that a team board opened goes back to that team board, with its sort
 // and filter keys. The keys pass the team board parser again.
+// Packet 079 (KX-07 usable position): Back to board carries the position key of the board visit,
+// so the board restores its loaded pages and scroll position from the session-bound store.
+function keyOf(state: { position?: string }): { position?: string } {
+  return state.position === undefined ? {} : { position: state.position };
+}
+
 function teamBackLink(): { to: string; label: string; state: ReturnState } | null {
   const state = teamBoardReturn();
   if (state === null) {
@@ -72,7 +78,7 @@ function teamBackLink(): { to: string; label: string; state: ReturnState } | nul
   }
   const query = pageQuery(parseOrder(state.query), parseFilters(state.query, "team"));
   const to = query === "" ? board : `${board}?${query}`;
-  return { to, label: "Back to board", state: { teamId: state.teamId, query } };
+  return { to, label: "Back to board", state: { teamId: state.teamId, query, ...keyOf(state) } };
 }
 
 // Packet 076 round 5 (AC-02, AT-41): a task read that answers 404 or 403 shows no team board
@@ -99,7 +105,7 @@ function backLink(
   }
   const query = pageQuery(parseOrder(state.query), parseFilters(state.query));
   const to = query === "" ? board : `${board}?${query}`;
-  return { to, label: "Back to board", state: { projectId, query } };
+  return { to, label: "Back to board", state: { projectId, query, ...keyOf(state) } };
 }
 
 function loadMessage(result: ApiResult<Task>): string {

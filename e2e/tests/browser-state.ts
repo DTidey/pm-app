@@ -77,8 +77,11 @@ export function addressProblems(address: string, forbidden: string[]): string[] 
 // `openingProjectId`, a full ID or null, always with the `account` that wrote it.
 // Round 2: each key is compared on its own, never as a joined list, so a key name that holds a
 // comma is an unknown key.
+// Packet 079 (KX-07 usable position, DEC-52.15): a board return can also hold `position`, the
+// random key of the board visit in page memory: exactly 20 lower-case letters, and only with the
+// board return. It is no count and no offset.
 const STATE_GROUPS = [["account"], ["projectId", "query"], ["openingTaskId", "openingProjectId"]];
-const STATE_KEYS = STATE_GROUPS.flat();
+const STATE_KEYS = [...STATE_GROUPS.flat(), "position"];
 
 // What a check knows about the page of the state. `path`: the path of the entry, so a task
 // opening belongs to its own task page only. `account`: the signed-in account, or null on a
@@ -113,6 +116,22 @@ export function returnStateProblems(
   }
   if (Object.hasOwn(record, "projectId") || Object.hasOwn(record, "query")) {
     problems.push(...boardReturnProblems(record, forbidden, context));
+  }
+  if (Object.hasOwn(record, "position")) {
+    problems.push(...positionProblems(record));
+  }
+  return problems;
+}
+
+// Packet 079: the position key has the key form and belongs to a board return.
+function positionProblems(record: Record<string, unknown>): string[] {
+  const problems: string[] = [];
+  const { position } = record;
+  if (typeof position !== "string" || !/^[a-z]{20}$/.test(position)) {
+    problems.push(`position is not a key of 20 letters: ${JSON.stringify(position)}`);
+  }
+  if (!Object.hasOwn(record, "projectId")) {
+    problems.push("position without a board return");
   }
   return problems;
 }

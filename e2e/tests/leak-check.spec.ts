@@ -305,6 +305,29 @@ test("a task opening with data, a non-ID, a missing half or another task fails",
   expect(historyWriteProblems([write], [])).not.toEqual([]);
 });
 
+// Packet 079 (KX-07 usable position): a board return can hold the random position key of 20
+// letters. A count, an offset, a card ID, a title or a key without a board return fails.
+test("a board return with a position key passes, and a position with data fails", () => {
+  const position = "abcdefghijklmnopqrst";
+  const board = { account: ACCOUNT_B, projectId: OTHER_ID, query: "" };
+  for (const state of [{ ...board, position }, { ...board, openingTaskId: ID, openingProjectId: OTHER_ID, position }]) {
+    expect(returnStateProblems(state, ["Private budget"], { path: TASK_PATH }), JSON.stringify(state)).toEqual([]);
+  }
+  for (const state of [
+    { ...board, position: "100" },
+    { ...board, position: 2000 },
+    { ...board, position: ID },
+    { ...board, position: "Private budget" },
+    { ...board, position: `${position}a` },
+    { ...board, position: "ABCDEFGHIJKLMNOPQRST" },
+    { account: ACCOUNT_B, position },
+    { account: ACCOUNT_B, openingTaskId: ID, openingProjectId: OTHER_ID, position },
+  ]) {
+    const problems = returnStateProblems(state, ["Private budget"], { path: TASK_PATH });
+    expect(problems, JSON.stringify(state)).not.toEqual([]);
+  }
+});
+
 // Round 2 (packet 048): each key is compared on its own. A key name that joins the names of a
 // key group with commas is an unknown key, whatever its value.
 test("a key that joins the names of a key group with commas fails the state check", () => {

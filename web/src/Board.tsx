@@ -21,9 +21,13 @@
 //
 // Packet 076: the team board (KB-02, KX-01-KX-06, KX-09, KX-11) reuses this screen with a board
 // target. It has the project and origin filters, the project or Operational label on each card and
-// Move to. It has no drag, no reorder controls and no live subscription yet (I3-03, I3-05). Create
-// task preselects the team and asks for a project or Operational (KX-06).
-import { useEffect, useRef, useState } from "react";
+// Move to. It has no live subscription yet (I3-05). Create task preselects the team and asks for a
+// project or Operational (KX-06).
+//
+// Packet 079 (I3-03): drag, the drop position and the reorder controls on the team board, through
+// the same API paths with `board: team` (KX-04, KX-10, KX-11). I3-04: Back to board restores the
+// loaded pages and the scroll position on both boards (KX-07 usable position, DEC-47.17).
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
@@ -39,6 +43,13 @@ import type {
 import { BoardColumn } from "./BoardColumn";
 import { LOST_DRAG, useBoardDrag } from "./boardDrag";
 import { BoardFilterBar, type FilterOptions } from "./BoardFilterBar";
+import {
+  type BoardPosition,
+  PositionMemory,
+  capturePosition,
+  newPositionKey,
+  restoreScroll,
+} from "./boardPosition";
 import { readColumn, saveColumn } from "./columnChoice";
 import { ColumnSelector } from "./ColumnSelector";
 import { type BoardFilters, isFiltered, pageQuery, parseFilters } from "./boardFilters";
@@ -76,6 +87,9 @@ interface ScreenProps {
   navigate: Navigate;
   onSignedOut: () => void;
   textMemory?: TextMemory;
+  // Packet 079 (KX-07): the session-bound position store. The app shell owns it with the text
+  // memory, so sign-out, an account switch and a session end drop it.
+  positionMemory?: PositionMemory;
 }
 
 interface BoardProps extends ScreenProps {
@@ -110,8 +124,16 @@ function isReturn(target: BoardTarget): boolean {
     : teamBoardReturn()?.teamId === target.id;
 }
 
-function returnState(target: BoardTarget, query: string): ReturnState {
-  return target.kind === "project" ? { projectId: target.id, query } : { teamId: target.id, query };
+// Packet 079 (KX-07): the position key of a return to this board, or undefined.
+function returnKey(target: BoardTarget): string | undefined {
+  const state = target.kind === "project" ? boardReturn() : teamBoardReturn();
+  return isReturn(target) ? state?.position : undefined;
+}
+
+function returnState(target: BoardTarget, query: string, position: string): ReturnState {
+  return target.kind === "project"
+    ? { projectId: target.id, query, position }
+    : { teamId: target.id, query, position };
 }
 
 // The filters of the address. The text comes back only on a return from the task page: "Back to
@@ -126,8 +148,18 @@ function initialFilters(target: BoardTarget, memory: TextMemory): BoardFilters {
   return { ...filters, text };
 }
 
-function BoardScreen({ target, me, navigate, onSignedOut, textMemory }: ScreenProps & { target: BoardTarget }) {
+function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
+  const { target, me, navigate, onSignedOut, textMemory } = props;
   const key = boardKey(target);
+  // Packet 079 (KX-07): the position of this board visit. A return reuses its key and reads the
+  // stored position. A reload has an empty store, so the board opens at the top.
+  const [positions] = useState<PositionMemory>(() => props.positionMemory ?? new PositionMemory());
+  const [visit] = useState(() => {
+    const returned = returnKey(target);
+    const position = returned === undefined ? null : positions.read(returned);
+    return { key: returned ?? newPositionKey(), position };
+  });
+  const [restored, setRestored] = useState(0);
   const [done, setDone] = useState<DoneScope>("recent");
   // KX-11: the sort comes from the page address, so a reload keeps it.
   const [order, setOrder] = useState<BoardOrder>(() => parseOrder(window.location.search));
@@ -180,7 +212,13 @@ function BoardScreen({ target, me, navigate, onSignedOut, textMemory }: ScreenPr
       filterOptions.reset();
     },
   };
-  const board = useBoard(target, me.csrf_token, chosen, onSignedOut, report, notes);
+  const [restore] = useState(() =>
+    visit.position === null
+      ? undefined
+      : { counts: visit.position.counts, onRestored: () => setRestored((count) => count + 1) },
+  );
+  const board = useBoard(target, me.csrf_token, chosen, onSignedOut, report, notes, restore);
+  useScrollRestore(restored, visit.position);
   // Round 2 (finding 3): the options load only for a board that the user can read: an ok answer,
   // or an unknown filter reference. After a purge, they load again only when such an answer is back.
   const readable = board.result?.kind === "ok" || board.result?.kind === "invalid-reference";
@@ -231,7 +269,7 @@ function BoardScreen({ target, me, navigate, onSignedOut, textMemory }: ScreenPr
   };
   // KX-07: the task page gets the sort and the filter keys. This board entry gets them too, so
   // the browser Back button is a return.
-  const returnTo = returnState(target, pageQuery(order, filters));
+  const returnTo = returnState(target, pageQuery(order, filters), visit.key);
   // Packet 076 round 2: the project choices of a team board come from its readable cards. Each
   // board refresh of the user (Refresh, a create, a move, an unknown filter reference) loads them
   // again, and a chosen value that the new choices do not hold leaves the filter.
@@ -252,6 +290,8 @@ function BoardScreen({ target, me, navigate, onSignedOut, textMemory }: ScreenPr
     onSignedOut,
   );
   const openTask: Navigate = (path, state) => {
+    // Packet 079 (KX-07): the position of the visit when the user leaves for the task page.
+    positions.save(visit.key, capturePosition(shown?.board.columns ?? []));
     markBoardEntry(returnTo);
     navigate(path, state);
   };
@@ -367,11 +407,10 @@ function BoardScreen({ target, me, navigate, onSignedOut, textMemory }: ScreenPr
                 }
               : undefined
           }
-          // Packet 076: Move to only on a team board. Drag and reorder come in I3-03.
-          draggable={target.kind === "project"}
+          // Packet 079 (I3-03): drag and the reorder controls on both boards.
           onReorder={
             // KX-11: only on cards loaded in manual order, and not while a sort is chosen
-            target.kind === "project" && writer && !isSorted(order) && !isSorted(shown.order)
+            writer && !isSorted(order) && !isSorted(shown.order)
               ? (card, placement, where) => void board.reorder(card, placement, where)
               : undefined
           }
@@ -383,6 +422,16 @@ function BoardScreen({ target, me, navigate, onSignedOut, textMemory }: ScreenPr
       )}
     </section>
   );
+}
+
+// Packet 079 (KX-07): after the first load of a return applied the loaded counts, the page
+// scrolls the anchor card back to its place, or to the stored offset.
+function useScrollRestore(restored: number, position: BoardPosition | null) {
+  useLayoutEffect(() => {
+    if (restored === 1 && position !== null) {
+      restoreScroll(position);
+    }
+  }, [restored, position]);
 }
 
 // Packet 076 round 2: the team board keeps its filters inside its current choices. An unknown
@@ -615,8 +664,6 @@ interface BoardColumnsProps {
   onDoneScope: (scope: DoneScope) => void;
   navigate: Navigate;
   returnTo: ReturnState;
-  // Packet 076: false on a team board. Move to stays.
-  draggable: boolean;
 }
 
 // KX-01: the four columns in the order of the server answer (To Do, In Progress, Blocked, Done).
@@ -625,13 +672,12 @@ function BoardColumns(props: BoardColumnsProps) {
   const { shown, busy, working, onMove, onReorder, onLoadMore, onDoneScope, navigate, returnTo } =
     props;
   const columns: Column[] = shown.board.columns;
-  const { onCancel, onDragState, narrow, draggable } = props;
+  const { onCancel, onDragState, narrow } = props;
   const visible =
     narrow === null ? columns : columns.filter((column) => column.status === narrow.chosen);
   // Round 2: a layout change or a load that removes the dragged card ends the drag.
   const view = { visible, layout: narrow === null ? "wide" : `narrow:${narrow.chosen}` };
-  const dragMove = draggable ? onMove : undefined;
-  const drag = useBoardDrag(columns, { onMove: dragMove, onReorder, onCancel, onDragState }, working, view);
+  const drag = useBoardDrag(columns, { onMove, onReorder, onCancel, onDragState }, working, view);
   const filtered = isFiltered(shown.filters);
   const doneWindow: DoneWindow = shown.board.done_window;
   return (

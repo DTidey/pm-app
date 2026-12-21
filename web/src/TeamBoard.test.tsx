@@ -121,16 +121,17 @@ test("AT-09: Move to sends the revisions with no drop position and reloads the t
   expect(headersOf(callsTo(fetchMock, BOARD)[1])).toEqual(READ_TOKEN);
 });
 
-// I3-03 owns drag and the reorder controls on the team board. Adversarial: a card must not drag.
-test("a team board card is not draggable and has no reorder controls", async () => {
+// Packet 079 (I3-03) replaces the packet 076 rule "no drag and no reorder controls": a writer gets
+// both on the team board (KX-10). TeamBoardOrder.test.tsx tests the requests.
+test("a team board card is draggable and has the reorder controls", async () => {
   stubApi({ [BOARD]: () => json(teamBoard(CARDS)) });
   renderTeamBoard();
   await screen.findByText("T-1");
   for (const item of screen.getAllByRole("listitem")) {
-    expect(item.getAttribute("draggable")).toBeNull();
+    expect(item.getAttribute("draggable")).toBe("true");
   }
-  expect(screen.queryByRole("button", { name: /Move T-1 (up|down|to the top|to the bottom)/ })).toBeNull();
-  expect(screen.queryByRole("group", { name: /^Reorder / })).toBeNull();
+  expect(screen.getByRole("group", { name: "Reorder T-1" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Move T-1 down" })).toBeTruthy();
 });
 
 // KX-11: Sort by reads the team route and stays in the page address.
@@ -230,7 +231,8 @@ test("a card link carries the team board return state with the sort and filter k
   stubApi({ [`GET ${BASE}?done=recent&origin=project`]: () => json(teamBoard([CARDS[0]])) });
   const { navigate } = renderTeamBoard();
   fireEvent.click(await screen.findByRole("link", { name: "Task 1" }));
-  const state = { teamId: TEAM_ID, query: "origin=project" };
+  // Packet 079 (KX-07 usable position): the state also holds the random key of the board visit.
+  const state = { teamId: TEAM_ID, query: "origin=project", position: expect.stringMatching(/^[a-z]{20}$/) };
   expect(navigate).toHaveBeenCalledWith(`/tasks/${CARDS[0].id}`, state);
   expect(window.history.state).toEqual(state);
 });

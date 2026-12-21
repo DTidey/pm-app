@@ -217,11 +217,12 @@ async function allPeople(target: BoardTarget, interaction: Interaction): Promise
 }
 
 // Packet 017 (KX-10): the board and the column that the board showed, and the placement. No
-// rank: the server computes it.
+// rank: the server computes it. Packet 079 (I3-03): `board` names the board of the reorder.
 export function reorderTask(
   card: TaskCard,
   placement: Placement,
   csrfToken: string,
+  board: BoardTarget["kind"] = "project",
 ): Promise<ApiResult<TaskCard>> {
   let path: string;
   try {
@@ -233,7 +234,7 @@ export function reorderTask(
     interaction: "user",
     method: "POST",
     csrfToken,
-    body: { board: "project", column: card.status, ...placement },
+    body: { board, column: card.status, ...placement },
   });
 }
 
@@ -248,11 +249,13 @@ export function createTask(body: TaskCreateBody, csrfToken: string): Promise<Api
 
 // KX-08: the destination and the revisions that the board showed, nothing else. Packet 044
 // (KX-04, DEC-27): a drag to another column adds its drop position on the project board.
+// Packet 079 (I3-03): the drop names the board of the drag, a project board or a team board.
 export function moveTask(
   card: TaskCard,
   status: WorkflowState,
   csrfToken: string,
   drop?: Placement,
+  board: BoardTarget["kind"] = "project",
 ): Promise<ApiResult<TaskCard>> {
   let path: string;
   try {
@@ -269,7 +272,7 @@ export function moveTask(
       status,
       expected_workflow_revision: card.workflow_revision,
       expected_scope_revision: card.scope_revision,
-      ...(drop === undefined ? {} : { drop: { board: "project", ...drop } }),
+      ...(drop === undefined ? {} : { drop: { board, ...drop } }),
     },
   });
 }
