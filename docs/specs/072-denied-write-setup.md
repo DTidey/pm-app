@@ -23,7 +23,7 @@
 | ID | Status (C/P/O) | Document | What this packet does |
 |---|---|---|---|
 | AT-136 | C / P | docs/requirements/06-delivery-and-acceptance.md, 5.14 | Adds the real-denial (403) evidence of the C item AT-136.1 for task page "Save", "Move to", the drag, the reorder, "Create task" and "Create project" |
-| UX-01 | P | docs/requirements/01-work-management.md | The denied state of each write action of the checklist, with the real server |
+| UX-01 | C / P | docs/requirements/01-work-management.md | The denied state of each write action, with the real server. This checklist item is C (KX-07, DEC-03): "Every write action shows pending, saved, denied and conflict states" |
 | LIF-01, LIF-02 | C (DEC-04) | 01-work-management.md, 03-access-control.md | The new demo project is Completed. The server refuses the task edit, the move, the reorder and the task create in it. The tests use this rule. They do not change it |
 | AC-04, AC-19 | C | docs/requirements/03-access-control.md | The role check of "Create project" (a Portfolio viewer gets 403) and the lifecycle check of the task writes |
 | DEC-50.20 | C | docs/requirements/07-decision-register.md, section 5.30 | Answer A (test setup for the task writes) and answer D (controlled "Create project" check) |
