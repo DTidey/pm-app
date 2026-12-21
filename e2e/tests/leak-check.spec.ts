@@ -18,8 +18,11 @@ import {
   type Snapshot,
   cacheProblems,
   historyProblems,
+  navigationRenderProblems,
   recordFirstFrames,
+  renderAcrossNavigation,
   storageProblems,
+  waitForCacheAnswers,
   waitForWatch,
 } from "./first-frame";
 import { type Report, forbiddenTexts, installRecorder, leakingReports } from "./leaks";
@@ -439,7 +442,11 @@ const FIRST_FRAME_ACTIONS: Record<string, string> = {
   "clear-in-the-same-task-after-the-write": `${WRITE} ${CLEAR}`,
   "clear-before-the-write": `${CLEAR} ${WRITE}`,
   "unwrapped-change-first": `document.body.style.color = "red"; ${CLEAR} ${WRITE}`,
+  // Round 5: a render with the stale state, then a clear and a navigation in the same task.
+  "stale-render-then-navigate": `${WRITE} ${CLEAR} location.replace("/first-frame/signed-out");`,
 };
+// The page after the navigation: no seed and no script.
+const CLEAN_PAGE = "<!doctype html><body><p>signed out</p></body>";
 
 function firstFramePage(action: string): string {
   const seed = JSON.stringify(SEED);
@@ -454,14 +461,20 @@ function firstFramePage(action: string): string {
   );
 }
 
-async function firstRenderOf(page: Page, context: BrowserContext, action: string): Promise<Snapshot> {
-  const frames = await recordFirstFrames(context);
+async function routeFirstFrame(context: BrowserContext): Promise<void> {
   await context.route(`${FIRST_FRAME}/**`, (route) => {
     const name = new URL(route.request().url()).pathname.split("/").pop() ?? "";
-    return name === "signal"
-      ? route.fulfill({ status: 401, body: "" })
-      : route.fulfill({ contentType: "text/html", body: firstFramePage(FIRST_FRAME_ACTIONS[name]) });
+    if (name === "signal") {
+      return route.fulfill({ status: 401, body: "" });
+    }
+    const body = name === "signed-out" ? CLEAN_PAGE : firstFramePage(FIRST_FRAME_ACTIONS[name]);
+    return route.fulfill({ contentType: "text/html", body });
   });
+}
+
+async function firstRenderOf(page: Page, context: BrowserContext, action: string): Promise<Snapshot> {
+  const frames = await recordFirstFrames(context);
+  await routeFirstFrame(context);
   await page.goto(`${FIRST_FRAME}/${action}`);
   await waitForWatch(frames, page, 0, ["signal", "render"], action);
   const render = frames.of(page).find((item) => item.moment === "render");
@@ -477,7 +490,9 @@ for (const action of ["clear-in-a-microtask-after-the-write", "clear-in-the-same
     expect(render.source, "the render snapshot of the wrapped write").toBe("write");
     expect(storageProblems(render).join("\n"), "the seed at the first render").toContain(SEED);
     expect(historyProblems(render), "the history state at the first render").toHaveLength(1);
-    // The cache control: the name list holds the seed, and no delete of it had ended.
+    // The cache control: the name list holds the seed, and no delete of it had ended. Round 5:
+    // the name list arrives in its own report after the snapshot.
+    await waitForCacheAnswers([render]);
     expect(cacheProblems(render, []), "the cache check at the first render").toEqual([
       `render of ${new URL(page.url()).pathname} (401 /first-frame/signal): Cache Storage holds ${SEED}`,
       `render of ${new URL(page.url()).pathname} (401 /first-frame/signal): no delete of the seeded cache had ended`,
@@ -499,4 +514,31 @@ test("a first change that no wrapper covers gives an observer render, which fail
 }) => {
   const render = await firstRenderOf(page, context, "unwrapped-change-first");
   expect(render.source, "an unwrapped style change is found only by the observer").toBe("observer");
+});
+
+// Round 5: a tab renders with the stale state, then clears and navigates in the same task. The
+// cache lookup of the recorder never answers, so it is still open when the document unloads.
+// The old render must still be reported, and the check of the sign-out case must fail on it.
+// The new document alone is clean.
+test("an old render before a navigation is reported and fails, also with an open cache lookup", async ({
+  page,
+  context,
+}) => {
+  // Before the recorder, so the recorder reads this never-answering lookup.
+  await context.addInitScript(() => {
+    CacheStorage.prototype.keys = () => new Promise<string[]>(() => undefined);
+  });
+  const frames = await recordFirstFrames(context);
+  await routeFirstFrame(context);
+  await page.goto(`${FIRST_FRAME}/stale-render-then-navigate`);
+  const nextStart = () =>
+    frames.of(page).some((item) => item.moment === "start" && item.path === "/first-frame/signed-out");
+  await expect.poll(nextStart, { message: "the start of the new document" }).toBe(true);
+  const watch = renderAcrossNavigation(frames.of(page), 0, "/first-frame/signed-out");
+  expect(watch.render, "the old render is reported").toBeDefined();
+  expect(watch.render?.source).toBe("write");
+  expect(watch.render?.caches, "the cache lookup of the old render never answered").toBeUndefined();
+  expect(navigationRenderProblems(watch).join("\n"), "the check fails on the old render").toContain(SEED);
+  expect(historyProblems(watch.render as Snapshot), "the history state of the old render").toHaveLength(1);
+  expect([...historyProblems(watch.next), ...storageProblems(watch.next)], "the new document alone").toEqual([]);
 });

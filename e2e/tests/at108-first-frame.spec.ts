@@ -44,11 +44,13 @@ import {
   type Snapshot,
   cacheProblems,
   expectStateBeforePurge,
-  expectWrittenRender,
+  navigationRenderProblems,
   firstWatch,
   historyProblems,
   recordFirstFrames,
+  renderAcrossNavigation,
   storageProblems,
+  waitForCacheAnswers,
   waitForWatch,
 } from "./first-frame";
 import { forbiddenTexts } from "./leaks";
@@ -107,7 +109,8 @@ async function prepareTwoTabs(
 // The problems of the Cache Storage in the snapshots of each case, for its known failure below.
 const cacheFindings = new Map<string, string[]>();
 
-function recordCacheFindings(key: string, snapshots: Snapshot[], frames: FirstFrames): void {
+async function recordCacheFindings(key: string, snapshots: Snapshot[], frames: FirstFrames): Promise<void> {
+  await waitForCacheAnswers(snapshots);
   const found = snapshots.flatMap((snapshot) => cacheProblems(snapshot, frames.deletes));
   cacheFindings.set(key, found);
   test.info().annotations.push({ type: "Cache Storage", description: JSON.stringify(found) });
@@ -158,33 +161,22 @@ test("sign-out: tab one before its first render, tab two before its first frame 
 
   await test.step("AT-108.1: tab one holds no state of A before its first render", async () => {
     // Round 4: tab one can go straight to the signed-out page with no render in the old document.
-    // So the test waits for the signal and the start of the signed-out page only.
+    // So the test waits for the signal and the start of the signed-out page only. Round 5: each
+    // snapshot is reported at once, so an old render before the navigation is never lost.
     const signedOutStart = () =>
       frames.of(one).slice(markOne).some((item) => item.moment === "start" && item.path === "/auth/signed-out");
     await waitForWatch(frames, one, markOne, ["signal"], "tab one");
     await expect.poll(signedOutStart, { message: "tab one: the start of the signed-out page" }).toBe(true);
-    const after = frames.of(one).slice(markOne);
-    const signal = after.find((item) => item.moment === "signal");
+    const watch = renderAcrossNavigation(frames.of(one), markOne, "/auth/signed-out");
     // Tab two can hear of the end first (4001) and tell tab one through the session channel,
     // before tab one handles its own logout answer. The first signal starts the watch.
-    expect(signal?.signal, "the signal of tab one").toMatch(/^(sign-out answer|session channel|live close 4001)$/);
+    expect(watch.signal.signal, "the signal of tab one").toMatch(/^(sign-out answer|session channel|live close 4001)$/);
     // Round 4: no cache control here. The server ends the session at the logout, so tab two can
     // delete the shared seeded cache before tab one handles its answer. leak-check.spec.ts holds
     // the cache control on a static page.
-    expectStateBeforePurge(signal as Snapshot, "tab one");
-    // The signed-out page of the API is a new document. Its start comes before its first render.
-    const signedOut = after.find((item) => item.moment === "start" && item.path === "/auth/signed-out") as Snapshot;
-    // A render of the old document before the signed-out page is optional. If one came, it is the
-    // first render after the signal, so it holds no state of A and comes from a wrapped write.
-    const render = after.find(
-      (item) => item.moment === "render" && item.document === signal?.document && item.time < signedOut.time,
-    );
-    if (render !== undefined) {
-      expectWrittenRender(render, "tab one");
-    }
-    const shown = render === undefined ? [signedOut] : [render, signedOut];
-    expect(shown.flatMap(historyProblems), "AT-108.1: the history state").toEqual([]);
-    expect(shown.flatMap(storageProblems), "AT-108.1: localStorage and sessionStorage").toEqual([]);
+    expectStateBeforePurge(watch.signal, "tab one");
+    expect(navigationRenderProblems(watch), "AT-108.1: history state and storage").toEqual([]);
+    const shown = watch.render === undefined ? [watch.next] : [watch.render, watch.next];
     cacheOfSignOut.push(...shown);
   });
 
@@ -197,7 +189,7 @@ test("sign-out: tab one before its first render, tab two before its first frame 
     expect(shown.flatMap(storageProblems), "AT-108.36: localStorage and sessionStorage").toEqual([]);
     expect(historyProblems(watch.render), "the history state at the first render").toEqual([]);
     cacheOfSignOut.push(...shown);
-    recordCacheFindings("sign-out", cacheOfSignOut, frames);
+    await recordCacheFindings("sign-out", cacheOfSignOut, frames);
   });
 
   await test.step("no frame of either tab after the sign-out showed data of A", async () => {
@@ -257,7 +249,7 @@ test("account switch: both tabs of A before their first frame (AT-108)", async (
       expect(historyProblems(watch.render), `${name}: history state at the render`).toEqual([]);
       cacheOf.push(...shown);
     }
-    recordCacheFindings("switch", cacheOf, frames);
+    await recordCacheFindings("switch", cacheOf, frames);
   });
 
   await test.step("no frame of either tab of A after the switch showed data of A", async () => {
@@ -314,7 +306,7 @@ test("session expiry: both tabs of A before their first frame (AT-108)", async (
       expect(historyProblems(watch.render), `${name}: history state at the render`).toEqual([]);
       cacheOf.push(...shown);
     }
-    recordCacheFindings("expiry", cacheOf, frames);
+    await recordCacheFindings("expiry", cacheOf, frames);
   });
 
   await test.step("both tabs are signed out, and no frame after the expiry showed data of A", async () => {

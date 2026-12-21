@@ -56,3 +56,12 @@
 - The first e2e run of this round failed the cache control of tab one at its logout answer. The name list was already empty. The server ends the session at the logout, so tab two got its 4001 and deleted the shared seed first. The control was racy.
 - Fix: the multi-tab cases no longer check the cache at the signal. The static-page controls in `leak-check.spec.ts` now seed a cache before the signal. The cache check must find it at the first render.
 - The same run also failed `walk-through.spec.ts` at the packet 019 assignee step. The host load average was 14. This packet does not touch that test.
+
+## 2026-12-21: review round 5, report each snapshot at once
+
+- Finding (Codex, round 4): the recorder reported a snapshot only after `caches.keys()` answered. A tab that renders with stale state and then navigates can unload first. The old render was then lost, and AT-108.1 passed on the clean new document alone.
+- Fix: the snapshot goes out in the same task, before any await. A binding call sends its message at once, so a document that unloads right after still reports. The name list follows in a second report with the snapshot ID.
+- A snapshot with no name list gets the problem "the Cache Storage name list never answered" from `cacheProblems()`. The cases wait 5 seconds for the answers first. A missing answer stays a problem, so the four expected-fail marks behave as before (PM-215 A).
+- The tab-one check moved to `renderAcrossNavigation()` and `navigationRenderProblems()`, so the sign-out case and the new control use the same code.
+- New control: the recorder gets a `caches.keys()` that never answers. The page renders with the seed, clears and navigates in the same task. The old render arrives with no name list, and the check finds the seed. The new document alone is clean.
+- Doc finding: the test plan still gave the live logout signal the cache evidence. It now points to the static-page controls.
