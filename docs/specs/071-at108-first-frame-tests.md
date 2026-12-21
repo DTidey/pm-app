@@ -108,6 +108,7 @@ expect([watch.render, watch.frame].flatMap(storageProblems)).toEqual([]);
 ## Edge cases
 - Tab one can hear of its own sign-out first through the session channel. Tab two gets its 4001 close and posts the signal before tab one handles its logout answer. The first signal starts the watch.
 - The signed-out page of the API is a new document. Its `start` snapshot is the state before its first render.
+- Tab one can go to the signed-out page with no render in the old document. The test then checks only the `start` snapshot. A render of the old document before that start is optional. If it exists, it must hold no state of A.
 - In the account switch, B is signed in in a third tab of the same browser. The tabs of A must still hold no history state and no storage at their first render and frame.
 - The expiry case uses no in-page read during the wait. A `401` of the test itself starts the watch of a tab.
 
@@ -127,6 +128,7 @@ expect([watch.render, watch.frame].flatMap(storageProblems)).toEqual([]);
 - Decision: David decides whether the Cache Storage gap is a fix before Increment 2 acceptance or a deferral with the four DEC-37.2 fields.
 
 ## Decision log
+- 2026-12-20, review round 4: the sign-out case no longer needs a render of the old document in tab one. It waits for the start of the signed-out page.
 - 2026-12-20, review round 1: the `render` snapshot moved from the MutationObserver callback into the wrapped DOM writes. A layout effect or a microtask that clears after the write no longer passes.
 - 2026-12-20: the Cache Storage checks are separate tests, expected to fail. The history and storage checks stay hard checks, so a regression there still fails the run.
 - 2026-12-20: a cache counts as gone at a moment only when a delete of it ended at or before that moment. The name list alone answers too late to prove the clear.

@@ -45,3 +45,14 @@
 - The observer stays as a detector. If a change came through a method that no wrapper covers, `takeRecords()` finds it at the next wrapped write, or the callback finds it. The snapshot then has the source `observer`, and `expectWrittenRender()` fails the case.
 - Negative controls in `leak-check.spec.ts`: a clear after the first write fails the check. This is true in a microtask and in the same task. A clear before the write passes. An unwrapped style change gives an `observer` render.
 - The four Cache Storage expected-fail marks stay, as David decided (PM-215 A).
+
+## 2026-12-20: review round 4, no old-document render needed in tab one
+
+- Finding (Codex, round 3): the sign-out case waited for a render of the old document in tab one. A tab that clears its state and goes straight to the signed-out page renders nothing there, so the case timed out.
+- Fix: the case waits for the signal and the `start` snapshot of the signed-out page. It checks an old render only when one came before that start, by the snapshot time.
+- Limit: a snapshot reports after its Cache Storage name list answers. An old document that unloads first can lose that report. The `start` snapshot of the new document still gives the state before its first render.
+- The four Cache Storage expected-fail marks stay, as David decided (PM-215 A).
+- Two findings wait for a later round. They are in the Follow-ups of the PR draft: writes with no mutation record, and the focus of tab two in the expiry case.
+- The first e2e run of this round failed the cache control of tab one at its logout answer. The name list was already empty. The server ends the session at the logout, so tab two got its 4001 and deleted the shared seed first. The control was racy.
+- Fix: the multi-tab cases no longer check the cache at the signal. The static-page controls in `leak-check.spec.ts` now seed a cache before the signal. The cache check must find it at the first render.
+- The same run also failed `walk-through.spec.ts` at the packet 019 assignee step. The host load average was 14. This packet does not touch that test.

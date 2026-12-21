@@ -16,6 +16,7 @@ import {
 } from "./browser-state";
 import {
   type Snapshot,
+  cacheProblems,
   historyProblems,
   recordFirstFrames,
   storageProblems,
@@ -446,7 +447,9 @@ function firstFramePage(action: string): string {
     "<!doctype html><body><p>page</p><script>" +
     `localStorage.setItem(${seed}, "A"); sessionStorage.setItem(${seed}, "A");` +
     'history.replaceState({ account: "a" }, "");' +
-    `fetch("/first-frame/signal").then(() => { ${action} });` +
+    // Round 4: the seeded cache exists before the signal. No step of the page deletes it.
+    `caches.open(${seed}).then((cache) => cache.put("/seed", new Response("A")))` +
+    `.then(() => fetch("/first-frame/signal")).then(() => { ${action} });` +
     "</script></body>"
   );
 }
@@ -474,6 +477,11 @@ for (const action of ["clear-in-a-microtask-after-the-write", "clear-in-the-same
     expect(render.source, "the render snapshot of the wrapped write").toBe("write");
     expect(storageProblems(render).join("\n"), "the seed at the first render").toContain(SEED);
     expect(historyProblems(render), "the history state at the first render").toHaveLength(1);
+    // The cache control: the name list holds the seed, and no delete of it had ended.
+    expect(cacheProblems(render, []), "the cache check at the first render").toEqual([
+      `render of ${new URL(page.url()).pathname} (401 /first-frame/signal): Cache Storage holds ${SEED}`,
+      `render of ${new URL(page.url()).pathname} (401 /first-frame/signal): no delete of the seeded cache had ended`,
+    ]);
     // The end state alone looks clean.
     expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
   });
