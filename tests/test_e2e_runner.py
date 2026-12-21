@@ -1115,6 +1115,7 @@ SIGNED_IN_ONLY = {
     "ALL_PROJECTS": "Board.tsx",
     "MY_TASKS": "App.tsx",  # packet 024: the user-bar link
     "SEARCH_PROJECTS": "SearchForm.tsx",  # packet 037: the user-bar search form
+    "TEAM_BOARDS": "App.tsx",  # packet 076: the user-bar link to the team boards
 }
 
 

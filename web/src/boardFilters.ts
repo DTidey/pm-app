@@ -1,15 +1,26 @@
 // Packet 024: the project board filters (KX-03). The page address holds the assignment mode, the
 // selected people and the teams, as IDs and option keys only (DEC-29.5). The title or ID text is
 // never in the address or the history state (KX-07): it stays in page memory.
+//
+// Packet 076: the team board filters (KX-03, DEC-44.9) add the projects and the Project or
+// Operational origin. A team board has no team filter. A project board has no project or origin
+// filter, so its filters, addresses and requests stay as they were.
 import { type BoardOrder, orderQuery } from "./boardSort";
+import type { WorkOrigin } from "./myTasksApi";
 
 export type AssignmentMode = "anyone" | "me" | "unassigned" | "people";
+
+// Packet 076: the kind of a board. It decides which filters the board offers.
+export type BoardKind = "project" | "team";
 
 export interface BoardFilters {
   text: string;
   assignment: AssignmentMode;
   people: string[];
   teams: string[];
+  // Packet 076: team board filters only. Absent on a project board.
+  projects?: string[];
+  origin?: WorkOrigin;
 }
 
 export const NO_FILTERS: BoardFilters = { text: "", assignment: "anyone", people: [], teams: [] };
@@ -20,6 +31,10 @@ export const ASSIGNMENT_LABELS: Record<AssignmentMode, string> = {
   unassigned: "Unassigned",
   people: "Selected people",
 };
+
+// Packet 076 (KX-03): "A project filter excludes operational work and explains that result."
+export const PROJECT_FILTER_NOTE =
+  "A project filter shows project work only. Operational work is not shown while it is set.";
 
 export const TEXT_MAX = 200; // FND-01: the server refuses a longer term
 const VALUES_MAX = 50; // the server bound on each list of selected values
@@ -37,7 +52,8 @@ export function cleanIds(values: string[]): string[] {
 
 // The filters of a page address. An unknown mode gives Anyone. Malformed IDs are dropped.
 // "Selected people" without a valid person gives Anyone. The address never holds text.
-export function parseFilters(search: string): BoardFilters {
+// Packet 076: a team board reads the projects and the origin, and never a team.
+export function parseFilters(search: string, board: BoardKind = "project"): BoardFilters {
   const params = new URLSearchParams(search);
   const mode = params.get("assignment");
   const people = cleanIds(params.getAll("assignee"));
@@ -45,11 +61,16 @@ export function parseFilters(search: string): BoardFilters {
   if (assignment === "people" && people.length === 0) {
     assignment = "anyone";
   }
+  const shared = { text: "", assignment, people: assignment === "people" ? people : [] };
+  if (board === "project") {
+    return { ...shared, teams: cleanIds(params.getAll("team")) };
+  }
+  const origin = params.get("origin");
   return {
-    text: "",
-    assignment,
-    people: assignment === "people" ? people : [],
-    teams: cleanIds(params.getAll("team")),
+    ...shared,
+    teams: [],
+    projects: cleanIds(params.getAll("project")),
+    ...((origin === "project" || origin === "operational") && { origin }),
   };
 }
 
@@ -68,6 +89,12 @@ function idParams(filters: BoardFilters): URLSearchParams {
   }
   for (const team of filters.teams) {
     params.append("team", team);
+  }
+  for (const project of filters.projects ?? []) {
+    params.append("project", project);
+  }
+  if (filters.origin !== undefined) {
+    params.set("origin", filters.origin);
   }
   return params;
 }
@@ -106,19 +133,35 @@ interface Named {
   name: string;
 }
 
-function names(ids: string[], options: Named[] | null, noun: string, plural: string): string {
+function names(
+  ids: string[],
+  options: Named[] | null,
+  noun: string,
+  plural: string,
+  unknown = `Unknown ${noun}`,
+): string {
   if (options === null) {
     return `${ids.length} ${ids.length === 1 ? noun : plural}`;
   }
   const known = new Map(options.map((option) => [option.id, option.name || "Unnamed user"]));
-  return ids.map((id) => known.get(id) ?? `Unknown ${noun}`).join(" or ");
+  return ids.map((id) => known.get(id) ?? unknown).join(" or ");
 }
+
+// Packet 076 round 3: the API accepts a readable project that holds no task of this team board,
+// and the choices list only projects with tasks here. The summary says so, not "unknown".
+const UNLISTED_PROJECT = "a project with no task on this board";
+
+const ORIGIN_SUMMARY: Record<WorkOrigin, string> = {
+  project: "project work only",
+  operational: "operational work only",
+};
 
 // KX-01: the applied-filter summary. Names come from the loaded options, if any.
 export function filterSummary(
   filters: BoardFilters,
   people: Named[] | null,
   teams: Named[] | null,
+  projects: Named[] | null = null,
 ): string {
   const parts: string[] = [];
   const text = trimmedText(filters);
@@ -134,6 +177,13 @@ export function filterSummary(
   }
   if (filters.teams.length > 0) {
     parts.push(`team ${names(filters.teams, teams, "team", "teams")}`);
+  }
+  const chosen = filters.projects ?? [];
+  if (chosen.length > 0) {
+    parts.push(`project ${names(chosen, projects, "project", "projects", UNLISTED_PROJECT)}`);
+  }
+  if (filters.origin !== undefined) {
+    parts.push(ORIGIN_SUMMARY[filters.origin]);
   }
   return parts.length === 0 ? "No filters." : `Filters: ${parts.join(", ")}.`;
 }

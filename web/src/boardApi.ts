@@ -1,11 +1,21 @@
 // Packet 013: the board and task routes of packet 012. Packet 017: Sort by, Load more and the
-// reorder.
+// reorder. Packet 076: the team board read routes of packet 075 through the same functions.
 import { type ApiResult, type Interaction, currentSession, inSession, requestJson } from "./api";
 import { type BoardFilters, NO_FILTERS, apiFilterQuery } from "./boardFilters";
 import { type BoardOrder, orderQuery } from "./boardSort";
 import type { WorkflowState } from "./labels";
 
 export type DoneScope = "recent" | "all";
+
+// Packet 076: the board that a request reads. A project board or a team board (KB-02).
+export type BoardTarget = { kind: "project"; id: string } | { kind: "team"; id: string };
+
+// Packet 076 (KX-02): the project of a team board card.
+export interface ProjectRef {
+  id: string;
+  display_id: string;
+  name: string;
+}
 
 // Packet 019: a person on a task. `name` is empty for a profile without a name.
 export interface Person {
@@ -23,6 +33,9 @@ export interface TaskCard {
   scope_revision: number;
   // Packet 019 (KX-02): every assignee, in name order.
   assignees: Person[];
+  // Packet 076 (KX-02): a team board card names its project, or null for operational work. A
+  // project board card has no such key.
+  project?: ProjectRef | null;
 }
 
 export interface BoardColumn {
@@ -46,6 +59,15 @@ export interface ProjectBoard {
   done_window: DoneWindow;
 }
 
+// Packet 076: the team board of packet 075. Its cards hold `project`.
+export interface TeamBoard {
+  team: { id: string; name: string };
+  columns: BoardColumn[];
+  done_window: DoneWindow;
+}
+
+export type AnyBoard = ProjectBoard | TeamBoard;
+
 export interface ColumnPage extends BoardColumn {
   done_window: DoneWindow | null;
 }
@@ -57,7 +79,8 @@ export interface TaskCreateBody {
   title: string;
   description?: string;
   team_id?: string;
-  project_id: string;
+  // Packet 076 (KX-06): absent for an operational task created from a team board.
+  project_id?: string;
   // Packet 045 (KX-06): the chosen assignees. The server saves them with the task.
   assignee_ids?: string[];
 }
@@ -69,17 +92,22 @@ function boardQuery(done: DoneScope, order: BoardOrder, filters: BoardFilters): 
     .join("&");
 }
 
+// Packet 076: the board route of a project board or a team board.
+function boardPath(target: BoardTarget): string {
+  const base = target.kind === "project" ? "projects" : "teams";
+  return `/api/v1/${base}/${encodeURIComponent(target.id)}/board`;
+}
+
 export function getBoard(
-  projectId: string,
+  target: BoardTarget,
   done: DoneScope,
   order: BoardOrder,
   interaction: Interaction,
   filters: BoardFilters = NO_FILTERS,
   signal?: AbortSignal,
-): Promise<ApiResult<ProjectBoard>> {
+): Promise<ApiResult<AnyBoard>> {
   const query = boardQuery(done, order, filters);
-  const path = `/api/v1/projects/${encodeURIComponent(projectId)}/board?${query}`;
-  return requestJson<ProjectBoard>(path, { interaction, signal });
+  return requestJson<AnyBoard>(`${boardPath(target)}?${query}`, { interaction, signal });
 }
 
 export interface ColumnRequest {
@@ -93,7 +121,7 @@ export interface ColumnRequest {
 
 // Packet 017 (KX-04): the next page of one column, or its first `limit` cards.
 export function getColumn(
-  projectId: string,
+  target: BoardTarget,
   status: WorkflowState,
   request: ColumnRequest,
   interaction: Interaction,
@@ -106,7 +134,7 @@ export function getColumn(
   if (request.cursor !== undefined) {
     query += `&cursor=${encodeURIComponent(request.cursor)}`;
   }
-  const path = `/api/v1/projects/${encodeURIComponent(projectId)}/board/columns/${status}?${query}`;
+  const path = `${boardPath(target)}/columns/${status}?${query}`;
   return requestJson<ColumnPage>(path, { interaction, signal });
 }
 
@@ -117,26 +145,57 @@ export interface PersonPage {
 }
 
 // Packet 024 (KX-03): one page of the eligible people that the assignment filter offers.
+// Packet 076: a team board offers the enabled Contributor and administrator members of the team.
 export function getBoardPeople(
-  projectId: string,
+  target: BoardTarget,
   cursor: string | null,
   interaction: Interaction,
 ): Promise<ApiResult<PersonPage>> {
-  let path = `/api/v1/projects/${encodeURIComponent(projectId)}/board/people?limit=200`;
+  let path = `${boardPath(target)}/people?limit=200`;
   if (cursor !== null) {
     path += `&cursor=${encodeURIComponent(cursor)}`;
   }
   return requestJson<PersonPage>(path, { interaction });
 }
 
+// Packet 076 (KX-03, D-06): the project choices of the team board filter.
+export async function getTeamBoardProjects(
+  teamId: string,
+  interaction: Interaction,
+): Promise<ApiResult<ProjectRef[]>> {
+  const path = `${boardPath({ kind: "team", id: teamId })}/projects`;
+  const result = await requestJson<{ items: ProjectRef[] }>(path, { interaction });
+  return result.kind === "ok" ? { kind: "ok", data: result.data.items } : result;
+}
+
+// Packet 076 (AC-18): the teams whose board the actor can open, in name order.
+export async function listTeamBoards(
+  interaction: Interaction,
+): Promise<ApiResult<{ id: string; name: string }[]>> {
+  const result = await requestJson<{ items: { id: string; name: string }[] }>("/api/v1/team-boards", {
+    interaction,
+  });
+  return result.kind === "ok" ? { kind: "ok", data: result.data.items } : result;
+}
+
 // Packet 045 (KX-06): every page of the eligible people of the project. They are the assignee
 // candidates of a new project task, whatever the team (TK-03.P).
 // Packet 051 round 2: every page belongs to the session of the first page. After an account
 // change, no later page goes out with the new token, and the result is a failure.
+// Packet 076 (KX-06, AC-17): on a team board, the eligible people of the team are the assignee
+// candidates of a new operational task. They come from the team board people route.
 export async function listEligiblePeople(
   projectId: string,
   interaction: Interaction,
 ): Promise<ApiResult<Person[]>> {
+  return allPeople({ kind: "project", id: projectId }, interaction);
+}
+
+export async function listTeamPeople(teamId: string, interaction: Interaction): Promise<ApiResult<Person[]>> {
+  return allPeople({ kind: "team", id: teamId }, interaction);
+}
+
+async function allPeople(target: BoardTarget, interaction: Interaction): Promise<ApiResult<Person[]>> {
   const people: Person[] = [];
   const session = currentSession();
   let cursor: string | null = null;
@@ -144,7 +203,7 @@ export async function listEligiblePeople(
     const after: string | null = cursor;
     const page: ApiResult<PersonPage> = await inSession(
       session,
-      (): Promise<ApiResult<PersonPage>> => getBoardPeople(projectId, after, interaction),
+      (): Promise<ApiResult<PersonPage>> => getBoardPeople(target, after, interaction),
     );
     if (page.kind !== "ok") {
       return page;
