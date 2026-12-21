@@ -74,3 +74,16 @@ Finding 2 (AC5):
 - Fix: B signs in on a separate page, which then closes. The live watch (`page.routeWebSocket`) and the feed recorder are armed on a new page before it opens the inbox. So they see the inbox document from its start. The test asserts one socket, one user subscribe request, one confirmation and one frame for that document at the end.
 
 Not done now (non-blocking): the teardown waits for the channel thread, and each Docker step allows 600 seconds. It is a follow-up in the PR draft.
+
+## 2026-12-21: batch review round 5 (Codex), every server frame
+
+Finding (AC3, AC5, AT-64.10):
+- The recorder counted only `notifications.changed`. A frame of another type from the hidden purge, for example `task.changed`, would pass. The inbox ignores it and starts no feed read.
+- Fix: the recorder keeps every server frame after the user subscription is confirmed, apart from heartbeats (`HEARTBEAT` in `api/src/pm/live/protocol.py`). Each entry holds the type and the `sub`. The list must be empty before the purges and after the hidden purge. After both purges, it must be exactly one `notifications.changed` for the confirmed `sub`.
+
+Round 4 note (optional, fixed):
+- The recorder raised `confirmed` before it forwarded the answer. So the reload that the client runs after `subscribed` could start after the mark of the hidden purge step, and that step counted it as a purge read.
+- Fix: the recorder notes the read index when the confirmation arrives. The open step waits for a count read and a list read after that index and for every read of the load to answer 200. The baseline is the count of that reload.
+- The hidden purge step no longer checks feed reads. The all-frame check proves directly that the hidden purge sent B nothing.
+
+Not done now (non-blocking): a deeply nested request can raise `RecursionError` in `channel_title()`, which stops the channel thread. It is a follow-up in the PR draft.

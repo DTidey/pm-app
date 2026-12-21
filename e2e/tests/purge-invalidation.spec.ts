@@ -64,10 +64,17 @@ function inboxLink(page: Page, count: number) {
 
 // The live sockets of one page pass through unchanged. Review round 3: the watch is armed on the
 // inbox page before its document loads, so it sees every socket of that document. It counts the
-// sockets, every user subscribe request, every `subscribed` answer to any of these requests and
-// every `notifications.changed` frame.
-async function watchLive(page: Page) {
-  const state = { sockets: 0, subscribes: 0, confirmed: 0, frames: 0 };
+// sockets, every user subscribe request and every `subscribed` answer to any of these requests.
+// Review round 5: it keeps every server frame after the confirmation, apart from heartbeats, with
+// its type and subscription. `confirmed` runs before the page gets the confirmation.
+async function watchLive(page: Page, confirmed: () => void) {
+  const state = {
+    sockets: 0,
+    subscribes: 0,
+    confirmed: 0,
+    confirmedSub: "",
+    after: [] as { type: string; sub: string }[],
+  };
   await page.routeWebSocket(/\/api\/v1\/live$/, (route) => {
     state.sockets += 1;
     const userSubs = new Set<string>();
@@ -82,11 +89,13 @@ async function watchLive(page: Page) {
     });
     server.onMessage((message) => {
       const frame = JSON.parse(String(message)) as { type?: string; sub?: string };
+      if (state.confirmed > 0 && frame.type !== "heartbeat") {
+        state.after.push({ type: String(frame.type), sub: String(frame.sub) });
+      }
       if (frame.type === "subscribed" && userSubs.has(String(frame.sub))) {
         state.confirmed += 1;
-      }
-      if (frame.type === "notifications.changed") {
-        state.frames += 1;
+        state.confirmedSub = String(frame.sub);
+        confirmed();
       }
       route.send(message);
     });
@@ -174,8 +183,13 @@ test("the purge reaches the open inbox of B live, and a hidden row sends B no fr
   expect(await readStatus(start, `/api/v1/tasks/${hiddenId}`), "B reads the hidden task").toBe(404);
   await start.close();
   const b = await contextB.newPage();
-  const live = await watchLive(b);
+  // The index of the feed reads at the moment the server confirms the subscription of B.
+  const confirmedAt = { reads: -1 };
+  const live = await watchLive(b, () => {
+    confirmedAt.reads = reads.length;
+  });
   const reads = recordFeed(b);
+  const invalidation = () => ({ type: "notifications.changed", sub: live.confirmedSub });
   const countsAfter = (mark: number) => reads.slice(mark).filter((read) => read.kind === "count");
   const listsAfter = (mark: number) => reads.slice(mark).filter((read) => read.kind === "list");
 
@@ -186,10 +200,14 @@ test("the purge reaches the open inbox of B live, and a hidden row sends B no fr
     await expect(b.getByRole("link", { name: hidden })).toHaveCount(0);
     await expect.poll(() => live.confirmed, { message: "the user subscription of the inbox page" }).toBe(1);
     // Review round 2: the plain "Inbox" label also shows while the count loads or after a failed
-    // read. The baseline is the count of the first successful read of this document.
-    await expect.poll(() => countsAfter(0).length, { message: "the count read of the inbox load" }).toBeGreaterThan(0);
-    const baseline = Number((await okRead(countsAfter(0)[0])).unread);
-    expect(baseline, "the unread count of the inbox load").toBeGreaterThan(0);
+    // read. Review round 5: the client reloads the count and the list once after `subscribed`.
+    // The baseline is the count of that reload, so this refresh is over before the purges.
+    const refresh = confirmedAt.reads;
+    await expect.poll(() => countsAfter(refresh).length, { message: "the count read after subscribed" }).toBeGreaterThan(0);
+    await expect.poll(() => listsAfter(refresh).length, { message: "the list read after subscribed" }).toBeGreaterThan(0);
+    const loads = await Promise.all(reads.map(okRead));
+    const baseline = Number(loads[reads.indexOf(countsAfter(refresh)[0])].unread);
+    expect(baseline, "the unread count after subscribed").toBeGreaterThan(0);
     await expect.poll(() => unread(b), { message: "the unread count in the user bar" }).toBe(baseline);
     await b.evaluate(() => {
       (window as unknown as { pmE2eLive?: boolean }).pmE2eLive = true;
@@ -198,12 +216,11 @@ test("the purge reaches the open inbox of B live, and a hidden row sends B no fr
   });
 
   await test.step("AT-64.10: the purge of the hidden row publishes no inbox event", async () => {
-    const mark = reads.length;
+    expect(live.after, "server frames before the purges").toEqual([]);
     const answer = await ageAndPurge(hidden);
     expect(answer.aged, "aged rows of the hidden task").toBe(1);
     expect(answer.purge).toBe(purgeLine(0));
-    expect(live.frames, "notifications.changed frames after the hidden purge").toBe(0);
-    expect(reads.slice(mark), "feed reads after the hidden purge").toEqual([]);
+    expect(live.after, "server frames after the hidden purge").toEqual([]);
     await expect(b.getByRole("link", { name: readable })).toBeVisible();
     await expect(inboxLink(b, before)).toBeVisible();
   });
@@ -215,7 +232,7 @@ test("the purge reaches the open inbox of B live, and a hidden row sends B no fr
     const answer = await ageAndPurge(readable);
     expect(answer.aged, "aged rows of the readable task").toBe(1);
     expect(answer.purge).toBe(purgeLine(1));
-    await expect.poll(() => live.frames, { message: "notifications.changed frames on the inbox page" }).toBe(1);
+    await expect.poll(() => live.after.length, { message: "server frames on the inbox page" }).toBeGreaterThan(0);
     await expect.poll(() => countsAfter(mark).length, { message: "count reads after the purge" }).toBeGreaterThan(0);
     await expect.poll(() => listsAfter(mark).length, { message: "list reads after the purge" }).toBeGreaterThan(0);
     const counts = await Promise.all(countsAfter(mark).map(okRead));
@@ -231,8 +248,9 @@ test("the purge reaches the open inbox of B live, and a hidden row sends B no fr
 
   await test.step("AT-64.10: one socket, one subscription and one frame for the inbox document", async () => {
     // The outbox delivers events in commit order. A frame of the hidden purge, which committed
-    // first, would therefore arrive before the frame of the readable purge.
-    expect(live.frames, "notifications.changed frames for both purges").toBe(1);
+    // first, would therefore arrive before the frame of the readable purge. Review round 5: the
+    // only frame after the confirmation, apart from heartbeats, is the invalidation for B.
+    expect(live.after, "server frames for both purges").toEqual([invalidation()]);
     expect(live.sockets, "live sockets of the inbox document").toBe(1);
     expect(live.subscribes, "user subscribe requests of the inbox document").toBe(1);
     expect(live.confirmed, "confirmed user subscriptions of the inbox document").toBe(1);

@@ -102,6 +102,8 @@ host:   purge-k1-1.response {"aged": 1, "purge": "notifications-purge: deleted 1
 - A failed answer write does not repeat the purge, because the request is already gone.
 - A reconnect refetch would also remove the row without a frame. AC5 rules it out: one socket, one user subscribe request and one confirmation on it.
 - The live watch is armed on the inbox page before its document loads. It counts every socket, every user subscribe request, every confirmation and every `notifications.changed` frame of that document. So an earlier socket or a second subscription cannot escape the checks.
+- A frame of another type, for example `task.changed`, starts no feed read in the inbox. So the recorder keeps every server frame after the confirmation, apart from heartbeats. The only such frame across both purges must be `notifications.changed` for the confirmed subscription of B.
+- The client reloads the count and the list once after the confirmation. The baseline comes from this reload, so the reload is over before the purges.
 - The plain "Inbox" label also shows while the count loads or after a failed count read. So the baseline count comes from the first count read of the inbox document. It must answer 200 and be above 0.
 - An answer to an earlier request must not count as the refresh. So after the readable purge, the test uses only feed reads that start after a mark set before the purge. Every count and list read must answer 200.
 - A failed list read can replace the rows with an error. So the test also checks that no alert shows and that the inbox list shows.

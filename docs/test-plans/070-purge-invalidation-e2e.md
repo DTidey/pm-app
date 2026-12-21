@@ -51,7 +51,8 @@ The test closes AT-64.8 and AT-64.10. It proves exactly the two catalogue cases.
 - Review round 2: the baseline unread count comes from a successful count read and is above 0. After the readable purge, a successful count read returns the baseline minus 1 before the test checks the label.
 - Review round 3: the live watch is on the inbox page from the start of its document. The test asserts one socket, one user subscribe request, one confirmation and one frame for that document.
 - Review round 3: after the readable purge, only feed reads that start after a mark count. Every count and list read must answer 200. The page must show no alert and must show the inbox list.
-- The hidden purge step also checks that no feed read started after it.
+- Review round 5: the recorder keeps every server frame after the confirmation, apart from heartbeats. No such frame comes before the purges or after the hidden purge. After both purges, the only one is `notifications.changed` for the confirmed subscription of B.
+- Review round 5: the baseline comes from the reload after the confirmation, and every read of the load answers 200. The hidden purge step no longer checks feed reads. The all-frame check proves the same thing directly, and the reload of the subscription could fall into that check.
 
 ## Commands
 - `UV_NO_SYNC=1 PYTHONPATH=api/src uv run --no-sync pytest tests/test_e2e_runner.py -q`
