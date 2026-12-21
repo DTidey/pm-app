@@ -35,7 +35,11 @@ export interface Snapshot {
   state: unknown;
   local: [string, string][];
   session: [string, string][];
-  caches: string[];
+  // Round 5: the Cache Storage name list, read at the moment. It answers later, so it arrives in
+  // a second report. Undefined while no answer came, for example when the document unloaded.
+  caches?: string[];
+  // The ID of the snapshot, so the second report finds it.
+  id: string;
   // Only for "render": "write" when a wrapped DOM write took it, "observer" when a change came
   // through a method that no wrapper covers.
   source?: "write" | "observer";
@@ -48,7 +52,10 @@ export interface CacheDelete {
   done: number;
 }
 
-type FirstFrameReport = ({ kind: "snapshot" } & Snapshot) | ({ kind: "cache-delete" } & CacheDelete);
+type FirstFrameReport =
+  | ({ kind: "snapshot" } & Snapshot)
+  | { kind: "caches"; id: string; caches: string[] }
+  | ({ kind: "cache-delete" } & CacheDelete);
 
 export interface FirstFrames {
   // The snapshots of one tab, in the order that they arrived.
@@ -59,12 +66,21 @@ export interface FirstFrames {
 export async function recordFirstFrames(context: BrowserContext): Promise<FirstFrames> {
   const byPage = new Map<Page, Snapshot[]>();
   const deletes: CacheDelete[] = [];
+  const byId = new Map<string, Snapshot>();
   await context.exposeBinding("pmE2eFirstFrame", (source, report: FirstFrameReport) => {
     if (report.kind === "cache-delete") {
       deletes.push({ name: report.name, done: report.done });
       return;
     }
+    if (report.kind === "caches") {
+      const taken = byId.get(report.id);
+      if (taken !== undefined) {
+        taken.caches = report.caches;
+      }
+      return;
+    }
     const { kind: _kind, ...snapshot } = report;
+    byId.set(snapshot.id, snapshot);
     const list = byPage.get(source.page) ?? [];
     list.push(snapshot);
     byPage.set(source.page, list);
@@ -102,9 +118,15 @@ function installFirstFrameRecorder(): void {
       return [["unreadable", ""]];
     }
   };
+  let taken = 0;
+  // Round 5: the snapshot goes out at once, in the same task, before any await. A document that
+  // unloads right after a render still reports it. The name list follows in a second report.
   const snapshot = (moment: string, signal: string, source?: string) => {
-    const taken = {
+    taken += 1;
+    const id = `${documentId}:${taken}`;
+    report({
       kind: "snapshot",
+      id,
       moment,
       source,
       document: documentId,
@@ -114,11 +136,11 @@ function installFirstFrameRecorder(): void {
       state: JSON.parse(JSON.stringify(history.state ?? null)) as unknown,
       local: read(() => localStorage),
       session: read(() => sessionStorage),
-    };
+    });
     const names = originalKeys === null ? Promise.resolve([]) : originalKeys.call(caches);
     void names.then(
-      (list) => report({ ...taken, caches: list }),
-      () => report({ ...taken, caches: ["unreadable"] }),
+      (list) => report({ kind: "caches", id, caches: list }),
+      () => report({ kind: "caches", id, caches: ["unreadable"] }),
     );
   };
   let signal = "";
@@ -282,6 +304,18 @@ export async function waitForWatch(
   await expect.poll(seen, { message: `${name}: the moments of the first watch` }).toEqual(moments);
 }
 
+// Round 5: wait a short time for the Cache Storage answers of the snapshots. A document that
+// unloads can lose its answer. Then the snapshot keeps no name list, and cacheProblems() reports
+// that, so this wait never turns a missing answer into a pass.
+export async function waitForCacheAnswers(snapshots: Snapshot[]): Promise<void> {
+  const answered = () => snapshots.every((item) => item.caches !== undefined);
+  try {
+    await expect.poll(answered, { timeout: 5_000 }).toBe(true);
+  } catch {
+    // The missing answers stay as problems of cacheProblems().
+  }
+}
+
 // The snapshots of the first watch of a tab that starts after the mark `from`: the signal, the
 // first render and the first frame. Each moment must exist, from one document.
 export function firstWatch(
@@ -299,6 +333,39 @@ export function firstWatch(
   expectWrittenRender(render as Snapshot, name);
   expect(frame, `${name}: a frame after the signal`).toBeDefined();
   return { signal, render, frame } as { signal: Snapshot; render: Snapshot; frame: Snapshot };
+}
+
+// Round 4 and 5: the first render of a tab whose session end can navigate to a new document, for
+// example the signed-out page of the API. `next` is the start of that document: the state before
+// its first render. `render` is a render of the old document after the signal and before that
+// start, if one came. Each snapshot is reported at once, so an old render is never lost.
+export function renderAcrossNavigation(
+  snapshots: Snapshot[],
+  from: number,
+  nextPath: string,
+): { signal: Snapshot; render?: Snapshot; next: Snapshot } {
+  const after = snapshots.slice(from);
+  const signal = after.find((item) => item.moment === "signal");
+  const next = after.find((item) => item.moment === "start" && item.path === nextPath);
+  expect(signal, "a session end signal").toBeDefined();
+  expect(next, `the start of ${nextPath}`).toBeDefined();
+  const render = after.find(
+    (item) =>
+      item.moment === "render" && item.document === signal?.document && item.time < (next?.time ?? 0),
+  );
+  return { signal: signal as Snapshot, render, next: next as Snapshot };
+}
+
+// The state problems before the first render of such a tab: the old render, if one came, must
+// come from a wrapped write and hold no history state and no storage. The start of the new
+// document must hold none either.
+export function navigationRenderProblems(watch: { render?: Snapshot; next: Snapshot }): string[] {
+  const shown = watch.render === undefined ? [watch.next] : [watch.render, watch.next];
+  const problems = shown.flatMap((item) => [...historyProblems(item), ...storageProblems(item)]);
+  if (watch.render !== undefined && watch.render.source !== "write") {
+    problems.push(`${label(watch.render)} the render came through an unwrapped change`);
+  }
+  return problems;
 }
 
 // The render snapshot came from a wrapped DOM write. A change through an unwrapped method shows
@@ -329,6 +396,9 @@ export function storageProblems(snapshot: Snapshot): string[] {
 // The Cache Storage holds no cache: the seeded cache is not in the name list, and a delete of it
 // had ended at the time of the snapshot.
 export function cacheProblems(snapshot: Snapshot, deletes: CacheDelete[]): string[] {
+  if (snapshot.caches === undefined) {
+    return [`${label(snapshot)} the Cache Storage name list never answered`];
+  }
   const problems = snapshot.caches.map((name) => `${label(snapshot)} Cache Storage holds ${name}`);
   const ended = deletes.some((item) => item.name === SEED && item.done <= snapshot.time);
   if (!ended) {

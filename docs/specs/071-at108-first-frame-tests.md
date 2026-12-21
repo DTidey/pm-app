@@ -39,7 +39,7 @@ In scope:
 - The recorder also reports the end time of each Cache Storage delete of the application.
 - `e2e/tests/at108-first-frame.spec.ts` (new): three Playwright cases and three companion cases that are expected to fail.
 - `web/src/AppFirstRender.test.tsx` (new): Vitest tests of the order of the purge steps and the first change of the document.
-- `e2e/tests/leak-check.spec.ts`: four negative controls of the first-render snapshot, on static pages.
+- `e2e/tests/leak-check.spec.ts`: five negative controls of the first-render snapshot, on static pages.
 - `tests/test_e2e_at108.py`: the new spec file joins the lists of AT-108 case files and live case files.
 - The packet files: this spec, the test plan, the PR draft, the changelog fragment and the log file.
 
@@ -120,7 +120,7 @@ expect([watch.render, watch.frame].flatMap(storageProblems)).toEqual([]);
 - AC5 -> `web/src/AppFirstRender.test.tsx`
 - AC6 -> the three `knownCacheFailure()` cases and the `test.fails` case of `web/src/AppFirstRender.test.tsx`
 - AC7 -> `tests/test_e2e_at108.py`
-- AC8 -> `e2e/tests/leak-check.spec.ts`, the four first-render controls, and `expectWrittenRender()` in every case
+- AC8 -> `e2e/tests/leak-check.spec.ts`, the five first-render controls, `expectWrittenRender()` in every case and `navigationRenderProblems()` in the sign-out case
 
 ## Follow-ups
 - Application fix (needs a code packet): `clearBrowserState()` in `web/src/api.ts` deletes the Cache Storage caches asynchronously. `endSession()` and the account-change path in `web/src/App.tsx` set the loading view before that delete ends. AT-108.1, AT-108.35, AT-108.37 and AT-108.39 fail on the Cache Storage part.
@@ -128,6 +128,7 @@ expect([watch.render, watch.frame].flatMap(storageProblems)).toEqual([]);
 - Decision: David decides whether the Cache Storage gap is a fix before Increment 2 acceptance or a deferral with the four DEC-37.2 fields.
 
 ## Decision log
+- 2026-12-21, review round 5: each snapshot is reported at once, before any await. The Cache Storage name list follows in a second report. So an old render before a navigation is never lost.
 - 2026-12-20, review round 4: the sign-out case no longer needs a render of the old document in tab one. It waits for the start of the signed-out page.
 - 2026-12-20, review round 1: the `render` snapshot moved from the MutationObserver callback into the wrapped DOM writes. A layout effect or a microtask that clears after the write no longer passes.
 - 2026-12-20: the Cache Storage checks are separate tests, expected to fail. The history and storage checks stay hard checks, so a regression there still fails the run.

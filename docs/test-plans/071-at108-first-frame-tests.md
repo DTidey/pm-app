@@ -6,7 +6,7 @@ Path: `docs/test-plans/071-at108-first-frame-tests.md`
 - `e2e/tests/first-frame.ts` (new): the recorder of the `start`, `signal`, `render` and `frame` snapshots. It also holds the checks of the history state, the storage and the Cache Storage.
 - `e2e/tests/at108-first-frame.spec.ts` (new): three Playwright cases and three companion cases that are expected to fail.
 - `web/src/AppFirstRender.test.tsx` (new): Vitest tests of the purge order.
-- `e2e/tests/leak-check.spec.ts`: four negative controls of the first-render snapshot.
+- `e2e/tests/leak-check.spec.ts`: five negative controls of the first-render snapshot.
 - `tests/test_e2e_at108.py`: the new spec file joins `CASES` and `LIVE_CASES`.
 - No application code changes.
 
@@ -35,7 +35,8 @@ The ten cases of DEC-50.21, row 3, from `docs/acceptance/increment-2-catalogue.m
 - Vitest: the test wraps `Storage.prototype.clear`, `History.prototype.replaceState` and the DOM methods that React calls, so the order is the call order.
 
 ## Acceptance criteria coverage
-- AC1: `expectStateBeforePurge()` in each Playwright case. It runs `storageProblems()` and `historyProblems()` on the `signal` snapshot and expects the seed and the history state of A. In tab one, after its own logout answer, it also expects the seeded cache from `cacheProblems()`.
+- AC1: `expectStateBeforePurge()` in each Playwright case. It runs `storageProblems()` and `historyProblems()` on the `signal` snapshot and expects the seed and the history state of A. It does not check the shared cache, because another tab can delete it first.
+- AC1, cache evidence: the two "a storage clear after the first DOM write fails the first-render check" controls in `e2e/tests/leak-check.spec.ts`. Each static page seeds a cache before the signal. `cacheProblems()` must find it at the first render.
 - AC2: the Playwright sign-out case and the Vitest cases "AT-108.1" and "AT-108.19, AT-108.36".
 - AC3: the Playwright account switch case and the Vitest 4001 case.
 - AC4: the Playwright session expiry case and the Vitest 4001 case.
@@ -46,11 +47,12 @@ The ten cases of DEC-50.21, row 3, from `docs/acceptance/increment-2-catalogue.m
   - a clear in a microtask after the write: the check finds the seed and the state
   - a clear in the same task after the write, as a layout effect does: the check finds them
   - a clear before the write: the check passes
-  - an unwrapped style change first: the `render` snapshot has the source `observer`.
+  - an unwrapped style change first: the `render` snapshot has the source `observer`
+  - a render with the stale state, then a clear and a navigation in the same task. The cache lookup never answers. The old render is still reported, and `navigationRenderProblems()` finds the seed. The new document alone is clean.
 
 ## Edge cases
 - From spec:
-  - Tab one hears of its own sign-out first through the session channel: the check accepts any first signal. The cache control runs only after the logout answer.
+  - Tab one hears of its own sign-out first through the session channel: the check accepts any first signal. The live case has no cache control. The static-page controls of `leak-check.spec.ts` give the cache evidence.
   - The signed-out page is a new document: the check reads its `start` snapshot.
   - Tab one goes to the signed-out page with no render in the old document: the case still passes on the `start` snapshot. An old render before that start is checked when it exists.
   - B is signed in in a third tab during the switch. Both tabs of A still hold no state at their first render and frame.
