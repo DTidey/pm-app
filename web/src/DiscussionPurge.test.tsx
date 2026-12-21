@@ -183,14 +183,17 @@ function renderTab(taskId = TASK_ID) {
   clients.push(client);
   client.start();
   const onSignedOut = vi.fn();
-  const view = render(
+  const page = (id: string) => (
     <DiscussionPurgeContext.Provider value={purges}>
       <LiveContext.Provider value={client}>
-        <TaskDetail taskId={taskId} me={CONTRIBUTOR} navigate={vi.fn()} onSignedOut={onSignedOut} />
+        <TaskDetail taskId={id} me={CONTRIBUTOR} navigate={vi.fn()} onSignedOut={onSignedOut} />
       </LiveContext.Provider>
-    </DiscussionPurgeContext.Provider>,
+    </DiscussionPurgeContext.Provider>
   );
-  return { server, purges, view, onSignedOut, taskId };
+  const view = render(page(taskId));
+  // Round 4: the same tab and connection show another task
+  const show = (id: string) => view.rerender(page(id));
+  return { server, purges, view, onSignedOut, taskId, client, show };
 }
 
 type Tab = ReturnType<typeof renderTab>;
@@ -211,7 +214,13 @@ function text(tab: Tab): string {
 // Open the socket of a tab and confirm its subscription.
 function connect(tab: Tab): { socket: FakeSocket; sub: string } {
   const socket = tab.server.accept();
-  return { socket, sub: socket.subOf(TOPIC) };
+  return { socket, sub: socket.subOf(`task:${tab.taskId}`) };
+}
+
+// Round 4: a tab with a confirmed task subscription. Only such a tab shows discussion data.
+function renderConnected(taskId = TASK_ID) {
+  const tab = renderTab(taskId);
+  return { ...tab, ...connect(tab) };
 }
 
 // AC11 (AT-105): the preview lists the comments of the options snapshot, with the author, the time
@@ -220,7 +229,7 @@ function connect(tab: Tab): { socket: FakeSocket; sub: string } {
 test("AT-105: the preview lists the comments without a hidden body", async () => {
   const shown = [comment({ id: "c1", body: "Plain words", edited_at: "2026-12-21T10:00:00Z" })];
   stubApi(routes(TASK_ID, () => json(options([...shown, comment({ id: "c2", hidden: true, body: SECRET })]))));
-  const tab = renderTab();
+  const tab = renderConnected();
   const form = await openPreview(tab);
   const list = within(form).getByRole("list", { name: "Comments that become visible" });
   const items = within(list).getAllByRole("listitem");
@@ -234,7 +243,7 @@ test("AT-105: the preview lists the comments without a hidden body", async () =>
 // AC11: a task with no comments says so
 test("the preview says when there are no comments", async () => {
   stubApi(routes(TASK_ID, () => json(options([]))));
-  const form = await openPreview(renderTab());
+  const form = await openPreview(renderConnected());
   expect(within(form).getByText("No comments.")).toBeTruthy();
 });
 
@@ -248,7 +257,7 @@ test("AT-105: Move task waits until every preview comment is loaded", async () =
     [P.page]: () => later.promise,
     [P.link]: () => json(task(TASK_ID, { project: { id: ORG_ID, display_id: "P-2", name: "Intranet refresh" } })),
   });
-  const tab = renderTab();
+  const tab = renderConnected();
   const form = await openPreview(tab);
   const move = within(form).getByRole("button", { name: "Move task" });
   expect(move).toHaveProperty("disabled", true);
@@ -278,7 +287,7 @@ test("a changed discussion between pages restarts the preview", async () => {
     }),
     [P.page]: () => json({ type: "link_preview_changed", title: "x", status: 409 }, 409),
   });
-  const tab = renderTab();
+  const tab = renderConnected();
   await waitFor(() => expect(callsTo(fetchMock, P.page)).toHaveLength(1));
   const form = await openPreview(tab);
   expect(await within(form).findByText("Late comment")).toBeTruthy();
@@ -293,7 +302,7 @@ test("the move sends the revision of the preview", async () => {
     ...routes(TASK_ID, () => json(options([], { detail_revision: 2, description: "Newer notes" }))),
     [P.link]: () => json(task(TASK_ID, { detail_revision: 3 })),
   });
-  const form = await openPreview(renderTab());
+  const form = await openPreview(renderConnected());
   expect(within(form).getByText("Newer notes")).toBeTruthy();
   fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
   await waitFor(() => expect(callsTo(fetchMock, P.link)).toHaveLength(1));
@@ -306,47 +315,25 @@ test("a changed preview asks for a fresh confirmation", async () => {
     ...routes(TASK_ID, () => json(options([comment()]))),
     [P.link]: () => json({ type: "link_preview_changed", title: "x", status: 409 }, 409),
   });
-  const tab = renderTab();
+  const tab = renderConnected();
   const form = await openPreview(tab);
   fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
   expect(await within(tab.view.container).findByText(PREVIEW_CHANGED_MESSAGE)).toBeTruthy();
   await waitFor(() => expect(callsTo(fetchMock, P.options).length).toBeGreaterThanOrEqual(2));
 });
 
-// Round 2, finding 1 (AC-29, AT-87): the preview loads before the first `subscribed`. An
-// administrator hides the comment in that gap, so no frame comes. The first `subscribed` purges
-// the discussion, also when the task reload fails, and a late options answer from before changes
-// nothing
-test("AT-87: the first subscribed purges a preview loaded before it", async () => {
-  const slow = deferred();
-  let optionsCalls = 0;
-  let taskCalls = 0;
-  stubApi({
-    ...routes(TASK_ID, () => {
-      optionsCalls += 1;
-      if (optionsCalls === 1) return json(options([comment()]));
-      if (optionsCalls === 2) return slow.promise;
-      return json(options([HIDDEN]));
-    }),
-    [P.task]: () => {
-      taskCalls += 1;
-      return taskCalls <= 2 ? json(task()) : json({}, 500); // the reload after subscribed fails
-    },
-  });
+test("AT-87: a task page loads no preview before its subscribed", async () => {
+  const fetchMock = stubApi(routes(TASK_ID, () => json(options([comment()]))));
   const tab = renderTab();
-  await openPreview(tab);
-  expect(text(tab)).toContain(SECRET);
-  act(() => window.dispatchEvent(new Event("focus"))); // a reload whose options answer is slow
-  await waitFor(() => expect(optionsCalls).toBe(2));
-  const generation = tab.purges.generation(TASK_ID);
+  await within(tab.view.container).findByRole("heading", { level: 2, name: "Discussed task (T-77)" });
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(callsTo(fetchMock, P.options)).toHaveLength(0);
+  expect(within(tab.view.container).queryByRole("button", { name: "Change project" })).toBeNull();
+  expect(tab.purges.canShowDiscussion(TASK_ID)).toBe(false);
   connect(tab);
-  expect(tab.purges.generation(TASK_ID)).toBe(generation + 1);
-  expect(text(tab)).not.toContain(SECRET);
-  await waitFor(() => expect(optionsCalls).toBe(3));
-  await act(async () => slow.resolve(json(options([comment()]))));
-  const again = await within(tab.view.container).findByRole("form", { name: "Change project" });
-  await waitFor(() => expect(within(again).getByText("Hidden comment.")).toBeTruthy());
-  expect(text(tab)).not.toContain(SECRET);
+  expect(tab.purges.canShowDiscussion(TASK_ID)).toBe(true);
+  const form = await openPreview(tab);
+  expect(form.textContent).toContain(SECRET);
 });
 
 // Round 2, finding 1, and round 3, finding 1, generalising check: every live state change of
@@ -377,12 +364,12 @@ test("every live state change purges the discussion", async () => {
   expect([g(), posted()]).toEqual([6, 4]);
   const optionsBefore = callsTo(fetchMock, P.options).length;
   socket.serverClose(1011); // path 5: a close holds the preview
-  expect([g(), posted(), tab.purges.isHeld(TASK_ID)]).toEqual([7, 4, true]);
+  expect([g(), posted(), !tab.purges.canShowDiscussion(TASK_ID)]).toEqual([7, 4, true]);
   act(() => window.dispatchEvent(new Event("focus"))); // a task reload loads no preview while held
   await waitFor(() => expect(tab.server.sockets).toHaveLength(2), { timeout: 3000 });
   expect(callsTo(fetchMock, P.options)).toHaveLength(optionsBefore);
   tab.server.accept(); // path 3 after a reconnect ends the hold and posts
-  expect([g(), posted(), tab.purges.isHeld(TASK_ID)]).toEqual([8, 5, false]);
+  expect([g(), posted(), !tab.purges.canShowDiscussion(TASK_ID)]).toEqual([8, 5, false]);
   await waitFor(() => expect(callsTo(fetchMock, P.options).length).toBeGreaterThan(optionsBefore));
   purgeChannels()[0].deliver({ view: DISCUSSION_VIEW, task_id: TASK_ID }); // path 6
   expect([g(), posted()]).toEqual([9, 5]);
@@ -449,7 +436,7 @@ test("AT-87: a tab that stays disconnected drops the hidden body", async () => {
   await waitFor(() => expect(tab1.server.sockets).toHaveLength(2), { timeout: 3000 });
   tab1.server.accept(); // tab 1 reconnects. Its subscribed purge reaches tab 2
   expect(tab2.purges.generation(TASK_ID)).toBe(held + 1);
-  expect(tab2.purges.isHeld(TASK_ID)).toBe(true);
+  expect(tab2.purges.canShowDiscussion(TASK_ID)).toBe(false);
   await act(async () => slow.resolve(json(options([comment()]))));
   const form1 = await within(tab1.view.container).findByRole("form", { name: "Change project" });
   await waitFor(() => expect(within(form1).getByText("Hidden comment.")).toBeTruthy());
@@ -489,11 +476,13 @@ test("AT-87: two tabs drop a hidden body, and a sibling tab stays signed in", as
   const tab1 = renderTab();
   const tab2 = renderTab();
   const sibling = renderTab(OTHER_TASK);
+  const one = connect(tab1);
+  const two = connect(tab2);
+  connect(sibling);
+  const siblingStart = sibling.purges.generation(OTHER_TASK);
   await openPreview(tab1);
   await openPreview(tab2);
   await openPreview(sibling);
-  const one = connect(tab1);
-  const two = connect(tab2);
   await waitFor(() => expect(text(tab2)).toContain(SECRET));
   // Tab 2 alone reloads twice (detail frames on its own socket). The first reload answers with a
   // next page, whose request is slow. The second options request is slow
@@ -520,21 +509,146 @@ test("AT-87: two tabs drop a hidden body, and a sibling tab stays signed in", as
     expect(text(tab)).not.toContain(SECRET);
   }
   // The sibling tab: no purge of its task, its preview stays, no /me read, no sign-out
-  expect(sibling.purges.generation(OTHER_TASK)).toBe(0);
+  expect(sibling.purges.generation(OTHER_TASK)).toBe(siblingStart);
   expect(text(sibling)).toContain("Other words");
   expect(sibling.onSignedOut).not.toHaveBeenCalled();
   expect(callsTo(fetchMock, "GET /api/v1/me")).toHaveLength(0);
+});
+
+// Round 4 (AT-87): the socket closes with 4003 and waits until the tab wakes. A task opened in that wait
+// loads no preview. The `subscribed` of that task after the reconnect allows it
+test("AT-87: a task opened while the socket waits after 4003 loads no preview", async () => {
+  const fetchMock = stubApi({
+    ...routes(TASK_ID, () => json(options([comment()]))),
+    ...routes(OTHER_TASK, () => json(options([comment({ task_id: OTHER_TASK, body: "Other words" })]))),
+  });
+  const tab = renderTab(OTHER_TASK);
+  const first = connect(tab);
+  first.socket.serverClose(4003);
+  tab.show(TASK_ID);
+  await within(tab.view.container).findByRole("heading", { level: 2, name: "Discussed task (T-77)" });
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(callsTo(fetchMock, P.options)).toHaveLength(0);
+  expect(tab.purges.canShowDiscussion(TASK_ID)).toBe(false);
+  expect(tab.server.sockets).toHaveLength(1); // 4003: no reconnect before the tab wakes
+  act(() => window.dispatchEvent(new Event("online")));
+  await waitFor(() => expect(tab.server.sockets).toHaveLength(2), { timeout: 3000 });
+  const socket = tab.server.last;
+  socket.open();
+  await waitFor(() => expect(() => socket.subOf(TOPIC)).not.toThrow());
+  expect(callsTo(fetchMock, P.options)).toHaveLength(0);
+  socket.frame({ type: "subscribed", sub: socket.subOf(TOPIC) });
+  const form = await openPreview(tab);
+  expect(form.textContent).toContain(SECRET);
+});
+
+// Round 4 (AT-87): a `limit` error ends the subscription. The preview goes, it does not load
+// again, and a late options answer from before changes nothing
+test("AT-87: after a limit error the preview does not load again", async () => {
+  const slow = deferred();
+  let mode: "normal" | "slow" = "normal";
+  const fetchMock = stubApi(
+    routes(TASK_ID, () => {
+      const now = mode;
+      mode = "normal";
+      return now === "slow" ? slow.promise : json(options([comment()]));
+    }),
+  );
+  const tab = renderConnected();
+  await openPreview(tab);
+  await waitFor(() => expect(text(tab)).toContain(SECRET));
+  mode = "slow";
+  tab.socket.frame({ type: "task.changed", sub: tab.sub, task_id: TASK_ID, change: "detail" });
+  await waitFor(() => expect(mode).toBe("normal"));
+  const optionsBefore = callsTo(fetchMock, P.options).length;
+  tab.socket.frame({ type: "error", sub: tab.sub, code: "limit" });
+  expect(text(tab)).not.toContain(SECRET);
+  await act(async () => slow.resolve(json(options([comment()]))));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(text(tab)).not.toContain(SECRET);
+  expect(callsTo(fetchMock, P.options)).toHaveLength(optionsBefore);
+  expect(within(tab.view.container).queryByRole("button", { name: "Change project" })).toBeNull();
+});
+
+type Live = Tab & { socket: FakeSocket; sub: string };
+interface LiveCase {
+  name: string;
+  step: (live: Live) => Promise<void> | void;
+  shows: boolean;
+}
+
+// The cases after a confirmed subscription of TASK_ID. `shows`: the page may show the preview
+const LIVE_CASES: LiveCase[] = [
+  { name: "subscribed", step: () => undefined, shows: true },
+  ...[1006, 1011, 4001, 4003].map((code) => ({
+    name: `close ${code}`,
+    step: (live: Live) => live.socket.serverClose(code),
+    shows: false,
+  })),
+  { name: "client close", step: (live: Live) => act(() => live.client.dispose()), shows: false },
+  ...["limit", "not_found", "internal"].map((code) => ({
+    name: `error ${code}`,
+    step: (live: Live) => live.socket.frame({ type: "error", sub: live.sub, code }),
+    shows: false,
+  })),
+  {
+    name: "access closure",
+    step: (live: Live) => live.socket.frame({ type: "subscription.closed", sub: live.sub, reason: "access" }),
+    shows: false,
+  },
+  {
+    name: "renew after an access closure",
+    step: async (live: Live) => {
+      live.socket.frame({ type: "subscription.closed", sub: live.sub, reason: "access" });
+      await waitFor(() => expect(live.socket.sent.filter((m) => m.type === "subscribe")).toHaveLength(2));
+      live.socket.frame({ type: "subscribed", sub: live.socket.subOf(TOPIC) });
+    },
+    shows: true,
+  },
+  { name: "task switch", step: (live: Live) => live.show(OTHER_TASK), shows: false },
+  {
+    name: "comments frame",
+    step: (live: Live) => live.socket.frame({ type: "task.changed", sub: live.sub, task_id: TASK_ID, change: "comments" }),
+    shows: true,
+  },
+  { name: "view.refetch", step: (live: Live) => live.socket.frame({ type: "view.refetch", sub: live.sub }), shows: true },
+  {
+    name: "purge message",
+    step: () => purgeChannels()[0].deliver({ view: DISCUSSION_VIEW, task_id: TASK_ID }),
+    shows: true,
+  },
+];
+
+// Round 4 (AT-87, AC-29): one rule for every live state. A new page shows no preview. After the
+// `subscribed` of the task, each case shows the preview only when the subscription still holds
+test.each(LIVE_CASES)("the preview follows the subscription: $name", async ({ step, shows }) => {
+  stubApi({
+    ...routes(TASK_ID, () => json(options([comment()]))),
+    ...routes(OTHER_TASK, () => json(options([]))),
+  });
+  const tab = renderTab();
+  expect(tab.purges.canShowDiscussion(TASK_ID)).toBe(false); // the initial open
+  const live = { ...tab, ...connect(tab) };
+  expect(tab.purges.canShowDiscussion(TASK_ID)).toBe(true);
+  await openPreview(live);
+  await waitFor(() => expect(text(tab)).toContain(SECRET));
+  await step(live);
+  expect(tab.purges.canShowDiscussion(TASK_ID)).toBe(shows);
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  if (!shows) {
+    expect(text(tab)).not.toContain(SECRET);
+  }
 });
 
 // AC12 (spec 065 section f, round 7): a purge never goes over the session channel, so a sibling
 // tab that the purge does not affect stays signed in, also when /me fails
 test("a purge leaves the session channel and /me alone", async () => {
   const fetchMock = stubApi({ ...routes(TASK_ID, () => json(options([comment()]))), "GET /api/v1/me": () => json({}, 500) });
-  const tab = renderTab();
+  const tab = renderConnected();
   await openPreview(tab);
   const sessionSignals = vi.fn();
   const session = openSessionSignal(sessionSignals);
-  const { socket, sub } = connect(tab);
+  const { socket, sub } = tab;
   socket.frame({ type: "task.changed", sub, task_id: TASK_ID, change: "comments" });
   purgeChannels()[0].deliver({ view: DISCUSSION_VIEW, task_id: TASK_ID });
   session.close();
@@ -549,17 +663,19 @@ test("a purge leaves the session channel and /me alone", async () => {
 // received purge is not posted again
 test("only a purge message of this task purges", async () => {
   stubApi(routes(TASK_ID, () => json(options([comment()]))));
-  const tab = renderTab();
+  const tab = renderConnected();
   await openPreview(tab);
   const channel = purgeChannels()[0];
+  const start = tab.purges.generation(TASK_ID);
+  const postedBefore = channel.posted.length;
   for (const data of [{ view: DISCUSSION_VIEW, task_id: OTHER_TASK }, { view: "board", task_id: TASK_ID }, "session-end"]) {
     channel.deliver(data);
   }
-  expect(tab.purges.generation(TASK_ID)).toBe(0);
+  expect(tab.purges.generation(TASK_ID)).toBe(start);
   expect(text(tab)).toContain(SECRET);
   channel.deliver({ view: DISCUSSION_VIEW, task_id: TASK_ID });
-  expect(tab.purges.generation(TASK_ID)).toBe(1);
-  expect(channel.posted).toEqual([]);
+  expect(tab.purges.generation(TASK_ID)).toBe(start + 1);
+  expect(channel.posted).toHaveLength(postedBefore); // a received purge is not posted again
 });
 
 // AC12 adversarial: only a well-formed purge message counts

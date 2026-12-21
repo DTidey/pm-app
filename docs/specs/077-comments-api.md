@@ -165,12 +165,18 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
   - It raises the purge generation of the task and runs every listener of the tab.
   - It posts `{view: "task-discussion", task_id}` on the BroadcastChannel `pm-purge`. Other tabs apply the same purge.
   - A message of another shape changes nothing. A purge never uses `SESSION_CHANNEL` and never reads `/me`.
-- `useLiveTask.ts` purges on every change of the live state where the discussion can change unseen. A detail frame does not purge.
-  - `task.changed {change: comments}` and `view.refetch`. Every tab purges.
-  - every `subscribed`: the first one, after a reconnect and after a renew. A change before the subscribe snapshot sends no frame. Every tab purges (round 3). It also ends the hold of a close.
-  - `subscription.closed {access}` and every `error` frame of the subscription, for example `not_found` or `limit`. This tab purges.
-  - `reset`, every close of the connection: an error, a refused handshake, 1006, 1011, 4003, 4001 and a client close (round 3). This tab purges and holds. While the hold lasts, the tab loads no preview. The next `subscribed` of this tab ends the hold.
-  - a purge message of another tab. It does not change the hold.
+- One rule (round 4): the task page loads and shows discussion data only after a `subscribed` for that task. The socket must still be open.
+  - `DiscussionPurges.canShowDiscussion(taskId)` is the one check. The preview loader reads it before each request and after each answer.
+  - A newly opened task starts held.
+  - Only a `subscribed` of that task ends the hold. It also purges in every tab, because a change before the subscribe snapshot sends no frame.
+  - These events hold the task again and purge in this tab:
+    - every close of the connection
+    - every `subscription.closed` and every `error` frame of the subscription
+    - the end of the page and a change of its task.
+  - The closes include an error, a refused handshake, 1006, 1011, 4001, 4003 and a client close. So the wait for a retry or for the tab to wake is held too.
+  - `task.changed {change: comments}` and `view.refetch` purge in every tab. The subscription stays confirmed.
+  - A purge message of another tab purges in this tab. It never ends the hold.
+  - A `task.changed` frame of another change type does not purge.
 - Round 2: each tab has its own `DiscussionPurges` object, from a React context. The app uses one object for the browser tab.
 - The move sends the `detail_revision` of the options snapshot in `If-Match`, the revision that its token binds (round 2).
 - `TaskProjectLink.tsx` drops its cached preview on a purge of its task. An answer to an earlier request changes nothing. A new load follows.
@@ -198,7 +204,7 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 - AC9: The inbox list, the unread count, the cursor anchor, Mark read and Mark all read ignore a row whose action is not in `KINDS`. The row stays unread.
 - AC10: After a downgrade of an administrator, only the open task pages whose task has a hidden comment get `view.refetch`.
 - AC11: The client sends the token of the chosen preview and shows the comment list without hidden bodies. A changed preview gets its own message and a fresh confirmation.
-- AC12: These events drop the cached preview at once: a `comments` frame, a `view.refetch`, every `subscribed`, an access closure or subscription error, every close and a purge message. A `comments` frame, a `view.refetch` and a `subscribed` reach every tab. After a close, the tab loads no preview until its next `subscribed`. A late answer to an earlier request shows no hidden body. A purge never touches the session channel.
+- AC12: The page shows the preview only while a `subscribed` of the task confirms its subscription. A new page starts held. A close, a subscription error or closure, the end of the page and a task change hold it again. These events also drop the cached preview at once. A `comments` frame, a `view.refetch` and a purge message drop it too. A `comments` frame, a `view.refetch` and a `subscribed` reach every tab. A late answer to an earlier request shows no hidden body. A purge never touches the session channel.
 - AC13: The preview shows every comment that becomes visible. With more than 200 comments, the client loads the later pages before it allows the move. A change between pages makes the client read the preview again.
 
 ## Security considerations
@@ -232,7 +238,7 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 - AC2 -> `api/tests/test_comments_api.py`: `test_routes_off_in_step_one`, `test_contributor_adds`, `test_viewer_gets_missing_task`, `test_unreadable_task_is_missing`, `test_author_loses_access`, `test_body_limits`, `test_extra_fields_refused`, `test_lifecycle`, `test_oldest_first_paging`.
 - AC3 -> `test_author_edits`, `test_only_author_edits`, `test_at28_stale_edit`, `test_hidden_not_editable`, `api/tests/test_lock_order_comments.py`.
 - AC4 -> `test_at29_hidden_placeholder`, `test_at29_hide_and_unhide`, `test_lifecycle`.
-- AC5 -> `test_activity`, `test_at95_revisions_and_ranks`, `test_at87_live_events`, `test_at10_comments_kept_after_team_change`.
+- AC5 -> `test_activity`, `test_at95_revisions_and_ranks`, `test_at87_live_events`, `test_at10_comments_kept_after_team_change`, `test_live_comment_purge.py::test_at87_hide_frame_and_placeholder`.
 - AC6 to AC8 -> `api/tests/test_link_preview_api.py`: every test. Also `test_project_link_api.py::test_text_and_link_in_one_update`.
 - AC9 -> `api/tests/test_inbox_tolerant.py`.
 - AC10 -> `api/tests/test_live_comment_purge.py`.
@@ -249,4 +255,5 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 - 2026-12-21 (round 2): the preview comments come in pages, each bound to the revisions of the token. A single answer with every comment has no bound. A token over a partial list publishes comments that the user did not see.
 - 2026-12-21 (round 2): the token stays required once any comment exists. The setting alone let a return to step 1 accept tokenless moves.
 - 2026-12-21 (round 2): every `subscribed` purges the discussion in this tab only. Other tabs confirm their own subscriptions.
-- 2026-12-21 (round 3): this replaces the round 2 rule. Every `subscribed` purges in every tab, because a sibling tab can be disconnected and miss the same change. Every close of the connection purges this tab and holds its preview until the next `subscribed`.
+- 2026-12-21 (round 3): this replaces the round 2 rule. Every `subscribed` purges in every tab, because a sibling tab can lose its connection and miss the same change. Every close of the connection purges this tab and holds its preview until the next `subscribed`.
+- 2026-12-21 (round 4): one rule replaces the list of purge paths. A page shows discussion data only after a `subscribed` of its task. Each earlier round found one more path without a subscription.

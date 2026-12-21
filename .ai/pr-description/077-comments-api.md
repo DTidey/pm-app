@@ -84,7 +84,8 @@
 
 - Migration `0011`: applying it to `pm_app_demo` needs David's OK.
 - Deploy switch (spec 065 names none): one setting, `PM_COMMENTS_ENABLED`, default `false` (step 1). Step 2 sets it to `true` in one deploy, after the client of step 1 is out. It turns on the comment routes and the mandatory token together.
-- Round 3: a page that subscribes makes the other open tabs of the same task load their preview once more. A closed connection hides the link control until the next `subscribed`.
+- Round 3: a page that subscribes makes the other open tabs of the same task load their preview once more.
+- Round 4: a task page shows no link control until its live subscription is confirmed. A closed connection or a subscription error hides it until the next `subscribed`. A page without a live client never shows it.
 - Round 2: the token is also required whenever at least one comment exists, whatever the setting. So a return to `false` after comments exist keeps the mandatory check (spec 065: comments never exist without it). The README and `.env.example` say so.
 - `422 link_with_detail_change` comes from the body alone: `project_id` with `title`, `description` or `team_id`. Spec 065 says "changes". A body with the current project and a new title is therefore refused too. The reason: a check after the task read gives a denied actor another answer than a missing task.
 - The token audience of a project includes administrators, and for an organisation project every enabled Contributor. So a new Contributor or a role change makes an open preview stale. This is stricter than spec 065 lists, never weaker.
@@ -117,6 +118,14 @@
 - `e2e/tests/first-frame.ts`: the AT-108 recorder took a message on any BroadcastChannel as the session end. The new `subscribed` purge on `pm-purge` then started its watch too early, and three AT-108 tests failed. The recorder now listens on `pm-session` only.
 - Mutation checks: without the purge on a close, three tests fail. With a `subscribed` purge that stays in its tab, two tests fail.
 
+## Round 4 (Codex review of `43c5371`)
+
+- Item 1: one rule for every live state. The page loads and shows discussion data only while a `subscribed` of its task confirms the subscription. A new page starts held. A close of any code, a subscription error or closure, the end of the page and a task change hold it again. `DiscussionPurges.canShowDiscussion()` is the one check.
+- Item 1 tests: "AT-87: a task page loads no preview before its subscribed", "AT-87: a task opened while the socket waits after 4003 loads no preview", "AT-87: after a limit error the preview does not load again", and "the preview follows the subscription: $name" (16 live states).
+- Item 1 mutation checks: with no initial hold, 17 tests fail. With a purge that also ends the hold, 14 tests fail.
+- Item 2: `test_at87_hide_frame_and_placeholder`. A reader on the real hub gets one `task.changed {comments}` frame with no text, and the refetch gives the placeholder.
+- STE fixes in spec 077.
+
 ## Not in this PR (Follow-ups)
 
 - I3-07: the Discussion section of the task page. Its comment pages join the purge of `discussionPurge.ts`.
@@ -127,7 +136,16 @@
 
 ## Checks
 
-Round 3 (the commit on top of `8889d3d`):
+Round 4 (the commit on top of `43c5371`):
+
+- [x] `make lint`: pass.
+- [x] `make test`: pass. 4465 pytest, 1045 Vitest (1 expected fail), the build and the no-eval check.
+- [x] `make security`: pass. No known vulnerabilities.
+- [x] `make changelog-check`: pass.
+- [x] `flock /dev/shm/pm-e2e.lock make e2e-dev`: pass. 105 passed, 11 skipped.
+- [x] `.github/scripts/validate_pr.py`: pass, with a fake event (base `origin/main`, head `HEAD`).
+
+Round 3 (`43c5371`, on top of `8889d3d`):
 
 - [x] `make lint`: pass.
 - [x] `make test`: pass. 4464 pytest, 1028 Vitest (1 expected fail), the build and the no-eval check.

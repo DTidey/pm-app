@@ -48,6 +48,16 @@
 - The hold lives in `DiscussionPurges`, next to the generation, because `useLiveTask` and `TaskProjectLink` are separate components of one tab.
 - Cost: a page that subscribes makes the other open tabs of the same task load their preview once more.
 - Finding 2: the vertical tab of the blank check is now the octal escape `\013`. A probe on the PostgreSQL 17 of the test suite reads `E'\v'` as `\x0b`. The stored check of round 2 already held a vertical tab. So the round 2 check refused vertical tabs and accepted the letter v on this server. The PostgreSQL manual lists only `\b`, `\f`, `\n`, `\r` and `\t`, so `\013` is the documented form and does not depend on the server version. The new tests pass with both forms on PostgreSQL 17. No other `E'...'` literal exists in the branch.
-- Finding 3: `test_step_one_fresh_and_stale_token` shows the step 1 rule of spec 077: a sent token is checked. The stale case uses a new grant on the restricted project Research. A grant on the organisation project Intranet does not change its audience.
+- Finding 3: `test_step_one_fresh_and_stale_token` shows the step 1 rule of spec 077: the server checks a token that the client sends. The stale case uses a new grant on the restricted project Research. A grant on the organisation project Intranet does not change its audience.
 - The review note on the order of the `If-Match` check and the token check needs no change. The client already loads the preview again after every failed move, also after `revision_conflict`. The Vitest test "conflict keeps the choice and confirms again" covers it, so no new test.
 - The first e2e run of round 3 failed three AT-108 first-frame tests. The recorder in `e2e/tests/first-frame.ts` treats a message on any BroadcastChannel as the session end signal. A `subscribed` purge now reaches the other tabs on `pm-purge`, so a sibling tab recorded that message as the session end too early. The recorder now listens on `pm-session` only, the channel that it names. With this change the run passes.
+
+## 2026-12-21: round 4, Codex review of 43c5371
+
+- Item 1: each of rounds 1 to 3 found one more live state that showed a body without a subscription. Round 4 replaces the list of paths with one rule. A page loads and shows discussion data only while a `subscribed` of its task confirms the subscription on an open socket.
+- The rule lives in `DiscussionPurges`: a set of confirmed tasks and `canShowDiscussion(taskId)`. `confirm()` runs on `subscribed` only. `revoke()` runs on every close, every `subscription.closed` and every `error` frame. It also runs in the cleanup of the page effect: the end of the page or a change of its task. A new task is not in the set, so it starts held.
+- `TaskProjectLink.tsx` reads the check before each options request and after each answer of the options or of a comment page. An answer after a revoke changes nothing, and a revoked task loads nothing.
+- A page without a live client confirms nothing, so it shows no preview. The signed-in app always has a live client. The link form tests have no live client, so they use the test helper `confirmedDiscussion()`.
+- The 4003 test wakes the client with the `online` event. The client reconnects after 4003 only on `online` or `visibilitychange`, not on `focus`.
+- Mutation checks: with no initial hold, 17 tests fail. With a purge that also ends the hold, 14 tests fail.
+- Item 2: `test_at87_hide_frame_and_placeholder` runs the whole path on the real hub. It is in `test_live_comment_purge.py`, which holds the live fixtures.

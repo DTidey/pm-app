@@ -4,12 +4,23 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { DiscussionPurgeContext } from "./discussionPurge";
 import { LiveClient } from "./live";
 import { LiveContext } from "./liveContext";
 import { FakeServer } from "./liveTestSupport";
 import type { ActivityEntry, LinkDestination, Page, TaskDetail as Task } from "./taskApi";
 import { EDITOR_CLOSED, TaskDetail } from "./TaskDetail";
-import { CONTRIBUTOR, type Handler, PLATFORM, PROJECT_ID, callsTo, deferred, json, stubApi } from "./testSupport";
+import {
+  CONTRIBUTOR,
+  type Handler,
+  PLATFORM,
+  PROJECT_ID,
+  callsTo,
+  confirmedDiscussion,
+  deferred,
+  json,
+  stubApi,
+} from "./testSupport";
 
 const TASK_ID = "0190c000-0000-7000-8000-000000000032";
 const ADA = { id: "0190d000-0000-7000-8000-000000000001", name: "Ada Lovelace" };
@@ -146,7 +157,11 @@ function renderLive() {
 async function openPage(fetchMock: ReturnType<typeof stubApi>, live = true) {
   const server = live ? renderLive() : null;
   if (!live) {
-    render(<TaskDetail taskId={TASK_ID} me={CONTRIBUTOR} navigate={vi.fn()} onSignedOut={vi.fn()} />);
+    render(
+      <DiscussionPurgeContext.Provider value={confirmedDiscussion(TASK_ID)}>
+        <TaskDetail taskId={TASK_ID} me={CONTRIBUTOR} navigate={vi.fn()} onSignedOut={vi.fn()} />
+      </DiscussionPurgeContext.Provider>,
+    );
   }
   await screen.findByRole("heading", { level: 2, name: "Secret plan (T-32)" });
   if (server !== null) {
@@ -260,7 +275,11 @@ test.each([
     [route]: NOT_FOUND,
   });
   if (route === CANDIDATES || route === OPTIONS) {
-    render(<TaskDetail taskId={TASK_ID} me={CONTRIBUTOR} navigate={vi.fn()} onSignedOut={vi.fn()} />);
+    render(
+      <DiscussionPurgeContext.Provider value={confirmedDiscussion(TASK_ID)}>
+        <TaskDetail taskId={TASK_ID} me={CONTRIBUTOR} navigate={vi.fn()} onSignedOut={vi.fn()} />
+      </DiscussionPurgeContext.Provider>,
+    );
   } else {
     await openPage(fetchMock, false);
     if (route === PATCH) {

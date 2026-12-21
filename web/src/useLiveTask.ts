@@ -5,22 +5,17 @@
 // `subscribed`, the page reloads too: the server sends events only after its subscribe snapshot,
 // so nothing is missed (RT-07). Frames carry identifiers only (DEC-29.1).
 //
-// Packet 077 (spec 065 section b, AC-29): the discussion of the task purges at once
-// (`discussionPurge.ts`) on every change of the live state where it can change unseen. Every
-// path purges. "All tabs" posts the purge on the purge channel. "Hold": the tab loads no
-// discussion data again until its next `subscribed`.
-// 1. `task.changed {comments}`: a comment add, edit, hide or unhide. All tabs.
-// 2. `view.refetch`, also a folded one: the frames of the fold are lost. All tabs.
-// 3. every `subscribed`: the first one, the one after a reconnect and the one after a renew. A
-//    change before the subscribe snapshot sends no frame, also to a sibling tab that is not
-//    connected now. All tabs. It ends the hold of path 5.
-// 4. `subscription.closed {access}` and a denied subscribe (`error {not_found}`): an access loss.
-//    This tab. Another `error` code (for example `limit`) ends the subscription: this tab purges
-//    too, and the reload reads the current discussion.
-// 5. `reset`, every close of the connection: an error, a refused handshake, 1006, 1011, 4003
-//    (connection limit, the next try waits for focus), 4001 (session end) and a client close.
-//    The frames of the gap are lost. This tab, with a hold.
-// 6. a purge message of another tab: `DiscussionPurges` applies it here. It keeps the hold.
+// Packet 077 (spec 065 section b, AC-29), round 4: the discussion of the task follows one rule
+// (`DiscussionPurges.canShowDiscussion`). The page shows discussion data only while a `subscribed`
+// of this task confirms its subscription on an open socket. A new page starts held.
+// - `subscribed` (first, after a reconnect, after a renew): confirm. It purges in every tab first,
+//   because a change before the subscribe snapshot sends no frame.
+// - every event that ends or doubts the subscription revokes: a close of any code (an error, a
+//   refused handshake, 1006, 1011, 4001, 4003, a client close), so also the wait for focus or for
+//   a retry after it, every `subscription.closed` and every `error` frame (`not_found`, `limit`
+//   and any other code), and the end of the page or a change of its task (unsubscribe).
+// - `task.changed {comments}` and `view.refetch`: purge in every tab. The subscription stays.
+// - a purge message of another tab: purge here. It never confirms.
 // A `task.changed` frame of another change type does not purge: it names no comment change.
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
@@ -58,7 +53,7 @@ export function useLiveTask(
       return undefined;
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
-    // The channel to the other tabs stays open while the page is mounted (path 5).
+    // The channel to the other tabs stays open while the page is mounted.
     const stopPurges = purges.subscribe(() => undefined);
     const clear = () => {
       if (timer !== null) {
@@ -73,7 +68,7 @@ export function useLiveTask(
     const onFrame = (frame: LiveFrame) => {
       if (frame.type === "task.changed" && frame.task_id === taskId) {
         if (frame.change === "comments") {
-          purges.purge(taskId); // path 1
+          purges.purge(taskId);
         }
         timer ??= setTimeout(flush, REFETCH_DEBOUNCE_MS);
       }
@@ -81,7 +76,7 @@ export function useLiveTask(
     const page = client.subscribe(`task:${taskId}`, {
       frame: onFrame,
       subscribed: () => {
-        purges.purge(taskId, { resume: true }); // path 3
+        purges.confirm(taskId);
         latest.current.reload();
       },
       closed: (kind, code) => {
@@ -89,7 +84,7 @@ export function useLiveTask(
         // AC-27 rules 4 and 19, AC-29: `subscription.closed {access}` and the denial of a
         // subscribe (`error {code: not_found}`, the same answer as for a missing task) purge at
         // once. The reload then gets the normal answer. Round 2: a failed reload keeps nothing.
-        purges.purge(taskId, { share: false }); // path 4
+        purges.revoke(taskId);
         if (kind === "access" || code === "not_found") {
           renewAfterLoad.current = true;
           latest.current.purge();
@@ -101,20 +96,21 @@ export function useLiveTask(
       // older reloads in flight (the newest load wins).
       refetch: () => {
         clear();
-        purges.purge(taskId); // path 2
+        purges.purge(taskId);
         latest.current.reload();
       },
       // Every close drops the window of the old connection. A 4001 also unmounts the page
       // (packet 051 session-end path), so no reload goes out.
       reset: () => {
         clear();
-        purges.purge(taskId, { share: false, hold: true }); // path 5
+        purges.revoke(taskId);
       },
     });
     subscription.current = page;
     dropWindow.current = clear;
     return () => {
       clear();
+      purges.revoke(taskId); // the end of the page or a change of its task
       stopPurges();
       page.close();
       subscription.current = null;

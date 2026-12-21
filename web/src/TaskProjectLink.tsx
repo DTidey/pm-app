@@ -192,8 +192,8 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
         if (purged === task.id) {
           loads.current += 1;
           setAnswer(null);
-          // Round 3: after a close, the preview loads again only after the next `subscribed`.
-          if (!purges.isHeld(task.id)) {
+          // Round 4: a new load only while the task has a confirmed subscription.
+          if (purges.canShowDiscussion(task.id)) {
             setRefresh((value) => value + 1);
           }
         }
@@ -202,10 +202,13 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
   );
   useEffect(() => {
     const load = ++loads.current;
-    if (purges.isHeld(task.id)) {
-      return; // round 3: no load while the connection is gone (useLiveTask.ts, path 5)
+    // Round 4: the one rule of `DiscussionPurges`. No load without a confirmed subscription, and
+    // no answer applies after the confirmation ends.
+    const stale = () => load !== loads.current || !purges.canShowDiscussion(task.id);
+    if (stale()) {
+      setAnswer(null);
+      return;
     }
-    const stale = () => load !== loads.current;
     void (async () => {
       const result = await request(() => getProjectLinkOptions(task.id, "background"));
       if (result === null || stale()) {

@@ -9,7 +9,8 @@
 - `GET /api/v1/tasks/{task_id}/project-link-comments` gives the later pages of the preview comments. The client allows the move only after it loads every comment (packet `077-comments-api`).
 - The setting `PM_COMMENTS_ENABLED` for the two deploy steps of spec 065. The default `false` keeps the comment routes off and the token optional while no comment exists. Once a comment exists, every project-link save needs the token (packet `077-comments-api`).
 - The web client sends the preview token with the revision of the preview. It lists the comments of the preview without hidden bodies (packet `077-comments-api`).
-- The web client purges a cached preview after a comment change, a refetch, a subscription confirmation, an access loss and a closed connection. The purge reaches the other tabs of the browser (packet `077-comments-api`).
+- The web client shows the preview of a task only while a live subscription of that task is confirmed. A closed connection, a subscription error and a task change hold the preview until the next confirmation (packet `077-comments-api`).
+- The web client purges a cached preview after a comment change, a refetch and a subscription confirmation. The purge reaches the other tabs of the browser (packet `077-comments-api`).
 
 ### Changed
 - A task `PATCH` with `project_id` and also `title`, `description` or `team_id` gets `422 link_with_detail_change`. Before, a text change and a link change could save together (packet `077-comments-api`).

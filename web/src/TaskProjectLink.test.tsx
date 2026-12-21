@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Me } from "./api";
+import { DiscussionPurgeContext } from "./discussionPurge";
 import type { LinkDestination, ProjectLinkOptions, TaskDetail as Task } from "./taskApi";
 import { TaskDetail } from "./TaskDetail";
 import { LINK_CONFLICT_MESSAGE } from "./TaskProjectLink";
@@ -15,6 +16,7 @@ import {
   PROJECT_ID,
   VIEWER,
   bodyOf,
+  confirmedDiscussion,
   callsTo,
   deferred,
   headersOf,
@@ -105,7 +107,12 @@ function stub(extra: Record<string, () => Response | Promise<Response>> = {}) {
 
 function renderTask(me: Me = CONTRIBUTOR) {
   const navigate = vi.fn();
-  render(<TaskDetail taskId={TASK_ID} me={me} navigate={navigate} onSignedOut={vi.fn()} />);
+  // Packet 077 round 4: these tests have no live client, so the subscription is confirmed here
+  render(
+    <DiscussionPurgeContext.Provider value={confirmedDiscussion(TASK_ID)}>
+      <TaskDetail taskId={TASK_ID} me={me} navigate={navigate} onSignedOut={vi.fn()} />
+    </DiscussionPurgeContext.Provider>,
+  );
   return { navigate };
 }
 

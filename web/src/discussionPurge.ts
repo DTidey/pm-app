@@ -37,19 +37,14 @@ export function isDiscussionPurge(data: unknown): data is DiscussionPurge {
   );
 }
 
-// Round 3: how a purge of this tab changes the hold of the task. `hold`: the connection is gone,
-// so no view loads the discussion again until `resume`. `resume`: the subscription is confirmed
-// again, so views load again. A purge message of another tab never changes the hold.
-export interface PurgeOptions {
-  share?: boolean;
-  hold?: boolean;
-  resume?: boolean;
-}
-
+// Round 4: one invariant. A view loads and shows discussion data of a task (preview and comment
+// bodies) only while `canShowDiscussion(taskId)` is true. It is true only between a `subscribed`
+// of that task (`confirm`) and the next event that ends or doubts the subscription (`revoke`). A
+// task that no subscription confirmed is held. A purge message of another tab never confirms.
 export class DiscussionPurges {
   private readonly listeners = new Set<Listener>();
   private readonly generations = new Map<string, number>();
-  private readonly held = new Set<string>();
+  private readonly confirmed = new Set<string>();
   private channel: BroadcastChannel | null = null;
 
   // The purge generation of the discussion of a task in this tab. It only rises.
@@ -57,22 +52,29 @@ export class DiscussionPurges {
     return this.generations.get(taskId) ?? 0;
   }
 
-  // Round 3: true while this tab waits for the next `subscribed` of the task. A view then loads
-  // no discussion data.
-  isHeld(taskId: string): boolean {
-    return this.held.has(taskId);
+  // The one check of every discussion loader and view: a confirmed subscription of this task.
+  canShowDiscussion(taskId: string): boolean {
+    return this.confirmed.has(taskId);
+  }
+
+  // A `subscribed` of the task: the discussion can change unseen before it, so it purges in every
+  // tab. Then views of this tab load again.
+  confirm(taskId: string): void {
+    this.confirmed.add(taskId);
+    this.purge(taskId);
+  }
+
+  // The subscription ended or is in doubt: purge in this tab and hold until the next `confirm`.
+  revoke(taskId: string): void {
+    this.confirmed.delete(taskId);
+    this.purge(taskId, false);
   }
 
   // Purge the discussion of the task in this tab. `share` (default true): tell the other tabs too.
-  purge(taskId: string, options: PurgeOptions = {}): void {
-    if (options.hold === true) {
-      this.held.add(taskId);
-    }
-    if (options.resume === true) {
-      this.held.delete(taskId);
-    }
+  // The confirmation does not change.
+  purge(taskId: string, share = true): void {
     this.apply(taskId);
-    if (options.share !== false) {
+    if (share) {
       const message: DiscussionPurge = { view: DISCUSSION_VIEW, task_id: taskId };
       this.channel?.postMessage(message);
     }

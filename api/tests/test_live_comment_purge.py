@@ -18,7 +18,7 @@ from fastapi import FastAPI
 
 from access_support import World
 from admin_support import send
-from comment_support import enable_comments, moderate, new_comment
+from comment_support import comments, enable_comments, moderate, new_comment
 from detail_support import new_task
 from live_support import live_client
 from subscription_support import frames_for, next_frame, running, subscribed, task_topic, token_of
@@ -85,3 +85,32 @@ async def test_no_refetch_without_own_downgrade(app: FastAPI, world: World, url:
         await _role(app, world, "stranger", "contributor")
         assert await frames_for(watching, 2.0) == []
         assert await frames_for(reader, 0.5) == []
+
+
+# Round 4 (AC5, AT-87, AC-27 rule 10): an ordinary reader subscribes to the task through the real
+# hub. An administrator hides a comment through the API. The reader gets one `task.changed
+# {comments}` frame that names only the task, with no comment text and no comment ID. The
+# refetch gives the placeholder without the body
+async def test_at87_hide_frame_and_placeholder(app: FastAPI, world: World, url: str) -> None:
+    owner = await world.browser(app, "owner")
+    admin = await world.browser(app, "admin")
+    created = await new_task(owner, title="Watched")
+    comment = await new_comment(owner, created["id"], "Moderated words")
+    contributor = await world.browser(app, "contributor")
+    assert contributor.session_token is not None
+    async with live_client(url, contributor.session_token) as client:
+        await subscribed(client, "t", task_topic(created["id"]))
+        assert (await moderate(admin, comment["id"], "hide")).status == 200
+        received = await next_frame(client)
+        rest = await frames_for(client, 1.0)
+    assert received == {
+        "type": "task.changed",
+        "sub": "t",
+        "task_id": created["id"],
+        "change": "comments",
+    }
+    assert rest == []
+    assert "Moderated words" not in str(received) and comment["id"] not in str(received)
+    page = (await comments(contributor, created["id"])).json()
+    (item,) = page["items"]
+    assert (item["hidden"], item["body"], item["moderation"]) == (True, None, None)
