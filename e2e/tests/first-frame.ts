@@ -45,17 +45,29 @@ export interface Snapshot {
   source?: "write" | "observer";
 }
 
-// A delete of a Cache Storage cache by the application, and the time at which its promise
-// settled.
+// A delete of a Cache Storage cache by the application. Round 6: `start` is reported at the call,
+// at once. `done` and `deleted` (the delete removed a cache) follow when its promise settles. A
+// document that unloads first loses them.
 export interface CacheDelete {
+  call: string;
   name: string;
-  done: number;
+  start: number;
+  done?: number;
+  deleted?: boolean;
 }
 
 type FirstFrameReport =
   | ({ kind: "snapshot" } & Snapshot)
   | { kind: "caches"; id: string; caches: string[] }
-  | ({ kind: "cache-delete" } & CacheDelete);
+  | { kind: "cache-delete-start"; call: string; name: string; start: number }
+  | { kind: "cache-delete"; call: string; done: number; deleted: boolean };
+
+// Round 6: options of the recorder for the static-page controls. `stallCacheLookup`: the name
+// list of every snapshot never answers. The same init script installs it before the recorder
+// reads the lookup, so the order is fixed.
+export interface RecorderOptions {
+  stallCacheLookup?: boolean;
+}
 
 export interface FirstFrames {
   // The snapshots of one tab, in the order that they arrived.
@@ -63,13 +75,24 @@ export interface FirstFrames {
   deletes: CacheDelete[];
 }
 
-export async function recordFirstFrames(context: BrowserContext): Promise<FirstFrames> {
+export async function recordFirstFrames(
+  context: BrowserContext,
+  options: RecorderOptions = {},
+): Promise<FirstFrames> {
   const byPage = new Map<Page, Snapshot[]>();
   const deletes: CacheDelete[] = [];
   const byId = new Map<string, Snapshot>();
   await context.exposeBinding("pmE2eFirstFrame", (source, report: FirstFrameReport) => {
+    if (report.kind === "cache-delete-start") {
+      deletes.push({ call: report.call, name: report.name, start: report.start });
+      return;
+    }
     if (report.kind === "cache-delete") {
-      deletes.push({ name: report.name, done: report.done });
+      const call = deletes.find((item) => item.call === report.call);
+      if (call !== undefined) {
+        call.done = report.done;
+        call.deleted = report.deleted;
+      }
       return;
     }
     if (report.kind === "caches") {
@@ -85,12 +108,15 @@ export async function recordFirstFrames(context: BrowserContext): Promise<FirstF
     list.push(snapshot);
     byPage.set(source.page, list);
   });
-  await context.addInitScript(installFirstFrameRecorder);
+  await context.addInitScript(installFirstFrameRecorder, options.stallCacheLookup === true);
   return { of: (page) => byPage.get(page) ?? [], deletes };
 }
 
 // The script of each document. It must stay self-contained: Playwright sends its source text.
-function installFirstFrameRecorder(): void {
+function installFirstFrameRecorder(stallCacheLookup: boolean): void {
+  if (stallCacheLookup && "caches" in window) {
+    CacheStorage.prototype.keys = () => new Promise<string[]>(() => undefined);
+  }
   const target = window as unknown as { pmE2eFirstFrame?: (report: unknown) => Promise<void> };
   const report = (item: unknown) => void target.pmE2eFirstFrame?.(item);
   const now = () => performance.timeOrigin + performance.now();
@@ -99,10 +125,16 @@ function installFirstFrameRecorder(): void {
   const originalKeys = hasCaches ? CacheStorage.prototype.keys : null;
   if (hasCaches) {
     const originalDelete = CacheStorage.prototype.delete;
+    let deleteCalls = 0;
     CacheStorage.prototype.delete = function (this: CacheStorage, name: string) {
+      deleteCalls += 1;
+      const call = `${documentId}:delete:${deleteCalls}`;
+      report({ kind: "cache-delete-start", call, name, start: now() });
       const result = originalDelete.call(this, name);
-      const done = () => report({ kind: "cache-delete", name, done: now() });
-      void result.then(done, done);
+      void result.then(
+        (deleted) => report({ kind: "cache-delete", call, done: now(), deleted }),
+        () => report({ kind: "cache-delete", call, done: now(), deleted: false }),
+      );
       return result;
     };
   }
@@ -304,15 +336,16 @@ export async function waitForWatch(
   await expect.poll(seen, { message: `${name}: the moments of the first watch` }).toEqual(moments);
 }
 
-// Round 5: wait a short time for the Cache Storage answers of the snapshots. A document that
-// unloads can lose its answer. Then the snapshot keeps no name list, and cacheProblems() reports
-// that, so this wait never turns a missing answer into a pass.
-export async function waitForCacheAnswers(snapshots: Snapshot[]): Promise<void> {
-  const answered = () => snapshots.every((item) => item.caches !== undefined);
+// Round 5 and 6: wait a short time for the late reports: the name list of each snapshot and the
+// end of each delete. A document that unloads can lose them. cacheEvidence() then reports the
+// missing evidence, so this wait never turns a missing report into a pass.
+export async function waitForCacheAnswers(snapshots: Snapshot[], deletes: CacheDelete[] = []): Promise<void> {
+  const answered = () =>
+    snapshots.every((item) => item.caches !== undefined) && deletes.every((item) => item.done !== undefined);
   try {
     await expect.poll(answered, { timeout: 5_000 }).toBe(true);
   } catch {
-    // The missing answers stay as problems of cacheProblems().
+    // The missing reports stay as `missing` evidence of cacheEvidence().
   }
 }
 
@@ -393,18 +426,33 @@ export function storageProblems(snapshot: Snapshot): string[] {
   return problems;
 }
 
-// The Cache Storage holds no cache: the seeded cache is not in the name list, and a delete of it
-// had ended at the time of the snapshot.
-export function cacheProblems(snapshot: Snapshot, deletes: CacheDelete[]): string[] {
-  if (snapshot.caches === undefined) {
-    return [`${label(snapshot)} the Cache Storage name list never answered`];
+// Round 6: the Cache Storage evidence of one snapshot at its time T, in three kinds.
+// - defects: observed evidence that a cache of A was there at T. The name list read at T holds
+//   it (a list answers after T, so the cache was there at T too). Or the delete that removed the
+//   seeded cache started after T, or started before T and ended after it (deleted too late).
+// - clean: the delete that removed the seeded cache ended at or before T, and the list holds no
+//   cache. Then both lists are empty.
+// - missing: neither. For example the list never answered and no delete report says when the
+//   seeded cache went. Missing evidence is never a defect: the main case fails on it as
+//   inconclusive, and only defects feed the expected-fail cases.
+export function cacheEvidence(snapshot: Snapshot, deletes: CacheDelete[]): { defects: string[]; missing: string[] } {
+  const at = label(snapshot);
+  const defects = (snapshot.caches ?? []).map((name) => `${at} Cache Storage holds ${name}`);
+  const removing = deletes.filter((item) => item.name === SEED && item.deleted === true);
+  const time = snapshot.time;
+  if (removing.some((item) => item.done !== undefined && item.done <= time)) {
+    return { defects, missing: [] };
   }
-  const problems = snapshot.caches.map((name) => `${label(snapshot)} Cache Storage holds ${name}`);
-  const ended = deletes.some((item) => item.name === SEED && item.done <= snapshot.time);
-  if (!ended) {
-    problems.push(`${label(snapshot)} no delete of the seeded cache had ended`);
+  if (removing.some((item) => item.start > time)) {
+    defects.push(`${at} the delete that removed the seeded cache started after this moment`);
+  } else if (removing.some((item) => item.done !== undefined && item.done > time)) {
+    defects.push(`${at} the delete that removed the seeded cache was still running`);
   }
-  return problems;
+  if (defects.length > 0) {
+    return { defects, missing: [] };
+  }
+  const list = snapshot.caches === undefined ? "the name list never answered" : "the name list is empty";
+  return { defects, missing: [`${at} ${list}, and no delete report says when the seeded cache went`] };
 }
 
 // Negative control: the same checks find the state of A in the signal snapshot, taken before

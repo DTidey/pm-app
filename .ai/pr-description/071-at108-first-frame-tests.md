@@ -18,13 +18,14 @@
 - Review round 4: the sign-out case no longer needs a render of the old document in tab one. It waits for the start of the signed-out page. An old render before that start is checked when it exists.
 - Review round 4: the cache control at the signal of tab one was racy, because tab two can delete the shared seed first. The static-page controls in `leak-check.spec.ts` now hold the cache control.
 - Review round 5: the recorder reports each snapshot at once, before any await. The Cache Storage name list follows in a second report. A new control renders with stale state, then navigates while the cache lookup is still open. The old render is still reported, and the check fails on it.
+- Review round 6: `cacheEvidence()` sorts the Cache Storage evidence into defects, clean evidence and missing evidence. Only observed defects feed the three expected-fail cases. Missing evidence fails the main case as inconclusive. The recorder reports the start and the end of each cache delete. The stalled lookup of the controls is now part of the one recorder script.
 - `tests/test_e2e_at108.py`: the new spec file joins `CASES` and `LIVE_CASES`.
 - `docs/changelog/unreleased/071-at108-first-frame-tests.md` and `log/071-at108-first-frame-tests.md` (new).
 
 ## Tests
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 93 passed, 11 skipped (the existing packet 063 `test.fixme` cases), PASSED.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 96 passed, 11 skipped (the existing packet 063 `test.fixme` cases), PASSED.
   - The three companion cases failed as expected.
-  - The five first-render controls in `leak-check.spec.ts` passed.
+  - The eight first-render and cache evidence controls in `leak-check.spec.ts` passed.
 - `npm --prefix web test -- src/AppFirstRender.test.tsx`: 8 passed, 1 expected fail.
 - `tests/test_e2e_at108.py` and `tests/test_e2e_runner.py`: pass.
 

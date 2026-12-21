@@ -42,7 +42,7 @@ import {
 import {
   type FirstFrames,
   type Snapshot,
-  cacheProblems,
+  cacheEvidence,
   expectStateBeforePurge,
   navigationRenderProblems,
   firstWatch,
@@ -106,15 +106,20 @@ async function prepareTwoTabs(
   return { data, firstAccount };
 }
 
-// The problems of the Cache Storage in the snapshots of each case, for its known failure below.
+// The observed Cache Storage defects of each case, for its known failure below.
 const cacheFindings = new Map<string, string[]>();
 
+// Round 6: only observed defects feed the known failure. Missing evidence fails the main case
+// as inconclusive, so a lost report can never stand in for the known defect.
 async function recordCacheFindings(key: string, snapshots: Snapshot[], frames: FirstFrames): Promise<void> {
-  await waitForCacheAnswers(snapshots);
-  const found = snapshots.flatMap((snapshot) => cacheProblems(snapshot, frames.deletes));
-  cacheFindings.set(key, found);
-  test.info().annotations.push({ type: "Cache Storage", description: JSON.stringify(found) });
-  console.log(`${key}: Cache Storage problems ${JSON.stringify(found)}`);
+  await waitForCacheAnswers(snapshots, frames.deletes);
+  const evidence = snapshots.map((snapshot) => cacheEvidence(snapshot, frames.deletes));
+  const defects = evidence.flatMap((item) => item.defects);
+  const missing = evidence.flatMap((item) => item.missing);
+  test.info().annotations.push({ type: "Cache Storage", description: JSON.stringify({ defects, missing }) });
+  console.log(`${key}: Cache Storage defects ${JSON.stringify(defects)}, missing ${JSON.stringify(missing)}`);
+  expect(missing, `${key}: inconclusive, the Cache Storage evidence is missing`).toEqual([]);
+  cacheFindings.set(key, defects);
 }
 
 // Known application failure (packet 071): clearBrowserState() in web/src/api.ts clears the
