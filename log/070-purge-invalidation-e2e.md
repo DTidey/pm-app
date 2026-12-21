@@ -61,3 +61,16 @@ Finding 2 (AC3, AC4):
 - Before the readable purge, the test starts to wait for the next count answer. That answer must be 200 with the baseline minus 1. Then the test checks the label.
 
 Not done now (non-blocking): the `TimeoutExpired` message of a channel step names the Docker command. It is a follow-up in the PR draft.
+
+## 2026-12-20: batch review round 3 (Codex), read selection and socket scope
+
+Finding 1 (AC4):
+- `nextCount()` waited for the next count answer. It could take a late answer to a read of the inbox load. A failed list read could also remove the row, because the page then shows an error instead of the rows.
+- Fix: a feed recorder on the inbox page keeps every count and list request in start order. The AT-64.8 step sets a mark before the purge and uses only the reads after it. Every count read and every list read must answer 200. The last count must be the baseline minus 1. Then the page must show no alert, must show the inbox list and must not show the readable row.
+- The mark is set before the purge, not after it. The frame and its refresh can come before the channel answer reaches the runner. No other read runs between the mark and the purge, because the socket is open and no frame came. The hidden purge step checks that no read started after its mark.
+
+Finding 2 (AC5):
+- The test took the latest socket of the context after the inbox loaded. An earlier socket of the same document escaped the checks.
+- Fix: B signs in on a separate page, which then closes. The live watch (`page.routeWebSocket`) and the feed recorder are armed on a new page before it opens the inbox. So they see the inbox document from its start. The test asserts one socket, one user subscribe request, one confirmation and one frame for that document at the end.
+
+Not done now (non-blocking): the teardown waits for the channel thread, and each Docker step allows 600 seconds. It is a follow-up in the PR draft.
