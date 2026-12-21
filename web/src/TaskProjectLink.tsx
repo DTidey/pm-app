@@ -15,13 +15,14 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 
 import { type ApiResult, currentSession, isCurrentSession } from "./api";
-import { onDiscussionPurge } from "./discussionPurge";
+import { useDiscussionPurges } from "./discussionPurge";
 import { serverTime } from "./TaskActivity";
 import {
   type LinkDestination,
   type ProjectLinkOptions,
   type TaskComment,
   type TaskDetail,
+  getPreviewComments,
   getProjectLinkOptions,
   linkProject,
   personName,
@@ -116,7 +117,7 @@ function PreviewComments({ options }: { options: ProjectLinkOptions }) {
       </ul>
       {options.comment_total > options.comments.length && (
         <p>
-          The list shows the first {options.comments.length} of {options.comment_total} comments.
+          {options.comments.length} of {options.comment_total} comments are loaded.
         </p>
       )}
     </>
@@ -140,6 +141,11 @@ function Preview({ task, options, chosen }: PreviewProps) {
   );
 }
 
+// Packet 077 round 2: only a cursor string means that more preview comments follow.
+function hasMore(options: ProjectLinkOptions): boolean {
+  return typeof options.comments_next_cursor === "string";
+}
+
 // The token of the chosen preview: a project, or operational work (null without detach).
 function tokenOf(options: ProjectLinkOptions, chosen: string): string | null {
   if (chosen === OPERATIONAL) {
@@ -161,7 +167,12 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
   const { task, busy, csrfToken, request, write, report } = props;
   // Round 3: each answer keeps the task load that asked for it (`load`, the task object of that
   // load). The preview and the confirmation use only an answer of the current load.
-  const [answer, setAnswer] = useState<{ data: ProjectLinkOptions; load: TaskDetail } | null>(null);
+  // Packet 077 round 2: `complete` is false while later pages of the preview comments load. The
+  // move waits until the user can see every comment that becomes visible (AT-105).
+  const [answer, setAnswer] = useState<{ data: ProjectLinkOptions; load: TaskDetail; complete: boolean } | null>(
+    null,
+  );
+  const purges = useDiscussionPurges();
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState("");
   const [pending, setPending] = useState(false);
@@ -177,24 +188,56 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
   // answer in flight belongs to an older load and changes nothing. A new load follows.
   useEffect(
     () =>
-      onDiscussionPurge((purged) => {
+      purges.subscribe((purged) => {
         if (purged === task.id) {
           loads.current += 1;
           setAnswer(null);
           setRefresh((value) => value + 1);
         }
       }),
-    [task.id],
+    [purges, task.id],
   );
   useEffect(() => {
     const load = ++loads.current;
-    void request(() => getProjectLinkOptions(task.id, "background")).then((result) => {
-      if (result === null || load !== loads.current) {
+    const stale = () => load !== loads.current;
+    void (async () => {
+      const result = await request(() => getProjectLinkOptions(task.id, "background"));
+      if (result === null || stale()) {
         return; // the page closed, or a newer load asked again
       }
       // A denied or failed list shows no control. The server still checks every request.
-      setAnswer(result.kind === "ok" ? { data: result.data, load: task } : null);
-    });
+      if (result.kind !== "ok") {
+        setAnswer(null);
+        return;
+      }
+      let data = result.data;
+      setAnswer({ data, load: task, complete: !hasMore(data) });
+      // Packet 077 round 2 (AT-105): the later pages of the preview comments, oldest first. Each
+      // page is bound to the revisions of the tokens. A change gives 409, and the preview loads
+      // again. Another failure shows no control.
+      while (hasMore(data)) {
+        const cursor = String(data.comments_next_cursor);
+        const page = await request(() => getPreviewComments(task.id, cursor, "background"));
+        if (page === null || stale()) {
+          return;
+        }
+        if (page.kind !== "ok") {
+          loads.current += 1;
+          setAnswer(null);
+          if (page.kind === "conflict") {
+            setRefresh((value) => value + 1);
+          }
+          return;
+        }
+        data = {
+          ...data,
+          comments: [...data.comments, ...page.data.items],
+          comment_total: page.data.total,
+          comments_next_cursor: page.data.next_cursor,
+        };
+        setAnswer({ data, load: task, complete: !hasMore(data) });
+      }
+    })();
   }, [request, task, refresh]);
 
   const options = answer?.data ?? null;
@@ -202,6 +245,7 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
   // load, for example before another tab changed the team. Its audience is then not the audience
   // of the move that the current revision would make, so the preview and the confirmation wait.
   const current = answer !== null && answer.load === task;
+  const complete = answer?.complete === true;
   const choices = options === null ? [] : options.destinations;
   const canDetach = options?.detach === true;
   if (options === null || (!canDetach && choices.length === 0)) {
@@ -217,7 +261,7 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending || !valid || !current || token === null) {
+    if (pending || !valid || !current || !complete || token === null) {
       return;
     }
     setPending(true);
@@ -228,7 +272,8 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
     // Packet 030 round 2: a 404 here is also the denial of the move (DEC-37.8), so it does not
     // purge. The reload after the answer decides whether the task is still readable.
     const result = await write(
-      () => linkProject(task.id, task.detail_revision, target, token, csrfToken()),
+      // Round 2: the revision of the options snapshot, which the token binds.
+      () => linkProject(task.id, options.detail_revision, target, token, csrfToken()),
       false,
     );
     setPending(false);
@@ -293,8 +338,9 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
       )}
       {!current && <p role="status">The choices are being refreshed.</p>}
       {valid && current && <Preview task={task} options={options} chosen={chosen} />}
+      {valid && current && !complete && <p role="status">Loading the comments of the preview.</p>}
       <div className="actions">
-        <Button type="submit" disabled={pending || busy || !valid || !current}>
+        <Button type="submit" disabled={pending || busy || !valid || !current || !complete}>
           Move task
         </Button>
         <Button variant="outline" type="button" disabled={pending} onClick={close}>

@@ -26,13 +26,21 @@ from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.models import Role, user
-from pm.common.pagination import MAX_LIMIT
+from pm.common.pagination import (
+    MAX_LIMIT,
+    bigint_key,
+    decode_cursor,
+    encode_cursor,
+    key_parts,
+    uuid_key,
+)
+from pm.common.problems import LINK_PREVIEW_CHANGED, ConflictError
 from pm.modules.comments.enums import PREVIEW_COMMENTS_MAX
 from pm.modules.comments.reading import preview_comments
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.projects.models import project, project_access_grant
 from pm.modules.tasks.preview import audiences, detach_audience, preview_token
-from pm.modules.tasks.preview_schemas import ProjectLinkPreview
+from pm.modules.tasks.preview_schemas import PreviewCommentPage, ProjectLinkPreview
 from pm.modules.tasks.schemas import LinkDestination, ProjectRef, TeamRef, UserRef
 from pm.modules.tasks.service import _read_row
 from pm.modules.teams.models import team
@@ -186,7 +194,9 @@ async def project_link_options(
         people, teams = await _grants(connection, [found.id for found in shown])
         team_readers = await _team_readers(connection, row)
         tokens, detach_token = await _tokens(connection, row, shown, detach)
-        comments, comment_total = await preview_comments(connection, row.id, PREVIEW_COMMENTS_MAX)
+        comments, comment_total, last = await preview_comments(
+            connection, row.id, PREVIEW_COMMENTS_MAX
+        )
     return ProjectLinkPreview(
         team=team_readers,
         detach=detach,
@@ -197,4 +207,34 @@ async def project_link_options(
         description=row.description,
         comments=comments,
         comment_total=comment_total,
+        comments_next_cursor=_preview_cursor(row, last),
     )
+
+
+def preview_context(task_id: uuid.UUID) -> str:
+    """Round 2: the cursor context of the preview comments of one task."""
+    return f"link-preview:{task_id}"
+
+
+def _preview_cursor(row: Any, last: uuid.UUID | None) -> str | None:
+    """The key binds the last comment and the two revisions of the tokens (AT-105)."""
+    if last is None:
+        return None
+    key = [str(last), int(row.detail_revision), int(row.discussion_revision)]
+    return encode_cursor(preview_context(row.id), key)
+
+
+async def preview_comment_page(
+    engine: AsyncEngine, actor: Actor, task_id: uuid.UUID, cursor: str, limit: int
+) -> PreviewCommentPage:
+    """Round 2 (AT-105): the next page of the preview comments. 404 for a task that the actor
+    cannot read, before the cursor is read. 409 `link_preview_changed` when the task text or the
+    discussion changed since the preview: the pages then come from another state."""
+    async with actor_snapshot(engine, actor.user_id) as (connection, actor):
+        row = await _read_row(connection, actor, task_id)
+        after, detail, discussion = key_parts(decode_cursor(cursor, preview_context(row.id)), 3)
+        revisions = (bigint_key(detail, 1), bigint_key(discussion, 1))
+        if revisions != (int(row.detail_revision), int(row.discussion_revision)):
+            raise ConflictError(LINK_PREVIEW_CHANGED)
+        items, total, last = await preview_comments(connection, row.id, limit, uuid_key(after))
+    return PreviewCommentPage(items=items, total=total, next_cursor=_preview_cursor(row, last))

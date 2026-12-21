@@ -1,36 +1,54 @@
 // Packet 077 AC11 and AC12: the comment list of the project-link preview (AT-105) and the
 // hidden-comment purge of the discussion (spec 065 sections b and f, AC-29 rules 3 to 5, AT-87).
-// A real LiveClient on a fake socket, and a fake BroadcastChannel for the other tab.
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+// Each tab has a real LiveClient on a fake socket and its own DiscussionPurges. A fake
+// BroadcastChannel bus joins the tabs, as the browser does.
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { DISCUSSION_VIEW, PURGE_CHANNEL, discussionGeneration, isDiscussionPurge } from "./discussionPurge";
+import { DISCUSSION_VIEW, DiscussionPurgeContext, DiscussionPurges, PURGE_CHANNEL, isDiscussionPurge } from "./discussionPurge";
 import { LiveClient } from "./live";
 import { LiveContext } from "./liveContext";
-import { FakeServer } from "./liveTestSupport";
+import { FakeServer, type FakeSocket } from "./liveTestSupport";
 import { SESSION_CHANNEL, openSessionSignal } from "./sessionSignal";
-import type { ProjectLinkOptions, TaskComment, TaskDetail as Task } from "./taskApi";
+import type { PreviewCommentPage, ProjectLinkOptions, TaskComment, TaskDetail as Task } from "./taskApi";
 import { TaskDetail } from "./TaskDetail";
 import { PREVIEW_CHANGED_MESSAGE } from "./TaskProjectLink";
-import { CONTRIBUTOR, type Handler, PLATFORM, PROJECT_ID, callsTo, deferred, json, stubApi } from "./testSupport";
+import {
+  CONTRIBUTOR,
+  type Handler,
+  PLATFORM,
+  PROJECT_ID,
+  bodyOf,
+  callsTo,
+  deferred,
+  headersOf,
+  json,
+  stubApi,
+} from "./testSupport";
 
 const TASK_ID = "0190c000-0000-7000-8000-000000000077";
 const OTHER_TASK = "0190c000-0000-7000-8000-000000000078";
-const TASK = `GET /api/v1/tasks/${TASK_ID}`;
-const ACTIVITY = `GET /api/v1/tasks/${TASK_ID}/activity?limit=50`;
-const CANDIDATES = `GET /api/v1/tasks/${TASK_ID}/assignee-candidates?limit=200`;
-const OPTIONS = `GET /api/v1/tasks/${TASK_ID}/project-link-options`;
-const LINK = `POST /api/v1/tasks/${TASK_ID}/project-link`;
-const TOPIC = `task:${TASK_ID}`;
 const ORG_ID = "0190a000-0000-7000-8000-000000000002";
 const ADA = { id: "0190d000-0000-7000-8000-000000000001", name: "Ada Lovelace" };
 const SECRET = "Words that the administrator hid";
+const NEXT = "cursor-2";
 
-function task(): Task {
+const paths = (taskId: string) => ({
+  task: `GET /api/v1/tasks/${taskId}`,
+  activity: `GET /api/v1/tasks/${taskId}/activity?limit=50`,
+  candidates: `GET /api/v1/tasks/${taskId}/assignee-candidates?limit=200`,
+  options: `GET /api/v1/tasks/${taskId}/project-link-options`,
+  page: `GET /api/v1/tasks/${taskId}/project-link-comments?limit=200&cursor=${NEXT}`,
+  link: `POST /api/v1/tasks/${taskId}/project-link`,
+});
+const P = paths(TASK_ID);
+const TOPIC = `task:${TASK_ID}`;
+
+function task(id = TASK_ID, extra: Partial<Task> = {}): Task {
   return {
-    id: TASK_ID,
-    display_id: "T-77",
-    title: "Discussed task",
+    id,
+    display_id: id === TASK_ID ? "T-77" : "T-78",
+    title: id === TASK_ID ? "Discussed task" : "Quiet task",
     description: "Task notes",
     status: "todo",
     archived: false,
@@ -42,6 +60,7 @@ function task(): Task {
     scope_revision: 1,
     change_revision: 1,
     updated_by: ADA,
+    ...extra,
   };
 }
 
@@ -59,6 +78,8 @@ function comment(extra: Partial<TaskComment> = {}): TaskComment {
     ...extra,
   };
 }
+
+const HIDDEN = comment({ hidden: true, body: null });
 
 function options(comments: TaskComment[], extra: Partial<ProjectLinkOptions> = {}): ProjectLinkOptions {
   return {
@@ -80,13 +101,16 @@ function options(comments: TaskComment[], extra: Partial<ProjectLinkOptions> = {
     description: "Preview notes",
     comments,
     comment_total: comments.length,
+    comments_next_cursor: null,
     ...extra,
   };
 }
 
-const HIDDEN = comment({ hidden: true, body: null });
+function page(items: TaskComment[], total: number): PreviewCommentPage {
+  return { items, total, next_cursor: null };
+}
 
-// A fake BroadcastChannel: `deliver` is a message from another tab, `posted` what this tab sent.
+// A fake BroadcastChannel bus: a post reaches every other open channel of the same name.
 class FakeChannel {
   static channels: FakeChannel[] = [];
   readonly posted: unknown[] = [];
@@ -98,6 +122,11 @@ class FakeChannel {
   }
   postMessage(data: unknown): void {
     this.posted.push(data);
+    for (const other of FakeChannel.channels) {
+      if (other !== this && !other.closed && other.name === this.name) {
+        other.onmessage?.(new MessageEvent("message", { data }));
+      }
+    }
   }
   close(): void {
     this.closed = true;
@@ -109,10 +138,8 @@ class FakeChannel {
   }
 }
 
-function purgeChannel(): FakeChannel {
-  const open = FakeChannel.channels.filter((each) => !each.closed && each.name === PURGE_CHANNEL);
-  expect(open).toHaveLength(1);
-  return open[0];
+function purgeChannels(): FakeChannel[] {
+  return FakeChannel.channels.filter((each) => !each.closed && each.name === PURGE_CHANNEL);
 }
 
 let clients: LiveClient[] = [];
@@ -131,18 +158,20 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-function stub(extra: Record<string, Handler> = {}) {
-  return stubApi({
-    [TASK]: () => json(task()),
-    [ACTIVITY]: () => json({ items: [], total: 0, next_cursor: null }),
-    [CANDIDATES]: () => json({ items: [], total: 0, next_cursor: null }),
-    [OPTIONS]: () => json(options([comment()])),
-    ...extra,
-  });
+function routes(taskId: string, optionsHandler: Handler): Record<string, Handler> {
+  const own = paths(taskId);
+  return {
+    [own.task]: () => json(task(taskId)),
+    [own.activity]: () => json({ items: [], total: 0, next_cursor: null }),
+    [own.candidates]: () => json({ items: [], total: 0, next_cursor: null }),
+    [own.options]: optionsHandler,
+  };
 }
 
-function renderLive() {
+// One tab: its own live client, its own purges and its own page.
+function renderTab(taskId = TASK_ID) {
   const server = new FakeServer();
+  const purges = new DiscussionPurges();
   const client = new LiveClient({
     csrfToken: CONTRIBUTOR.csrf_token,
     url: "wss://pm.localhost:8443/api/v1/live",
@@ -153,39 +182,46 @@ function renderLive() {
   });
   clients.push(client);
   client.start();
-  render(
-    <LiveContext.Provider value={client}>
-      <TaskDetail taskId={TASK_ID} me={CONTRIBUTOR} navigate={vi.fn()} onSignedOut={vi.fn()} />
-    </LiveContext.Provider>,
+  const onSignedOut = vi.fn();
+  const view = render(
+    <DiscussionPurgeContext.Provider value={purges}>
+      <LiveContext.Provider value={client}>
+        <TaskDetail taskId={taskId} me={CONTRIBUTOR} navigate={vi.fn()} onSignedOut={onSignedOut} />
+      </LiveContext.Provider>
+    </DiscussionPurgeContext.Provider>,
   );
-  return server;
+  return { server, purges, view, onSignedOut, taskId };
 }
 
-async function openPreview(): Promise<HTMLElement> {
-  fireEvent.click(await screen.findByRole("button", { name: "Change project" }));
-  const form = screen.getByRole("form", { name: "Change project" });
-  fireEvent.change(within(form).getByLabelText("Move to"), { target: { value: ORG_ID } });
+type Tab = ReturnType<typeof renderTab>;
+
+async function openPreview(tab: Tab): Promise<HTMLElement> {
+  const scope = within(tab.view.container);
+  fireEvent.click(await scope.findByRole("button", { name: "Change project" }));
+  const form = scope.getByRole("form", { name: "Change project" });
+  // By role: three mounted tabs share the element IDs, so a label lookup can find another tab
+  fireEvent.change(within(form).getByRole("combobox"), { target: { value: ORG_ID } });
   return form;
+}
+
+function text(tab: Tab): string {
+  return tab.view.container.textContent ?? "";
+}
+
+// Open the socket of a tab and confirm its subscription.
+function connect(tab: Tab): { socket: FakeSocket; sub: string } {
+  const socket = tab.server.accept();
+  return { socket, sub: socket.subOf(TOPIC) };
 }
 
 // AC11 (AT-105): the preview lists the comments of the options snapshot, with the author, the time
 // and the "edited" marker. A hidden comment is a placeholder, also when the answer holds a body.
-// The description is the one of the preview. More comments than shown are named
+// The description is the one of the preview
 test("AT-105: the preview lists the comments without a hidden body", async () => {
-  stub({
-    [OPTIONS]: () =>
-      json(
-        options(
-          [
-            comment({ id: "c1", body: "Plain words", edited_at: "2026-12-21T10:00:00Z" }),
-            comment({ id: "c2", hidden: true, body: SECRET }),
-          ],
-          { comment_total: 3 },
-        ),
-      ),
-  });
-  renderLive();
-  const form = await openPreview();
+  const shown = [comment({ id: "c1", body: "Plain words", edited_at: "2026-12-21T10:00:00Z" })];
+  stubApi(routes(TASK_ID, () => json(options([...shown, comment({ id: "c2", hidden: true, body: SECRET })]))));
+  const tab = renderTab();
+  const form = await openPreview(tab);
   const list = within(form).getByRole("list", { name: "Comments that become visible" });
   const items = within(list).getAllByRole("listitem");
   expect(items[0].textContent).toContain("Plain words");
@@ -193,126 +229,255 @@ test("AT-105: the preview lists the comments without a hidden body", async () =>
   expect(items[1].textContent).toContain("Hidden comment.");
   expect(form.textContent).not.toContain(SECRET);
   expect(within(form).getByText("Preview notes")).toBeTruthy();
-  expect(within(form).getByText("The list shows the first 2 of 3 comments.")).toBeTruthy();
 });
 
 // AC11: a task with no comments says so
 test("the preview says when there are no comments", async () => {
-  stub({ [OPTIONS]: () => json(options([])) });
-  renderLive();
-  const form = await openPreview();
+  stubApi(routes(TASK_ID, () => json(options([]))));
+  const form = await openPreview(renderTab());
   expect(within(form).getByText("No comments.")).toBeTruthy();
 });
 
-// AC11 (spec 065 section b): a changed preview gets its own message, and the form comes back with
-// the new preview for a fresh confirmation
-test("a changed preview asks for a fresh confirmation", async () => {
-  const fetchMock = stub({
-    [LINK]: () => json({ type: "link_preview_changed", title: "x", status: 409 }, 409),
+// Round 2, finding 3 (AT-105): with more comments than one page, Move task stays off while the
+// later pages load. Then every comment shows, and the move sends the token
+test("AT-105: Move task waits until every preview comment is loaded", async () => {
+  const first = Array.from({ length: 200 }, (_, n) => comment({ id: `c${n}`, body: `Comment ${n}` }));
+  const later = deferred();
+  const fetchMock = stubApi({
+    ...routes(TASK_ID, () => json(options(first, { comment_total: 201, comments_next_cursor: NEXT }))),
+    [P.page]: () => later.promise,
+    [P.link]: () => json(task(TASK_ID, { project: { id: ORG_ID, display_id: "P-2", name: "Intranet refresh" } })),
   });
-  renderLive();
-  const form = await openPreview();
+  const tab = renderTab();
+  const form = await openPreview(tab);
+  const move = within(form).getByRole("button", { name: "Move task" });
+  expect(move).toHaveProperty("disabled", true);
+  expect(within(form).getByText("Loading the comments of the preview.")).toBeTruthy();
+  expect(within(form).getByText("200 of 201 comments are loaded.")).toBeTruthy();
+  fireEvent.click(move);
+  expect(callsTo(fetchMock, P.link)).toHaveLength(0);
+  await act(async () => later.resolve(json(page([comment({ id: "c200", body: "Comment 200" })], 201))));
+  await waitFor(() => expect(move).toHaveProperty("disabled", false));
+  expect(within(form).getByText("Comment 200")).toBeTruthy();
+  expect(within(form).queryByText("Loading the comments of the preview.")).toBeNull();
+  fireEvent.click(move);
+  await waitFor(() => expect(callsTo(fetchMock, P.link)).toHaveLength(1));
+  expect(bodyOf(callsTo(fetchMock, P.link)[0])).toEqual({ project_id: ORG_ID, preview_token: "token-a" });
+});
+
+// Round 2, finding 3: a comment between the pages gives 409 on the next page. The preview loads
+// again from the options and shows the new comment
+test("a changed discussion between pages restarts the preview", async () => {
+  let optionsCalls = 0;
+  const fetchMock = stubApi({
+    ...routes(TASK_ID, () => {
+      optionsCalls += 1;
+      return optionsCalls === 1
+        ? json(options([comment({ id: "c0", body: "First" })], { comment_total: 2, comments_next_cursor: NEXT }))
+        : json(options([comment({ id: "c0", body: "First" }), comment({ id: "c9", body: "Late comment" })]));
+    }),
+    [P.page]: () => json({ type: "link_preview_changed", title: "x", status: 409 }, 409),
+  });
+  const tab = renderTab();
+  await waitFor(() => expect(callsTo(fetchMock, P.page)).toHaveLength(1));
+  const form = await openPreview(tab);
+  expect(await within(form).findByText("Late comment")).toBeTruthy();
+  expect(optionsCalls).toBe(2);
+  expect(within(form).getByRole("button", { name: "Move task" })).toHaveProperty("disabled", false);
+});
+
+// Round 2, finding 6 (AC-11): `If-Match` is the revision of the options snapshot, which the token
+// binds, also when the loaded task is older
+test("the move sends the revision of the preview", async () => {
+  const fetchMock = stubApi({
+    ...routes(TASK_ID, () => json(options([], { detail_revision: 2, description: "Newer notes" }))),
+    [P.link]: () => json(task(TASK_ID, { detail_revision: 3 })),
+  });
+  const form = await openPreview(renderTab());
+  expect(within(form).getByText("Newer notes")).toBeTruthy();
   fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
-  expect(await screen.findByText(PREVIEW_CHANGED_MESSAGE)).toBeTruthy();
-  await waitFor(() => expect(callsTo(fetchMock, OPTIONS).length).toBeGreaterThanOrEqual(2));
-  expect(await screen.findByRole("form", { name: "Change project" })).toBeTruthy();
+  await waitFor(() => expect(callsTo(fetchMock, P.link)).toHaveLength(1));
+  expect(headersOf(callsTo(fetchMock, P.link)[0])["If-Match"]).toBe('"2"');
 });
 
-// AC12 (spec 065 "New test (I3-06)", AT-87): reader B has the task page and a cached preview open
-// in two tabs. An administrator hides a comment. This tab gets `task.changed {comments}`: the
-// preview goes at once, the other tab gets the purge message, and the reload shows the
-// placeholder. A slow options answer from before the purge arrives late and changes nothing
-test("AT-87: a comments frame purges the preview in this tab and the other, also against a late answer", async () => {
+// AC11: a changed preview gets its own message, and the form comes back for a fresh confirmation
+test("a changed preview asks for a fresh confirmation", async () => {
+  const fetchMock = stubApi({
+    ...routes(TASK_ID, () => json(options([comment()]))),
+    [P.link]: () => json({ type: "link_preview_changed", title: "x", status: 409 }, 409),
+  });
+  const tab = renderTab();
+  const form = await openPreview(tab);
+  fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
+  expect(await within(tab.view.container).findByText(PREVIEW_CHANGED_MESSAGE)).toBeTruthy();
+  await waitFor(() => expect(callsTo(fetchMock, P.options).length).toBeGreaterThanOrEqual(2));
+});
+
+// Round 2, finding 1 (AC-29, AT-87): the preview loads before the first `subscribed`. An
+// administrator hides the comment in that gap, so no frame comes. The first `subscribed` purges
+// the discussion, also when the task reload fails, and a late options answer from before changes
+// nothing
+test("AT-87: the first subscribed purges a preview loaded before it", async () => {
   const slow = deferred();
-  let calls = 0;
-  stub({
-    [OPTIONS]: () => {
-      calls += 1;
-      if (calls === 1) return json(options([comment()]));
-      if (calls === 2) return slow.promise;
+  let optionsCalls = 0;
+  let taskCalls = 0;
+  stubApi({
+    ...routes(TASK_ID, () => {
+      optionsCalls += 1;
+      if (optionsCalls === 1) return json(options([comment()]));
+      if (optionsCalls === 2) return slow.promise;
       return json(options([HIDDEN]));
+    }),
+    [P.task]: () => {
+      taskCalls += 1;
+      return taskCalls <= 2 ? json(task()) : json({}, 500); // the reload after subscribed fails
     },
   });
-  const server = renderLive();
-  const form = await openPreview();
-  expect(form.textContent).toContain(SECRET);
-  const socket = server.accept(); // `subscribed` reloads the task, and the options ask again
-  await waitFor(() => expect(calls).toBe(2));
-  const sub = socket.subOf(TOPIC);
-  const before = discussionGeneration(TASK_ID);
-  socket.frame({ type: "task.changed", sub, task_id: TASK_ID, change: "comments" });
-  expect(discussionGeneration(TASK_ID)).toBe(before + 1);
-  expect(document.body.textContent).not.toContain(SECRET);
-  expect(purgeChannel().posted).toEqual([{ view: DISCUSSION_VIEW, task_id: TASK_ID }]);
-  await waitFor(() => expect(calls).toBe(3));
+  const tab = renderTab();
+  await openPreview(tab);
+  expect(text(tab)).toContain(SECRET);
+  act(() => window.dispatchEvent(new Event("focus"))); // a reload whose options answer is slow
+  await waitFor(() => expect(optionsCalls).toBe(2));
+  const generation = tab.purges.generation(TASK_ID);
+  connect(tab);
+  expect(tab.purges.generation(TASK_ID)).toBe(generation + 1);
+  expect(text(tab)).not.toContain(SECRET);
+  await waitFor(() => expect(optionsCalls).toBe(3));
   await act(async () => slow.resolve(json(options([comment()]))));
-  const again = await screen.findByRole("form", { name: "Change project" });
+  const again = await within(tab.view.container).findByRole("form", { name: "Change project" });
   await waitFor(() => expect(within(again).getByText("Hidden comment.")).toBeTruthy());
-  expect(document.body.textContent).not.toContain(SECRET);
+  expect(text(tab)).not.toContain(SECRET);
 });
 
-// AC12: the purge message of another tab purges this tab's preview of the same task. A message
-// for another task, a malformed message and a session message change nothing here
-test("the purge message of another tab purges only that task", async () => {
-  let calls = 0;
-  stub({
-    [OPTIONS]: () => {
-      calls += 1;
-      return json(options(calls === 1 ? [comment()] : [HIDDEN]));
-    },
+// Round 2, finding 1, generalising check: every path where the page learns that the discussion
+// can have changed purges it. Paths 1 to 4 of useLiveTask.ts: a comments frame, a view.refetch,
+// every subscribed (first, after a reconnect, after a renew) and an access closure. A detail
+// change does not purge
+test("every purge path raises the purge generation", async () => {
+  stubApi(routes(TASK_ID, () => json(options([comment()]))));
+  const tab = renderTab();
+  await within(tab.view.container).findByRole("heading", { level: 2, name: "Discussed task (T-77)" });
+  const g = () => tab.purges.generation(TASK_ID);
+  const { socket, sub } = connect(tab); // path 3: the first subscribed
+  expect(g()).toBe(1);
+  socket.frame({ type: "task.changed", sub, task_id: TASK_ID, change: "detail" });
+  expect(g()).toBe(1);
+  socket.frame({ type: "task.changed", sub, task_id: TASK_ID, change: "comments" }); // path 1
+  expect(g()).toBe(2);
+  socket.frame({ type: "view.refetch", sub }); // path 2
+  expect(g()).toBe(3);
+  socket.frame({ type: "subscription.closed", sub, reason: "access" }); // path 4
+  expect(g()).toBe(4);
+  // The reload after the closure answers ok, so the page renews its subscription (path 3)
+  await waitFor(() => expect(socket.sent.filter((m) => m.type === "subscribe")).toHaveLength(2));
+  socket.frame({ type: "subscribed", sub: socket.subOf(TOPIC) });
+  expect(g()).toBe(5);
+  socket.serverClose(1011); // a reconnect: its subscribed purges (path 3)
+  await waitFor(() => expect(tab.server.sockets).toHaveLength(2), { timeout: 3000 });
+  tab.server.accept();
+  expect(g()).toBe(6);
+  // Path 5: a purge message of another tab
+  purgeChannels()[0].deliver({ view: DISCUSSION_VIEW, task_id: TASK_ID });
+  expect(g()).toBe(7);
+});
+
+// Round 2, finding 2 (spec 065 "New test (I3-06)", AT-87): reader B has the task page and a
+// cached preview open in two tabs. An administrator hides a comment. Only tab 1 gets the comments
+// frame. Tab 2 drops the body at once and ignores its slow, earlier answers of the options and of
+// a preview comment page. An unaffected sibling tab on another task, with /me failing, keeps its
+// data and stays signed in
+test("AT-87: two tabs drop a hidden body, and a sibling tab stays signed in", async () => {
+  const slowOptions = deferred();
+  const slowPage = deferred();
+  let hidden = false;
+  let mode: "normal" | "next-page" | "slow" = "normal";
+  const optionsAnswer = () => {
+    const now = mode;
+    mode = "normal";
+    if (now === "slow") return slowOptions.promise;
+    if (now === "next-page") return json(options([comment()], { comment_total: 2, comments_next_cursor: NEXT }));
+    return json(options([hidden ? HIDDEN : comment()]));
+  };
+  const fetchMock = stubApi({
+    ...routes(TASK_ID, optionsAnswer),
+    ...routes(OTHER_TASK, () => json(options([comment({ task_id: OTHER_TASK, body: "Other words" })]))),
+    [P.page]: () => slowPage.promise,
+    "GET /api/v1/me": () => json({}, 500),
   });
-  renderLive();
-  const form = await openPreview();
-  expect(form.textContent).toContain(SECRET);
-  const channel = purgeChannel();
-  channel.deliver({ view: DISCUSSION_VIEW, task_id: OTHER_TASK });
-  channel.deliver({ view: "board", task_id: TASK_ID });
-  channel.deliver("session-end");
-  expect(screen.getByRole("form", { name: "Change project" }).textContent).toContain(SECRET);
-  expect(calls).toBe(1);
-  channel.deliver({ view: DISCUSSION_VIEW, task_id: TASK_ID });
-  expect(document.body.textContent).not.toContain(SECRET);
-  const again = await screen.findByRole("form", { name: "Change project" });
-  expect(within(again).getByText("Hidden comment.")).toBeTruthy();
-  expect(channel.posted).toEqual([]); // a received purge is not sent on again
+  const tab1 = renderTab();
+  const tab2 = renderTab();
+  const sibling = renderTab(OTHER_TASK);
+  await openPreview(tab1);
+  await openPreview(tab2);
+  await openPreview(sibling);
+  const one = connect(tab1);
+  const two = connect(tab2);
+  await waitFor(() => expect(text(tab2)).toContain(SECRET));
+  // Tab 2 alone reloads twice (detail frames on its own socket). The first reload answers with a
+  // next page, whose request is slow. The second options request is slow
+  const pages = () => callsTo(fetchMock, P.page).length;
+  mode = "next-page";
+  two.socket.frame({ type: "task.changed", sub: two.sub, task_id: TASK_ID, change: "detail" });
+  await waitFor(() => expect(pages()).toBe(1));
+  expect(text(tab2)).toContain(SECRET); // the first page of the cached preview
+  const optionsBefore = callsTo(fetchMock, P.options).length;
+  mode = "slow";
+  two.socket.frame({ type: "task.changed", sub: two.sub, task_id: TASK_ID, change: "detail" });
+  await waitFor(() => expect(callsTo(fetchMock, P.options).length).toBe(optionsBefore + 1));
+  // The administrator hides the comment. Only tab 1 gets the frame
+  hidden = true;
+  one.socket.frame({ type: "task.changed", sub: one.sub, task_id: TASK_ID, change: "comments" });
+  expect(text(tab1)).not.toContain(SECRET);
+  expect(text(tab2)).not.toContain(SECRET);
+  expect(tab2.purges.generation(TASK_ID)).toBeGreaterThan(0);
+  await act(async () => slowOptions.resolve(json(options([comment()]))));
+  await act(async () => slowPage.resolve(json(page([comment({ id: "late" })], 2))));
+  for (const tab of [tab1, tab2]) {
+    const form = await within(tab.view.container).findByRole("form", { name: "Change project" });
+    await waitFor(() => expect(within(form).getByText("Hidden comment.")).toBeTruthy());
+    expect(text(tab)).not.toContain(SECRET);
+  }
+  // The sibling tab: no purge of its task, its preview stays, no /me read, no sign-out
+  expect(sibling.purges.generation(OTHER_TASK)).toBe(0);
+  expect(text(sibling)).toContain("Other words");
+  expect(sibling.onSignedOut).not.toHaveBeenCalled();
+  expect(callsTo(fetchMock, "GET /api/v1/me")).toHaveLength(0);
 });
 
 // AC12 (spec 065 section f, round 7): a purge never goes over the session channel, so a sibling
 // tab that the purge does not affect stays signed in, also when /me fails
 test("a purge leaves the session channel and /me alone", async () => {
-  const fetchMock = stub({ "GET /api/v1/me": () => json({}, 500) });
-  const server = renderLive();
-  await openPreview();
+  const fetchMock = stubApi({ ...routes(TASK_ID, () => json(options([comment()]))), "GET /api/v1/me": () => json({}, 500) });
+  const tab = renderTab();
+  await openPreview(tab);
   const sessionSignals = vi.fn();
   const session = openSessionSignal(sessionSignals);
-  const socket = server.accept();
-  socket.frame({ type: "task.changed", sub: socket.subOf(TOPIC), task_id: TASK_ID, change: "comments" });
-  purgeChannel().deliver({ view: DISCUSSION_VIEW, task_id: TASK_ID });
+  const { socket, sub } = connect(tab);
+  socket.frame({ type: "task.changed", sub, task_id: TASK_ID, change: "comments" });
+  purgeChannels()[0].deliver({ view: DISCUSSION_VIEW, task_id: TASK_ID });
   session.close();
   const sessionPosts = FakeChannel.channels.filter((each) => each.name === SESSION_CHANNEL);
   expect(sessionPosts.flatMap((each) => each.posted)).toEqual([]);
   expect(sessionSignals).not.toHaveBeenCalled();
   expect(callsTo(fetchMock, "GET /api/v1/me")).toHaveLength(0);
-  expect(screen.getByRole("heading", { level: 2, name: "Discussed task (T-77)" })).toBeTruthy();
+  expect(tab.onSignedOut).not.toHaveBeenCalled();
 });
 
-// AC12 (spec 065 section b, round 6): a `view.refetch` and the first `subscribed` after a reconnect
-// purge too, because the frames of a fold or a gap are lost. Another change type does not
-test("a view.refetch and a reconnect purge, a detail change does not", async () => {
-  stub();
-  const server = renderLive();
-  await openPreview();
-  const socket = server.accept();
-  const sub = socket.subOf(TOPIC);
-  const start = discussionGeneration(TASK_ID);
-  socket.frame({ type: "task.changed", sub, task_id: TASK_ID, change: "detail" });
-  expect(discussionGeneration(TASK_ID)).toBe(start);
-  socket.frame({ type: "view.refetch", sub });
-  expect(discussionGeneration(TASK_ID)).toBe(start + 1);
-  socket.serverClose(1011);
-  await waitFor(() => expect(server.sockets).toHaveLength(2), { timeout: 3000 });
-  server.accept();
-  expect(discussionGeneration(TASK_ID)).toBe(start + 2);
+// AC12: a message for another task, a malformed message and a session message change nothing. A
+// received purge is not posted again
+test("only a purge message of this task purges", async () => {
+  stubApi(routes(TASK_ID, () => json(options([comment()]))));
+  const tab = renderTab();
+  await openPreview(tab);
+  const channel = purgeChannels()[0];
+  for (const data of [{ view: DISCUSSION_VIEW, task_id: OTHER_TASK }, { view: "board", task_id: TASK_ID }, "session-end"]) {
+    channel.deliver(data);
+  }
+  expect(tab.purges.generation(TASK_ID)).toBe(0);
+  expect(text(tab)).toContain(SECRET);
+  channel.deliver({ view: DISCUSSION_VIEW, task_id: TASK_ID });
+  expect(tab.purges.generation(TASK_ID)).toBe(1);
+  expect(channel.posted).toEqual([]);
 });
 
 // AC12 adversarial: only a well-formed purge message counts

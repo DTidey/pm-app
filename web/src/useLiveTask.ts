@@ -5,13 +5,17 @@
 // `subscribed`, the page reloads too: the server sends events only after its subscribe snapshot,
 // so nothing is missed (RT-07). Frames carry identifiers only (DEC-29.1).
 //
-// Packet 077 (spec 065 section b, AC-29): a `comments` change can hide a comment, so it purges the
-// discussion of the task at once (`discussionPurge.ts`), before the reload. So do a
-// `view.refetch` (also a folded one) and the first `subscribed` after a reconnect, because the
-// frames of the gap are lost. The purge reaches every tab.
+// Packet 077 (spec 065 section b, AC-29): the discussion of the task purges at once
+// (`discussionPurge.ts`) on every path where the page learns that it may have changed:
+// 1. `task.changed {comments}`: a comment add, edit, hide or unhide. Every tab purges.
+// 2. `view.refetch`, also a folded one: the frames of the fold are lost. Every tab purges.
+// 3. every `subscribed` (round 2): the first one, the one after a reconnect and the one after a
+//    renew. A change before the subscribe snapshot sends no frame. This tab purges.
+// 4. `subscription.closed {access}` and a denied subscribe: an access loss. This tab purges.
+// 5. a purge message of another tab: `DiscussionPurges` applies it to the listeners of this tab.
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
-import { onDiscussionPurge, purgeDiscussion } from "./discussionPurge";
+import { useDiscussionPurges } from "./discussionPurge";
 import type { LiveClient, LiveFrame, LiveSubscription } from "./live";
 import { REFETCH_DEBOUNCE_MS } from "./useLiveBoard";
 
@@ -29,6 +33,7 @@ export function useLiveTask(
   actions: LiveTaskActions,
   loaded: boolean,
 ): () => void {
+  const purges = useDiscussionPurges();
   const latest = useRef(actions);
   useLayoutEffect(() => {
     latest.current = actions;
@@ -44,10 +49,8 @@ export function useLiveTask(
       return undefined;
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
-    // Packet 077: a reconnect lost the frames of the gap, so its `subscribed` purges too.
-    let reconnected = false;
-    // The channel to the other tabs stays open while the page is mounted.
-    const stopPurges = onDiscussionPurge(() => undefined);
+    // The channel to the other tabs stays open while the page is mounted (path 5).
+    const stopPurges = purges.subscribe(() => undefined);
     const clear = () => {
       if (timer !== null) {
         clearTimeout(timer);
@@ -61,7 +64,7 @@ export function useLiveTask(
     const onFrame = (frame: LiveFrame) => {
       if (frame.type === "task.changed" && frame.task_id === taskId) {
         if (frame.change === "comments") {
-          purgeDiscussion(taskId);
+          purges.purge(taskId); // path 1
         }
         timer ??= setTimeout(flush, REFETCH_DEBOUNCE_MS);
       }
@@ -69,10 +72,7 @@ export function useLiveTask(
     const page = client.subscribe(`task:${taskId}`, {
       frame: onFrame,
       subscribed: () => {
-        if (reconnected) {
-          reconnected = false;
-          purgeDiscussion(taskId);
-        }
+        purges.purge(taskId, false); // path 3
         latest.current.reload();
       },
       closed: (kind, code) => {
@@ -82,6 +82,7 @@ export function useLiveTask(
         // once. The reload then gets the normal answer. Round 2: a failed reload keeps nothing.
         if (kind === "access" || code === "not_found") {
           renewAfterLoad.current = true;
+          purges.purge(taskId, false); // path 4
           latest.current.purge();
         }
         // Another code (for example `limit`) is not an access loss. The draft stays.
@@ -91,15 +92,12 @@ export function useLiveTask(
       // older reloads in flight (the newest load wins).
       refetch: () => {
         clear();
-        purgeDiscussion(taskId);
+        purges.purge(taskId); // path 2
         latest.current.reload();
       },
       // Every close drops the window of the old connection. A 4001 also unmounts the page
       // (packet 051 session-end path), so no reload goes out.
-      reset: () => {
-        clear();
-        reconnected = true;
-      },
+      reset: () => clear(),
     });
     subscription.current = page;
     dropWindow.current = clear;
@@ -110,7 +108,7 @@ export function useLiveTask(
       subscription.current = null;
       dropWindow.current = () => undefined;
     };
-  }, [client, taskId]);
+  }, [client, taskId, purges]);
 
   useEffect(() => {
     if (loaded && renewAfterLoad.current) {

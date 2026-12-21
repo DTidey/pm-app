@@ -5,14 +5,33 @@ A separate module, because `pm.modules.comments.schemas` imports `pm.modules.tas
 
 from __future__ import annotations
 
+from pydantic import BaseModel, ConfigDict
+
 from pm.modules.comments.schemas import CommentView
 from pm.modules.tasks.schemas import ProjectLinkOptions
 
 
 class ProjectLinkPreview(ProjectLinkOptions):
     """The options with the comments that become visible to the destination readers, oldest
-    first, at most 200. A hidden comment has no body, also for an administrator, because no
-    destination reader reads it. `comment_total` counts every comment of the task."""
+    first, the first page of at most 200. A hidden comment has no body, also for an
+    administrator, because no destination reader reads it. `comment_total` counts every comment
+    of the task.
+
+    Round 2 (AT-105): `comments_next_cursor` is null when the page holds every comment. Otherwise
+    the client reads the next pages (`PreviewCommentPage`) before it allows the move. The cursor
+    binds the revisions of the tokens."""
 
     comments: list[CommentView]
     comment_total: int
+    comments_next_cursor: str | None
+
+
+class PreviewCommentPage(BaseModel):
+    """Round 2: a next page of the preview comments. `409 link_preview_changed` when the detail or
+    discussion revision differs from the cursor: the client then reads the preview again."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    items: list[CommentView]
+    total: int
+    next_cursor: str | None

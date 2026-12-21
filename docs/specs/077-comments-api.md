@@ -72,7 +72,7 @@ Out of scope / non-goals:
 ### Data (migration `0011`)
 
 - Table `task_comment`: `id` (UUIDv7), `task_id`, `body`, `revision` (integer, starts at 1), `created_at`, `created_by` (the author), `edited_at`, `hidden`, `hidden_at`, `hidden_by`, `updated_at` and `updated_by`.
-- Check `ck_task_comment_body`: `btrim(body) <> ''` and at most 10,000 characters.
+- Check `ck_task_comment_body`: not blank and at most 10,000 characters. A body of only spaces, tabs, line breaks, form feeds or vertical tabs is blank (round 2).
 - Index `ix_task_comment_task` on (`task_id`, `created_at`, `id`).
 - Column `task.discussion_revision`: `bigint`, not null, default 1.
 - `ck_activity_action` adds `task.comment_added`.
@@ -113,7 +113,13 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 
 ### Project-link preview (AT-105)
 
-- `GET /api/v1/tasks/{id}/project-link-options` adds `detach_preview_token`, `detail_revision`, `description`, `comments` (at most 200, oldest first) and `comment_total`. Each destination adds `preview_token`.
+- `GET /api/v1/tasks/{id}/project-link-options` adds `detach_preview_token`, `detail_revision`, `description`, `comments`, `comment_total` and `comments_next_cursor`. Each destination adds `preview_token`.
+- `comments` is the first page of at most 200 comments, oldest first. `comments_next_cursor` is null when the page holds every comment.
+- `GET /api/v1/tasks/{id}/project-link-comments?cursor=...&limit=...` gives the next page (round 2). `limit` is 200 by default and at most 200.
+  - The cursor binds the last comment and the `detail_revision` and `discussion_revision` of the tokens.
+  - A different revision gives `409 link_preview_changed`. The client then reads the preview again.
+  - The task read comes first. An actor who cannot read the task gets `404` before the cursor is read.
+- The client allows the move only after it has loaded every page.
 - The preview never holds a hidden body, also for an administrator.
 - The token is the SHA-256 hex digest of the task ID, `detail_revision`, `discussion_revision`, the scope and its audience.
 - The scope is the destination project, or the responsible team for a detachment.
@@ -129,12 +135,13 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 
 | Step | `PM_COMMENTS_ENABLED` | Comment routes | Link save without a token | Link save with a token |
 |---|---|---|---|---|
-| 1 | `false` (default) | `404` | Allowed | Checked |
+| 1 | `false` (default) | `404` | Allowed while no comment exists. `428` once a comment exists | Checked |
 | 2 | `true` | On | `428 preview_token_required` | Checked |
 
 - Step 1 deploys this server and the client that sends the token and shows the comment list.
 - Step 2 sets `PM_COMMENTS_ENABLED=true` in one deploy. Comments then never exist without the mandatory check.
 - A client from before step 1 gets `428` after step 2. The user reloads.
+- Round 2: the save also requires the token when at least one `task_comment` row exists. A plain `EXISTS` read in the write transaction decides it. So a return to step 1 after comments exist keeps the mandatory check.
 
 ### Downgrade purge (spec 065, section f)
 
@@ -157,7 +164,13 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
   - It raises the purge generation of the task and runs every listener of the tab.
   - It posts `{view: "task-discussion", task_id}` on the BroadcastChannel `pm-purge`. Other tabs apply the same purge.
   - A message of another shape changes nothing. A purge never uses `SESSION_CHANNEL` and never reads `/me`.
-- `useLiveTask.ts` purges on `task.changed {change: comments}`, on `view.refetch` and on the first `subscribed` after a reconnect.
+- `useLiveTask.ts` purges on every path where the page learns that the discussion can have changed:
+  - `task.changed {change: comments}` and `view.refetch`. Every tab purges.
+  - every `subscribed`: the first one, after a reconnect and after a renew (round 2). A change before the subscribe snapshot sends no frame. This tab purges.
+  - `subscription.closed {access}` and a denied subscribe. This tab purges.
+  - a purge message of another tab.
+- Round 2: each tab has its own `DiscussionPurges` object, from a React context. The app uses one object for the browser tab.
+- The move sends the `detail_revision` of the options snapshot in `If-Match`, the revision that its token binds (round 2).
 - `TaskProjectLink.tsx` drops its cached preview on a purge of its task. An answer to an earlier request changes nothing. A new load follows.
 - `TaskActivity.tsx` shows "Added a comment." for the new activity entry.
 
@@ -178,12 +191,13 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 - AC4: Only administrators hide and unhide, in every state. An ordinary reader gets a placeholder with the author and the times and no body. An administrator gets the body and the moderation actor and time. An unhide keeps the moderation fields. Each change writes one audit row.
 - AC5: An add writes `task.comment_added` with the comment ID only. Every change raises `change_revision` and `discussion_revision` once, changes no rank and writes `column.changed` and `task.changed` with `change: comments` and no text.
 - AC6: The link options hold the description, the comments without hidden bodies, the detail revision and one token for each choice.
-- AC7: Step 1 accepts a link save without a token on both paths and checks a sent token. Step 2 refuses a save without a token with `428` and accepts the token of the preview.
+- AC7: Step 1 accepts a link save without a token on both paths while no comment exists, and checks a sent token. Step 2, and step 1 after a comment exists, refuse a save without a token with `428`. Both accept the token of the preview.
 - AC8: After the preview, a comment add, edit or unhide, a new grant, a new member of a granted team, a new member of the detachment team or a description change make both save paths refuse the save. A link `PATCH` with another field gets `422 link_with_detail_change`. A refused save changes nothing.
 - AC9: The inbox list, the unread count, the cursor anchor, Mark read and Mark all read ignore a row whose action is not in `KINDS`. The row stays unread.
 - AC10: After a downgrade of an administrator, only the open task pages whose task has a hidden comment get `view.refetch`.
 - AC11: The client sends the token of the chosen preview and shows the comment list without hidden bodies. A changed preview gets its own message and a fresh confirmation.
-- AC12: A `comments` frame, a `view.refetch`, a reconnect and a purge message of another tab drop the cached preview at once in every tab. A late answer to an earlier request shows no hidden body. A purge never touches the session channel.
+- AC12: A `comments` frame, a `view.refetch`, every `subscribed`, an access closure and a purge message of another tab drop the cached preview at once. The first two reach every tab. A late answer to an earlier request shows no hidden body. A purge never touches the session channel.
+- AC13: The preview shows every comment that becomes visible. With more than 200 comments, the client loads the later pages before it allows the move. A change between pages makes the client read the preview again.
 
 ## Security considerations
 
@@ -206,20 +220,22 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 - An administrator downgrades a comment author to Portfolio viewer. The author can no longer read or edit the comment (AC-09).
 - An administrator hides a comment while a reader has the link preview open in two tabs. Both tabs drop the preview.
 - An edit with the same body writes nothing. A repeated hide writes nothing.
-- A preview with more than 200 comments shows the first 200 and the total. The token still binds every comment through `discussion_revision`.
+- A preview with more than 200 comments loads in pages. Move task stays off until the last page arrives.
+- A return to step 1 after comments exist keeps the token required.
 - A team change keeps the comments (AT-10). A project-link change keeps them, and the destination visibility applies (AT-18).
 
 ## Test guidance
 
 - AC1 -> `api/tests/test_comment_migration.py`: every test. `test_runtime_role_privileges` asserts the exact grants.
 - AC2 -> `api/tests/test_comments_api.py`: `test_routes_off_in_step_one`, `test_contributor_adds`, `test_viewer_gets_missing_task`, `test_unreadable_task_is_missing`, `test_author_loses_access`, `test_body_limits`, `test_extra_fields_refused`, `test_lifecycle`, `test_oldest_first_paging`.
-- AC3 -> `test_author_edits`, `test_only_author_edits`, `test_stale_edit`, `test_hidden_not_editable`, `api/tests/test_lock_order_comments.py`.
-- AC4 -> `test_hidden_placeholder`, `test_hide_and_unhide`, `test_lifecycle`.
-- AC5 -> `test_activity`, `test_revisions_and_ranks`, `test_live_events`, `test_comments_kept_after_team_change`.
+- AC3 -> `test_author_edits`, `test_only_author_edits`, `test_at28_stale_edit`, `test_hidden_not_editable`, `api/tests/test_lock_order_comments.py`.
+- AC4 -> `test_at29_hidden_placeholder`, `test_at29_hide_and_unhide`, `test_lifecycle`.
+- AC5 -> `test_activity`, `test_at95_revisions_and_ranks`, `test_at87_live_events`, `test_at10_comments_kept_after_team_change`.
 - AC6 to AC8 -> `api/tests/test_link_preview_api.py`: every test. Also `test_project_link_api.py::test_text_and_link_in_one_update`.
 - AC9 -> `api/tests/test_inbox_tolerant.py`.
 - AC10 -> `api/tests/test_live_comment_purge.py`.
 - AC11 and AC12 -> `web/src/DiscussionPurge.test.tsx`, and the updated `web/src/TaskProjectLink.test.tsx`.
+- AC13 -> `test_at105_every_comment_in_paged_preview`, `test_at105_comment_between_pages_restarts`, `test_preview_page_cursor_rules`, and the Vitest tests "AT-105: Move task waits until every preview comment is loaded" and "a changed discussion between pages restarts the preview".
 
 ## Decision log
 
@@ -228,3 +244,6 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 - 2026-12-21: `created_at` of a comment is `clock_timestamp()` after the task row lock. Two comments of one task then sort in lock order, and a late commit never sorts above a loaded page.
 - 2026-12-21: The project audience of the token includes administrators and, for an organisation project, every enabled Contributor. It is the rule of `eligible_project_people()`, so a reader that the selectors add always changes the token.
 - 2026-12-21: The client purge channel is new and serves the discussion only. Main has no channel of spec 065, section f, yet.
+- 2026-12-21 (round 2): the preview comments come in pages, each bound to the revisions of the token. A single answer with every comment has no bound. A token over a partial list publishes comments that the user did not see.
+- 2026-12-21 (round 2): the token stays required once any comment exists. The setting alone let a return to step 1 accept tokenless moves.
+- 2026-12-21 (round 2): every `subscribed` purges the discussion in this tab only. Other tabs confirm their own subscriptions.

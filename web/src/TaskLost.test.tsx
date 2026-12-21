@@ -84,6 +84,7 @@ const LINK_OPTIONS = {
   description: null,
   comments: [],
   comment_total: 0,
+  comments_next_cursor: null,
 };
 
 // Answers in order. The last answer repeats. A function answer runs at its turn.

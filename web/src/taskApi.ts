@@ -104,6 +104,15 @@ export interface ProjectLinkOptions {
   description: string | null;
   comments: TaskComment[];
   comment_total: number;
+  // Round 2: null when `comments` holds every comment. Otherwise the cursor of the next page.
+  comments_next_cursor: string | null;
+}
+
+// Packet 077 round 2: a next page of the preview comments.
+export interface PreviewCommentPage {
+  items: TaskComment[];
+  total: number;
+  next_cursor: string | null;
 }
 
 export interface Page<T> {
@@ -161,6 +170,17 @@ export function getProjectLinkOptions(
 ): Promise<ApiResult<ProjectLinkOptions>> {
   const path = taskPath(taskId, "/project-link-options");
   return path === null ? failed() : requestJson<ProjectLinkOptions>(path, { interaction });
+}
+
+// Packet 077 round 2 (AT-105): the next page of the preview comments. `409 link_preview_changed`
+// when the task text or the discussion changed since the preview.
+export function getPreviewComments(
+  taskId: string,
+  cursor: string,
+  interaction: Interaction,
+): Promise<ApiResult<PreviewCommentPage>> {
+  const path = taskPath(taskId, `/project-link-comments?limit=200&cursor=${encodeURIComponent(cursor)}`);
+  return path === null ? failed() : requestJson<PreviewCommentPage>(path, { interaction });
 }
 
 // Packet 043 (AC-15, CON-01): null moves the task to operational work. `revision` is the detail

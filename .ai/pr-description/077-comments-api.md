@@ -21,6 +21,7 @@
   - An add writes the activity entry `task.comment_added` with the comment ID only.
 - `api/src/pm/policy/`: actions `comment.add`, `comment.edit`, `comment.hide`. Selectors `project_audiences()` and `team_audience()`.
 - `api/src/pm/modules/tasks/preview.py` (new): the preview token and the save check. `link_options.py`: the description, the comments (no hidden body) and one token for each choice. `edit.py`: the token check after every authority check, and `422 link_with_detail_change` from the body alone.
+- `GET /api/v1/tasks/{task_id}/project-link-comments` (round 2): the later pages of the preview comments, bound to the revisions of the token.
 - `api/src/pm/live/access.py`: the downgrade purge. `api/src/pm/live/enums.py`: the change `comments`.
 - `api/src/pm/modules/notifications/`: `own_supported()` for the list, the count, the cursor anchor, Mark read and Mark all read.
 - `PM_COMMENTS_ENABLED` in `RuntimeSettings`, `main.py`, `compose.yaml` (`api` and `api-dev`), `.env.example` and the README settings table.
@@ -76,20 +77,35 @@
 - [x] AC9: The tolerant inbox reader.
 - [x] AC10: The downgrade purge reaches only task pages with a hidden comment.
 - [x] AC11: The client sends the token and lists the comments without hidden bodies. A changed preview asks for a fresh confirmation.
-- [x] AC12: The client purge in every tab, against a late answer, without the session channel.
+- [x] AC12: The client purge on every path (comments frame, refetch, every `subscribed`, access closure, purge message), against a late answer, without the session channel.
+- [x] AC13: The preview shows every comment. Later pages load before the move is allowed. A change between pages reads the preview again.
 
 ## Items for the approver
 
 - Migration `0011`: applying it to `pm_app_demo` needs David's OK.
 - Deploy switch (spec 065 names none): one setting, `PM_COMMENTS_ENABLED`, default `false` (step 1). Step 2 sets it to `true` in one deploy, after the client of step 1 is out. It turns on the comment routes and the mandatory token together.
+- Round 2: the token is also required whenever at least one comment exists, whatever the setting. So a return to `false` after comments exist keeps the mandatory check (spec 065: comments never exist without it). The README and `.env.example` say so.
 - `422 link_with_detail_change` comes from the body alone: `project_id` with `title`, `description` or `team_id`. Spec 065 says "changes". A body with the current project and a new title is therefore refused too. The reason: a check after the task read gives a denied actor another answer than a missing task.
 - The token audience of a project includes administrators, and for an organisation project every enabled Contributor. So a new Contributor or a role change makes an open preview stale. This is stricter than spec 065 lists, never weaker.
-- The preview lists at most 200 comments, oldest first, with the total. The token still covers every comment.
+- Round 2: the preview comments come in pages of at most 200. The new route `GET /api/v1/tasks/{task_id}/project-link-comments` gives the later pages. Its cursor binds the two revisions of the token, and a change gives `409 link_preview_changed`. The client allows the move only after the last page.
+- Round 2: the move sends the `detail_revision` of the options snapshot in `If-Match`, not the revision of the separately loaded task.
+- Round 2: `ck_task_comment_body` treats tabs, line breaks, form feeds and vertical tabs as blank, as the API does. `0011` is still applied nowhere.
 - The comment routes in step 1 answer `404` after the session check.
 - The client purge channel is new (`pm-purge`) and serves the discussion only. Main has no channel of spec 065, section f, yet.
 - A comment change sets `task.updated_at` and `updated_by`, so "Changed by" names the commenter or the moderator.
 - The inbox page now filters the activity action. Its plan keeps `ix_notification_recipient` when `activity` has statistics (autovacuum). `test_page_uses_the_recipient_index` now seeds five times more rows of other actions and still sees the index scan.
 - Security review: done in the spec. Auth/authz is affected (new routes and actions). Data exposure: no hidden body outside administrators, no text in events or audit. No secrets, dependency, file or network change.
+
+## Round 2 (Codex review of `111efd9`)
+
+- Finding 1: every `subscribed` purges the discussion. The purge paths are listed in `useLiveTask.ts`. Tests: "AT-87: the first subscribed purges a preview loaded before it", "every purge path raises the purge generation".
+- Finding 2: one `DiscussionPurges` object for each tab (React context). Test: "AT-87: two tabs drop a hidden body, and a sibling tab stays signed in".
+- Finding 3: paged preview comments. Tests: `test_at105_every_comment_in_paged_preview`, `test_at105_comment_between_pages_restarts`, `test_preview_page_cursor_rules`, Vitest "AT-105: Move task waits until every preview comment is loaded" and "a changed discussion between pages restarts the preview".
+- Finding 4: the token is required once a comment exists. Test: `test_token_required_once_comments_exist` (both paths).
+- Finding 5: `test_at15_one_route_keeps_access` (both orders).
+- Finding 6: `If-Match` from the options snapshot. Test: "the move sends the revision of the preview".
+- Finding 7: the blank-body check. Tests: `test_body_check` (6 cases), `test_body_with_whitespace_around_text`.
+- Mutation checks: without the purge on `subscribed`, two tests fail. Without sharing the purge of a `comments` frame, the two-tab test fails.
 
 ## Not in this PR (Follow-ups)
 
@@ -101,9 +117,13 @@
 
 ## Checks
 
+Round 2 (the commit on top of `111efd9`):
+
 - [x] `make lint`: pass.
-- [x] `make test`: pass. 4443 pytest, 1022 Vitest (1 expected fail), the build and the no-eval check. In an earlier run under a host load of 12, `web/scripts/eslint-config.test.mjs` timed out at 5 seconds twice (ESLint alone took 11 seconds and exited 0). It passed in the final run.
+- [x] `make test`: pass. 4455 pytest, 1026 Vitest (1 expected fail), the build and the no-eval check.
 - [x] `make security`: pass. No known vulnerabilities.
 - [x] `make changelog-check`: pass.
 - [x] `flock /dev/shm/pm-e2e.lock make e2e-dev`: pass. 105 passed, 11 skipped.
 - [x] `.github/scripts/validate_pr.py`: pass, with a fake event (base `origin/main`, head `HEAD`).
+
+Round 1 (`111efd9`): the same checks passed. In an earlier round 1 run under a host load of 12, `web/scripts/eslint-config.test.mjs` timed out at 5 seconds. ESLint alone took 11 seconds and exited 0. It passed in the final run.

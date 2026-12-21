@@ -26,6 +26,9 @@ from sqlalchemy.dialects.postgresql import UUID
 from pm.auth.models import metadata
 from pm.modules.comments.enums import COMMENT_BODY_MAX
 
+# Round 2: the ASCII whitespace of a blank body, as the API refuses it (migration 0011).
+BLANK = r"E' \t\n\r\f\v'"
+
 
 def _user(name: str, *, nullable: bool = False) -> Column[object]:
     return Column(name, UUID(as_uuid=True), ForeignKey("user.id"), nullable=nullable)
@@ -49,7 +52,7 @@ task_comment = Table(
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     _user("updated_by"),
     CheckConstraint(
-        f"btrim(body) <> '' AND char_length(body) <= {COMMENT_BODY_MAX}",
+        f"btrim(body, {BLANK}) <> '' AND char_length(body) <= {COMMENT_BODY_MAX}",
         name="ck_task_comment_body",
     ),
     Index("ix_task_comment_task", "task_id", "created_at", "id"),

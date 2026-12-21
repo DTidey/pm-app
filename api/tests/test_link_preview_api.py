@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from access_support import World, run
+from access_support import World, get, run
 from asgi_client import Result
 from comment_support import comments, edit_comment, enable_comments, moderate, new_comment
 from detail_support import INTRANET, PLATFORM, PRIVATE, RESEARCH, new_task, patch_task
@@ -313,3 +313,107 @@ async def test_at18_comments_persist_after_link(app: FastAPI, world: World) -> N
     assert [item["body"] for item in page["items"]] == ["Kept words"]
     stranger = await world.browser(app, "stranger")
     assert (await comments(stranger, created["id"])).status == 404
+
+
+# ---- Round 2 (Codex review of 111efd9) ----
+
+
+async def _many_comments(world: World, task_id: str, count: int) -> None:
+    """`count` comments in the past, oldest first by `created_at`, on the owner role."""
+    await run(
+        world.engine,
+        "INSERT INTO task_comment (id, task_id, body, created_by, updated_by, created_at)"
+        " SELECT gen_random_uuid(), :t, 'Comment ' || n, :u, :u,"
+        " now() - (:n + 1 - n) * interval '1 second'"
+        " FROM generate_series(1, :n) AS n",
+        t=uuid.UUID(task_id),
+        u=world.users["owner"],
+        n=count,
+    )
+
+
+async def _page(browser: Browser, task_id: str, cursor: str, query: str = "") -> Result:
+    extra = f"&{query}" if query else ""
+    path = f"/api/v1/tasks/{task_id}/project-link-comments"
+    return await get(browser, path, f"cursor={cursor}{extra}")
+
+
+# Round 2, finding 3 (AT-105, DEC-37.8): with more than 200 comments, the options hold the first
+# 200 and a cursor. The next pages hold the rest, so the client can show every comment that
+# becomes visible before the move. Every page has the total and no hidden body
+async def test_at105_every_comment_in_paged_preview(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    created = await _private_task(app, world)
+    await _many_comments(world, created["id"], 205)
+    preview = await _preview(owner, created["id"])
+    assert (len(preview["comments"]), preview["comment_total"]) == (200, 205)
+    cursor = preview["comments_next_cursor"]
+    assert cursor is not None
+    small = (await _page(owner, created["id"], cursor, "limit=3")).json()
+    assert [item["body"] for item in small["items"]] == [
+        "Comment 201",
+        "Comment 202",
+        "Comment 203",
+    ]
+    rest = (await _page(owner, created["id"], cursor)).json()
+    assert (rest["total"], rest["next_cursor"]) == (205, None)
+    bodies = [item["body"] for item in preview["comments"] + rest["items"]]
+    assert bodies == [f"Comment {n}" for n in range(1, 206)]
+
+
+# Round 2, finding 3: a comment between the pages changes the discussion revision. The next page
+# gets `409 link_preview_changed`, so the client reads the preview again. The old token is
+# refused and the new preview saves
+async def test_at105_comment_between_pages_restarts(app: FastAPI, world: World) -> None:
+    enable_comments(app)
+    owner = await world.browser(app, "owner")
+    created = await _private_task(app, world)
+    await _many_comments(world, created["id"], 201)
+    preview = await _preview(owner, created["id"])
+    await new_comment(owner, created["id"], "Late comment")
+    stale = await _page(owner, created["id"], preview["comments_next_cursor"])
+    assert (stale.status, stale.json()["type"]) == (409, "link_preview_changed")
+    old = {"preview_token": _token(preview, INTRANET)}
+    refused = await _post_link(owner, created["id"], str(INTRANET), old, 2)
+    assert (refused.status, refused.json()["type"]) == (409, "link_preview_changed")
+    fresh = await _preview(owner, created["id"])
+    rest = (await _page(owner, created["id"], fresh["comments_next_cursor"])).json()
+    assert [item["body"] for item in rest["items"]] == ["Comment 201", "Late comment"]
+    token = {"preview_token": _token(fresh, INTRANET)}
+    assert (await _post_link(owner, created["id"], str(INTRANET), token, 2)).status == 200
+
+
+# Round 2, finding 3 adversarial: a forged cursor and the cursor of another task get 400. A
+# Contributor who cannot read the task gets the missing-task answer before the cursor is read
+async def test_preview_page_cursor_rules(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    created = await _private_task(app, world)
+    other = await _private_task(app, world)
+    await _many_comments(world, created["id"], 201)
+    cursor = (await _preview(owner, created["id"]))["comments_next_cursor"]
+    assert (await _page(owner, other["id"], cursor)).status == 400
+    assert (await _page(owner, created["id"], "bm90LWEtY3Vyc29y")).status == 400
+    stranger = await world.browser(app, "stranger")
+    denied = await _page(stranger, created["id"], "bm90LWEtY3Vyc29y")
+    assert (denied.status, denied.json()["type"]) == (404, "not_found")
+
+
+# Round 2, finding 4 (spec 065: comments never exist without the mandatory check): a return to
+# step 1 after a comment exists keeps the token required on both paths. With no comment, step 1
+# accepts a save without a token
+@pytest.mark.parametrize("path", list(PATHS))
+async def test_token_required_once_comments_exist(app: FastAPI, world: World, path: str) -> None:
+    owner = await world.browser(app, "owner")
+    enable_comments(app, False)
+    first = await _private_task(app, world)
+    assert (await PATHS[path](owner, first["id"], str(INTRANET), {}, 2)).status == 200
+    enable_comments(app)
+    elsewhere = await _private_task(app, world)
+    await new_comment(owner, elsewhere["id"], "Any comment")
+    enable_comments(app, False)
+    second = await _private_task(app, world)
+    refused = await PATHS[path](owner, second["id"], str(INTRANET), {}, 2)
+    assert (refused.status, refused.json()["type"]) == (428, "preview_token_required")
+    assert (await task_row(world.engine, second["id"]))["project_id"] == str(PRIVATE)
+    token = {"preview_token": _token(await _preview(owner, second["id"]), INTRANET)}
+    assert (await PATHS[path](owner, second["id"], str(INTRANET), token, 2)).status == 200

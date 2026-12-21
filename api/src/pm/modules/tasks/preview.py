@@ -22,9 +22,11 @@ from collections import defaultdict
 from collections.abc import Iterable
 from typing import Any
 
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from pm.common.problems import LINK_PREVIEW_CHANGED, PREVIEW_TOKEN_REQUIRED, ConflictError
+from pm.modules.comments.models import task_comment
 from pm.policy.selectors import project_audiences, team_audience
 
 
@@ -79,6 +81,14 @@ async def scope_token(
     return preview_token(task_id, *revisions, ("team", team_id), team)
 
 
+async def comments_exist(connection: AsyncConnection) -> bool:
+    """Round 2 (spec 065: comments never exist without the mandatory check): a return to step 1
+    after comments exist keeps the token required. A plain read, no lock. A comment write holds
+    `disclosure_revision` FOR SHARE and a link save holds it FOR UPDATE, so neither commits
+    during the other."""
+    return bool(await connection.scalar(select(exists().where(task_comment.c.id.is_not(None)))))
+
+
 async def check_preview(
     connection: AsyncConnection,
     locked: Any,
@@ -88,10 +98,10 @@ async def check_preview(
     required: bool,
 ) -> None:
     """The save check of both write paths, in the write transaction. No token: 428 when the
-    token is required (deploy step 2), else no check (step 1). A different token: 409
-    `link_preview_changed`, and nothing changes."""
+    token is required (deploy step 2, or any comment exists), else no check (step 1). A
+    different token: 409 `link_preview_changed`, and nothing changes."""
     if token is None:
-        if required:
+        if required or await comments_exist(connection):
             raise ConflictError(PREVIEW_TOKEN_REQUIRED)
         return
     revisions = (int(locked.detail_revision), int(locked.discussion_revision))

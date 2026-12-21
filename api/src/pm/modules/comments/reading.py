@@ -130,13 +130,26 @@ async def comment_page(
 
 
 async def preview_comments(
-    connection: AsyncConnection, task_id: uuid.UUID, limit: int
-) -> tuple[list[CommentView], int]:
-    """Spec 065 section b (AT-105): the comments of a project-link preview, oldest first, at most
-    `limit`, and the count of all. The caller read the task with the actor in the same snapshot.
-    No hidden body, also for an administrator: the destination readers never read it."""
+    connection: AsyncConnection, task_id: uuid.UUID, limit: int, after: uuid.UUID | None = None
+) -> tuple[list[CommentView], int, uuid.UUID | None]:
+    """Spec 065 section b (AT-105): one page of the comments of a project-link preview, oldest
+    first, at most `limit`, after the comment `after`. Also the count of all and the last comment
+    of the page when more follow. The caller read the task with the actor in the same snapshot.
+    No hidden body, also for an administrator: the destination readers never read it. A missing
+    anchor raises InvalidCursorError."""
     statement = comment_statement().where(task_comment.c.task_id == task_id)
-    rows = (await connection.execute(statement.order_by(*OLDEST_FIRST).limit(limit))).all()
+    if after is not None:
+        anchor = select(task_comment.c.created_at, task_comment.c.id).where(
+            task_comment.c.task_id == task_id, task_comment.c.id == after
+        )
+        found = (await connection.execute(anchor)).one_or_none()
+        if found is None:
+            raise InvalidCursorError()
+        statement = statement.where(tuple_(*OLDEST_FIRST) > tuple_(found.created_at, found.id))
+    page = statement.order_by(*OLDEST_FIRST).limit(limit + 1)
+    rows = list((await connection.execute(page)).all())
     counted = select(func.count()).where(task_comment.c.task_id == task_id)
     total = int(await connection.scalar(counted) or 0)
-    return [view_from_row(row, retained=False) for row in rows], total
+    shown = rows[:limit]
+    last = shown[-1].id if len(rows) > limit else None
+    return [view_from_row(row, retained=False) for row in shown], total, last

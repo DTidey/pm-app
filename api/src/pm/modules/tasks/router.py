@@ -19,16 +19,18 @@ from pm.common.problems import (
     FORBIDDEN_RESPONSE,
     INVALID_CURSOR_RESPONSE,
     INVALID_REFERENCE_RESPONSE,
+    LINK_PREVIEW_CHANGED,
     LINK_RESPONSES,
     MOVE_CONFLICT_RESPONSE,
     NOT_FOUND_RESPONSE,
     REORDER_CONFLICT_RESPONSE,
     UNAUTHENTICATED_RESPONSE,
     WRITE_RESPONSES,
+    conflict_response,
 )
 from pm.modules.tasks import assignees, detail, edit, link_options, reorder, service
 from pm.modules.tasks.errors import PreconditionRequiredError
-from pm.modules.tasks.preview_schemas import ProjectLinkPreview
+from pm.modules.tasks.preview_schemas import PreviewCommentPage, ProjectLinkPreview
 from pm.modules.tasks.schemas import (
     AssigneeAdd,
     CandidatePage,
@@ -186,6 +188,28 @@ async def project_link_options(
     Packet 077 (AT-105): the description, the comments and a preview token for each choice."""
     engine = request.app.state.engine
     return await link_options.project_link_options(engine, actor, task_id)
+
+
+@router.get(
+    "/tasks/{task_id}/project-link-comments",
+    responses={
+        **UNAUTHENTICATED_RESPONSE,
+        **NOT_FOUND_RESPONSE,
+        **INVALID_CURSOR_RESPONSE,
+        **conflict_response(LINK_PREVIEW_CHANGED),
+    },
+)
+async def project_link_comments(
+    request: Request,
+    actor: InteractiveActor,
+    task_id: uuid.UUID,
+    cursor: str,
+    limit: Limit = MAX_LIMIT,
+) -> PreviewCommentPage:
+    """Packet 077 round 2 (AT-105): the next page of the preview comments, with the
+    `comments_next_cursor` of the options. 409 when the preview changed."""
+    engine = request.app.state.engine
+    return await link_options.preview_comment_page(engine, actor, task_id, cursor, limit)
 
 
 @router.get(

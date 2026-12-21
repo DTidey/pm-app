@@ -82,6 +82,7 @@ function options(extra: Partial<ProjectLinkOptions> = {}): ProjectLinkOptions {
     description: "Secret budget notes",
     comments: [],
     comment_total: 0,
+    comments_next_cursor: null,
     ...extra,
   };
 }

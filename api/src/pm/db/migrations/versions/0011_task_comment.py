@@ -24,6 +24,9 @@ depends_on: str | Sequence[str] | None = None
 # The new `task` column needs no grant: revision 0004 grants SELECT, INSERT and UPDATE on `task`.
 RUNTIME_GRANTS = {"task_comment": "SELECT, INSERT, UPDATE"}
 BODY_MAX = 10000  # DEC-52.13 (C): the comment body limit of 01-work-management, section 12.1
+# Round 2: a body of only spaces, tabs, line breaks, form feeds or vertical tabs is blank, as for
+# the API. One-argument btrim() removes spaces only.
+BLANK = r"E' \t\n\r\f\v'"
 
 OLD_ACTIONS = (
     "task.created",
@@ -72,7 +75,8 @@ def upgrade() -> None:
         _timestamp("updated_at"),
         _reference("updated_by", "user"),
         sa.CheckConstraint(
-            f"btrim(body) <> '' AND char_length(body) <= {BODY_MAX}", name="ck_task_comment_body"
+            f"btrim(body, {BLANK}) <> '' AND char_length(body) <= {BODY_MAX}",
+            name="ck_task_comment_body",
         ),
     )
     op.create_index("ix_task_comment_task", "task_comment", ["task_id", "created_at", "id"])

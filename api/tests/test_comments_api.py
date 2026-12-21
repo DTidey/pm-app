@@ -142,6 +142,42 @@ async def test_at15_author_loses_access(app: FastAPI, world: World) -> None:
     assert (listed.status, edited.status) == (404, 404)
 
 
+# Round 2, finding 5 (AT-15, AC-04): the author has a direct grant and team access to Research.
+# Removing one route keeps the list, the add and the edit. Removing the final route denies all of
+# them with the missing-task answer
+@pytest.mark.parametrize("first", ["membership", "grant"])
+async def test_at15_one_route_keeps_access(app: FastAPI, world: World, first: str) -> None:
+    created = await _task(world, app, RESEARCH)
+    contributor = await world.browser(app, "contributor")
+    user = world.users["contributor"]
+    await run(
+        world.engine,
+        "INSERT INTO project_access_grant (id, project_id, user_id, created_by)"
+        " VALUES (:id, :p, :u, :u)",
+        id=uuid.uuid7(),
+        p=RESEARCH,
+        u=user,
+    )
+    comment = await new_comment(contributor, created["id"], "Mine")
+    removals = {
+        "membership": "DELETE FROM team_membership WHERE team_id = :x AND user_id = :u",
+        "grant": "DELETE FROM project_access_grant WHERE project_id = :x AND user_id = :u",
+    }
+    targets = {"membership": PLATFORM, "grant": RESEARCH}
+    order = [first, "grant" if first == "membership" else "membership"]
+    await run(world.engine, removals[order[0]], x=targets[order[0]], u=user)
+    assert (await comments(contributor, created["id"])).status == 200
+    assert (await add_comment(contributor, created["id"], "Still here")).status == 201
+    assert (await edit_comment(contributor, comment["id"], "Changed", if_match=1)).status == 200
+    await run(world.engine, removals[order[1]], x=targets[order[1]], u=user)
+    results = [
+        await comments(contributor, created["id"]),
+        await add_comment(contributor, created["id"], "Denied"),
+        await edit_comment(contributor, comment["id"], "Denied", if_match=2),
+    ]
+    assert [(result.status, result.json()) for result in results] == [(404, NOT_FOUND)] * 3
+
+
 # AC2 (DEC-52.13, AT-37 regression): 10,000 characters are stored exactly. 10,001 characters,
 # an empty body and a blank body are refused with no change. No silent truncation.
 async def test_at37_body_limits(app: FastAPI, world: World) -> None:

@@ -59,6 +59,11 @@ API_GET_ROUTES: dict[str, list[str]] = {
     "/api/v1/tasks/{task_id}/project-link-options": [
         f"/api/v1/tasks/{uuid.uuid7()}/project-link-options"
     ],
+    # Packet 077 round 2: the next page of the preview comments. The task read comes before the
+    # cursor, so a viewer gets 404.
+    "/api/v1/tasks/{task_id}/project-link-comments": [
+        f"/api/v1/tasks/{uuid.uuid7()}/project-link-comments?cursor=x"
+    ],
     # Packet 077: the discussion. A viewer reads no task, so 404 (AT-38, AT-41).
     "/api/v1/tasks/{task_id}/comments": [f"/api/v1/tasks/{uuid.uuid7()}/comments"],
     # Packet 024: a viewer gets 403 on the people of a visible board and 404 on the others, and

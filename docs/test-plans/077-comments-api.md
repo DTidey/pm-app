@@ -22,31 +22,36 @@ Path: `docs/test-plans/077-comments-api.md`
 |---|---|---|---|
 | AT-08 | A Contributor with task access adds a comment. The author edits it | API | `test_at08_contributor_adds`, `test_author_edits` |
 | AT-10 | Comments are unchanged after a team change | API | `test_at10_comments_kept_after_team_change` |
-| AT-15 (P) | After the last route goes, the direct comment requests are denied | API | `test_at15_unreadable_task_is_missing`, `test_at15_author_loses_access` |
+| AT-15 (P) | Removing one of two routes keeps access. After the last route goes, the direct comment requests are denied | API | `test_at15_one_route_keeps_access` (2 orders), `test_at15_unreadable_task_is_missing`, `test_at15_author_loses_access` |
 | AT-18 | Comments persist after a link change, and the destination visibility applies | API | `test_at18_comments_persist_after_link` |
 | AT-28 | Regression: a stale comment edit gets `409` with the current comment | API | `test_at28_stale_edit` |
 | AT-29 | An ordinary reader gets a placeholder. An administrator gets the body, the actor and the time | API | `test_at29_hidden_placeholder`, `test_at29_hide_and_unhide` |
 | AT-37 (P) | Regression: the comment body boundary, with no silent truncation | API, database | `test_at37_body_limits`, `test_comment_migration.py::test_body_check`, `test_body_at_limit` |
 | AT-38 | A Portfolio viewer cannot comment, also by a direct request | API | `test_at38_at41_viewer_gets_missing_task` |
 | AT-41 | The discussion is denied to a viewer with the answer of a missing task | API | `test_at38_at41_viewer_gets_missing_task` |
-| AT-87 | A hidden comment: watchers get an event that names only the task, and the refetch gives a placeholder | API, live, web | `test_at87_live_events`, `test_at29_hidden_placeholder`, `test_at87_downgrade_refetches_hidden_only`, `DiscussionPurge.test.tsx` "AT-87: a comments frame purges the preview" |
+| AT-87 | A hidden comment: watchers get an event that names only the task, and the refetch gives a placeholder | API, live, web | `test_at87_live_events`, `test_at29_hidden_placeholder`, `test_at87_downgrade_refetches_hidden_only`, `DiscussionPurge.test.tsx` "AT-87: two tabs drop a hidden body, and a sibling tab stays signed in" and "AT-87: the first subscribed purges a preview loaded before it" |
 | AT-95 bullet 5 | Regression: a comment keeps the card position | API | `test_at95_revisions_and_ranks` |
-| AT-105 | The confirmation shows the description and the comments. A changed preview is refused on both paths | API, web | `test_link_preview_api.py` (every test), `DiscussionPurge.test.tsx` "AT-105: the preview lists the comments" |
+| AT-105 | The confirmation shows the description and every comment. A changed preview is refused on both paths | API, web | `test_link_preview_api.py` (every test), `DiscussionPurge.test.tsx` "AT-105: the preview lists the comments" and "AT-105: Move task waits until every preview comment is loaded" |
 
 ## Acceptance criteria coverage
 
-- AC1: `api/tests/test_comment_migration.py`: `test_discussion_revision_shape`, `test_comment_defaults`, `test_body_check` (3 cases), `test_body_at_limit`, `test_index`, `test_runtime_role_privileges`, `test_runtime_role_cannot_delete`, `test_comment_action`, `test_single_head`, `test_upgrade_and_downgrade`.
-- AC2: `api/tests/test_comments_api.py`: `test_routes_off_in_step_one`, `test_at08_contributor_adds`, `test_at38_at41_viewer_gets_missing_task` (2 users), `test_at15_unreadable_task_is_missing`, `test_at15_author_loses_access`, `test_at37_body_limits`, `test_extra_fields_refused`, `test_lifecycle` (3 states), `test_oldest_first_paging`.
+- AC1: `api/tests/test_comment_migration.py`: `test_discussion_revision_shape`, `test_comment_defaults`, `test_body_check` (6 cases: empty, spaces, tabs, line breaks, mixed whitespace, too long), `test_body_with_whitespace_around_text`, `test_body_at_limit`, `test_index`, `test_runtime_role_privileges`, `test_runtime_role_cannot_delete`, `test_comment_action`, `test_single_head`, `test_upgrade_and_downgrade`.
+- AC2: `api/tests/test_comments_api.py`: `test_routes_off_in_step_one`, `test_at08_contributor_adds`, `test_at38_at41_viewer_gets_missing_task` (2 users), `test_at15_unreadable_task_is_missing`, `test_at15_author_loses_access`, `test_at15_one_route_keeps_access` (2 orders), `test_at37_body_limits`, `test_extra_fields_refused`, `test_lifecycle` (3 states), `test_oldest_first_paging`.
 - AC3: `test_author_edits`, `test_only_author_edits` (2 users), `test_at28_stale_edit`, `test_hidden_not_editable`, and `api/tests/test_lock_order_comments.py`: `test_comment_add`, `test_comment_edit`, `test_comment_hide`.
 - AC4: `test_at29_hidden_placeholder`, `test_at29_hide_and_unhide`, `test_lifecycle`.
 - AC5: `test_activity`, `test_at95_revisions_and_ranks`, `test_at87_live_events`, `test_at10_comments_kept_after_team_change`.
 - AC6: `api/tests/test_link_preview_api.py`: `test_at105_preview_content` (2 users), `test_no_detach_token`.
-- AC7: `test_at105_deploy_steps` (2 paths), `test_step_one_checks_a_sent_token` (2 paths).
+- AC7: `test_at105_deploy_steps` (2 paths), `test_step_one_checks_a_sent_token` (2 paths), `test_token_required_once_comments_exist` (2 paths).
 - AC8: `test_at105_stale_preview_refused` (6 changes, 2 paths), `test_at105_description_change_refused` (2 paths), `test_link_patch_with_detail` (3 fields), `test_forged_tokens` (2 paths), `test_unrelated_change_keeps_token`, `test_at18_comments_persist_after_link`, and `test_project_link_api.py`: `test_text_and_link_in_one_update`, `test_link_with_team_change_refused`.
 - AC9: `api/tests/test_inbox_tolerant.py`: `test_unknown_kind_ignored`, `test_mark_read_of_unknown_kind`, `test_cursor_anchor_of_unknown_kind`, `test_roll_forward_keeps_unread`.
 - AC10: `api/tests/test_live_comment_purge.py`: `test_at87_downgrade_refetches_hidden_only`, `test_no_refetch_without_own_downgrade`.
-- AC11: `web/src/DiscussionPurge.test.tsx`: "AT-105: the preview lists the comments without a hidden body", "the preview says when there are no comments", "a changed preview asks for a fresh confirmation". `web/src/TaskProjectLink.test.tsx`: "Move task saves the destination" and "Move task to operational work" assert the token in the body.
-- AC12: `web/src/DiscussionPurge.test.tsx`: "AT-87: a comments frame purges the preview in this tab and the other, also against a late answer", "the purge message of another tab purges only that task", "a purge leaves the session channel and /me alone", "a view.refetch and a reconnect purge, a detail change does not", "the purge message shape".
+- AC11: `web/src/DiscussionPurge.test.tsx`: "AT-105: the preview lists the comments without a hidden body", "the preview says when there are no comments", "a changed preview asks for a fresh confirmation", "the move sends the revision of the preview". `web/src/TaskProjectLink.test.tsx`: "Move task saves the destination" and "Move task to operational work" assert the token in the body.
+- AC12: `web/src/DiscussionPurge.test.tsx`:
+  - "AT-87: the first subscribed purges a preview loaded before it" (the task reload fails, a late options answer is ignored)
+  - "every purge path raises the purge generation" (comments frame, view.refetch, first subscribed, access closure, subscribed after the renew, subscribed after a reconnect, purge message of another tab, and no purge on a detail change)
+  - "AT-87: two tabs drop a hidden body, and a sibling tab stays signed in" (two tabs with their own live client and purges on one channel bus, a late options answer and a late preview comment page, a sibling tab on another task with `/me` failing)
+  - "a purge leaves the session channel and /me alone", "only a purge message of this task purges", "the purge message shape".
+- AC13: `test_at105_every_comment_in_paged_preview`, `test_at105_comment_between_pages_restarts`, `test_preview_page_cursor_rules`. Vitest: "AT-105: Move task waits until every preview comment is loaded", "a changed discussion between pages restarts the preview".
 
 ## Adversarial cases (beyond the spec edge cases)
 
@@ -62,6 +67,8 @@ Path: `docs/test-plans/077-comments-api.md`
 ## Mutation checks run during the build
 
 - The downgrade purge switched off: `test_at87_downgrade_refetches_hidden_only` fails.
+- Round 2: no purge on `subscribed`: "AT-87: the first subscribed purges a preview loaded before it" and "every purge path raises the purge generation" fail.
+- Round 2: the purge of a `comments` frame not sent to other tabs: "AT-87: two tabs drop a hidden body, and a sibling tab stays signed in" fails.
 
 ## How to run
 

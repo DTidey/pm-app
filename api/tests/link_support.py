@@ -23,6 +23,7 @@ OPTION_KEYS = {
     "description",
     "comments",
     "comment_total",
+    "comments_next_cursor",  # round 2: the next page of the preview comments
 }
 DESTINATION_KEYS = {"project", "visibility", "owner", "people", "teams", "preview_token"}
 

@@ -69,11 +69,25 @@ def test_comment_defaults(clean_identity: Engine) -> None:
 
 # AC1 (DEC-52.13, AT-37 regression): the check refuses a blank body and a body over 10,000
 # characters. A body of exactly 10,000 characters is stored without truncation.
-@pytest.mark.parametrize("body", ["", "   ", "x" * 10001], ids=["empty", "blank", "too-long"])
+# Round 2: tabs, line breaks, form feeds and vertical tabs are blank too, as in the API.
+@pytest.mark.parametrize(
+    "body",
+    ["", "   ", "\t\t", "\n\r\n", " \t\n\r\f\v ", "x" * 10001],
+    ids=["empty", "spaces", "tabs", "line-breaks", "mixed-whitespace", "too-long"],
+)
 def test_body_check(clean_identity: Engine, body: str) -> None:
     user, task = _operational_task(clean_identity)
     with pytest.raises(IntegrityError, match="ck_task_comment_body"):
         _comment(clean_identity, user, task, body)
+
+
+# Round 2: text with whitespace around it is not blank
+def test_body_with_whitespace_around_text(clean_identity: Engine) -> None:
+    user, task = _operational_task(clean_identity)
+    comment_id = _comment(clean_identity, user, task, "\t text \n")
+    assert scalar(
+        clean_identity, "SELECT body FROM task_comment WHERE id = :id", id=comment_id
+    ) == ("\t text \n")
 
 
 def test_body_at_limit(clean_identity: Engine) -> None:
