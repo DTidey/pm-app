@@ -93,6 +93,8 @@ export const PROJECTS = "Projects";
 export const SEARCH_PROJECTS = "Search projects";
 // Packet 018: the user-bar link that only service administrators see.
 export const ADMINISTRATION = "Administration";
+// Packet 076 (AC-18): the user-bar link of Contributors and administrators to their team boards.
+export const TEAM_BOARDS = "Team boards";
 
 // The user bar as the page renders it: "Signed in as <name> (<role label>)". Dex gives the
 // synthetic users their username as the name.

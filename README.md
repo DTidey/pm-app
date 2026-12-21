@@ -411,7 +411,7 @@ Do the steps after the task detail steps:
 
 ### Team board API
 
-Packet 075 adds the read API of the team boards (KB-02, KX-03). There is no team board screen yet. Packet I3-02 of spec 065 adds it.
+Packet 075 adds the read API of the team boards (KB-02, KX-03). Packet 076 adds the screen. Refer to "Team board screen".
 
 | Route | What it does | Who can use it |
 |---|---|---|
@@ -430,6 +430,25 @@ Packet 075 adds the read API of the team boards (KB-02, KX-03). There is no team
   - `origin`: `project` or `operational`, repeated.
 - A project that you cannot see, or that does not exist, gives `422` with `invalid_reference`.
 - A Portfolio viewer, a Contributor who is not a member and a member of a retired team get `404`. An administrator can open the board of a retired team.
+
+### Team board screen
+
+Packet 076 adds the team board screen (KB-02, KX-06). A team board shows the project work and the operational work of one team together.
+
+- Contributors and administrators get "Team boards" in the user bar. It opens `/teams`, the list of the team boards that you can open. A Portfolio viewer gets no link.
+- `/teams/{team_id}` shows one team board. A team board that you cannot open shows "This team board was not found.", as for a missing team.
+- A card names its project, or shows "Operational".
+- The filters are "Title or ID", "Assigned to", "Origin" and "Project". A chosen project hides the operational work, and the board says so. The address keeps the filters and the sort, never the text.
+- Move to, Sort by, the Done window and the phone layout work as on the project board. Drag, the reorder controls and live updates come in later packets.
+- "Create task" on a team board preselects the team. You must choose a project or "Operational (no project)". The project list holds the open projects that you can see. "Operational" is a choice only for a team whose board you can open.
+
+Do the steps as `contributor`:
+
+1. Select "Team boards" in the user bar, then "Platform".
+2. Select "Create task". Type a title, choose "Operational (no project)" and select "Create". The card shows "Operational".
+3. Select "Show filters". Check a project under "Project". The board shows the tasks of that project only, with the note on operational work.
+4. Choose "Title" under "Sort by". The address shows `?sort=title&dir=asc`.
+5. Open a card and select "Back to board". The team board shows the same sort and filters.
 
 ### Search
 
@@ -659,6 +678,7 @@ The certificate of step 4 still works for `pm.localhost`. Run `make dev-certs` w
 - The "Demo walk-through" as `contributor`, and the limits of `viewer`.
 - Back after sign-out (N-017). The browser Back button shows no signed-in content and no user data. The back-forward cache of the browser is on for this test, as in a normal browser.
 - The live board (packet 029). User A moves and reorders cards on a new project. The board of user B shows each change with no reload, and shows Live.
+- The team board (packet 076). `contributor` opens the Platform team board, creates an operational task and a project task, filters, sorts and moves a card. A team change moves a card to the Data team board, which `admin` opens. A member of a retired team and `viewer` get the not-found message.
 - The browser state cases of AT-108 (packet 034). Each case checks every tab, the browser storage, the history state and the addresses for the data of the old session. Since packet 029, the live channel clears a background tab at once, with no focus:
   - two tabs, with a sign-out in one tab
   - Back and Forward after sign-out, and for the next user in the same tab

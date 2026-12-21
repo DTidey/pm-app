@@ -9,6 +9,8 @@ export type Route =
   | { name: "projects" }
   | { name: "search" }
   | { name: "board"; projectId: string }
+  | { name: "team-boards" }
+  | { name: "team-board"; teamId: string }
   | { name: "task"; taskId: string }
   | { name: "admin-users" }
   | { name: "admin-teams" }
@@ -25,12 +27,15 @@ export const INBOX_PATH = "/inbox";
 // Packet 018: the administration screens.
 export const ADMIN_USERS_PATH = "/admin/users";
 export const ADMIN_TEAMS_PATH = "/admin/teams";
+// Packet 076 (KB-02): the team boards that the actor can open, and one team board.
+export const TEAM_BOARDS_PATH = "/teams";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BOARD_PATH = /^\/projects\/([^/]+)\/?$/;
 // Packet 019 (KX-07): the stable address of a task.
 const TASK_PATH = /^\/tasks\/([^/]+)\/?$/;
 const ADMIN_TEAM_PATH = /^\/admin\/teams\/([^/]+)\/?$/;
+const TEAM_BOARD_PATH = /^\/teams\/([^/]+)\/?$/;
 
 // A path with or without one trailing slash.
 function isPath(pathname: string, path: string): boolean {
@@ -65,6 +70,9 @@ export function parseRoute(pathname: string): Route {
   if (isPath(pathname, ADMIN_TEAMS_PATH)) {
     return { name: "admin-teams" };
   }
+  if (isPath(pathname, TEAM_BOARDS_PATH)) {
+    return { name: "team-boards" };
+  }
   const projectId = idOf(BOARD_PATH, pathname);
   if (projectId !== null) {
     return { name: "board", projectId };
@@ -76,6 +84,10 @@ export function parseRoute(pathname: string): Route {
   const teamId = idOf(ADMIN_TEAM_PATH, pathname);
   if (teamId !== null) {
     return { name: "admin-team", teamId };
+  }
+  const boardTeamId = idOf(TEAM_BOARD_PATH, pathname);
+  if (boardTeamId !== null) {
+    return { name: "team-board", teamId: boardTeamId };
   }
   return { name: "not-found" };
 }
@@ -92,6 +104,10 @@ export function projectPath(projectId: string): string {
   return `${PROJECTS_PATH}/${projectId}`;
 }
 
+export function teamBoardPath(teamId: string): string {
+  return `${TEAM_BOARDS_PATH}/${teamId}`;
+}
+
 export function taskPath(taskId: string): string {
   return `/tasks/${taskId}`;
 }
@@ -105,7 +121,16 @@ export interface BoardReturn {
   query: string;
 }
 
-export type Navigate = (path: string, state?: BoardReturn) => void;
+// Packet 076 (KX-07): the same history state for a task page that a team board opened. It holds
+// the team ID and the board sort and filter keys only (DEC-29.5).
+export interface TeamBoardReturn {
+  teamId: string;
+  query: string;
+}
+
+export type ReturnState = BoardReturn | TeamBoardReturn;
+
+export type Navigate = (path: string, state?: ReturnState) => void;
 
 // Packet 034 round 4 (PM-33 A, AC-29): every history write that carries a filter or a board
 // return names the account that wrote it. After an account switch, an entry of another account
@@ -172,6 +197,16 @@ export function taskOpening(taskId: string): string | null | undefined {
   return typeof openingProjectId === "string" || openingProjectId === null ? openingProjectId : undefined;
 }
 
+// Packet 076: the team board return of the current history entry, or null when it has none.
+export function teamBoardReturn(): TeamBoardReturn | null {
+  const state: unknown = window.history.state;
+  if (typeof state !== "object" || state === null) {
+    return null;
+  }
+  const { teamId, query } = state as Partial<TeamBoardReturn>;
+  return typeof teamId === "string" && typeof query === "string" ? { teamId, query } : null;
+}
+
 export function rememberTaskOpening(taskId: string, projectId: string | null): void {
   const state: unknown = window.history.state;
   const base = typeof state === "object" && state !== null ? state : {};
@@ -181,7 +216,7 @@ export function rememberTaskOpening(taskId: string, projectId: string | null): v
 
 // Packet 024: the board marks its own history entry before it opens a task, so the browser Back
 // button is a return (KX-07). The address does not change.
-export function markBoardEntry(state: BoardReturn): void {
+export function markBoardEntry(state: ReturnState): void {
   window.history.replaceState(withAccount(state), "", window.location.href);
 }
 
@@ -211,7 +246,7 @@ export function useRoute(): [Route, Navigate, number] {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const navigate = useCallback((path: string, state?: BoardReturn) => {
+  const navigate = useCallback((path: string, state?: ReturnState) => {
     window.history.pushState(withAccount(state ?? null), "", path);
     setLocation((current) => ({ pathname: window.location.pathname, visit: current.visit + 1 }));
   }, []);

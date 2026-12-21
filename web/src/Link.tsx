@@ -2,14 +2,15 @@
 // or middle click keeps the browser default, for example a new tab.
 import type { MouseEvent, ReactNode } from "react";
 
-import type { BoardReturn, Navigate } from "./route";
+import type { Navigate, ReturnState } from "./route";
 
 interface LinkProps {
   to: string;
   navigate: Navigate;
   children: ReactNode;
   // Packet 019: the history state of the new entry (IDs and sort keys only, DEC-29.5).
-  state?: BoardReturn;
+  // Packet 076: also the return state of a team board.
+  state?: ReturnState;
   // Packet 064: the look of the link only.
   className?: string;
 }

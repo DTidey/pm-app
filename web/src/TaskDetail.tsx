@@ -21,13 +21,16 @@ import { Link } from "./Link";
 import { StatusBadge } from "./StatusBadge";
 import { useLiveClient } from "./liveContext";
 import {
-  type BoardReturn,
   type Navigate,
   PROJECTS_PATH,
+  type ReturnState,
   boardReturn,
+  parseRoute,
   projectPath,
   rememberTaskOpening,
   taskOpening,
+  teamBoardPath,
+  teamBoardReturn,
 } from "./route";
 import { TaskActivity } from "./TaskActivity";
 import { TaskAssignees } from "./TaskAssignees";
@@ -56,10 +59,35 @@ interface TaskDetailProps {
 // Packet 043 (round 2): the state is validated against the project of the task at the first
 // load of the page (`opening`), so a project-link move or a detachment still returns to the
 // board that opened the task, with its filters.
+// Packet 076 (KX-07): a task that a team board opened goes back to that team board, with its sort
+// and filter keys. The keys pass the team board parser again.
+function teamBackLink(): { to: string; label: string; state: ReturnState } | null {
+  const state = teamBoardReturn();
+  if (state === null) {
+    return null;
+  }
+  const board = teamBoardPath(state.teamId);
+  if (parseRoute(board).name !== "team-board") {
+    return null;
+  }
+  const query = pageQuery(parseOrder(state.query), parseFilters(state.query, "team"));
+  const to = query === "" ? board : `${board}?${query}`;
+  return { to, label: "Back to board", state: { teamId: state.teamId, query } };
+}
+
+// Packet 076 round 5 (AC-02, AT-41): a task read that answers 404 or 403 shows no team board
+// link. The team ID and the filter IDs of the history state then stay off the page.
+// Round 6: `denied` is true unless the confirmed role can open team boards and the newest task
+// answer is ok. A denied reload counts, also while the page keeps the earlier ok task.
 function backLink(
   task: Task | null,
   opening: string | null | undefined,
-): { to: string; label: string; state?: BoardReturn } {
+  denied = false,
+): { to: string; label: string; state?: ReturnState } {
+  const team = denied ? null : teamBackLink();
+  if (team !== null) {
+    return team;
+  }
   const state = boardReturn();
   const projectId = state != null && state.projectId === opening ? opening : task?.project?.id;
   if (projectId == null) {
@@ -135,7 +163,7 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
     }
   }, [opening, taskId]);
   const writer = canWrite(me.role);
-  const back = backLink(task, opening);
+  const back = backLink(task, opening, !writer || page.latestTask !== "ok");
 
   return (
     <section aria-labelledby="task-heading">

@@ -1,5 +1,5 @@
 // Packet 013: the project routes of packets 008 and 012.
-import { type ApiResult, type Interaction, requestJson } from "./api";
+import { type ApiResult, type Interaction, currentSession, inSession, requestJson } from "./api";
 import type { LifecycleStatus, Priority, Visibility } from "./labels";
 
 // The API maximum page size (ARCHITECTURE.md 10.2). Load more waits for Increment 2.
@@ -23,6 +23,7 @@ export interface Project {
 export interface ProjectPage {
   items: Project[];
   total: number;
+  next_cursor?: string | null;
 }
 
 export interface ProjectCreateBody {
@@ -36,6 +37,33 @@ export interface ProjectCreateBody {
 
 export function listProjects(interaction: Interaction): Promise<ApiResult<ProjectPage>> {
   return requestJson<ProjectPage>(`/api/v1/projects?limit=${PROJECT_PAGE_LIMIT}`, { interaction });
+}
+
+// Packet 076 (KX-06, AC-06, LIF-01, LIF-02): the projects where the actor can create a task. These
+// are the unarchived projects that the actor can see, in an open lifecycle status. The server
+// checks the create again. Every page belongs to the session of the first page (packet 051).
+const OPEN_LIFECYCLE: readonly LifecycleStatus[] = ["planned", "active", "on_hold"];
+
+export async function listCreatableProjects(interaction: Interaction): Promise<ApiResult<Project[]>> {
+  const projects: Project[] = [];
+  const session = currentSession();
+  let cursor: string | null = null;
+  for (;;) {
+    const after: string = cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`;
+    const path: string = `/api/v1/projects?limit=${PROJECT_PAGE_LIMIT}${after}`;
+    const page: ApiResult<ProjectPage> = await inSession(
+      session,
+      (): Promise<ApiResult<ProjectPage>> => requestJson<ProjectPage>(path, { interaction }),
+    );
+    if (page.kind !== "ok") {
+      return page;
+    }
+    projects.push(...page.data.items.filter((item) => OPEN_LIFECYCLE.includes(item.lifecycle_status)));
+    cursor = page.data.next_cursor ?? null;
+    if (cursor === null) {
+      return { kind: "ok", data: projects };
+    }
+  }
 }
 
 // Packet 045 (KX-06): the fields of one project that the task create notes show. Every project

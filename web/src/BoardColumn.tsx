@@ -2,6 +2,7 @@
 // Packet 017: drag within the column, the non-drag reorder actions (KX-10) and Load more (KX-04).
 // Packet 019: the title opens the task, and the card lists its assignees (KX-02).
 // Packet 044: the board owns the drag (boardDrag.ts), so a card can drop in another column.
+// Packet 076: a team board card names its project or "Operational" (KX-02).
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,7 @@ import { WORKFLOW_LABELS, WORKFLOW_STATES, type WorkflowState } from "./labels";
 import { Link } from "./Link";
 import { type ReorderAction, actionPlacement } from "./placement";
 import { ReorderControls } from "./ReorderControls";
-import { type BoardReturn, type Navigate, taskPath } from "./route";
+import { type Navigate, type ReturnState, taskPath } from "./route";
 import { personName } from "./taskApi";
 
 const ANNOUNCED: Record<ReorderAction, string> = {
@@ -42,7 +43,7 @@ interface BoardColumnProps {
   // Packet 019: the title link opens the task page. The history state brings the user back to
   // the board with its sort (KX-07).
   navigate: Navigate;
-  returnTo: BoardReturn;
+  returnTo: ReturnState;
 }
 
 export function BoardColumn(props: BoardColumnProps) {
@@ -79,6 +80,13 @@ export function BoardColumn(props: BoardColumnProps) {
                   {card.title}
                 </Link>
               </p>
+              {card.project !== undefined && (
+                <p className="card-project">
+                  {card.project === null
+                    ? "Operational"
+                    : `Project: ${card.project.name} (${card.project.display_id})`}
+                </p>
+              )}
               <p className="card-team">Team: {card.team.name}</p>
               <p className="card-assignees">
                 {card.assignees.length === 0

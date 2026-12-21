@@ -42,6 +42,8 @@ export default defineConfig({
     { name: "live-board", testMatch: "live-board.spec.ts", dependencies: ["sign-in"] },
     // Packet 030: two users on one task. A change of one reaches the open editor of the other.
     { name: "live-task", testMatch: "live-task.spec.ts", dependencies: ["sign-in"] },
+    // Packet 076: the team board screen. Open, create, filter, sort, Move to and the phone layout.
+    { name: "team-board", testMatch: "team-board.spec.ts", dependencies: ["sign-in"] },
     // Packet 032: live notifications, and the polling fallback with a blocked socket.
     { name: "live-notifications", testMatch: "live-notifications.spec.ts", dependencies: ["sign-in"] },
     // Packet 070: the 90-day purge on a connected inbox (AT-64.8, AT-64.10). The host runs each

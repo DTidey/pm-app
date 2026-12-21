@@ -9,6 +9,9 @@
 // 044 round 4: each sort and Done scope change too, so this is the view generation). A read
 // of an older generation does not start, and its answer changes nothing. The change also aborts
 // the reads in flight. Writes are never aborted.
+//
+// Packet 076: the same queue reads a team board (`BoardTarget`). The rules stay the same for both
+// boards. The project board requests do not change.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
@@ -20,10 +23,11 @@ import {
   isCurrentSession,
 } from "./api";
 import {
+  type AnyBoard,
+  type BoardTarget,
   type ColumnPage,
   type DoneScope,
   type Placement,
-  type ProjectBoard,
   type TaskCard,
   getBoard,
   getColumn,
@@ -42,7 +46,7 @@ import { MountInteraction } from "./useApiData";
 // replace its columns and its Done window (KX-05). `generation` is the filter generation of the
 // request (packet 024).
 export interface BoardView {
-  board: ProjectBoard;
+  board: AnyBoard;
   order: BoardOrder;
   done: DoneScope;
   filters: BoardFilters;
@@ -124,7 +128,7 @@ const REORDER_FAILURES: Partial<Record<Kind, string>> = {
 
 // What a unit of the queue needs. Each function reads the current state when it runs.
 interface Context {
-  projectId: string;
+  target: BoardTarget;
   // Review round 4: read when each write starts. A focus check can rotate the token.
   csrfToken: () => string;
   view: () => BoardView | null;
@@ -277,7 +281,7 @@ async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
   const generation = ctx.generation();
   const session = currentSession();
   const answer = await read(ctx, generation, (signal) =>
-    inSession(session, () => getBoard(ctx.projectId, done, order, interaction, filters, signal)),
+    inSession(session, () => getBoard(ctx.target, done, order, interaction, filters, signal)),
   );
   if (answer.kind === "signed-out") {
     ctx.signedOut();
@@ -369,7 +373,7 @@ function fetchColumn(
 ) {
   const query = { done: owner.done, order: owner.order, filters: owner.filters, ...request };
   return read(ctx, owner.generation, (signal) =>
-    inSession(owner.session, () => getColumn(ctx.projectId, status, query, interaction, signal)),
+    inSession(owner.session, () => getColumn(ctx.target, status, query, interaction, signal)),
   );
 }
 
@@ -397,6 +401,10 @@ async function reloadColumn(
       // Round 9 (wider check): every column reload of the current board, also after Load more
       // and a reorder, treats a 403 or 404 as a board denial, as a live reload does (round 5).
       ctx.apply({ kind: answer.denied });
+    } else if (answer.rejected === true && ctx.target.kind === "team") {
+      // Packet 076 round 3: a refused team board filter goes to the board's invalid-filter state.
+      // The board then loads its choices again and drops the refused value (Board.tsx).
+      ctx.apply({ kind: "invalid-reference" });
     }
     return answer;
   }
@@ -418,6 +426,10 @@ async function loadMore(ctx: Context, status: WorkflowState): Promise<void> {
     setColumn(ctx, owner, outcome.data, [...column.items, ...outcome.data.items]);
   } else if (outcome.kind === "forbidden" || outcome.kind === "not-found") {
     ctx.apply({ kind: outcome.kind }); // round 9 (wider check): a board denial, as above
+  } else if (outcome.kind === "invalid-reference" && ctx.target.kind === "team") {
+    // Packet 076 round 3: Load more with a refused team board filter. No retry with the same
+    // filter: the board goes to its invalid-filter state, as a board read does.
+    ctx.apply({ kind: "invalid-reference" });
   } else {
     const reason = outcome.kind === "conflict" ? "This column changed." : "More cards did not load.";
     ctx.report("", withReload(reason, await reloadColumn(ctx, status)));
@@ -682,7 +694,7 @@ async function heldLoad(
 }
 
 export function useBoard(
-  projectId: string,
+  target: BoardTarget,
   csrfToken: string,
   chosen: Chosen,
   onSignedOut: () => void,
@@ -698,7 +710,7 @@ export function useBoard(
     latest.current = { chosen, csrfToken, onSignedOut, report, notes };
   });
   // Every member reads the current state when a unit runs, so one context serves every render.
-  // The Board remounts for another project or user, so the project stays the same.
+  // The Board remounts for another board or user, so the target stays the same.
   const [ctx] = useState((): Context => {
     const gate: DragGate = { active: false, deferred: false, deferredLive: null };
     let shown: ApiResult<BoardView> | null = null;
@@ -706,7 +718,7 @@ export function useBoard(
     let generation = 0;
     let reads = new AbortController();
     const context: Context = {
-      projectId,
+      target,
       csrfToken: () => latest.current.csrfToken,
       view: () => (shown?.kind === "ok" ? shown.data : null),
       apply: (next) => {
@@ -957,8 +969,12 @@ export function useBoard(
     },
     [run, ctx],
   );
+  // Packet 076 round 2: a team board filter read answered 404, so the board is gone (AT-41). The
+  // denial applies at once, as the denial of a board read does.
+  const deny = useCallback(() => ctx.apply({ kind: "not-found" }), [ctx]);
   return {
     result,
+    deny,
     busy,
     working,
     updatedAt,

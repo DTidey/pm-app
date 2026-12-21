@@ -21,7 +21,7 @@ import { AdminTeams } from "./AdminTeams";
 import { AdminUsers } from "./AdminUsers";
 import { type AdminCheck, adminAvailable, registerAdminGate } from "./adminSession";
 import { TopBar } from "./AppShell";
-import { Board, type TextMemory } from "./Board";
+import { Board, TeamBoard, type TextMemory } from "./Board";
 import { dropForeignColumns } from "./columnChoice";
 import { Inbox } from "./Inbox";
 import { InboxLink, UnreadCountReader } from "./InboxLink";
@@ -40,12 +40,14 @@ import {
   PROJECTS_PATH,
   type Route,
   SEARCH_PATH,
+  TEAM_BOARDS_PATH,
   dropForeignEntry,
   isAdminRoute,
   setHistoryAccount,
   useRoute,
 } from "./route";
 import { TaskDetail } from "./TaskDetail";
+import { NoTeamBoards, TeamBoardList, TeamBoardNotFound } from "./TeamBoardList";
 import { MountInteraction } from "./useApiData";
 import { useNarrowView } from "./useNarrowView";
 import { NotificationFeed } from "./useNotificationFeed";
@@ -575,6 +577,13 @@ export function App({ navigate = replaceLocation }: AppProps) {
               <Link to={PROJECTS_PATH} navigate={navigateRoute}>
                 Projects
               </Link>
+              {/* Packet 076 (AC-18): the team boards. Only Contributors and administrators can
+                  open one, so a Portfolio viewer gets no link. */}
+              {canWrite(signedIn.me.role) && (
+                <Link to={TEAM_BOARDS_PATH} navigate={navigateRoute}>
+                  Team boards
+                </Link>
+              )}
               {/* Packet 018: administrators only. The server stays the authority (AC-16). */}
               {adminAvailable(signedIn.me, adminCheck) && (
                 <Link to={ADMIN_USERS_PATH} navigate={navigateRoute}>
@@ -795,6 +804,31 @@ function Screen(props: ScreenProps) {
       <Board
         key={route.projectId}
         projectId={route.projectId}
+        me={me}
+        navigate={navigate}
+        onSignedOut={onSignedOut}
+        textMemory={textMemory}
+      />
+    );
+  }
+  // Packet 076: the team boards. The API decides access, so a team board that the user cannot
+  // open shows the same "not found" message as a missing team (AC-02, AT-41). Round 2: a confirmed
+  // Portfolio viewer role unmounts them at once and sends no request, as for the inbox (PM-50 A).
+  if (route.name === "team-boards") {
+    // Round 3: the role is in the key, so a role change drops the answers of the old role.
+    return canWrite(me.role) ? (
+      <TeamBoardList key={me.role} navigate={navigate} onSignedOut={onSignedOut} />
+    ) : (
+      <NoTeamBoards />
+    );
+  }
+  if (route.name === "team-board") {
+    return !canWrite(me.role) ? (
+      <TeamBoardNotFound navigate={navigate} />
+    ) : (
+      <TeamBoard
+        key={`${route.teamId}:${me.role}`}
+        teamId={route.teamId}
         me={me}
         navigate={navigate}
         onSignedOut={onSignedOut}

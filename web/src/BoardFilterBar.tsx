@@ -2,29 +2,38 @@
 // mode (Anyone, Me, Unassigned, Selected people) and the responsible teams. Different fields
 // combine with AND, values within one field with OR. Every change applies at once, except the
 // text, which applies with Apply or Enter. The server checks every value.
+//
+// Packet 076: a team board shows the project choices and the origin (Project or Operational work)
+// in place of the teams (KX-03, DEC-44.9). A chosen project shows the note that the project filter
+// excludes operational work.
 import { type FormEvent, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 
-import type { Person } from "./boardApi";
+import type { Person, ProjectRef } from "./boardApi";
 import {
   ASSIGNMENT_LABELS,
   type AssignmentMode,
   type BoardFilters,
+  type BoardKind,
   NO_FILTERS,
+  PROJECT_FILTER_NOTE,
   TEXT_MAX,
   cleanIds,
   filterSummary,
   isFiltered,
 } from "./boardFilters";
+import { ORIGIN_LABELS, type WorkOrigin } from "./myTasksApi";
 import type { Team } from "./teamsApi";
 import { personName } from "./taskApi";
 
 export interface FilterOptions {
   people: Person[] | null;
   teams: Team[] | null;
+  // Packet 076: the project choices of a team board. Null on a project board.
+  projects: ProjectRef[] | null;
   failed: boolean;
 }
 
@@ -34,6 +43,8 @@ interface BoardFilterBarProps {
   options: FilterOptions;
   open: boolean;
   onToggle: () => void;
+  // Packet 076: the board kind decides the filters. A project board when absent.
+  board?: BoardKind;
 }
 
 const MODES = Object.keys(ASSIGNMENT_LABELS) as AssignmentMode[];
@@ -42,7 +53,8 @@ function toggled(ids: string[], id: string, on: boolean): string[] {
   return cleanIds(on ? [...ids, id] : ids.filter((item) => item !== id));
 }
 
-export function BoardFilterBar({ filters, onChange, options, open, onToggle }: BoardFilterBarProps) {
+export function BoardFilterBar(props: BoardFilterBarProps) {
+  const { filters, onChange, options, open, onToggle, board = "project" } = props;
   const [text, setText] = useState(filters.text);
   // "Selected people" applies only with one person or more. Until then the select shows it.
   const [choosingPeople, setChoosingPeople] = useState(false);
@@ -69,7 +81,10 @@ export function BoardFilterBar({ filters, onChange, options, open, onToggle }: B
   };
   return (
     <div className="board-filters">
-      <p className="filter-summary">{filterSummary(filters, options.people, options.teams)}</p>
+      <p className="filter-summary">
+        {filterSummary(filters, options.people, options.teams, options.projects)}
+      </p>
+      {(filters.projects ?? []).length > 0 && <p className="filter-note">{PROJECT_FILTER_NOTE}</p>}
       <div className="actions">
         <Button variant="outline" type="button" aria-expanded={open} aria-controls="board-filter-controls" onClick={onToggle}>
           {open ? "Hide filters" : "Show filters"}
@@ -113,20 +128,65 @@ export function BoardFilterBar({ filters, onChange, options, open, onToggle }: B
               onChange={changePerson}
             />
           )}
-          <Choices
-            legend="Responsible team"
-            items={options.teams?.map((team) => ({
-              id: team.id,
-              name: team.retired ? `${team.name} (retired)` : team.name,
-            }))}
-            chosen={filters.teams}
-            failed={options.failed}
-            onChange={(id, on) => onChange({ ...filters, teams: toggled(filters.teams, id, on) })}
-          />
+          {board === "project" ? (
+            <Choices
+              legend="Responsible team"
+              items={options.teams?.map((team) => ({
+                id: team.id,
+                name: team.retired ? `${team.name} (retired)` : team.name,
+              }))}
+              chosen={filters.teams}
+              failed={options.failed}
+              onChange={(id, on) => onChange({ ...filters, teams: toggled(filters.teams, id, on) })}
+            />
+          ) : (
+            <TeamBoardChoices filters={filters} onChange={onChange} options={options} />
+          )}
           {options.failed && <p role="alert">The filter options could not be loaded.</p>}
         </div>
       )}
     </div>
+  );
+}
+
+interface TeamBoardChoicesProps {
+  filters: BoardFilters;
+  onChange: (filters: BoardFilters) => void;
+  options: FilterOptions;
+}
+
+// Packet 076 (KX-03): the origin and the projects of a team board. Without an origin, both
+// origins show. The project choices are readable unarchived projects only (D-06).
+function TeamBoardChoices({ filters, onChange, options }: TeamBoardChoicesProps) {
+  const projects = filters.projects ?? [];
+  const changeOrigin = (value: string) => {
+    const origin = value === "project" || value === "operational" ? value : undefined;
+    onChange({ ...filters, origin });
+  };
+  return (
+    <>
+      <label>
+        Origin{" "}
+        <NativeSelect value={filters.origin ?? ""} onChange={(event) => changeOrigin(event.target.value)}>
+          <option value="">Project and operational work</option>
+          {(Object.keys(ORIGIN_LABELS) as WorkOrigin[]).map((value) => (
+            <option key={value} value={value}>
+              {ORIGIN_LABELS[value]}
+            </option>
+          ))}
+        </NativeSelect>
+      </label>
+      <Choices
+        legend="Project"
+        items={options.projects?.map((project) => ({
+          id: project.id,
+          name: `${project.name} (${project.display_id})`,
+        }))}
+        chosen={projects}
+        failed={options.failed}
+        onChange={(id, on) => onChange({ ...filters, projects: toggled(projects, id, on) })}
+      />
+    </>
   );
 }
 
