@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Accepted (DEC-45, 2026-12-08) (revised 2026-12-08, DEC-45) Superseded by DEC-45: "Proposed" |
 | **Date** | 2026-12-07 |
-| **Related** | Design spec `docs/specs/025-live-updates-design.md` (packet 025). ARCHITECTURE.md sections 4.3 (SES-01 implementation), 6 (real-time collaboration) and 12.1 (topology). ADR-0008 (job queue, Proposed). Rules RT-01-RT-07, NT-01-NT-03 (01-work-management), AC-27 and AC-29 (03-access-control), SES-01 (04-non-functional-and-operations). Decisions DEC-17, DEC-28.6, DEC-29.1, DEC-29.3, DEC-30.2, DEC-31.5 and DEC-37.10. Open item OI-13. DEC-45 (07-decision-register) accepts this ADR (revised 2026-12-08, DEC-45) |
+| **Related** | Design spec `docs/specs/025-live-updates-design.md` (packet 025). ARCHITECTURE.md sections 4.3 (SES-01 implementation), 6 (real-time collaboration) and 12.1 (topology). ADR-0008 (job queue, Accepted by DEC-52.1). Rules RT-01-RT-07, NT-01-NT-03 (01-work-management), AC-27 and AC-29 (03-access-control), SES-01 (04-non-functional-and-operations). Decisions DEC-17, DEC-28.6, DEC-29.1, DEC-29.3, DEC-30.2, DEC-31.5 and DEC-37.10. Open item OI-13. DEC-45 (07-decision-register) accepts this ADR (revised 2026-12-08, DEC-45) (revised 2026-12-20, DEC-52.1) Superseded by DEC-52.1: "ADR-0008 (job queue, Proposed)." |
 
 ## Context
 
@@ -69,6 +69,21 @@ Main has no worker container. Procrastinate is only in the `spike` dependency gr
 
 The ADR-0008 jobs consumer is not part of this decision. When the worker exists, it reads the same outbox with its own persisted cursor.
 
+### Increment 3 additions (DEC-52)
+
+(added 2026-12-20, DEC-52)
+
+DEC-52.16 approves the Increment 3 design of spec 065. DEC-52.14 decides the live events of the CF-10 job. Increment 3 adds these parts to the live path:
+
+- P (spec 065, DEC-52.16): the topic `team-board:{team_id}`. Its subscribe check is `TEAM_BOARD_READ`, the check of the REST read (AC-27 rule 2). It carries `column.changed` and `task.left_board` (DEC-45.6).
+- P (spec 065, DEC-52.16): a team change and a project-link change write `task.left_board` on the team board. The check of the frame holds the old scope. The frame never names the destination project or team.
+- P (spec 065, DEC-52.16): the hub screens each team board item with its task check before the item enters the queue. A fold counts only screened items. The hand-off recomputes the fold from the changes that are still authorised.
+- P (spec 065, DEC-52.16): the coarse change `comments`. A comment add, edit, hide or unhide writes `task.changed {change: comments}` on the task topic. It also writes `column.changed {change: comments}` on every board of the task. The client treats a `comments` change as a purge of the discussion of that task. It drops the cached comment pages and the cached link preview of the task. It raises its purge generation and discards any response to an earlier request. Every tab applies the same purge. The purge applies on a `comments` event, a folded `view.refetch` and a reconnect (I3-06).
+- C (DEC-52.14): the CF-10 job writes one grouped outbox event. The hub expands it for each board column and recipient. Reason: the outbox commit lock stays short (DEC-37.10).
+- P (spec 065, DEC-52.16): the grouped event is `field.values_changed`, with the changed task IDs grouped by board column. At hand-off, a frame from a CF-10 change reaches a watcher only under one condition. The watcher passes both current task access and originating-scope access for the same task. This applies to column frames and task-page frames. The OR rule of the old-scope check does not apply to these frames.
+- P (spec 065, DEC-52.16): the jobs consumer of the ADR-0008 relay reads the same outbox with its cursor in `outbox_relay_progress` (DEC-52.1). The live path still does not use the relay (DEC-45.3).
+- P (spec 065, DEC-52.16): Increment 3 adds the jobs consumer (DEC-52.1). When the ADR-0008 jobs consumer exists, the purge also keeps the rows after its persisted cursor. `purge_outbox()` reads that cursor in `outbox_relay_progress`. Thus the relay does not lose a CF-10 event. Decision item 7 keeps its schedule and its 24-hour value.
+
 ## Consequences
 
 ### Positive
@@ -119,3 +134,4 @@ If points 2-4 or 6-8 fail, re-open this ADR. The worker relay of ARCHITECTURE.md
 | 2026-12-08 | DEC-45, the answer "all A" of David Tidey to the 17 decisions of the design spec. Status Accepted. Decision item 2 names the pin `websockets==17.4` (DEC-45.2). Decision item 7 names the 24-hour value as selected (DEC-45.10). The Related row names DEC-45. Old text is in "Superseded by DEC-45" notes |
 | 2026-12-20 | DEC-50.12: decision 12 and the "Lost notifications" risk state both values. The hub examines the sessions every 3 seconds. A lost `session_ended` closes the connection within 5 seconds. Old text is in "Superseded by DEC-50.12" notes. Status stays Accepted |
 | 2026-12-20 | DEC-50.17: the "Outbox lock wait" risk and validation point 10 move the run on the central instance. It comes when the instance exists, and before the Increment 7 pilot. Old text is in "Superseded by DEC-50.17" notes. Status stays Accepted |
+| 2026-12-20 | DEC-52, the Increment 3 design answers. New section "Increment 3 additions (DEC-52)": the team board topic, the `comments` change and the grouped `field.values_changed` event (DEC-52.14), as decided design. The Related row names ADR-0008 as Accepted (DEC-52.1). The additions also state the client purge of a `comments` change and the outbox purge after the jobs consumer cursor, once that consumer exists. Old text is in a "Superseded by DEC-52.1" note. Status stays Accepted |

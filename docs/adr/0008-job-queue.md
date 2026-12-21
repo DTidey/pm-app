@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (replaces the arq choice in ARCHITECTURE.md v0.1) |
-| **Date** | 2026-12-02 (revised for architecture v0.6, the re-check of the independent review and DEC-29. Revised for architecture v0.7 and DEC-30. Revised for architecture v0.8 and DEC-31.5. Revised for DEC-34 on 2026-12-05) |
-| **Related** | ARCHITECTURE.md v0.8 sections 4.5 (lock order), 5.3 (manual card order and rank repair), 6 (real-time and outbox, especially 6.2 ordering and relay), 7 (background work and JOB-01–JOB-05), 12 (deployment), 16.1 (engineering items). Specification contracts JOB-01–JOB-05, decisions DEC-08, DEC-29, DEC-30, DEC-31 and DEC-34 (07-decision-register). Spike results: `docs/reviews/adr-0008-spike.md`. ADR-0009 (live updates, Accepted) takes over the live consumer (DEC-45.3) (revised 2026-12-08, DEC-45) |
+| **Status** | Accepted (DEC-52.1, 2026-12-20). It replaces the arq choice in ARCHITECTURE.md v0.1 (revised 2026-12-20, DEC-52.1) Superseded by DEC-52.1: "Proposed (replaces the arq choice in ARCHITECTURE.md v0.1)" |
+| **Date** | 2026-12-02 (revised for architecture v0.6, the re-check of the independent review and DEC-29. Revised for architecture v0.7 and DEC-30. Revised for architecture v0.8 and DEC-31.5. Revised for DEC-34 on 2026-12-05. Accepted on 2026-12-20, DEC-52.1) |
+| **Related** | ARCHITECTURE.md v0.8 sections 4.5 (lock order), 5.3 (manual card order and rank repair), 6 (real-time and outbox, especially 6.2 ordering and relay), 7 (background work and JOB-01–JOB-05), 12 (deployment), 16.1 (engineering items). Specification contracts JOB-01–JOB-05, decisions DEC-08, DEC-29, DEC-30, DEC-31 and DEC-34 (07-decision-register). Spike results: `docs/reviews/adr-0008-spike.md`. ADR-0009 (live updates, Accepted) takes over the live consumer (DEC-45.3) (revised 2026-12-08, DEC-45) DEC-52 (07-decision-register) accepts this ADR (revised 2026-12-20, DEC-52) |
 
 ## Context
 
@@ -15,10 +15,10 @@ The application needs background work for:
 - Scheduled jobs: (revised 2026-12-02, DEC-29)
   - export file expiry every few minutes (a `DELETE` of expired rows, DEC-29.2)
   - the hourly display-ID high-water mark for the off-host security log (DEC-29.6)
-  - outbox and session purges. C (DEC-45.17): Until the worker exists, the API process runs these purges at start-up and every hour, with the 90-day notification purge. (revised 2026-12-08, DEC-45)
+  - outbox and session purges. C (DEC-45.17): Until the worker exists, the API process runs these purges at start-up and every hour, with the 90-day notification purge. (revised 2026-12-08, DEC-45) P (spec 065, DEC-52.16): These purges stay in the API process after the worker exists. (added 2026-12-20, DEC-52.16)
   - stalled-job retry
   - the periodic check of running exports (DEC-34.1) (added 2026-12-05, DEC-34)
-  - nightly retention and job-table clean-up.
+  - nightly job-table clean-up. P (spec 065, DEC-52.16): The 90-day notification purge runs in the API process, with the outbox and session purges. (revised 2026-12-20, DEC-52.16) Superseded by DEC-52.16: "nightly retention and job-table clean-up."
 - Nightly rank repair for manual card order. It rewrites long fractional-index keys for each board column, only if the benchmark shows a need (DEC-23, ARCHITECTURE.md section 5.3).
 - Not adopted (DEC-31.3): an hourly Okta user-status check (OPS-02 automation option). DEC-31.3 closed open item OI-04. (revised 2026-12-04, DEC-31) Superseded by DEC-31: "Later, if approved: an hourly Okta user-status check (OPS-02 automation option, open item OI-04)."
 - Later, after the first release: webhook delivery with retries (DEC-19).
@@ -59,7 +59,7 @@ Use **Procrastinate** with the **psycopg 3** async connector. Use psycopg 3 as t
 
 ### How Procrastinate satisfies the specification's job contracts
 
-C (DEC-08, selected by DEC-31.1): the contracts JOB-01–JOB-05 in the first column. P (DEC-08, DEC-31.2): the renderer library of JOB-05 (WeasyPrint) and the choice of Procrastinate, which is the decision of this ADR. This ADR stays Proposed. (added 2026-12-04, DEC-31) Superseded by DEC-31: the table rows had no marker and were proposed with this ADR.
+C (DEC-08, selected by DEC-31.1): the contracts JOB-01–JOB-05 in the first column. P (DEC-08, DEC-31.2): the renderer library of JOB-05 (WeasyPrint). C (DEC-52.1, DEC-52.2): the choice of Procrastinate, which is the decision of this ADR, pinned exactly as `procrastinate==3.12.0`. This ADR is Accepted. (added 2026-12-04, DEC-31) Superseded by DEC-31: the table rows had no marker and were proposed with this ADR. (revised 2026-12-20, DEC-52.1) Superseded by DEC-52.1: "P (DEC-08, DEC-31.2): the renderer library of JOB-05 (WeasyPrint) and the choice of Procrastinate, which is the decision of this ADR. This ADR stays Proposed."
 
 | Contract | Procrastinate provides | The application adds |
 |---|---|---|
@@ -84,9 +84,9 @@ C (DEC-08, selected by DEC-31.1): the contracts JOB-01–JOB-05 in the first col
    Procrastinate can still start a job again after a stalled worker, so every job stays **idempotent**. For example, an export job first claims its work with a conditional `UPDATE export_job ... WHERE state IN ('queued', 'running') AND attempt < :attempt` that records the attempt number. A late claim by an older attempt changes nothing. (revised 2026-12-02, N-008)
 
    An obsolete attempt can still return normally and complete the shared Procrastinate job while the newer attempt renders (validation 8). If the newer attempt then dies, the periodic check of item 6 recovers the export (C, DEC-34.1). (added 2026-12-05, DEC-34)
-4. **Periodic tasks** use `@app.periodic(cron=...)`. Procrastinate makes sure each period runs once, however many workers there are. Cron expressions are in UTC. Procrastinate schedules a missed period only within a bounded delay. The workers therefore run overdue clean-up and purges once at start-up. (revised 2026-12-02, R-040)
+4. **Periodic tasks** use `@app.periodic(cron=...)`. Procrastinate makes sure each period runs once, however many workers there are. Cron expressions are in UTC. Procrastinate schedules a missed period only within a bounded delay. The workers therefore run overdue clean-up once at start-up. (revised 2026-12-02, R-040) P (spec 065, DEC-52.16): The API process runs the catch-up of the outbox, notification and session purges at its own start-up. (revised 2026-12-20, DEC-52.16) Superseded by DEC-52.16: "The workers therefore run overdue clean-up and purges once at start-up."
 5. **Queues:** (revised 2026-12-02, R-018) (revised 2026-12-02, N-018, DEC-29)
-   - `default`: custom field maintenance, rank repair, stalled-job retry, export file expiry, the display-ID high-water mark, outbox and session purges and other periodic tasks. P: the periodic check of running exports (DEC-34.1) also runs on this queue. (added 2026-12-05, DEC-34) C (DEC-45.17): Until the worker exists, the API process runs the outbox and session purges (refer to "Context"). (revised 2026-12-08, DEC-45)
+   - `default`: custom field maintenance, rank repair, stalled-job retry, export file expiry, the display-ID high-water mark and other periodic tasks. P: the periodic check of running exports (DEC-34.1) also runs on this queue. (added 2026-12-05, DEC-34) C (DEC-45.17): Until the worker exists, the API process runs the outbox and session purges (refer to "Context"). (revised 2026-12-08, DEC-45) P (spec 065, DEC-52.16): The API process runs the outbox, notification and session purges, also after the worker exists. When the ADR-0008 jobs consumer exists, the purge also keeps the rows after its persisted cursor. `purge_outbox()` then reads that cursor. (revised 2026-12-20, DEC-52.16) Superseded by DEC-52.16: "the display-ID high-water mark, outbox and session purges and other periodic tasks."
    - `exports`: PDF and CSV exports, served only by the export worker, one at a time.
    - `webhooks`: only if webhooks are added after the first release (DEC-19).
 
@@ -97,7 +97,7 @@ C (DEC-08, selected by DEC-31.1): the contracts JOB-01–JOB-05 in the first col
 
    P: the stalled-job retry checks the JOB-02 budget itself and fails the job at the budget. The reason is that Procrastinate's `retry_job()` does not apply the retry strategy (spike record, section 3.1, item 2). (added 2026-12-05, DEC-34)
 7. **Locks:** use `queueing_lock` (allows at most one *waiting* copy) for periodic and maintenance tasks. The relay's `(event_id, job_kind)` row deduplicates event-driven job creation, not `queueing_lock`. Avoid `lock` (one *running* copy at a time) unless it is really necessary. If a worker is killed during a job, that job stays marked as running. It then blocks every later job with the same lock until someone takes action on it.
-8. **Clean-up:** a nightly task deletes finished jobs older than 14 days. Failed jobs are kept for 30 days for investigation. For export files, the JOB-03 rule (60 minutes) applies, not this rule.
+8. **Clean-up:** a nightly task deletes finished jobs older than 14 days. Failed jobs are kept for 30 days for investigation. For export files, the JOB-03 rule (60 minutes) applies, not this rule. P (spec 065, DEC-52.16): The clean-up keeps every job row that an active `field_change` names. (revised 2026-12-20, DEC-52.16)
 
 ### Why not create jobs in the same transaction?
 
@@ -155,7 +155,7 @@ The outbox already guarantees consistency, and creating every job from the relay
 
     If the sandbox cannot run there, choose the separate render container (ARCHITECTURE.md section 7.6).
 
-If the spike fails on points 2–9, re-open this ADR. A Redis-backed fallback (Taskiq or SAQ) will conflict with JOB-01's "no additional broker". It will also need a recorded decision change. The outbox design stays the same in either case.
+C (DEC-52.1): This ADR is Accepted. Increment 3 builds the `worker` service with Procrastinate and the relay jobs consumer. P (spec 065, DEC-52.16): CF-10 is the first job, and the export fixes come in Increment 6. The re-open gate applies to each job kind. The CF-10 job needs points 1, 2, 3, 4, 6, 7 and 9, and they pass. Points 5, 8 and 10 gate the export jobs in Increment 6, with the DEC-34 fixes. If a point that a job kind needs fails, re-open this ADR for that job kind. (revised 2026-12-20, DEC-52.1) Superseded by DEC-52.1: "If the spike fails on points 2–9, re-open this ADR." A Redis-backed fallback (Taskiq or SAQ) will conflict with JOB-01's "no additional broker". It will also need a recorded decision change. The outbox design stays the same in either case.
 
 ## Validation result
 
@@ -173,7 +173,9 @@ DEC-34 answers points 8 and 10:
 - DEC-34.1 selects a periodic check of running exports ("How it is used", item 6).
 - DEC-34.2 selects the separate render container (ARCHITECTURE.md section 7.6).
 
-The fixes are not built yet. Point 8 is in the range 2–9 of the rule above. The approver decides the status of this ADR (spike record, follow-up 1). This ADR stays Proposed.
+The fixes are not built yet. P (spec 065, DEC-52.16): Point 8 gates the export jobs in Increment 6, not the CF-10 job. C (DEC-52.1): The approver decided the status of this ADR on 2026-12-20. It is Accepted. (revised 2026-12-20, DEC-52.1) Superseded by DEC-52.1: "Point 8 is in the range 2–9 of the rule above." and "The approver decides the status of this ADR (spike record, follow-up 1). This ADR stays Proposed."
+
+P (spec 065, DEC-52.16): The first job is the CF-10 option mapping and type conversion (01-work-management, CF-10), in Increment 3. The CF-10 job needs points 1, 2, 3, 4, 6, 7 and 9, and they pass. Points 5, 8 and 10 are export cases for Increment 6, with the DEC-34 fixes. They do not block CF-10, because the CF-10 job renders nothing and stores no file. (added 2026-12-20, DEC-52.1)
 
 ## Change history
 
@@ -189,6 +191,7 @@ The fixes are not built yet. Point 8 is in the range 2–9 of the rule above. Th
 | 2026-12-04 | DEC-31 marker part 7: the contracts JOB-01–JOB-05 are C (DEC-08). Procrastinate and WeasyPrint stay P. The Okta user-status check is not adopted (DEC-31.3, OI-04 closed). Status stays Proposed |
 | 2026-12-05 | DEC-34, the answers to follow-ups 2 and 7 of the validation spike. JOB-05 row and the risk "Render isolation": the separate render container with `network_mode: none`, no secrets and input over a pipe or socket (C, DEC-34.2). Context, How it is used items 3, 5 and 6, and the risk "Stuck jobs": the periodic check of running exports (C, DEC-34.1). Its queue (`default`), action, period and detection query stay P. The stalled-job retry checks the attempt budget (P). New "Validation result" section: points 1–4, 6, 7 and 9 Pass, point 5 Partial, points 8 and 10 Fail. Related row names DEC-34 and the spike record. Status stays Proposed. Old text is in "Superseded by DEC-34" notes |
 | 2026-12-08 | DEC-45, the live updates design (ADR-0009, Accepted). "Context" and item 5: the API process runs the outbox and session purges until the worker exists (C, DEC-45.17). "How it is used" item 3: the live consumer moves to ADR-0009, and the relay keeps the jobs consumer only (C, DEC-45.3). "Validation" points 2 and 4: notes that their live parts no longer apply. The Related row names ADR-0009. Status stays Proposed (DEC-45.4). Old text is in "Superseded by DEC-45" notes |
+| 2026-12-20 | DEC-52.1 and DEC-52.2, the Increment 3 design answers (spec 065). Status Accepted. The Date and Related rows name DEC-52. The marker paragraph of the contract table: the choice of Procrastinate is C, pinned as `procrastinate==3.12.0`. "Validation result": the approver decided the status, and CF-10 is the first job. The re-open gate of "Validation" applies to each job kind (P, spec 065). "Context", items 4 and 5: the outbox, notification and session purges stay in the API process (P, spec 065). Item 8: the clean-up keeps the job rows of active `field_change` rows (P). "Validation result": point 8 gates the export jobs, not CF-10 (P). CF-10 as the first job and the export timing are P. The cursor condition of the outbox purge applies only when the jobs consumer exists (P). Old text is in "Superseded by DEC-52.1" and "Superseded by DEC-52.16" notes |
 
 ### STE-based (advisory) language pass, 2026-12-02
 
