@@ -26,6 +26,7 @@ import pm.db.engine as db_engine
 import pm.modules
 import pm.modules.projects.service as projects_service
 from access_support import World, get
+from comment_support import enable_comments
 from detail_support import PLATFORM, RESEARCH
 from pm.db.engine import read_snapshot
 from pm.policy import snapshot
@@ -217,6 +218,8 @@ REQUESTS: dict[str, Paths] = {
         f"/api/v1/tasks/{t}/assignee-candidates"
     ),
     "/api/v1/tasks/{task_id}/activity": lambda w, t: f"/api/v1/tasks/{t}/activity",
+    # Packet 077: the discussion (deploy step 2, `_unguarded()` turns the routes on).
+    "/api/v1/tasks/{task_id}/comments": lambda w, t: f"/api/v1/tasks/{t}/comments",
     # Packet 043: the project-link options.
     "/api/v1/tasks/{task_id}/project-link-options": lambda w, t: (
         f"/api/v1/tasks/{t}/project-link-options"
@@ -283,6 +286,7 @@ async def _unguarded(
 ) -> list[str]:
     """The routes whose valid request did not open actor_snapshot(), or opened read_snapshot()."""
     task_id = await add_task(world, 900391, "Zephyr inventory", PLATFORM, RESEARCH)
+    enable_comments(app)  # packet 077: deploy step 2
     guarded, raw = _spy(monkeypatch, "actor_snapshot"), _spy(monkeypatch, "read_snapshot")
     browser = await world.browser(app, "admin")
     unguarded = []

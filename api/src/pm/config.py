@@ -108,6 +108,10 @@ class RuntimeSettings(_DatabaseSettings):
     """Settings for the API process. Connects as the least-privilege runtime role."""
 
     database_url: SecretStr
+    # Packet 077 (spec 065 section b, deploy order): false is deploy step 1. The comment routes
+    # are off and the project-link preview token is checked only when sent. True is step 2: the
+    # comment routes are on and every project-link save must send the token.
+    comments_enabled: bool = False
 
     @model_validator(mode="after")
     def _validate(self) -> Self:

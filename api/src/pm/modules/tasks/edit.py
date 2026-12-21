@@ -17,6 +17,11 @@ with the old team, and the increment adds `access.changed` with the old and new 
 Packet 043 (AC-15): a body with another `project_id` is a project-link change (`link.py`). It is
 an access change too, so it restarts in the same way. The link endpoint calls `update_task()`
 with a body that holds only `project_id`, so both write paths run the same checks.
+
+Packet 077 (spec 065 section b, AT-105): a body with `project_id` cannot also name the title, the
+description or the team (`422 link_with_detail_change`). The body alone decides it, so the answer
+discloses nothing about the task. A project-link change checks the preview token after every
+authority check, inside the access-change transaction (`preview.py`).
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ from typing import Any
 from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from pm.common.problems import LINK_WITH_DETAIL_CHANGE, ConflictError
 from pm.live.enums import Change
 from pm.live.outbox import OutboxEvents, column_changed, task_changed
 from pm.modules.activity.enums import ActivityAction
@@ -46,6 +52,7 @@ from pm.modules.tasks.link import (
     record_link,
 )
 from pm.modules.tasks.models import task
+from pm.modules.tasks.preview import check_preview
 from pm.modules.tasks.ranks import Board, Column, bottom_rank, lock_columns
 from pm.modules.tasks.schemas import TaskDetail, TaskUpdate
 from pm.modules.tasks.service import _lock_task, _read_row, _reference_team
@@ -55,6 +62,7 @@ from pm.policy.errors import ForbiddenError, NotFoundError
 from pm.policy.write import WriteAuthority, bump_disclosure_revision, run_protected_write
 
 TEXT_FIELDS = ("title", "description")
+LINK_EXCLUSIVE = frozenset({*TEXT_FIELDS, "team_id"})  # packet 077: not with `project_id`
 Work = Callable[[AsyncConnection, WriteAuthority], Awaitable[TaskDetail]]
 
 
@@ -205,6 +213,7 @@ async def _update(
     body: TaskUpdate,
     access_change: bool,
     events: OutboxEvents,
+    require_token: bool = False,
 ) -> TaskDetail:
     """One attempt of the update, after the `disclosure_revision` lock of `run_protected_write()`.
 
@@ -226,6 +235,9 @@ async def _update(
     _check(actor, locked, projects, changes, "project_id" in body.model_fields_set)
     if locked.detail_revision != expected:
         raise RevisionConflictError(await read_detail(connection, actor, task_id))
+    if changes.link is not None:
+        link = changes.link.project_id
+        await check_preview(connection, locked, link, body.preview_token, required=require_token)
     changes = _Changes(_changed_fields(body, locked), changes.new_team, changes.link)
     await _apply(connection, actor, locked, body, changes, events)
     if changes.new_team is not None:
@@ -238,14 +250,24 @@ async def _update(
 
 
 async def update_task(
-    engine: AsyncEngine, actor: Actor, task_id: uuid.UUID, expected: int, body: TaskUpdate
+    engine: AsyncEngine,
+    actor: Actor,
+    task_id: uuid.UUID,
+    expected: int,
+    body: TaskUpdate,
+    require_token: bool = False,
 ) -> TaskDetail:
     """AC-08 and AC-17: any Contributor or administrator who can view the task. LIF-03. A stale
     `If-Match` (`expected`) gives 409 with the current detail, and nothing changes.
 
     A body without another team runs once in the shared mode. A team change restarts once in
     the access-change mode, where every check runs again (DEC-29.4: no lock upgrade).
+
+    Packet 077: `require_token` is deploy step 2 (`PM_COMMENTS_ENABLED`). A project-link change
+    without `preview_token` then gets 428.
     """
+    if "project_id" in body.model_fields_set and body.model_fields_set & LINK_EXCLUSIVE:
+        raise ConflictError(LINK_WITH_DETAIL_CHANGE)
 
     def attempt(access_change: bool) -> Work:
         async def work(connection: AsyncConnection, authority: WriteAuthority) -> TaskDetail:
@@ -257,6 +279,7 @@ async def update_task(
                 body,
                 access_change,
                 authority.events,
+                require_token,
             )
 
         return work

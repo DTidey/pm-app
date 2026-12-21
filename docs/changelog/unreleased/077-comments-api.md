@@ -1,0 +1,15 @@
+### Added
+- Task comments, build packet I3-06 of spec 065 (packet `077-comments-api`):
+  - migration `0011`: the table `task_comment`, the column `task.discussion_revision` and the activity action `task.comment_added`
+  - `GET` and `POST /api/v1/tasks/{task_id}/comments`, `PATCH /api/v1/comments/{comment_id}`, and `POST /api/v1/comments/{comment_id}/hide` and `.../unhide`
+  - oldest first, at most 10,000 characters for each body, edit by the author with `If-Match`, hide and unhide by administrators with an audit row
+  - an ordinary reader gets a placeholder for a hidden comment. An administrator gets the retained body and the moderation actor and time
+  - each comment change raises `change_revision` and `discussion_revision` and sends the live change `comments`. No event holds comment text.
+- The project-link preview holds the description, the comments and a preview token for each choice. Both save paths check the token, and a changed preview gets `409 link_preview_changed` (packet `077-comments-api`).
+- The setting `PM_COMMENTS_ENABLED` for the two deploy steps of spec 065. The default `false` keeps the comment routes off and the token optional (packet `077-comments-api`).
+- The web client sends the preview token, lists the comments of the preview without hidden bodies, and purges a cached preview in every tab after a comment change (packet `077-comments-api`).
+
+### Changed
+- A task `PATCH` with `project_id` and also `title`, `description` or `team_id` gets `422 link_with_detail_change`. Before, a text change and a link change could save together (packet `077-comments-api`).
+- The inbox list, the unread count, the cursor anchor, Mark read and Mark all read ignore a notification whose kind the image does not know. Such a row stays unread (packet `077-comments-api`).
+- After a downgrade of an administrator, the open task pages whose task has a hidden comment get `view.refetch` (packet `077-comments-api`).

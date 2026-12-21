@@ -70,6 +70,20 @@ const DESTINATION: LinkDestination = {
   owner: ADA,
   people: [],
   teams: [],
+  preview_token: "token-organisation",
+};
+
+// Packet 077: the options with the preview fields.
+const LINK_OPTIONS = {
+  team: PLATFORM,
+  detach: false,
+  destinations: [DESTINATION],
+  total: 1,
+  detach_preview_token: null,
+  detail_revision: 1,
+  description: null,
+  comments: [],
+  comment_total: 0,
 };
 
 // Answers in order. The last answer repeats. A function answer runs at its turn.
@@ -87,7 +101,7 @@ function stub(extra: Record<string, Handler> = {}) {
     [ACTIVITY]: answers(activity()),
     [TEAMS]: answers({ items: [{ ...PLATFORM, retired: false }], total: 1, next_cursor: null }),
     [CANDIDATES]: answers({ items: [ADA, BEA], total: 2, next_cursor: null }),
-    [OPTIONS]: answers({ team: PLATFORM, detach: false, destinations: [DESTINATION], total: 1 }),
+    [OPTIONS]: answers(LINK_OPTIONS),
     ...extra,
   });
 }

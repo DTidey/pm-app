@@ -1,0 +1,87 @@
+"""The downgrade purge of hidden comment bodies -- packet 077 AC10.
+
+Spec 065 section f, "Purges after a field or role change": I3-06 extends the access examination
+for comments. An administrator who loses the role can no longer read hidden comment bodies. Only
+the open task subscriptions of that user whose task has a hidden comment get `view.refetch`
+(C, AC-29 rule 2). The cases of spec 065: a downgraded administrator's open task page with a
+hidden comment, and a task page with no hidden comment during a downgrade (no control frame).
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import AsyncIterator
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+
+from access_support import World
+from admin_support import send
+from comment_support import enable_comments, moderate, new_comment
+from detail_support import new_task
+from live_support import live_client
+from subscription_support import frames_for, next_frame, running, subscribed, task_topic, token_of
+
+CLOSURE_SECONDS = 5.0  # P (AC-27 rule 18): the examination runs within this bound
+REFETCH = "view.refetch"
+
+
+@pytest.fixture
+async def url(app: FastAPI) -> AsyncIterator[str]:
+    enable_comments(app)
+    async with running(app) as found:
+        yield found
+
+
+async def _role(app: FastAPI, world: World, name: str, role: str) -> None:
+    admin = await world.browser(app, "admin")
+    path = f"/api/v1/users/{world.users[name]}"
+    result = await send(admin, "PATCH", path, {"role": role})
+    assert result.status == 200, result.body
+
+
+async def _tasks(app: FastAPI, world: World) -> tuple[Any, Any]:
+    """Two Intranet tasks. The first has a hidden comment, the second a visible one."""
+    owner = await world.browser(app, "owner")
+    admin = await world.browser(app, "admin")
+    hidden = await new_task(owner, title="With hidden")
+    shown = await new_task(owner, title="Without hidden")
+    comment = await new_comment(owner, hidden["id"], "Moderated words")
+    assert (await moderate(admin, comment["id"], "hide")).status == 200
+    await new_comment(owner, shown["id"], "Plain words")
+    return hidden, shown
+
+
+# AC10 (AC-29 rule 2): the downgraded administrator keeps both task pages (a Contributor still
+# reads the tasks). Only the page whose task has a hidden comment gets `view.refetch`
+async def test_at87_downgrade_refetches_hidden_only(app: FastAPI, world: World, url: str) -> None:
+    hidden, shown = await _tasks(app, world)
+    await _role(app, world, "contributor", "service_administrator")
+    token = await token_of(world, app, "contributor")
+    async with live_client(url, token) as client:
+        await subscribed(client, "h", task_topic(hidden["id"]))
+        await subscribed(client, "s", task_topic(shown["id"]))
+        await _role(app, world, "contributor", "contributor")
+        committed = time.monotonic()
+        first = await next_frame(client)
+        arrived = time.monotonic()
+        rest = await frames_for(client, 1.5)
+    assert first == {"type": REFETCH, "sub": "h"}
+    assert arrived - committed < CLOSURE_SECONDS
+    assert rest == []
+
+
+# AC10 adversarial: an administrator who stays an administrator, and another user's downgrade,
+# send no control frame to a page with a hidden comment
+async def test_no_refetch_without_own_downgrade(app: FastAPI, world: World, url: str) -> None:
+    hidden, _shown = await _tasks(app, world)
+    await _role(app, world, "stranger", "service_administrator")
+    admin = await token_of(world, app, "admin")
+    contributor = await token_of(world, app, "contributor")
+    async with live_client(url, admin) as watching, live_client(url, contributor) as reader:
+        await subscribed(watching, "a", task_topic(hidden["id"]))
+        await subscribed(reader, "c", task_topic(hidden["id"]))
+        await _role(app, world, "stranger", "contributor")
+        assert await frames_for(watching, 2.0) == []
+        assert await frames_for(reader, 0.5) == []

@@ -47,6 +47,9 @@ def distinct(value: list[uuid.UUID]) -> list[uuid.UUID]:
     return value
 
 
+# Packet 077 (spec 065 section b): the project-link preview token, a SHA-256 digest in hex.
+PreviewToken = Annotated[StorableText, Field(min_length=1, max_length=64)]
+
 AssigneeIds = Annotated[list[uuid.UUID], Field(max_length=ASSIGNEES_MAX), AfterValidator(distinct)]
 
 
@@ -199,14 +202,18 @@ class TaskUpdate(_Strict):
     """Packet 019: the general task update (`PATCH`). Only the fields to change, at least one.
 
     Packet 043: `project_id` changes the project link (null: operational work). The service then
-    applies the AC-15 authority, as the link endpoint does. A project-link change keeps the team,
-    so a body cannot change both.
+    applies the AC-15 authority, as the link endpoint does.
+
+    Packet 077 (spec 065 section b): `preview_token` is the token of the project-link preview that
+    the user confirmed. It needs `project_id`. A body with `project_id` and another field gets
+    `422 link_with_detail_change` from the service, so the move publishes the previewed text.
     """
 
     title: Title | None = None
     description: Description | None = None
     team_id: uuid.UUID | None = None
     project_id: uuid.UUID | None = None
+    preview_token: PreviewToken | None = None
 
     @model_validator(mode="after")
     def _some_field(self) -> Self:
@@ -217,8 +224,8 @@ class TaskUpdate(_Strict):
             raise ValueError("the title cannot be cleared")
         if "team_id" in sent and self.team_id is None:
             raise ValueError("every task needs a responsible team")
-        if {"team_id", "project_id"} <= sent:
-            raise ValueError("change the project link and the team in separate requests")
+        if "preview_token" in sent and "project_id" not in sent:
+            raise ValueError("a preview token needs project_id")
         return self
 
 
@@ -227,6 +234,8 @@ class ProjectLink(_Strict):
     The field is required, so an empty body is refused."""
 
     project_id: uuid.UUID | None
+    # Packet 077: the token of the confirmed preview. Required from deploy step 2 (428 without it).
+    preview_token: PreviewToken | None = None
 
 
 class LinkDestination(_Strict):
@@ -242,18 +251,27 @@ class LinkDestination(_Strict):
     owner: UserRef | None  # null when the owner reads no task (suspended, or not a Contributor)
     people: list[UserRef]
     teams: list[TeamRef]
+    # Packet 077 (AT-105): the token of the preview with this destination. The save sends it.
+    preview_token: str
 
 
 class ProjectLinkOptions(_Strict):
     """Packet 043 (KX-07): the project-link choices of the actor. `team` is the team whose
     Contributor members read operational work, or null for a retired team (then administrators
     only). `detach` is true when the actor can move the task to operational work. `total` counts
-    the destinations before the limit."""
+    the destinations before the limit.
+
+    Packet 077 (AT-105): `detach_preview_token` is the token of the move to operational work, or
+    null when `detach` is false. `detail_revision` and `description` are the task text of the
+    preview snapshot. The save sends that revision in `If-Match`."""
 
     team: TeamRef | None
     detach: bool
     destinations: list[LinkDestination]
     total: int
+    detach_preview_token: str | None
+    detail_revision: int
+    description: str | None
 
 
 class AssigneeAdd(_Strict):

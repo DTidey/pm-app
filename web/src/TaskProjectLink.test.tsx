@@ -59,6 +59,7 @@ const ORGANISATION: LinkDestination = {
   owner: OWNER,
   people: [],
   teams: [],
+  preview_token: "token-organisation",
 };
 
 const RESTRICTED: LinkDestination = {
@@ -67,10 +68,22 @@ const RESTRICTED: LinkDestination = {
   owner: OWNER,
   people: [BEA],
   teams: [DATA],
+  preview_token: "token-restricted",
 };
 
 function options(extra: Partial<ProjectLinkOptions> = {}): ProjectLinkOptions {
-  return { team: PLATFORM, detach: true, destinations: [ORGANISATION, RESTRICTED], total: 2, ...extra };
+  return {
+    team: PLATFORM,
+    detach: true,
+    destinations: [ORGANISATION, RESTRICTED],
+    total: 2,
+    detach_preview_token: "token-detach",
+    detail_revision: 1,
+    description: "Secret budget notes",
+    comments: [],
+    comment_total: 0,
+    ...extra,
+  };
 }
 
 // Answers in order. The last answer repeats.
@@ -206,7 +219,7 @@ test("Move task saves the destination", async () => {
   fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
   expect(await screen.findByText("Project changed.")).toBeTruthy();
   const [call] = callsTo(fetchMock, LINK);
-  expect(bodyOf(call)).toEqual({ project_id: ORG_ID });
+  expect(bodyOf(call)).toEqual({ project_id: ORG_ID, preview_token: "token-organisation" });
   expect(headersOf(call)["If-Match"]).toBe('"1"');
   expect(headersOf(call)["X-PM-CSRF-Token"]).toBe("csrf-abc");
   expect(headersOf(call)["X-PM-Interaction"]).toBe("user");
@@ -224,7 +237,7 @@ test("Move task to operational work", async () => {
   choose(form, "operational");
   fireEvent.click(within(form).getByRole("button", { name: "Move task" }));
   await waitFor(() => expect(callsTo(fetchMock, LINK)).toHaveLength(1));
-  expect(bodyOf(callsTo(fetchMock, LINK)[0])).toEqual({ project_id: null });
+  expect(bodyOf(callsTo(fetchMock, LINK)[0])).toEqual({ project_id: null, preview_token: "token-detach" });
 });
 
 // AC15 (KX-07): a conflict shows the current task and keeps the choice. The next confirmation
@@ -235,7 +248,11 @@ test("conflict keeps the choice and confirms again", async () => {
     json({ type: "revision_conflict", title: "x", status: 409, current: theirs }, 409),
     json(task({ project: ORGANISATION.project, detail_revision: 3 })),
   ];
-  const fetchMock = stub({ [TASK]: answers(task(), theirs), [LINK]: () => linkAnswers.shift() ?? json({}, 500) });
+  const fetchMock = stub({
+    [TASK]: answers(task(), theirs),
+    [OPTIONS]: answers(options(), options({ description: "Their notes", detail_revision: 2 })),
+    [LINK]: () => linkAnswers.shift() ?? json({}, 500),
+  });
   renderTask();
   const form = await openForm();
   choose(form, ORG_ID);

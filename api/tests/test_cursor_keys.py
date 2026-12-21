@@ -32,6 +32,7 @@ from pm.common.problems import INVALID_CURSOR
 from pm.modules.activity import reading as activity_reading
 from pm.modules.boards import service as boards_service
 from pm.modules.boards import team_board
+from pm.modules.comments import reading as comments_reading
 from pm.modules.memberships import service as memberships_service
 from pm.modules.my_tasks import service as my_tasks_service
 from pm.modules.my_tasks.schemas import MyTaskFilter, WorkOrigin
@@ -167,6 +168,8 @@ def _worst_cases() -> list[tuple[str, list[Any]]]:
     # Packet 019: the candidate list and the activity list hold only a row ID.
     cases.append((assignees_service.candidates_context(uuid.UUID(largest)), [largest]))
     cases.append((activity_reading.cursor_context(uuid.UUID(largest)), [largest]))
+    # Packet 077: the discussion holds only a comment ID.
+    cases.append((comments_reading.cursor_context(uuid.UUID(largest)), [largest]))
     # Packet 024: the people of the board filter (a user ID) and My tasks (a display number,
     # under a context with a fixed-length filter digest).
     cases.append((boards_service.people_context(uuid.UUID(largest)), [largest]))
@@ -206,6 +209,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
     )
     assert callers == [
         "modules/activity/reading.py",  # packet 019
+        "modules/comments/reading.py",  # packet 077
         "modules/my_tasks/service.py",  # packet 024
         "modules/notifications/inbox.py",  # packet 031
         "modules/projects/service.py",
@@ -223,6 +227,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         memberships_service.cursor_context(largest),
         assignees_service.candidates_context(largest),
         activity_reading.cursor_context(largest),
+        comments_reading.cursor_context(largest),
         boards_service.people_context(largest),
         team_board.team_people_context(largest),
         my_tasks_service.cursor_context(_largest_filter()),

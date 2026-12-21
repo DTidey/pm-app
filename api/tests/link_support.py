@@ -12,8 +12,19 @@ from detail_support import PLATFORM, new_task
 from identity_support import Browser
 from task_support import NOT_FOUND, create_project, write_headers
 
-OPTION_KEYS = {"team", "detach", "destinations", "total"}
-DESTINATION_KEYS = {"project", "visibility", "owner", "people", "teams"}
+# Packet 077 (AT-105): the preview, its revision and the tokens join the options.
+OPTION_KEYS = {
+    "team",
+    "detach",
+    "destinations",
+    "total",
+    "detach_preview_token",
+    "detail_revision",
+    "description",
+    "comments",
+    "comment_total",
+}
+DESTINATION_KEYS = {"project", "visibility", "owner", "people", "teams", "preview_token"}
 
 
 async def link(

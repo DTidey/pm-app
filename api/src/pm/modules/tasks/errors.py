@@ -3,15 +3,18 @@ the detail edit (packet 019)."""
 
 from __future__ import annotations
 
+from pydantic import BaseModel
+
 from pm.modules.tasks.schemas import TaskCard, TaskDetail
 
 
 class RevisionConflictError(Exception):
     """The expected revisions are stale. The answer is 409 with the current record, which the
     actor can see, so the client can show the reload message. The move answers with the card,
-    the detail edit (packet 019) with the task detail."""
+    the detail edit (packet 019) with the task detail, the comment edit (packet 077) with the
+    comment."""
 
-    def __init__(self, current: TaskCard | TaskDetail) -> None:
+    def __init__(self, current: TaskCard | TaskDetail | BaseModel) -> None:
         super().__init__("revision_conflict")
         self.current = current
 

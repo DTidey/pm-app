@@ -59,6 +59,8 @@ API_GET_ROUTES: dict[str, list[str]] = {
     "/api/v1/tasks/{task_id}/project-link-options": [
         f"/api/v1/tasks/{uuid.uuid7()}/project-link-options"
     ],
+    # Packet 077: the discussion. A viewer reads no task, so 404 (AT-38, AT-41).
+    "/api/v1/tasks/{task_id}/comments": [f"/api/v1/tasks/{uuid.uuid7()}/comments"],
     # Packet 024: a viewer gets 403 on the people of a visible board and 404 on the others, and
     # 403 on both My tasks routes (AC-21).
     "/api/v1/projects/{project_id}/board/people": [
@@ -118,6 +120,11 @@ API_WRITE_ROUTES = {
     # Packet 031: Mark read and Mark all read. Viewers get 403 (test_inbox_api.py).
     "/api/v1/me/notifications/{notification_id}/read",
     "/api/v1/me/notifications/read-all",
+    # Packet 077: the comment writes. Viewers get 404 (test_comments_api.py). The comment add
+    # shares its path with the discussion read above.
+    "/api/v1/comments/{comment_id}",
+    "/api/v1/comments/{comment_id}/hide",
+    "/api/v1/comments/{comment_id}/unhide",
 }
 # The routes outside /api/v1. None of them reads a team table.
 OTHER_ROUTES = {

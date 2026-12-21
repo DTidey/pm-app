@@ -224,7 +224,11 @@ CASES = {
         lambda r: r["refetches"] == ["contributor:inbox"] and "contributor:task" in r["closures"],
     ),
     "inbox_not_affected": Case(
-        _stranger_joins, lambda r: r["refetches"] == [] and len(r["seen"]) == 3
+        # Packet 077: task pages are recorded in `seen` too. The three inboxes are recorded.
+        _stranger_joins,
+        lambda r: (
+            r["refetches"] == [] and len([s for s in r["seen"] if s[0].endswith(":inbox")]) == 3
+        ),
     ),
     "shared_topic": Case(
         _shared_topic,

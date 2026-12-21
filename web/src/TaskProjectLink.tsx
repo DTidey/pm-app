@@ -4,15 +4,23 @@
 // choices that the write allows (the options route), and it checks every request again.
 // 03-access-control section 2.1 and 01-work-management "Change task project link": before the
 // user confirms, the form shows the destination audience and what becomes visible to it.
+//
+// Packet 077 (spec 065 section b, AT-105): the preview shows the description and the comments of
+// the options snapshot, never a hidden body. The move sends the token of the chosen preview. A
+// `comments` change purges the cached preview at once, in every tab (`discussionPurge.ts`), and
+// an answer to an options request from before the purge changes nothing.
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 
 import { type ApiResult, currentSession, isCurrentSession } from "./api";
+import { onDiscussionPurge } from "./discussionPurge";
+import { serverTime } from "./TaskActivity";
 import {
   type LinkDestination,
   type ProjectLinkOptions,
+  type TaskComment,
   type TaskDetail,
   getProjectLinkOptions,
   linkProject,
@@ -25,6 +33,10 @@ const OPERATIONAL = "operational";
 export const LINK_CONFLICT_MESSAGE =
   "This task changed while you chose the project. The current values are shown. " +
   "Check the destination and confirm again.";
+
+// Packet 077: the confirmed preview changed (a comment, the description or the audience).
+export const PREVIEW_CHANGED_MESSAGE =
+  "What the move makes visible changed. Check the new preview and confirm again.";
 
 const FAILURES: Partial<Record<ApiResult<unknown>["kind"], string>> = {
   "not-found": "You cannot move this task to that project, or the task or the project is no longer available.",
@@ -71,6 +83,46 @@ interface PreviewProps {
   chosen: string;
 }
 
+// Packet 077 (AT-105, AC-27 rule 10): a hidden comment shows as a placeholder. The body is not
+// shown, also when an answer holds one.
+function PreviewComment({ comment }: { comment: TaskComment }) {
+  const edited = comment.edited_at !== null && !comment.hidden ? " (edited)" : "";
+  return (
+    <li>
+      <p>
+        {personName(comment.author)}, {serverTime(comment.created_at)}
+        {edited}
+      </p>
+      {comment.hidden ? (
+        <p>Hidden comment.</p>
+      ) : (
+        <p className="task-description">{comment.body}</p>
+      )}
+    </li>
+  );
+}
+
+function PreviewComments({ options }: { options: ProjectLinkOptions }) {
+  if (options.comment_total === 0) {
+    return <p>No comments.</p>;
+  }
+  return (
+    <>
+      <p>Comments that become visible:</p>
+      <ul aria-label="Comments that become visible">
+        {options.comments.map((comment) => (
+          <PreviewComment key={comment.id} comment={comment} />
+        ))}
+      </ul>
+      {options.comment_total > options.comments.length && (
+        <p>
+          The list shows the first {options.comments.length} of {options.comment_total} comments.
+        </p>
+      )}
+    </>
+  );
+}
+
 function Preview({ task, options, chosen }: PreviewProps) {
   const destination = options.destinations.find((item) => item.project.id === chosen) ?? null;
   return (
@@ -82,9 +134,18 @@ function Preview({ task, options, chosen }: PreviewProps) {
         <p>The move removes the task&apos;s values in the custom fields of {task.project.name}.</p>
       )}
       <p>Description that becomes visible:</p>
-      <p className="task-description">{task.description ?? "No description."}</p>
+      <p className="task-description">{options.description ?? "No description."}</p>
+      <PreviewComments options={options} />
     </section>
   );
+}
+
+// The token of the chosen preview: a project, or operational work (null without detach).
+function tokenOf(options: ProjectLinkOptions, chosen: string): string | null {
+  if (chosen === OPERATIONAL) {
+    return options.detach_preview_token;
+  }
+  return options.destinations.find((item) => item.project.id === chosen)?.preview_token ?? null;
 }
 
 interface TaskProjectLinkProps {
@@ -112,6 +173,19 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
   // older answer changes nothing. The shown choices stay until the newer answer arrives.
   // Round 4 (PM-84 A): a failed move asks again for the current task, after it cleared the list.
   const [refresh, setRefresh] = useState(0);
+  // Packet 077 (AC-29 rules 3 and 4): a purge of the discussion drops the preview at once. An
+  // answer in flight belongs to an older load and changes nothing. A new load follows.
+  useEffect(
+    () =>
+      onDiscussionPurge((purged) => {
+        if (purged === task.id) {
+          loads.current += 1;
+          setAnswer(null);
+          setRefresh((value) => value + 1);
+        }
+      }),
+    [task.id],
+  );
   useEffect(() => {
     const load = ++loads.current;
     void request(() => getProjectLinkOptions(task.id, "background")).then((result) => {
@@ -134,6 +208,7 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
     return null;
   }
   const valid = (chosen === OPERATIONAL && canDetach) || choices.some((item) => item.project.id === chosen);
+  const token = tokenOf(options, chosen);
 
   const close = () => {
     setOpen(false);
@@ -142,7 +217,7 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending || !valid || !current) {
+    if (pending || !valid || !current || token === null) {
       return;
     }
     setPending(true);
@@ -152,7 +227,10 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
     const session = currentSession();
     // Packet 030 round 2: a 404 here is also the denial of the move (DEC-37.8), so it does not
     // purge. The reload after the answer decides whether the task is still readable.
-    const result = await write(() => linkProject(task.id, task.detail_revision, target, csrfToken()), false);
+    const result = await write(
+      () => linkProject(task.id, task.detail_revision, target, token, csrfToken()),
+      false,
+    );
     setPending(false);
     if (result === null || result.kind === "signed-out") {
       return;
@@ -163,7 +241,8 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
       return;
     }
     // Round 2: the page shows the answer, so it stays when the refreshed choices hide the form.
-    report("", FAILURES[result.kind] ?? "The move failed. Try again.");
+    const changed = result.kind === "conflict" && result.problem === "link_preview_changed";
+    report("", changed ? PREVIEW_CHANGED_MESSAGE : (FAILURES[result.kind] ?? "The move failed. Try again."));
     // Round 4 (PM-84 A): the reload after the failure can fail too, and then the task and its
     // list stay the same objects. So the list goes now, an answer still in flight is dropped,
     // and nothing shows until a new options load for the current task succeeds.

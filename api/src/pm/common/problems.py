@@ -217,3 +217,48 @@ IF_MATCH_REQUIRED: dict[str, Any] = {
 IF_MATCH_REQUIRED_RESPONSE: dict[int | str, dict[str, Any]] = {
     428: _response("`If-Match` is missing or not valid.", IF_MATCH_REQUIRED)
 }
+
+
+# Packet 077 (spec 065 section b): the comment and project-link preview outcomes.
+COMMENT_HIDDEN: dict[str, Any] = {
+    "type": "comment_hidden",
+    "title": "The comment is hidden.",
+    "status": 409,
+}
+LINK_PREVIEW_CHANGED: dict[str, Any] = {
+    "type": "link_preview_changed",
+    "title": "What the move publishes changed. Read the preview again.",
+    "status": 409,
+}
+LINK_WITH_DETAIL_CHANGE: dict[str, Any] = {
+    "type": "link_with_detail_change",
+    "title": "Change the project link without other fields.",
+    "status": 422,
+}
+PREVIEW_TOKEN_REQUIRED: dict[str, Any] = {
+    "type": "preview_token_required",
+    "title": "Send the preview token of the project-link preview.",
+    "status": 428,
+}
+LINK_RESPONSES: dict[int | str, dict[str, Any]] = {
+    409: {
+        **conflict_response(REVISION_CONFLICT, LINK_PREVIEW_CHANGED)[409],
+        "description": "The expected detail revision is stale (`current` holds the record), or"
+        " the preview that the user confirmed changed.",
+    },
+    422: _response(
+        "The body is not valid, or it changes the project link with other fields.",
+        LINK_WITH_DETAIL_CHANGE,
+    ),
+    428: {
+        "description": "`If-Match` is missing or not valid, or the preview token is missing.",
+        "content": {
+            MEDIA_TYPE: {
+                "examples": {
+                    "if_match_required": {"value": IF_MATCH_REQUIRED},
+                    "preview_token_required": {"value": PREVIEW_TOKEN_REQUIRED},
+                }
+            }
+        },
+    },
+}

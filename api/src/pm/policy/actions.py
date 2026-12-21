@@ -45,6 +45,9 @@ class Action(StrEnum):
     TASK_ASSIGN = "task.assign"
     TASK_UNASSIGN = "task.unassign"
     TASK_LINK_PROJECT = "task.link_project"
+    COMMENT_ADD = "comment.add"
+    COMMENT_EDIT = "comment.edit"
+    COMMENT_HIDE = "comment.hide"
     MY_TASKS_READ = "my_tasks.read"
     INBOX_USE = "inbox.use"
 
@@ -118,6 +121,15 @@ class ProjectLinkRecord:
     task: TaskRecord
     source: ProjectRecord | None
     destination: ProjectRecord | None
+
+
+@dataclass(frozen=True)
+class CommentRecord:
+    """Packet 077: the policy inputs of a comment edit. `task` is the locked task, read with the
+    fresh actor, and `author_id` is the `created_by` of the comment."""
+
+    task: TaskRecord
+    author_id: uuid.UUID
 
 
 def is_manager(actor: Actor, project: ProjectRecord) -> bool:
@@ -208,6 +220,12 @@ def _task_link_project(actor: Actor, record: ProjectLinkRecord) -> bool:
     )
 
 
+def _comment_edit(actor: Actor, record: CommentRecord) -> bool:
+    """Packet 077, AC-09 and CO-01: the author, with the current role and task access. LIF-03:
+    the Open state only, as for a new comment."""
+    return record.author_id == actor.user_id and _task_move(actor, record.task)
+
+
 # One entry for each action: the record type and the rule. Anything else denies.
 _RULES: dict[str, Rule] = {
     Action.PROJECT_READ: _project(lambda actor, project: True),
@@ -238,6 +256,12 @@ _RULES: dict[str, Rule] = {
     Action.TASK_UNASSIGN: ((TaskRecord,), _task_move),
     # Packet 043: AC-15, section 2.1 and AC-17 ("Change project link into or out of the project").
     Action.TASK_LINK_PROJECT: ((ProjectLinkRecord,), _task_link_project),
+    # Packet 077: AC-09 and LIF-03. A Contributor or administrator who reads the task adds a
+    # comment in the Open state only. The caller read the task with the fresh actor.
+    Action.COMMENT_ADD: ((TaskRecord,), _task_move),
+    Action.COMMENT_EDIT: ((CommentRecord,), _comment_edit),
+    # AC-09, LIF-03: administrators hide and unhide in every state (moderation, not an edit).
+    Action.COMMENT_HIDE: ((TaskRecord,), lambda actor, _record: actor.is_administrator),
     # Packet 024, AC-21 (MY-01): Contributors and administrators use My tasks.
     Action.MY_TASKS_READ: _no_record(lambda actor: actor.is_contributor),
     # Packet 031, AC-21 (NT-01-NT-03): Contributors and administrators use their own inbox.

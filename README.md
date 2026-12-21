@@ -99,6 +99,7 @@ The API reads its settings from environment variables only. `.env.example` names
 | `PM_OIDC_CA_FILE` | Development only: an extra trusted root certificate |
 | `PM_DEV_PUBLIC_ORIGIN` | Development only, optional: the one public origin of a demo behind an access gate (DEC-51). Production and test refuse it. Refer to "Publish the demo behind an access gate" |
 | `PM_SESSION_IDLE_SECONDS`, `PM_SESSION_ABSOLUTE_SECONDS` | Session limits. The defaults are 1800 and 28800 (DEC-09) |
+| `PM_COMMENTS_ENABLED` | The comments deploy step of spec 065, section b. `false` (default) is step 1: the comment routes are off, and the server checks the project-link preview token only when the client sends it. `true` is step 2: the comment routes are on, and every project-link save must send the token. Set `true` only after the client of step 1 is out |
 | `PM_OPERATOR_ACCOUNT` | Operator commands only, optional. The host account in the audit entry. Compose sets it from `USER` |
 | `PM_RUNTIME_DATABASE_ROLE` | Alembic only, optional. The runtime role that gets the table privileges of the API (OI-12) |
 
@@ -139,9 +140,10 @@ GRANT SELECT, INSERT, DELETE ON task_assignment TO <runtime-user>;
 GRANT SELECT, INSERT, DELETE, UPDATE (read_at) ON notification TO <runtime-user>;
 GRANT SELECT, INSERT, DELETE ON outbox TO <runtime-user>;
 GRANT USAGE ON outbox_pos TO <runtime-user>;
+GRANT SELECT, INSERT, UPDATE ON task_comment TO <runtime-user>;
 ```
 
-The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either. Packet 018 adds the administration writes. Removing a team membership deletes its row, so the runtime role gets `DELETE` on `team_membership`. The `admin_audit` table is append-only, so the runtime role gets `INSERT` only. Packet 019 adds task assignees and notification records. Removing an assignee deletes its row, so the runtime role gets `DELETE` on `task_assignment`. Packet 031 adds the inbox. Mark read changes `read_at` only, so the runtime role gets `UPDATE` on that one column. The 90-day notification purge deletes old rows, so the runtime role gets `DELETE` on `notification`.
+The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either. Packet 018 adds the administration writes. Removing a team membership deletes its row, so the runtime role gets `DELETE` on `team_membership`. The `admin_audit` table is append-only, so the runtime role gets `INSERT` only. Packet 019 adds task assignees and notification records. Removing an assignee deletes its row, so the runtime role gets `DELETE` on `task_assignment`. Packet 031 adds the inbox. Mark read changes `read_at` only, so the runtime role gets `UPDATE` on that one column. The 90-day notification purge deletes old rows, so the runtime role gets `DELETE` on `notification`. Packet 077 adds task comments. Comments are hidden, not deleted, so the runtime role gets no `DELETE` on `task_comment`.
 
 ## Local stack
 

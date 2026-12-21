@@ -137,6 +137,11 @@ def counted_project_tasks(actor: Actor | None) -> Select[tuple[object, ...]]:
 def _reads_project(project_id: uuid.UUID) -> ColumnElement[bool]:
     """AC-03, AC-04: the condition that the outer `user` row can read the project now, through a
     route other than the administrator role. A retired team opens nothing (DEC-32.1)."""
+    return exists().where(project.c.id == project_id, _project_routes()).correlate(user)
+
+
+def _project_routes() -> ColumnElement[bool]:
+    """The routes of `_reads_project()`, correlated to the outer `project` and `user` rows."""
     person_grant = (
         exists()
         .where(
@@ -156,13 +161,44 @@ def _reads_project(project_id: uuid.UUID) -> ColumnElement[bool]:
         )
         .correlate(project, user)
     )
-    routes = or_(
+    return or_(
         project.c.visibility == Visibility.ORGANISATION.value,
         project.c.owner_id == user.c.id,
         person_grant,
         team_grant,
     )
-    return exists().where(project.c.id == project_id, routes).correlate(user)
+
+
+def project_audiences(project_ids: list[uuid.UUID]) -> Select[tuple[object, ...]]:
+    """Packet 077 (spec 065 section b, AT-105): the effective audience of a task in each project,
+    as (`project_id`, `user_id`) rows in that order. The users who read a task there: enabled
+    Contributors and administrators who can read the project now (AC-02, AC-04), the rule of
+    `eligible_project_people()`."""
+    administrator = user.c.role == Role.SERVICE_ADMINISTRATOR.value
+    return (
+        select(project.c.id.label("project_id"), user.c.id.label("user_id"))
+        .select_from(project)
+        .join(user, true())
+        .where(project.c.id.in_(project_ids), _writer(), or_(administrator, _project_routes()))
+        .order_by(project.c.id, user.c.id)
+    )
+
+
+def team_audience(team_id: uuid.UUID) -> Select[tuple[object, ...]]:
+    """Packet 077: the effective audience of an operational task of the team (AC-17). Enabled
+    Contributor members of the team, which is not retired (DEC-32.1), and administrators."""
+    member = (
+        exists()
+        .where(
+            team_membership.c.user_id == user.c.id,
+            team_membership.c.team_id == team_id,
+            team.c.id == team_membership.c.team_id,
+            team.c.retired.is_(False),
+        )
+        .correlate(user)
+    )
+    administrator = user.c.role == Role.SERVICE_ADMINISTRATOR.value
+    return select(user.c.id).where(_writer(), or_(administrator, member)).order_by(user.c.id)
 
 
 def eligible_assignees(

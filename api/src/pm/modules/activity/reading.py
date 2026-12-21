@@ -118,7 +118,7 @@ def _entry(row: Any, labels: Labels) -> dict[str, Any]:
             from_project=labels.project(details["from_project_id"]),
             to_project=labels.project(details["to_project_id"]),
         )
-    else:
+    elif action is not ActivityAction.TASK_COMMENT_ADDED:  # packet 077: no text, no comment ID
         entry.update(assignee=labels.user(details["user_id"]))
     return entry
 

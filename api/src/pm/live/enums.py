@@ -25,6 +25,7 @@ class Change(StrEnum):
     WORKFLOW = "workflow"
     SCOPE = "scope"
     ORDER = "order"
+    COMMENTS = "comments"  # packet 077: a comment add, edit, hide or unhide (spec 065 section b)
 
 
 class Channel(StrEnum):

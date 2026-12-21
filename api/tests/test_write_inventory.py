@@ -21,6 +21,7 @@ import pm.modules
 from access_support import World
 from admin_support import DATA, PLATFORM, send
 from asgi_client import Result
+from comment_support import add_comment, edit_comment, enable_comments, moderate
 from detail_support import assign, patch_task, unassign
 from identity_support import Browser
 from inbox_support import mark_all_read, mark_read, notify
@@ -67,6 +68,19 @@ async def _unassign(browser: Browser, world: World, made: dict[str, Any]) -> Res
     return await unassign(browser, made["card"]["id"], world.users["owner"])
 
 
+async def _add_comment(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    """Packet 077: deploy step 2 turns the comment routes on. It runs after the link, which then
+    needs no token."""
+    enable_comments(browser.app)
+    result = await add_comment(browser, made["card"]["id"], "Inventory")
+    made["comment"] = result.json()
+    return result
+
+
+async def _edit_comment(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    return await edit_comment(browser, made["comment"]["id"], "Inventory 2", if_match=1)
+
+
 async def _mark_read(browser: Browser, world: World, made: dict[str, Any]) -> Result:
     """Packet 031: Mark read of a notification of the administrator."""
     notification_id, _ = await notify(world, "admin", "Inventory notification")
@@ -87,6 +101,15 @@ REQUESTS: dict[tuple[str, str], Call] = {
     ("POST", "/api/v1/tasks/{task_id}/project-link"): _link,
     ("POST", "/api/v1/tasks/{task_id}/assignees"): _assign,
     ("DELETE", "/api/v1/tasks/{task_id}/assignees/{user_id}"): _unassign,
+    # Packet 077: the comment writes, after the link.
+    ("POST", "/api/v1/tasks/{task_id}/comments"): _add_comment,
+    ("PATCH", "/api/v1/comments/{comment_id}"): _edit_comment,
+    ("POST", "/api/v1/comments/{comment_id}/hide"): lambda b, w, m: moderate(
+        b, m["comment"]["id"], "hide"
+    ),
+    ("POST", "/api/v1/comments/{comment_id}/unhide"): lambda b, w, m: moderate(
+        b, m["comment"]["id"], "unhide"
+    ),
     ("PATCH", "/api/v1/users/{user_id}"): lambda b, w, m: send(
         b, "PATCH", f"/api/v1/users/{w.users['viewer']}", {"role": "contributor"}
     ),

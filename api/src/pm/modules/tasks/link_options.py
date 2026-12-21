@@ -10,6 +10,10 @@ tasks (`task_reader()`), and a retired team gives no membership access (DEC-32.1
 The actor manages every listed destination, so it can read the grants of that project (AC-12).
 The audience lists names only, never email. The route reads its actor in its snapshot (packet
 039).
+
+Packet 077 (spec 065 section b, AT-105): the same snapshot gives the preview of what becomes
+visible to the destination readers: the description and the comments, with no hidden body. It
+also gives one preview token for each choice (`preview.py`). The save sends the token.
 """
 
 from __future__ import annotations
@@ -23,15 +27,13 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.models import Role, user
 from pm.common.pagination import MAX_LIMIT
+from pm.modules.comments.enums import PREVIEW_COMMENTS_MAX
+from pm.modules.comments.reading import preview_comments
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.projects.models import project, project_access_grant
-from pm.modules.tasks.schemas import (
-    LinkDestination,
-    ProjectLinkOptions,
-    ProjectRef,
-    TeamRef,
-    UserRef,
-)
+from pm.modules.tasks.preview import audiences, detach_audience, preview_token
+from pm.modules.tasks.preview_schemas import ProjectLinkPreview
+from pm.modules.tasks.schemas import LinkDestination, ProjectRef, TeamRef, UserRef
 from pm.modules.tasks.service import _read_row
 from pm.modules.teams.models import team
 from pm.policy.actions import (
@@ -121,7 +123,10 @@ async def _destinations(connection: AsyncConnection, actor: Actor, record: TaskR
 
 
 def _destination(
-    found: Any, people: dict[uuid.UUID, list[UserRef]], teams: dict[uuid.UUID, list[TeamRef]]
+    found: Any,
+    people: dict[uuid.UUID, list[UserRef]],
+    teams: dict[uuid.UUID, list[TeamRef]],
+    token: str,
 ) -> LinkDestination:
     reference = ProjectRef(
         id=found.id, display_id=f"{PROJECT_PREFIX}{found.display_number}", name=found.name
@@ -134,6 +139,7 @@ def _destination(
         owner=owner,
         people=people.get(found.id, []),
         teams=teams.get(found.id, []),
+        preview_token=token,
     )
 
 
@@ -144,11 +150,30 @@ async def _team_readers(connection: AsyncConnection, row: Any) -> TeamRef | None
     return None if retired else TeamRef(id=row.team_id, name=row.team_name)
 
 
+async def _tokens(
+    connection: AsyncConnection, row: Any, shown: list[Any], detach: bool
+) -> tuple[dict[uuid.UUID, str], str | None]:
+    """Packet 077: the preview token of each shown destination and of the detachment."""
+    revisions = (int(row.detail_revision), int(row.discussion_revision))
+    found = await audiences(connection, [destination.id for destination in shown])
+    tokens = {
+        destination.id: preview_token(
+            row.id, *revisions, ("project", destination.id), found[destination.id]
+        )
+        for destination in shown
+    }
+    if not detach:
+        return tokens, None
+    team = await detach_audience(connection, row.team_id)
+    return tokens, preview_token(row.id, *revisions, ("team", row.team_id), team)
+
+
 async def project_link_options(
     engine: AsyncEngine, actor: Actor, task_id: uuid.UUID
-) -> ProjectLinkOptions:
+) -> ProjectLinkPreview:
     """404 for a task that the actor cannot read (a Portfolio viewer reads none). Otherwise the
-    choices that the write allows, at most MAX_LIMIT destinations in name order."""
+    choices that the write allows, at most MAX_LIMIT destinations in name order, the preview and
+    the tokens, all from one REPEATABLE READ snapshot."""
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         row = await _read_row(connection, actor, task_id)
         source = await _source(connection, actor, row)
@@ -160,9 +185,16 @@ async def project_link_options(
         shown = allowed[:MAX_LIMIT]
         people, teams = await _grants(connection, [found.id for found in shown])
         team_readers = await _team_readers(connection, row)
-    return ProjectLinkOptions(
+        tokens, detach_token = await _tokens(connection, row, shown, detach)
+        comments, comment_total = await preview_comments(connection, row.id, PREVIEW_COMMENTS_MAX)
+    return ProjectLinkPreview(
         team=team_readers,
         detach=detach,
-        destinations=[_destination(found, people, teams) for found in shown],
+        destinations=[_destination(found, people, teams, tokens[found.id]) for found in shown],
         total=len(allowed),
+        detach_preview_token=detach_token,
+        detail_revision=row.detail_revision,
+        description=row.description,
+        comments=comments,
+        comment_total=comment_total,
     )

@@ -17,23 +17,22 @@ from fastapi import APIRouter, Header, Query, Request, Response, status
 from pm.common.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from pm.common.problems import (
     FORBIDDEN_RESPONSE,
-    IF_MATCH_REQUIRED_RESPONSE,
     INVALID_CURSOR_RESPONSE,
     INVALID_REFERENCE_RESPONSE,
+    LINK_RESPONSES,
     MOVE_CONFLICT_RESPONSE,
     NOT_FOUND_RESPONSE,
     REORDER_CONFLICT_RESPONSE,
-    REVISION_CONFLICT_RESPONSE,
     UNAUTHENTICATED_RESPONSE,
     WRITE_RESPONSES,
 )
 from pm.modules.tasks import assignees, detail, edit, link_options, reorder, service
 from pm.modules.tasks.errors import PreconditionRequiredError
+from pm.modules.tasks.preview_schemas import ProjectLinkPreview
 from pm.modules.tasks.schemas import (
     AssigneeAdd,
     CandidatePage,
     ProjectLink,
-    ProjectLinkOptions,
     TaskCard,
     TaskCreate,
     TaskDetail,
@@ -135,13 +134,7 @@ async def get_task(
 
 @router.patch(
     "/tasks/{task_id}",
-    responses={
-        **WRITE_RESPONSES,
-        **NOT_FOUND_RESPONSE,
-        **REVISION_CONFLICT_RESPONSE,
-        **INVALID_REFERENCE_RESPONSE,
-        **IF_MATCH_REQUIRED_RESPONSE,
-    },
+    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **LINK_RESPONSES},
 )
 async def update_task(
     request: Request,
@@ -152,20 +145,17 @@ async def update_task(
     if_match: Annotated[str | None, Header()] = None,
 ) -> TaskDetail:
     """Packet 019: the general update of title, description and responsible team (D-05).
-    Packet 043: also `project_id`, with the project-link authority (AC-15)."""
+    Packet 043: also `project_id`, with the project-link authority (AC-15). Packet 077: a
+    project change also checks `preview_token` (AT-105)."""
     expected = _expected_revision(if_match)
-    updated = await edit.update_task(request.app.state.engine, actor, task_id, expected, body)
+    engine, required = request.app.state.engine, request.app.state.comments_enabled
+    updated = await edit.update_task(engine, actor, task_id, expected, body, required)
     return _set_etag(response, updated)
 
 
 @router.post(
     "/tasks/{task_id}/project-link",
-    responses={
-        **WRITE_RESPONSES,
-        **NOT_FOUND_RESPONSE,
-        **REVISION_CONFLICT_RESPONSE,
-        **IF_MATCH_REQUIRED_RESPONSE,
-    },
+    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **LINK_RESPONSES},
 )
 async def link_project(
     request: Request,
@@ -177,10 +167,11 @@ async def link_project(
 ) -> TaskDetail:
     """Packet 043 (AC-15): move the task to a project, or to operational work (`null`). The
     general update with this body runs the same checks. Every denial gets the missing-task 404
-    (03-access-control section 2.1, DEC-37.8)."""
+    (03-access-control section 2.1, DEC-37.8). Packet 077: the save checks `preview_token`."""
     expected = _expected_revision(if_match)
-    update = TaskUpdate(project_id=body.project_id)
-    updated = await edit.update_task(request.app.state.engine, actor, task_id, expected, update)
+    update = TaskUpdate(project_id=body.project_id, preview_token=body.preview_token)
+    engine, required = request.app.state.engine, request.app.state.comments_enabled
+    updated = await edit.update_task(engine, actor, task_id, expected, update, required)
     return _set_etag(response, updated)
 
 
@@ -190,8 +181,9 @@ async def link_project(
 )
 async def project_link_options(
     request: Request, actor: InteractiveActor, task_id: uuid.UUID
-) -> ProjectLinkOptions:
-    """Packet 043 (KX-07): the destinations that the actor can choose, with their audience."""
+) -> ProjectLinkPreview:
+    """Packet 043 (KX-07): the destinations that the actor can choose, with their audience.
+    Packet 077 (AT-105): the description, the comments and a preview token for each choice."""
     engine = request.app.state.engine
     return await link_options.project_link_options(engine, actor, task_id)
 

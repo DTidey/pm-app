@@ -4,8 +4,14 @@
 // and its activity once. The window starts at the first frame and does not restart. After each
 // `subscribed`, the page reloads too: the server sends events only after its subscribe snapshot,
 // so nothing is missed (RT-07). Frames carry identifiers only (DEC-29.1).
+//
+// Packet 077 (spec 065 section b, AC-29): a `comments` change can hide a comment, so it purges the
+// discussion of the task at once (`discussionPurge.ts`), before the reload. So do a
+// `view.refetch` (also a folded one) and the first `subscribed` after a reconnect, because the
+// frames of the gap are lost. The purge reaches every tab.
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
+import { onDiscussionPurge, purgeDiscussion } from "./discussionPurge";
 import type { LiveClient, LiveFrame, LiveSubscription } from "./live";
 import { REFETCH_DEBOUNCE_MS } from "./useLiveBoard";
 
@@ -38,6 +44,10 @@ export function useLiveTask(
       return undefined;
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // Packet 077: a reconnect lost the frames of the gap, so its `subscribed` purges too.
+    let reconnected = false;
+    // The channel to the other tabs stays open while the page is mounted.
+    const stopPurges = onDiscussionPurge(() => undefined);
     const clear = () => {
       if (timer !== null) {
         clearTimeout(timer);
@@ -50,12 +60,21 @@ export function useLiveTask(
     };
     const onFrame = (frame: LiveFrame) => {
       if (frame.type === "task.changed" && frame.task_id === taskId) {
+        if (frame.change === "comments") {
+          purgeDiscussion(taskId);
+        }
         timer ??= setTimeout(flush, REFETCH_DEBOUNCE_MS);
       }
     };
     const page = client.subscribe(`task:${taskId}`, {
       frame: onFrame,
-      subscribed: () => latest.current.reload(),
+      subscribed: () => {
+        if (reconnected) {
+          reconnected = false;
+          purgeDiscussion(taskId);
+        }
+        latest.current.reload();
+      },
       closed: (kind, code) => {
         clear();
         // AC-27 rules 4 and 19, AC-29: `subscription.closed {access}` and the denial of a
@@ -72,16 +91,21 @@ export function useLiveTask(
       // older reloads in flight (the newest load wins).
       refetch: () => {
         clear();
+        purgeDiscussion(taskId);
         latest.current.reload();
       },
       // Every close drops the window of the old connection. A 4001 also unmounts the page
       // (packet 051 session-end path), so no reload goes out.
-      reset: () => clear(),
+      reset: () => {
+        clear();
+        reconnected = true;
+      },
     });
     subscription.current = page;
     dropWindow.current = clear;
     return () => {
       clear();
+      stopPurges();
       page.close();
       subscription.current = null;
       dropWindow.current = () => undefined;

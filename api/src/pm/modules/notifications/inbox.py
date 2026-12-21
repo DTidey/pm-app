@@ -49,6 +49,10 @@ from pm.policy.snapshot import actor_snapshot
 
 # NT-01: the activity action of each notification kind. Packet 019 writes assignments only.
 KINDS = {ActivityAction.TASK_ASSIGNEE_ADDED.value: NotificationKind.ASSIGNMENT}
+# Packet 077 (spec 065 section c, tolerant reader): the actions that this image can show. A row of
+# another action, for example a kind of a later image after a rollback, shows nothing, counts
+# nothing and is never marked read, so it is still unread after the roll forward.
+SUPPORTED_ACTIONS = sorted(KINDS)
 # NT-03: newest first. `ix_notification_recipient` (recipient_id, created_at, id) serves it.
 NEWEST_FIRST = (notification.c.created_at.desc(), notification.c.id.desc())
 
@@ -66,6 +70,13 @@ def own_visible(actor: Actor) -> Select[tuple[object, ...]]:
         notification.c.recipient_id == actor.user_id,
         notification.c.task_id.in_(readable.scalar_subquery()),
     )
+
+
+def own_supported(actor: Actor) -> Select[tuple[object, ...]]:
+    """Packet 077: `own_visible()` limited to the rows whose activity action is in `KINDS`. The
+    list, the unread count, the cursor anchors, Mark read and Mark all read all use this rule."""
+    supported = select(activity.c.id).where(activity.c.action.in_(SUPPORTED_ACTIONS))
+    return own_visible(actor).where(notification.c.activity_id.in_(supported.scalar_subquery()))
 
 
 def inbox_rows(actor: Actor, state: InboxState) -> Select[tuple[object, ...]]:
@@ -87,7 +98,10 @@ def inbox_rows(actor: Actor, state: InboxState) -> Select[tuple[object, ...]]:
         .join(readable, readable.c.id == notification.c.task_id)
         .join(activity, activity.c.id == notification.c.activity_id)
         .join(user, user.c.id == activity.c.actor_id)
-        .where(notification.c.recipient_id == actor.user_id)
+        .where(
+            notification.c.recipient_id == actor.user_id,
+            activity.c.action.in_(SUPPORTED_ACTIONS),  # the rule of own_supported()
+        )
     )
     if state is InboxState.UNREAD:
         statement = statement.where(notification.c.read_at.is_(None))
@@ -122,7 +136,7 @@ async def _after(
     revoked anchor then gives the same 400 as a missing one, so the cursor does not disclose that
     a hidden notification still exists."""
     (key,) = key_parts(decode_cursor(cursor, context), 1)
-    readable = own_visible(actor).where(notification.c.id == uuid_key(key)).subquery()
+    readable = own_supported(actor).where(notification.c.id == uuid_key(key)).subquery()
     anchor = (
         await connection.execute(
             select(notification.c.created_at, notification.c.id).where(
@@ -167,6 +181,6 @@ async def inbox_page(
 async def unread_count(engine: AsyncEngine, actor: Actor) -> UnreadCount:
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         authorize_inbox(actor)
-        unread = own_visible(actor).where(notification.c.read_at.is_(None))
+        unread = own_supported(actor).where(notification.c.read_at.is_(None))
         counted = select(func.count()).select_from(unread.subquery())
         return UnreadCount(unread=int(await connection.scalar(counted) or 0))
