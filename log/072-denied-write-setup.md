@@ -47,3 +47,9 @@
 - Docs: README, spec and PR draft now limit the 403 claim to the edit, the move, the reorder and the create. LIF-03 still allows some other writes in a Completed project, for example an authorised archive or restore.
 - The comment in `api/src/pm/operator/demo_fixture.py` keeps its broad wording, because this round changes only test code and docs. The PR draft lists it under Follow-ups.
 
+## 2026-12-21: batch review round 5, the UX-01 marker
+
+- Codex found that the spec and the PR draft marked UX-01 as P.
+- 01-work-management.md gives "UX-01 C / P". The checklist item "Every write action shows pending, saved, denied and conflict states" is C (KX-07, DEC-03).
+- Fix: the spec and the PR draft now give "C / P" and name the C item. The test plan shows no UX-01 marker, so it does not change.
+
