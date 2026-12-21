@@ -1,8 +1,9 @@
 // Packet 072, manual session M5 (AT-136.1), "Denied writes (403)" with real denials (DEC-50.20).
 // A: the demo project Kiosk rollout is Completed (dev-seed, packet 072). Its board opens, and the
-// server answers each task write with 403 (LIF-01). No route is stubbed: each test waits for the
+// server answers the task edit, move, reorder and create with 403 (LIF-01). No route is stubbed: each test waits for the
 // real answer of the server, checks the 403 body and the message on the screen, and checks that
-// the page sent exactly one write and that the stored state did not change. The body must be the
+// the page sent exactly one application write, to the selected task or project with the payload
+// of the action, and that the stored state did not change. The body must be the
 // policy denial `forbidden`, so a CSRF rejection (`csrf_rejected`, also 403) fails the test.
 // D: "Create project" is the controlled browser check of docs/reviews/increment-2-acceptance.md,
 // section 8, item 15, option D. It checks the API answer only, not the message of the form.
@@ -19,6 +20,8 @@ const FORBIDDEN = { type: "forbidden", title: "The action is not allowed.", stat
 interface Card {
   id: string;
   title: string;
+  workflow_revision: number;
+  scope_revision: number;
 }
 
 interface Kiosk {
@@ -47,19 +50,50 @@ async function kiosk(page: Page): Promise<Kiosk> {
   return { project: { id, name: KIOSK, tasks: {} }, cards };
 }
 
-// Every write of the page that matches, so a test can check that the page sent exactly one.
-function recordWrites(page: Page, method: string, path: RegExp): () => number {
-  let seen = 0;
-  page.on("request", (sent: Request) => {
-    if (sent.method() === method && path.test(new URL(sent.url()).pathname)) {
-      seen += 1;
-    }
-  });
-  return () => seen;
+interface SentWrite {
+  method: string;
+  path: string;
+  body: unknown;
 }
 
-function answerOf(page: Page, method: string, path: RegExp): Promise<Response> {
-  return page.waitForResponse((answer) => answer.request().method() === method && path.test(new URL(answer.url()).pathname));
+const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+// Every application write of the page from now on: each POST, PUT, PATCH or DELETE to /api/,
+// with its parsed payload. A test checks that the interaction sent exactly one, to its target.
+function recordAppWrites(page: Page): () => SentWrite[] {
+  const sent: SentWrite[] = [];
+  page.on("request", (request: Request) => {
+    const path = new URL(request.url()).pathname;
+    if (WRITE_METHODS.has(request.method()) && path.startsWith("/api/")) {
+      let body: unknown = request.postData();
+      try {
+        body = request.postDataJSON() as unknown;
+      } catch {
+        // A payload that is not JSON stays as text, and the payload check fails on it.
+      }
+      sent.push({ method: request.method(), path, body });
+    }
+  });
+  return () => [...sent];
+}
+
+// The interaction sent exactly one application write: this method, this path and this payload.
+function expectOneWrite(writes: () => SentWrite[], method: string, path: string, body: unknown): void {
+  const all = writes();
+  expect(all.map((each) => `${each.method} ${each.path}`), "every application write of the interaction").toEqual([`${method} ${path}`]);
+  expect(all[0]?.body, "the payload of the write").toEqual(body);
+}
+
+// The answer of the write to this exact path, so a denial of another task or project fails.
+function answerOf(page: Page, method: string, path: string): Promise<Response> {
+  return page.waitForResponse((answer) => answer.request().method() === method && new URL(answer.url()).pathname === path);
+}
+
+async function teamId(page: Page, name: string): Promise<string> {
+  const teams = await openJson<{ items: { id: string; name: string }[] }>(page, "/api/v1/teams?limit=200");
+  const found = teams.items.find((team) => team.name === name);
+  expect(found, `the team ${name}`).toBeDefined();
+  return String(found?.id);
 }
 
 interface WriteAnswer {
@@ -151,8 +185,8 @@ test.describe("M5 denied writes with the real 403 of the server (AT-136.1)", () 
     const form = b.page.getByRole("form", { name: "Edit task" });
     const title = `Denied save ${stamp()}`;
     await form.getByLabel("Title").fill(title);
-    const path = new RegExp(`^/api/v1/tasks/${task.id}$`);
-    const writes = recordWrites(b.page, "PATCH", path);
+    const path = `/api/v1/tasks/${task.id}`;
+    const writes = recordAppWrites(b.page);
     const answer = answerOf(b.page, "PATCH", path);
     await form.getByRole("button", { name: "Save" }).click();
     await expectRealDenial(b.page, answer);
@@ -160,64 +194,80 @@ test.describe("M5 denied writes with the real 403 of the server (AT-136.1)", () 
     await expect(form.getByLabel("Title")).toHaveValue(title);
     const after = await openJson<{ title: string; detail_revision: number }>(b.page, `/api/v1/tasks/${task.id}`);
     expect(after, "the stored task").toEqual(expect.objectContaining({ title: before.title, detail_revision: before.detail_revision }));
-    expect(writes(), "the page sent exactly one write").toBe(1);
+    expectOneWrite(writes, "PATCH", path, expect.objectContaining({ title }));
     await b.context.close();
   });
 
   test("Move to: You cannot move this task. The board is reloaded.", async ({ browser }) => {
     const b = await deniedPage(browser);
     const found = await boardOf(b.page);
-    const writes = recordWrites(b.page, "POST", /\/move$/);
-    const answer = answerOf(b.page, "POST", /\/move$/);
+    const moved = found.cards[TODO[1]];
+    const path = `/api/v1/tasks/${moved.id}/move`;
+    const writes = recordAppWrites(b.page);
+    const answer = answerOf(b.page, "POST", path);
     await moveButton(b.page, "To Do", TODO[1], "Blocked").click();
     await expectRealDenial(b.page, answer);
     await expect(b.page.getByRole("alert")).toHaveText("You cannot move this task. The board is reloaded.");
     await expect(card(column(b.page, "To Do"), TODO[1])).toBeVisible();
-    expect(await statusOf(b.page, found.cards[TODO[1]].id), "the stored status").toBe("todo");
+    expect(await statusOf(b.page, moved.id), "the stored status").toBe("todo");
     await expectStoredBoard(b.page, found);
-    expect(writes(), "the page sent exactly one write").toBe(1);
+    expectOneWrite(writes, "POST", path, {
+      status: "blocked",
+      expected_workflow_revision: moved.workflow_revision,
+      expected_scope_revision: moved.scope_revision,
+    });
     await b.context.close();
   });
 
   test("drag to another column: You cannot move this task. The board is reloaded.", async ({ browser }) => {
     const b = await deniedPage(browser);
     const found = await boardOf(b.page);
-    const writes = recordWrites(b.page, "POST", /\/move$/);
-    const answer = answerOf(b.page, "POST", /\/move$/);
+    const moved = found.cards[TODO[1]];
+    const path = `/api/v1/tasks/${moved.id}/move`;
+    const writes = recordAppWrites(b.page);
+    const answer = answerOf(b.page, "POST", path);
     await card(column(b.page, "To Do"), TODO[1]).dragTo(column(b.page, "In Progress"));
     await expectRealDenial(b.page, answer);
     await expect(b.page.getByRole("alert")).toHaveText("You cannot move this task. The board is reloaded.");
     await expect(card(column(b.page, "To Do"), TODO[1])).toBeVisible();
-    expect(await statusOf(b.page, found.cards[TODO[1]].id), "the stored status").toBe("todo");
+    expect(await statusOf(b.page, moved.id), "the stored status").toBe("todo");
     await expectStoredBoard(b.page, found);
-    expect(writes(), "the page sent exactly one write").toBe(1);
+    // A drag to another column adds its drop position on the project board (packet 044).
+    expectOneWrite(writes, "POST", path, {
+      status: "in_progress",
+      expected_workflow_revision: moved.workflow_revision,
+      expected_scope_revision: moved.scope_revision,
+      drop: expect.objectContaining({ board: "project" }),
+    });
     await b.context.close();
   });
 
   test("reorder (Top): You cannot reorder this task. The column is reloaded.", async ({ browser }) => {
     const b = await deniedPage(browser);
     const found = await boardOf(b.page);
-    const writes = recordWrites(b.page, "POST", /\/reorder$/);
-    const answer = answerOf(b.page, "POST", /\/reorder$/);
+    const path = `/api/v1/tasks/${found.cards[TODO[1]].id}/reorder`;
+    const writes = recordAppWrites(b.page);
+    const answer = answerOf(b.page, "POST", path);
     await reorderButton(b.page, "To Do", TODO[1], "to top").click();
     await expectRealDenial(b.page, answer);
     await expect(b.page.getByRole("alert")).toHaveText("You cannot reorder this task. The column is reloaded.");
     await expect.poll(() => titlesOf(b.page, "To Do")).toEqual(TODO);
     await expectStoredBoard(b.page, found);
-    expect(writes(), "the page sent exactly one write").toBe(1);
+    expectOneWrite(writes, "POST", path, { board: "project", column: "todo", to: "top" });
     await b.context.close();
   });
 
   test("Create task: You cannot create a task in this project.", async ({ browser }) => {
     const b = await deniedPage(browser);
     const found = await boardOf(b.page);
+    const platform = await teamId(b.page, "Platform");
     await b.page.getByRole("button", { name: "Create task" }).click();
     const form = b.page.getByRole("form", { name: "Create task" });
     const title = `Denied create ${stamp()}`;
     await form.getByLabel("Title").fill(title);
     await form.getByLabel("Responsible team").selectOption({ label: "Platform" });
-    const writes = recordWrites(b.page, "POST", /^\/api\/v1\/tasks$/);
-    const answer = answerOf(b.page, "POST", /^\/api\/v1\/tasks$/);
+    const writes = recordAppWrites(b.page);
+    const answer = answerOf(b.page, "POST", "/api/v1/tasks");
     await form.getByRole("button", { name: "Create", exact: true }).click();
     await expectRealDenial(b.page, answer);
     await expect(form.getByText("You cannot create a task in this project.")).toBeVisible();
@@ -225,7 +275,7 @@ test.describe("M5 denied writes with the real 403 of the server (AT-136.1)", () 
     await expect(b.page.getByRole("link", { name: title })).toHaveCount(0);
     // A new task goes to To Do, so the stored To Do column shows whether one was created.
     await expectStoredBoard(b.page, found);
-    expect(writes(), "the page sent exactly one write").toBe(1);
+    expectOneWrite(writes, "POST", "/api/v1/tasks", expect.objectContaining({ title, project_id: found.project.id, team_id: platform }));
     await b.context.close();
   });
 });

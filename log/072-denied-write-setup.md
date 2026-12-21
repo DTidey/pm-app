@@ -37,3 +37,13 @@
 - Codex found that status 403 and `application/problem+json` also match a CSRF rejection (`csrf_rejected`). The client shows the same messages, so the tests could pass without the Completed-project policy.
 - Fix: a test-only fetch observer, added with `context.addInitScript()`. It wraps `window.fetch`, reads a clone of each write answer and records the method, path, status and parsed body on `window.pmWriteAnswers`.
 - Each of the five tests now expects exactly one observed answer with the body of the policy denial, as `test_kiosk_task_writes_are_denied` does on the server side. The status and content-type checks stay.
+
+## 2026-12-20: batch review round 3, target and payload of each write
+
+- Codex found that the move, drag and reorder tests accepted a denial of any task, and the create test a denial in any project. A wrong target in the UI could still pass.
+- Fix: each task-write test records every application write (POST, PUT, PATCH or DELETE to `/api/`) of the interaction and expects exactly one. Its path names the selected task, or its payload names the selected project. Its payload matches the action.
+- The answer that the test checks is the answer of that exact path, so a 403 of another path does not count.
+- The drag payload check accepts any drop position on the project board. The position depends on the drop point in the column, and the test does not choose it.
+- Docs: README, spec and PR draft now limit the 403 claim to the edit, the move, the reorder and the create. LIF-03 still allows some other writes in a Completed project, for example an authorised archive or restore.
+- The comment in `api/src/pm/operator/demo_fixture.py` keeps its broad wording, because this round changes only test code and docs. The PR draft lists it under Follow-ups.
+
