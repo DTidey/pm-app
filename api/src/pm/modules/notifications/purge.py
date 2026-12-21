@@ -16,13 +16,11 @@ against every access change. Then the notification rows, then the outbox lock at
 
 from __future__ import annotations
 
-import logging
 import uuid
 from collections import defaultdict
 
 from sqlalchemy import Interval, delete, exists, func, literal_column, select
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from pm.live.enums import EventType
 from pm.live.outbox import OutboxEvents, publish
@@ -31,8 +29,6 @@ from pm.modules.tasks.models import task
 from pm.policy.actor import load_actor
 from pm.policy.selectors import visible_tasks
 from pm.policy.write import lock_disclosure_revision
-
-logger = logging.getLogger(__name__)
 
 # C (NT-03): 90 days, as an exact number of hours. A "90 days" interval follows the session time
 # zone, so a daylight-saving change would move the cutoff by one hour (packet 026, round 4).
@@ -78,16 +74,3 @@ async def purge_notifications(connection: AsyncConnection) -> tuple[int, int]:
             events.add(EventType.NOTIFICATIONS_CHANGED, {"user_id": recipient_id})
     await publish(connection, events)
     return count, len(events.items)
-
-
-async def run_notification_purge(engine: AsyncEngine) -> None:
-    """One run in its own transaction, for the hourly timer. A failed run logs the error class
-    only (OPS-04) and waits for the next run."""
-    try:
-        async with engine.begin() as connection:
-            count, events = await purge_notifications(connection)
-        logger.info(
-            "Notification purge deleted %d rows and published %d inbox events", count, events
-        )
-    except (SQLAlchemyError, OSError) as error:
-        logger.warning("Notification purge failed (%s). Next run in 1 hour", type(error).__name__)

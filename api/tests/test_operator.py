@@ -244,10 +244,10 @@ def test_dev_seed_fixture(dev_env: Engine, capsys: pytest.CaptureFixture[str]) -
     output = capsys.readouterr().out
     assert "dev-seed: fixture: created 3 teams and 6 projects" in output
     # Packet 012 AC15: the demo fixture follows, with one more team grant.
-    assert "dev-seed: demo: created 2 projects and 10 tasks" in output
+    assert "dev-seed: demo: created 3 projects and 13 tasks" in output
     before = scalar(dev_env, _FIXTURE_STATE)
     assert [team[0] for team in before["teams"]] == ["Data", "Legacy", "Platform"]
-    assert (len(before["projects"]), before["members"], before["grants"]) == (8, 4, 5)
+    assert (len(before["projects"]), before["members"], before["grants"]) == (9, 4, 5)
     owners = scalar(
         dev_env,
         "SELECT string_agg(DISTINCT u.okta_subject, ',') FROM project p JOIN \"user\" u"
@@ -329,7 +329,7 @@ def test_dev_seed_custom_port_issuer(
     assert main(["dev-seed"]) == 0
     output = capsys.readouterr().out
     assert "dev-seed: fixture: created 3 teams and 6 projects" in output
-    assert "dev-seed: demo: created 2 projects and 10 tasks" in output
+    assert "dev-seed: demo: created 3 projects and 13 tasks" in output
     issuers = scalar(operator_env, "SELECT string_agg(DISTINCT okta_issuer, ',') FROM \"user\"")
     assert issuers == issuer
     assert scalar(operator_env, 'SELECT count(*) FROM "user"') == len(DEV_USERS)

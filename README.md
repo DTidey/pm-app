@@ -314,8 +314,11 @@ Packet 012 adds the API of the first usable slice (06-delivery-and-acceptance, s
 |---|---|---|---|
 | Website relaunch | organisation | `owner` | 2 To Do, 1 In Progress, 1 Blocked, 2 Done (one older than 30 days) |
 | Data warehouse | restricted, team Platform | `owner` | 1 in each column |
+| Kiosk rollout | organisation, Completed | `owner` | 2 To Do, 1 In Progress |
 
-Every synthetic user sees Website relaunch. Only `admin`, `owner` and `contributor` see Data warehouse.
+Every synthetic user sees Website relaunch and Kiosk rollout. Only `admin`, `owner` and `contributor` see Data warehouse.
+
+Packet 072: Kiosk rollout is Completed, so its board opens but a task edit, move, reorder or create in it gets `403` (LIF-01). LIF-03 still allows some other writes there, for example an authorised archive or restore. The browser test of the denied writes uses it. On a database that already holds the demo data, a rerun of `dev-seed` adds only Kiosk rollout and its 3 tasks, with the next display numbers.
 
 ### Demo walk-through
 

@@ -32,8 +32,7 @@ from outbox_support import HubProbe, highest_pos, outbox_after, running_hub
 from pm.live import purge as live_purge
 from pm.live.hub import HubEvent
 from pm.live.stats import LiveStats
-from pm.modules.notifications import purge as purge_module
-from pm.modules.notifications.purge import purge_notifications, run_notification_purge
+from pm.modules.notifications.purge import purge_notifications
 from pm.operator import __main__ as operator_main
 from pm.operator.__main__ import main
 
@@ -116,20 +115,6 @@ async def test_timer_runs_with_the_outbox_purge(
     assert lines[0].startswith("Outbox purge deleted")
     assert lines[1] == "Notification purge deleted 1 rows and published 1 inbox events"
     assert "Notification purge deleted 0 rows and published 0 inbox events" in lines[2:]
-
-
-# AC8 adversarial: a failed notification purge logs the error class only, and the timer goes on
-async def test_failed_run_logs_class_only(
-    runtime: AsyncEngine, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    async def broken(_connection: AsyncConnection) -> tuple[int, int]:
-        raise OperationalError("DELETE FROM notification", {}, Exception("secret detail"))
-
-    monkeypatch.setattr(purge_module, "purge_notifications", broken)
-    caplog.set_level(logging.INFO, logger="pm.modules.notifications.purge")
-    await run_notification_purge(runtime)
-    messages = [r.getMessage() for r in caplog.records]
-    assert messages == ["Notification purge failed (OperationalError). Next run in 1 hour"]
 
 
 # AC8 (DEC-45.17): the operator command runs the same function and prints the counts

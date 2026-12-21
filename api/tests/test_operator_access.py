@@ -339,7 +339,8 @@ def _first_locks(
     return locks
 
 
-# The 14 distinct column keys of the 10 demo tasks: 6 team board and 8 project board columns.
+# The 16 distinct column keys of the 13 demo tasks: 6 team board and 10 project board columns
+# (packet 072: Kiosk rollout adds its To Do and In Progress project board columns).
 DEMO_COLUMN_KEYS = {
     column.lock_key
     for fixture in DEMO_TASKS
@@ -365,7 +366,7 @@ def _assert_user_lock_statement(records: list[LockRecord]) -> None:
 
 
 # AC3 (DEC-29.4): the explicit locks of each command only go forward through the steps, and
-# inside each step they follow ID or key order. On an empty database, dev-seed takes all 14
+# inside each step they follow ID or key order. On an empty database, dev-seed takes all 16
 # column locks (3) before the `user` row locks (5), and no project or team lock: no fixture row
 # exists yet. The outbox (6) comes last.
 @pytest.mark.parametrize(
@@ -384,7 +385,7 @@ def test_operator_lock_order(
     assert sorted({step for step, _table, _key in locks}) == expected
     _assert_user_lock_statement(lock_steps)
     if command == "dev-seed":
-        assert len(DEMO_COLUMN_KEYS) == 14
+        assert len(DEMO_COLUMN_KEYS) == 16
         assert _keys(locks, 3, "advisory") == sorted(DEMO_COLUMN_KEYS)
         assert _keys(locks, 2, "project") == _keys(locks, 5, "team") == []
 
@@ -405,7 +406,7 @@ def _damage_for_restore(engine: Engine) -> None:
         execute(engine, sql, **params)
 
 
-# AC3 (DEC-29.4, round 4): a restore run references existing projects and teams. It locks all 8
+# AC3 (DEC-29.4, round 4): a restore run references existing projects and teams. It locks all 9
 # fixture projects at step 2 before every column lock, and the 3 fixture teams at step 5 after
 # the users and before the first restored row. Each set is in ID order.
 def test_dev_seed_restore_lock_order(
@@ -421,7 +422,7 @@ def test_dev_seed_restore_lock_order(
     assert main(["dev-seed"]) == 0
     locks = _first_locks(dev_env, lock_steps, existing)
     assert_lock_order(locks)
-    assert len(FIXTURE_PROJECT_IDS) == 8 and len(FIXTURE_TEAM_IDS) == 3
+    assert len(FIXTURE_PROJECT_IDS) == 9 and len(FIXTURE_TEAM_IDS) == 3
     assert _keys(locks, 2, "project") == FIXTURE_PROJECT_IDS
     assert _keys(locks, 3, "advisory") == sorted(DEMO_COLUMN_KEYS)
     assert _keys(locks, 5, "user") == seeded_users
