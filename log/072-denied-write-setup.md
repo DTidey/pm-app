@@ -53,3 +53,9 @@
 - 01-work-management.md gives "UX-01 C / P". The checklist item "Every write action shows pending, saved, denied and conflict states" is C (KX-07, DEC-03).
 - Fix: the spec and the PR draft now give "C / P" and name the C item. The test plan shows no UX-01 marker, so it does not change.
 
+## 2026-12-21: batch review round 7, the AC-04 and AC-05 mapping
+
+- Codex found that the spec and the PR draft marked AC-04 as C and cited it for project creation.
+- 03-access-control.md gives AC-04 as C / P. Its C part applies the current role at each protected request (POL-01, POL-02, DEC-07, DEC-09). AC-05 is C and states who can create a project.
+- Fix: the spec has one row for AC-05 (C), one for AC-04 (C / P, with the C current-role check) and one for AC-19 (C). The PR draft gives the same mapping. The test plan cites only AC-19, so it does not change.
+

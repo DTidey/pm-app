@@ -18,7 +18,7 @@
 - Spec: `docs/specs/072-denied-write-setup.md`
 - Test plan: `docs/test-plans/072-denied-write-setup.md`
 - PR draft path: `.ai/pr-description/072-denied-write-setup.md`
-- Requirements covered: AT-136 (C / P, AT-136.1), UX-01 (C / P, with the denied-write checklist item C under KX-07 and DEC-03), LIF-01 and LIF-02 (C), AC-04 and AC-19 (C), DEC-50.20, DEC-50.21 and DEC-50.2 (C).
+- Requirements covered: AT-136 (C / P, AT-136.1), UX-01 (C / P, with the denied-write checklist item C under KX-07 and DEC-03), LIF-01 and LIF-02 (C), AC-05 (C, who can create a project), AC-04 (C / P, with the current-role check C under POL-01, POL-02, DEC-07 and DEC-09), AC-19 (C), DEC-50.20, DEC-50.21 and DEC-50.2 (C).
 
 ## Acceptance Criteria
 - [x] AC1: `dev-seed` writes Kiosk rollout: organisation visibility, owner `owner`, Completed, not archived, with 2 To Do tasks and 1 In Progress task of the team Platform. Every synthetic user lists it, and a Contributor reads its board. The existing demo and access rows keep their values.
