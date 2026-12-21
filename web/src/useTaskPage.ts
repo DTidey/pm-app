@@ -51,6 +51,9 @@ export interface TaskPage {
   reload: (interaction: Interaction) => Promise<void>;
   loadMoreActivity: () => Promise<void>;
   purge: () => void;
+  // Packet 077 round 5: the purge of a not-found answer, for a caller that first checks whether
+  // its answer is still current (the project-link preview).
+  lose: () => void;
 }
 
 // After these answers the server state can differ from the page, so the page reloads.
@@ -239,5 +242,5 @@ export function useTaskPage(
     void reload(mountInteraction());
   }, [reload, mountInteraction]);
 
-  return { task, activity, reloadFailed, busy, request, write, reload, loadMoreActivity, purge };
+  return { task, activity, reloadFailed, busy, request, write, reload, loadMoreActivity, purge, lose };
 }

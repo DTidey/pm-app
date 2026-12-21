@@ -640,6 +640,33 @@ test.each(LIVE_CASES)("the preview follows the subscription: $name", async ({ st
   }
 });
 
+// Round 5 (AC-12): a 404 of an older options request arrives after a newer refresh succeeded.
+// It is not current, so it does not purge the page. The task and the preview stay
+test("a late 404 of an older preview request changes nothing", async () => {
+  const slow = deferred();
+  let calls = 0;
+  stubApi(
+    routes(TASK_ID, () => {
+      calls += 1;
+      return calls === 2 ? slow.promise : json(options([comment({ body: "Plain words" })]));
+    }),
+  );
+  const tab = renderConnected();
+  await openPreview(tab);
+  await waitFor(() => expect(text(tab)).toContain("Plain words"));
+  tab.socket.frame({ type: "task.changed", sub: tab.sub, task_id: TASK_ID, change: "detail" });
+  await waitFor(() => expect(calls).toBe(2));
+  tab.socket.frame({ type: "task.changed", sub: tab.sub, task_id: TASK_ID, change: "detail" });
+  await waitFor(() => expect(calls).toBe(3));
+  const form = await within(tab.view.container).findByRole("form", { name: "Change project" });
+  await waitFor(() => expect(within(form).getByText("Plain words")).toBeTruthy());
+  await act(async () => slow.resolve(json({ type: "not_found", title: "x", status: 404 }, 404)));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(within(tab.view.container).getByRole("heading", { level: 2, name: "Discussed task (T-77)" })).toBeTruthy();
+  expect(text(tab)).toContain("Plain words");
+  expect(text(tab)).not.toContain("This task is no longer available.");
+});
+
 // AC12 (spec 065 section f, round 7): a purge never goes over the session channel, so a sibling
 // tab that the purge does not affect stays signed in, also when /me fails
 test("a purge leaves the session channel and /me alone", async () => {

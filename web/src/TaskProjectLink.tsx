@@ -160,11 +160,13 @@ interface TaskProjectLinkProps {
   csrfToken: () => string;
   request: Guarded;
   write: Guarded;
+  // Round 5: the not-found purge of the page, run only for a current answer
+  lose: () => void;
   report: (notice: string, alert: string) => void;
 }
 
 export function TaskProjectLink(props: TaskProjectLinkProps) {
-  const { task, busy, csrfToken, request, write, report } = props;
+  const { task, busy, csrfToken, request, write, lose, report } = props;
   // Round 3: each answer keeps the task load that asked for it (`load`, the task object of that
   // load). The preview and the confirmation use only an answer of the current load.
   // Packet 077 round 2: `complete` is false while later pages of the preview comments load. The
@@ -210,9 +212,15 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
       return;
     }
     void (async () => {
-      const result = await request(() => getProjectLinkOptions(task.id, "background"));
+      // Round 5: the 404 purge of the page runs only after the freshness check, so a late 404
+      // of an older request changes nothing.
+      const result = await request(() => getProjectLinkOptions(task.id, "background"), false);
       if (result === null || stale()) {
         return; // the page closed, or a newer load asked again
+      }
+      if (result.kind === "not-found") {
+        lose();
+        return;
       }
       // A denied or failed list shows no control. The server still checks every request.
       if (result.kind !== "ok") {
@@ -226,8 +234,12 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
       // again. Another failure shows no control.
       while (hasMore(data)) {
         const cursor = String(data.comments_next_cursor);
-        const page = await request(() => getPreviewComments(task.id, cursor, "background"));
+        const page = await request(() => getPreviewComments(task.id, cursor, "background"), false);
         if (page === null || stale()) {
+          return;
+        }
+        if (page.kind === "not-found") {
+          lose();
           return;
         }
         if (page.kind !== "ok") {
@@ -247,7 +259,7 @@ export function TaskProjectLink(props: TaskProjectLinkProps) {
         setAnswer({ data, load: task, complete: !hasMore(data) });
       }
     })();
-  }, [request, task, refresh, purges]);
+  }, [request, task, refresh, purges, lose]);
 
   const options = answer?.data ?? null;
   // Round 3 (AC-15, section 2.1): after a task reload, the shown list can belong to an older

@@ -438,3 +438,33 @@ async def test_token_required_once_comments_exist(app: FastAPI, world: World, pa
     assert (await task_row(world.engine, second["id"]))["project_id"] == str(PRIVATE)
     token = {"preview_token": _token(await _preview(owner, second["id"]), INTRANET)}
     assert (await PATHS[path](owner, second["id"], str(INTRANET), token, 2)).status == 200
+
+
+# Round 5 (AC13, AT-29, AT-105): a hidden comment after the first 200 is a placeholder on its
+# later page, also for an administrator. No page holds its body
+@pytest.mark.parametrize("name", ["owner", "admin"])
+async def test_at29_hidden_comment_on_a_later_page(app: FastAPI, world: World, name: str) -> None:
+    enable_comments(app)
+    created = await _private_task(app, world)
+    await _many_comments(world, created["id"], 205)
+    hidden_id = await value(
+        world.engine,
+        "SELECT id FROM task_comment WHERE task_id = :t AND body = 'Comment 203'",
+        t=uuid.UUID(created["id"]),
+    )
+    admin = await world.browser(app, "admin")
+    assert (await moderate(admin, hidden_id, "hide")).status == 200
+    browser = await world.browser(app, name)
+    preview = await _preview(browser, created["id"])
+    rest = await _page(browser, created["id"], preview["comments_next_cursor"])
+    assert rest.status == 200, rest.body
+    items = rest.json()["items"]
+    assert [item["body"] for item in items] == [
+        "Comment 201",
+        "Comment 202",
+        None,
+        "Comment 204",
+        "Comment 205",
+    ]
+    assert (items[2]["hidden"], items[2]["moderation"]) == (True, None)
+    assert b"Comment 203" not in rest.body

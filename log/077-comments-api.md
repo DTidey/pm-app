@@ -61,3 +61,15 @@
 - The 4003 test wakes the client with the `online` event. The client reconnects after 4003 only on `online` or `visibilitychange`, not on `focus`.
 - Mutation checks: with no initial hold, 17 tests fail. With a purge that also ends the hold, 14 tests fail.
 - Item 2: `test_at87_hide_frame_and_placeholder` runs the whole path on the real hub. It is in `test_live_comment_purge.py`, which holds the live fixtures.
+
+## 2026-12-21: round 5, Codex review of e011ae2
+
+- Item 1: a reader loses access for a moment, and the check before send drops the hide frame. The access comes back before the access watcher examines. So the subscription stayed open, and the page kept the hidden body.
+- The fix is one rule on the server: a task subscription never stays open after the check before send drops one of its frames. `BatchScreen.dropped()` records a frame whose check failed (`denied`). `screen_queue()` reports its failed frames through a callback. Both reach `LiveConnection._denied()`, which closes each open task subscription of those frames.
+- The close uses the existing `subscription.closed {reason: access}`. No new message kind is necessary. The client treats it as an access closure: it holds and purges the discussion, reloads the task, and subscribes again after an ok load.
+- The choice: any dropped task frame closes the subscription, not only a `comments` frame. A frame names a change type and nothing else, so every lost task frame can leave the page out of date. The 337 existing live tests pass with it.
+- A frame that leaves for its binding (a duplicate, a reused `sub`) passed its check. It is no denial and closes nothing. Board subscriptions stay open: a board frame names a column, and no board shows comment text.
+- The ordering test removes the membership with plain SQL. That writes no `access.changed` and no new disclosure revision, so the watcher never examines. The drop alone must close the subscription. Without the close, the reader gets no frame, and 8 tests fail.
+- Item 2: the preview requests now call the request wrapper with `purgeOnNotFound` false. The page purge (`lose`) runs only for a current answer. `useTaskPage` exports `lose` for this.
+- Item 3: `test_at29_hidden_comment_on_a_later_page` hides comment 203 of 205. The second page holds its placeholder, also for an administrator.
+- Checks: `web/scripts/eslint-config.test.mjs` timed out at 5 seconds in `make test` and twice alone, at a host load of 13 and 7. It then passed three times alone at load 6. ESLint over `src` and `scripts` takes 3.7 to 5.4 seconds with or without the new web files, so the host load decides the result.

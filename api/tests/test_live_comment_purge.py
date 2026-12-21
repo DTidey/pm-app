@@ -16,12 +16,21 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from access_support import World
+from access_support import World, run
 from admin_support import send
 from comment_support import comments, enable_comments, moderate, new_comment
-from detail_support import new_task
+from detail_support import PLATFORM, RESEARCH, new_task
 from live_support import live_client
-from subscription_support import frames_for, next_frame, running, subscribed, task_topic, token_of
+from subscription_support import (
+    closed,
+    frames_for,
+    next_frame,
+    running,
+    subscribe,
+    subscribed,
+    task_topic,
+    token_of,
+)
 
 CLOSURE_SECONDS = 5.0  # P (AC-27 rule 18): the examination runs within this bound
 REFETCH = "view.refetch"
@@ -114,3 +123,45 @@ async def test_at87_hide_frame_and_placeholder(app: FastAPI, world: World, url: 
     page = (await comments(contributor, created["id"])).json()
     (item,) = page["items"]
     assert (item["hidden"], item["body"], item["moderation"]) == (True, None, None)
+
+
+async def _membership(world: World, present: bool) -> None:
+    """The contributor's membership of Platform, the granted team of Research. Plain SQL: no
+    `access.changed` and no new disclosure revision, so the access watcher never examines."""
+    if present:
+        sql = "INSERT INTO team_membership (team_id, user_id, created_by) VALUES (:t, :u, :u)"
+    else:
+        sql = "DELETE FROM team_membership WHERE team_id = :t AND user_id = :u"
+    await run(world.engine, sql, t=PLATFORM, u=world.users["contributor"])
+
+
+# Round 5 (AC-29, AT-87): the exact order. The reader subscribes to a Research task. The reader
+# loses access, an administrator hides a comment, and the check before send drops the frame. The
+# reader gets `subscription.closed` for the task, with no comment text in any frame. The access
+# comes back before any examination. A new subscription and the refetch give the placeholder
+async def test_at87_dropped_hide_frame_closes_the_subscription(
+    app: FastAPI, world: World, url: str
+) -> None:
+    owner = await world.browser(app, "owner")
+    admin = await world.browser(app, "admin")
+    created = await new_task(owner, project=RESEARCH, title="Watched")
+    comment = await new_comment(owner, created["id"], "Moderated words")
+    contributor = await world.browser(app, "contributor")
+    assert contributor.session_token is not None
+    async with live_client(url, contributor.session_token) as client:
+        await subscribed(client, "t", task_topic(created["id"]))
+        await _membership(world, present=False)
+        assert (await moderate(admin, comment["id"], "hide")).status == 200
+        received = await next_frame(client)
+        await _membership(world, present=True)
+        rest = await frames_for(client, 1.0)
+        assert received == closed("t")
+        assert rest == []
+        assert "Moderated words" not in str([received, *rest])
+        assert await subscribe(client, "t2", task_topic(created["id"])) == {
+            "type": "subscribed",
+            "sub": "t2",
+        }
+    page = (await comments(contributor, created["id"])).json()
+    (item,) = page["items"]
+    assert (item["hidden"], item["body"]) == (True, None)

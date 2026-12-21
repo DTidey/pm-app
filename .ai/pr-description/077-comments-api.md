@@ -85,6 +85,7 @@
 - Migration `0011`: applying it to `pm_app_demo` needs David's OK.
 - Deploy switch (spec 065 names none): one setting, `PM_COMMENTS_ENABLED`, default `false` (step 1). Step 2 sets it to `true` in one deploy, after the client of step 1 is out. It turns on the comment routes and the mandatory token together.
 - Round 3: a page that subscribes makes the other open tabs of the same task load their preview once more.
+- Round 5: a short loss of access closes an open task page subscription when a frame drops. The page then reloads the task and subscribes again.
 - Round 4: a task page shows no link control until its live subscription is confirmed. A closed connection or a subscription error hides it until the next `subscribed`. A page without a live client never shows it.
 - Round 2: the token is also required whenever at least one comment exists, whatever the setting. So a return to `false` after comments exist keeps the mandatory check (spec 065: comments never exist without it). The README and `.env.example` say so.
 - `422 link_with_detail_change` comes from the body alone: `project_id` with `title`, `description` or `team_id`. Spec 065 says "changes". A body with the current project and a new title is therefore refused too. The reason: a check after the task read gives a denied actor another answer than a missing task.
@@ -126,6 +127,14 @@
 - Item 2: `test_at87_hide_frame_and_placeholder`. A reader on the real hub gets one `task.changed {comments}` frame with no text, and the refetch gives the placeholder.
 - STE fixes in spec 077.
 
+## Round 5 (Codex review of `e011ae2`)
+
+- Item 1: a task subscription never stays open after the check before send drops one of its frames. `LiveConnection._denied()` closes it with the existing `subscription.closed {access}`. Both screens feed it. Any dropped task frame closes the subscription, because a frame names only a change type. No new message kind.
+- Item 1 tests: `test_at87_dropped_hide_frame_closes_the_subscription` (the exact order on the real hub), `test_dropped_task_frame_closes_the_subscription` (every task frame kind), `test_queue_screen_drop_closes_the_subscription`, `test_dropped_board_frame_keeps_the_subscription`, `test_binding_drop_is_not_a_denial`. The 337 existing live tests pass.
+- Item 1 mutation check: without the close, 8 tests fail.
+- Item 2: the `404` purge of a preview request runs after the freshness check. Test: "a late 404 of an older preview request changes nothing". Its mutation check fails it.
+- Item 3: `test_at29_hidden_comment_on_a_later_page` (owner and administrator).
+
 ## Not in this PR (Follow-ups)
 
 - I3-07: the Discussion section of the task page. Its comment pages join the purge of `discussionPurge.ts`.
@@ -136,7 +145,17 @@
 
 ## Checks
 
-Round 4 (the commit on top of `43c5371`):
+Round 5 (the commit on top of `e011ae2`):
+
+- [x] `make lint`: pass.
+- [x] `make test`: pytest pass (4478). Vitest 1045 passed and 1 expected fail, but `web/scripts/eslint-config.test.mjs` timed out at 5 seconds under a host load of 13. The packet does not change that test.
+- [x] The same suite alone: two more timeouts at load 13 and 7, then three passes in a row at load 6. ESLint over `src` and `scripts` takes 3.7 to 5.4 seconds with or without the new web files. The build and the no-eval check pass.
+- [x] `make security`: pass. No known vulnerabilities.
+- [x] `make changelog-check`: pass.
+- [x] `flock /dev/shm/pm-e2e.lock make e2e-dev`: pass. 105 passed, 11 skipped.
+- [x] `.github/scripts/validate_pr.py`: pass, with a fake event (base `origin/main`, head `HEAD`).
+
+Round 4 (`e011ae2`, on top of `43c5371`):
 
 - [x] `make lint`: pass.
 - [x] `make test`: pass. 4465 pytest, 1045 Vitest (1 expected fail), the build and the no-eval check.

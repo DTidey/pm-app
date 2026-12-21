@@ -150,6 +150,16 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 - A role change from the administrator role to another role ends the read of hidden bodies.
 - An open task subscription of that user that stays readable gets `view.refetch` only when its task has a hidden comment.
 
+### Dropped task frames (round 5)
+
+- The check before send drops a frame of a reader who cannot read the task at that moment.
+- A dropped frame of a task subscription closes that subscription with `subscription.closed {reason: access}`. The rule lives in one place, `LiveConnection._denied()`.
+- Both screens report their denied frames: the check of a hand-off batch and the screen of an over-limit queue.
+- A frame that leaves for its binding, for example a duplicate, does not close the subscription.
+- Any dropped task frame closes it, not only a `comments` frame. A frame names a change type, never its content.
+- The client then holds and purges the discussion, reloads the task and subscribes again. So the page never keeps a body that a missed hide changed.
+- A board subscription stays open after a drop. A board frame names only a column, and no board shows a comment.
+
 ### Tolerant inbox reader (spec 065, section c)
 
 - `own_supported()` keeps only the user's readable rows whose activity action is in `KINDS`.
@@ -180,6 +190,7 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 - Round 2: each tab has its own `DiscussionPurges` object, from a React context. The app uses one object for the browser tab.
 - The move sends the `detail_revision` of the options snapshot in `If-Match`, the revision that its token binds (round 2).
 - `TaskProjectLink.tsx` drops its cached preview on a purge of its task. An answer to an earlier request changes nothing. A new load follows.
+- A `404` of a preview request purges the page only when the answer is current (round 5). A late `404` of an older request changes nothing.
 - `TaskActivity.tsx` shows "Added a comment." for the new activity entry.
 
 ### Errors
@@ -202,7 +213,7 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 - AC7: Step 1 accepts a link save without a token on both paths while no comment exists, and checks a sent token. Step 2, and step 1 after a comment exists, refuse a save without a token with `428`. Both accept the token of the preview.
 - AC8: After the preview, a comment add, edit or unhide, a new grant, a new member of a granted team, a new member of the detachment team or a description change make both save paths refuse the save. A link `PATCH` with another field gets `422 link_with_detail_change`. A refused save changes nothing.
 - AC9: The inbox list, the unread count, the cursor anchor, Mark read and Mark all read ignore a row whose action is not in `KINDS`. The row stays unread.
-- AC10: After a downgrade of an administrator, only the open task pages whose task has a hidden comment get `view.refetch`.
+- AC10: After a downgrade of an administrator, only the open task pages whose task has a hidden comment get `view.refetch`. A task frame that the check before send drops closes its task subscription with `subscription.closed {access}`.
 - AC11: The client sends the token of the chosen preview and shows the comment list without hidden bodies. A changed preview gets its own message and a fresh confirmation.
 - AC12: The page shows the preview only while a `subscribed` of the task confirms its subscription. A new page starts held. A close, a subscription error or closure, the end of the page and a task change hold it again. These events also drop the cached preview at once. A `comments` frame, a `view.refetch` and a purge message drop it too. A `comments` frame, a `view.refetch` and a `subscribed` reach every tab. A late answer to an earlier request shows no hidden body. A purge never touches the session channel.
 - AC13: The preview shows every comment that becomes visible. With more than 200 comments, the client loads the later pages before it allows the move. A change between pages makes the client read the preview again.
@@ -241,7 +252,7 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 - AC5 -> `test_activity`, `test_at95_revisions_and_ranks`, `test_at87_live_events`, `test_at10_comments_kept_after_team_change`, `test_live_comment_purge.py::test_at87_hide_frame_and_placeholder`.
 - AC6 to AC8 -> `api/tests/test_link_preview_api.py`: every test. Also `test_project_link_api.py::test_text_and_link_in_one_update`.
 - AC9 -> `api/tests/test_inbox_tolerant.py`.
-- AC10 -> `api/tests/test_live_comment_purge.py`.
+- AC10 -> `api/tests/test_live_comment_purge.py` and `api/tests/test_live_dropped_frame.py`.
 - AC11 and AC12 -> `web/src/DiscussionPurge.test.tsx`, and the updated `web/src/TaskProjectLink.test.tsx`.
 - AC13 -> `test_at105_every_comment_in_paged_preview`, `test_at105_comment_between_pages_restarts`, `test_preview_page_cursor_rules`, and the Vitest tests "AT-105: Move task waits until every preview comment is loaded" and "a changed discussion between pages restarts the preview".
 
@@ -256,4 +267,5 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 - 2026-12-21 (round 2): the token stays required once any comment exists. The setting alone let a return to step 1 accept tokenless moves.
 - 2026-12-21 (round 2): every `subscribed` purges the discussion in this tab only. Other tabs confirm their own subscriptions.
 - 2026-12-21 (round 3): this replaces the round 2 rule. Every `subscribed` purges in every tab, because a sibling tab can lose its connection and miss the same change. Every close of the connection purges this tab and holds its preview until the next `subscribed`.
+- 2026-12-21 (round 5): the server closes a task subscription after it drops one of its frames. This matches the client rule of round 4 on the server side.
 - 2026-12-21 (round 4): one rule replaces the list of purge paths. A page shows discussion data only after a `subscribed` of its task. Each earlier round found one more path without a subscription.

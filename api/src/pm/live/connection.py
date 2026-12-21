@@ -28,7 +28,7 @@ from pm.live.protocol import CLOSE_CODES, HEARTBEAT, CloseFor, CloseReason, Mess
 from pm.live.screen import BatchScreen, screen_queue
 from pm.live.stats import LiveStats
 from pm.live.subscribe import handle_message
-from pm.live.topics import Subscription, TopicIndex
+from pm.live.topics import Subscription, TopicIndex, TopicKind
 
 logger = logging.getLogger(__name__)
 
@@ -380,6 +380,7 @@ class LiveConnection:
         self._stats.frames_dropped += screen.dropped_count  # packet 028: the check before send
         # The frames are handled in queue order: each one went out or was dropped
         self._queue.pop_front(sent + screen.dropped_count)
+        self._denied(screen.denied)
         reason = OUTCOME_REASONS.get(result.outcome) if result is not None else None
         if reason is not None:
             self.request_close(reason)
@@ -387,13 +388,34 @@ class LiveConnection:
     def _count_dropped(self, count: int) -> None:
         self._stats.frames_dropped += count
 
+    def _denied(self, items: list[Queued]) -> None:
+        """Packet 077 round 5 (AC-29, AT-87): the one rule of a lost frame. A task subscription
+        never stays open after the check before send dropped one of its frames. The frame can
+        carry a discussion change, for example a hide, and the page then keeps a stale body. So
+        the subscription closes with `subscription.closed {access}`. The client holds and purges
+        its discussion, reloads the task and subscribes again (the round 4 client rule). Any
+        dropped task frame closes it: a frame names only a change type, never its content."""
+        for item in items:
+            subscription = item.subscription
+            if subscription is None or subscription.topic.kind is not TopicKind.TASK:
+                continue
+            if self.subscribed(subscription):
+                self.close_subscription(subscription)
+
     async def _screen_once(self) -> None:
         """Round 2, finding 4: the queue is over its limit. Drop the pending items that fail
         their check first. Close as a slow client only when the ready items are still over the
         limit (rule R2). The screen has a bound and fails closed. Round 3 (finding 7, rule R3):
         a close request ends the wait at once, and the screen goes to the cleanup."""
         screening = asyncio.create_task(
-            screen_queue(self._engine, self.user_id, self._queue, self.wanted, self._count_dropped)
+            screen_queue(
+                self._engine,
+                self.user_id,
+                self._queue,
+                self.wanted,
+                self._count_dropped,
+                self._denied,
+            )
         )
         closing = asyncio.create_task(self._close_requested.wait())
         try:

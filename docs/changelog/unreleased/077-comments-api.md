@@ -16,3 +16,4 @@
 - A task `PATCH` with `project_id` and also `title`, `description` or `team_id` gets `422 link_with_detail_change`. Before, a text change and a link change could save together (packet `077-comments-api`).
 - The inbox list, the unread count, the cursor anchor, Mark read and Mark all read ignore a notification whose kind the image does not know. Such a row stays unread (packet `077-comments-api`).
 - After a downgrade of an administrator, the open task pages whose task has a hidden comment get `view.refetch` (packet `077-comments-api`).
+- A task frame that the check before send drops closes its task subscription with `subscription.closed {access}`. The client then reloads the task and subscribes again (packet `077-comments-api`).

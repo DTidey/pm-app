@@ -44,7 +44,7 @@ Path: `docs/test-plans/077-comments-api.md`
 - AC7: `test_at105_deploy_steps` (2 paths), `test_step_one_checks_a_sent_token` (2 paths), `test_token_required_once_comments_exist` (2 paths), `test_step_one_fresh_and_stale_token` (2 paths).
 - AC8: `test_at105_stale_preview_refused` (6 changes, 2 paths), `test_at105_description_change_refused` (2 paths), `test_link_patch_with_detail` (3 fields), `test_forged_tokens` (2 paths), `test_unrelated_change_keeps_token`, `test_at18_comments_persist_after_link`, and `test_project_link_api.py`: `test_text_and_link_in_one_update`, `test_link_with_team_change_refused`.
 - AC9: `api/tests/test_inbox_tolerant.py`: `test_unknown_kind_ignored`, `test_mark_read_of_unknown_kind`, `test_cursor_anchor_of_unknown_kind`, `test_roll_forward_keeps_unread`.
-- AC10: `api/tests/test_live_comment_purge.py`: `test_at87_downgrade_refetches_hidden_only`, `test_no_refetch_without_own_downgrade`.
+- AC10: `api/tests/test_live_comment_purge.py`: `test_at87_downgrade_refetches_hidden_only`, `test_no_refetch_without_own_downgrade`, `test_at87_dropped_hide_frame_closes_the_subscription` (round 5: the reader loses access, the hide frame drops, the access comes back before any examination). `api/tests/test_live_dropped_frame.py` (round 5): `test_dropped_task_frame_closes_the_subscription` (every `task.changed` change type and `view.refetch`), `test_queue_screen_drop_closes_the_subscription`, `test_dropped_board_frame_keeps_the_subscription`, `test_binding_drop_is_not_a_denial`.
 - AC11: `web/src/DiscussionPurge.test.tsx`: "AT-105: the preview lists the comments without a hidden body", "the preview says when there are no comments", "a changed preview asks for a fresh confirmation", "the move sends the revision of the preview". `web/src/TaskProjectLink.test.tsx`: "Move task saves the destination" and "Move task to operational work" assert the token in the body.
 - AC12: `web/src/DiscussionPurge.test.tsx`:
   - "AT-87: the first subscribed purges a preview loaded before it" (the task reload fails, a late options answer is ignored)
@@ -52,12 +52,13 @@ Path: `docs/test-plans/077-comments-api.md`
   - round 3: "a socket close drops the cached preview before any reconnect" (a late options answer is ignored)
   - round 3: "AT-87: a tab that stays disconnected drops the hidden body" (both sockets close, tab 1 reconnects, tab 2 gets 4003 and waits)
   - round 4: "AT-87: a task page loads no preview before its subscribed"
+  - round 5: "a late 404 of an older preview request changes nothing"
   - round 4: "AT-87: a task opened while the socket waits after 4003 loads no preview"
   - round 4: "AT-87: after a limit error the preview does not load again" (a late options answer is ignored)
   - round 4: "the preview follows the subscription: $name", one case for each live state. The states are subscribed, close 1006, 1011, 4001 and 4003, and client close. They are also the errors limit, not_found and internal, access closure, renew, task switch, comments frame, view.refetch and purge message
   - "AT-87: two tabs drop a hidden body, and a sibling tab stays signed in" (two tabs with their own live client and purges on one channel bus, a late options answer and a late preview comment page, a sibling tab on another task with `/me` failing)
   - "a purge leaves the session channel and /me alone", "only a purge message of this task purges", "the purge message shape".
-- AC13: `test_at105_every_comment_in_paged_preview`, `test_at105_comment_between_pages_restarts`, `test_preview_page_cursor_rules`. Vitest: "AT-105: Move task waits until every preview comment is loaded", "a changed discussion between pages restarts the preview".
+- AC13: `test_at105_every_comment_in_paged_preview`, `test_at29_hidden_comment_on_a_later_page` (round 5, 2 users), `test_at105_comment_between_pages_restarts`, `test_preview_page_cursor_rules`. Vitest: "AT-105: Move task waits until every preview comment is loaded", "a changed discussion between pages restarts the preview".
 
 ## Adversarial cases (beyond the spec edge cases)
 
@@ -76,6 +77,7 @@ Path: `docs/test-plans/077-comments-api.md`
 - Round 2: no purge on `subscribed`: "AT-87: the first subscribed purges a preview loaded before it" and "every live state change purges the discussion" fail.
 - Round 2: the purge of a `comments` frame not sent to other tabs: "AT-87: two tabs drop a hidden body, and a sibling tab stays signed in" fails.
 - Round 3: no purge on a close: three tests fail, also "a socket close drops the cached preview before any reconnect". A `subscribed` purge that stays in its tab: "AT-87: a tab that stays disconnected drops the hidden body" fails.
+- Round 5: no close after a dropped task frame: 8 tests fail. The `404` purge before the freshness check: "a late 404 of an older preview request changes nothing" fails.
 - Round 4: no initial hold: 17 tests fail. A purge that also ends the hold: 14 tests fail.
 - Round 3: the check with `\v` in place of `\013` passes the same tests. PostgreSQL 17 reads `E'\v'` as a vertical tab, although its manual does not list that escape.
 
