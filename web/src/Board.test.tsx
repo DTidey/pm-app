@@ -471,3 +471,24 @@ test("cards show assignees and open the task through the title", async () => {
   fireEvent.click(link);
   expect(navigate).toHaveBeenCalledWith(`/tasks/${shared.id}`, { projectId: PROJECT_ID, query: "" });
 });
+
+// Packet 078, AT-98.5 (KX-02): every card of every column shows its own display ID, in the card
+// with its title. Two cards in each of the four columns, with display numbers that are not in
+// creation order.
+test("AT-98.5: each card in each column shows its display ID", async () => {
+  const numbers = { todo: [12, 3], in_progress: [40, 5], blocked: [7, 61], done: [9, 100] };
+  const cards = Object.entries(numbers).flatMap(([status, ns]) =>
+    ns.map((n) => card(n, status as TaskCard["status"])),
+  );
+  stubApi({ [BOARD]: boards(board(cards)) });
+  renderBoard();
+  await screen.findByRole("heading", { level: 2, name: "Website relaunch (P-7)" });
+  const regions = { todo: "To Do (2)", in_progress: "In Progress (2)", blocked: "Blocked (2)", done: "Done (2)" };
+  for (const [status, ns] of Object.entries(numbers)) {
+    const region = screen.getByRole("region", { name: regions[status as keyof typeof regions] });
+    const shown = within(region)
+      .getAllByRole("listitem")
+      .map((item) => [item.querySelector(".card-id")?.textContent, within(item).getByRole("link").textContent]);
+    expect(shown).toEqual(ns.map((n) => [`T-${n}`, `Task ${n}`]));
+  }
+});
