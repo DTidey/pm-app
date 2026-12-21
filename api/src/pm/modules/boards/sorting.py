@@ -3,6 +3,9 @@ option, the column order and the keyset predicate.
 
 Every order ends with `id` ascending, so ties have one stable order. Empty values come last in
 both directions. The client never compares sort keys.
+
+Packet 075: manual order is the rank of the board kind. The project board uses
+`project_board_rank`, the team board `team_board_rank` (KX-04, DEC-23).
 """
 
 from __future__ import annotations
@@ -13,17 +16,22 @@ from typing import Any
 from sqlalchemy import ColumnElement, Table, func, select
 
 from pm.modules.boards.schemas import BoardOrder, BoardSort, SortDirection
+from pm.modules.tasks.enums import Board
 from pm.modules.tasks.models import task
 
 # ARCHITECTURE.md 5.3 (P): text sorts use the ICU root collation, case-insensitive. Defined once.
 SORT_COLLATION = "und-x-icu"
 
 
-def sort_key(table: Table | Any, sort: BoardSort) -> ColumnElement[Any]:
+def sort_key(
+    table: Table | Any, sort: BoardSort, board: Board = Board.PROJECT
+) -> ColumnElement[Any]:
     """The sort key of an option on `task` or on an alias of it."""
     columns = table.c
     if sort is BoardSort.MANUAL:
-        key: ColumnElement[Any] = columns.project_board_rank  # COLLATE "C", byte order
+        # COLLATE "C", byte order. Each board has its own order (DEC-23).
+        rank = columns.team_board_rank if board is Board.TEAM else columns.project_board_rank
+        key: ColumnElement[Any] = rank
     elif sort is BoardSort.TASK_ID:
         key = columns.display_number
     elif sort is BoardSort.TITLE:
@@ -35,14 +43,16 @@ def sort_key(table: Table | Any, sort: BoardSort) -> ColumnElement[Any]:
     return key
 
 
-def column_order(order: BoardOrder) -> list[Any]:
+def column_order(order: BoardOrder, board: Board = Board.PROJECT) -> list[Any]:
     """ORDER BY of a column: the sort key in its direction, empty values last, then `id`."""
-    key = sort_key(task, order.sort)
+    key = sort_key(task, order.sort, board)
     directed = key.desc() if order.direction is SortDirection.DESC else key.asc()
     return [directed.nulls_last(), task.c.id.asc()]
 
 
-def after_anchor(order: BoardOrder, anchor_id: uuid.UUID) -> ColumnElement[bool]:
+def after_anchor(
+    order: BoardOrder, anchor_id: uuid.UUID, board: Board = Board.PROJECT
+) -> ColumnElement[bool]:
     """The keyset predicate: the cards after the anchor card in the column order.
 
     The anchor's sort key is read in the same statement, so the cursor holds no rank and no sort
@@ -51,8 +61,10 @@ def after_anchor(order: BoardOrder, anchor_id: uuid.UUID) -> ColumnElement[bool]
     """
     anchor = task.alias("anchor")
     anchor_key = (
-        select(sort_key(anchor, order.sort)).where(anchor.c.id == anchor_id).scalar_subquery()
+        select(sort_key(anchor, order.sort, board))
+        .where(anchor.c.id == anchor_id)
+        .scalar_subquery()
     )
-    key = sort_key(task, order.sort)
+    key = sort_key(task, order.sort, board)
     beyond = key < anchor_key if order.direction is SortDirection.DESC else key > anchor_key
     return beyond | ((key == anchor_key) & (task.c.id > anchor_id))

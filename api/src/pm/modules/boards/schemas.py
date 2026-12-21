@@ -1,5 +1,5 @@
 """Response schemas of the project board (packet 012), with Sort by and Load more (packet 017).
-No schema holds a rank (ARCHITECTURE.md 5.3)."""
+Packet 075: the team board (KB-02, KX-02, KX-03). No schema holds a rank (ARCHITECTURE.md 5.3)."""
 
 from __future__ import annotations
 
@@ -10,8 +10,9 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
+from pm.modules.my_tasks.schemas import WorkOrigin
 from pm.modules.tasks.enums import WorkflowState
-from pm.modules.tasks.schemas import TaskCard
+from pm.modules.tasks.schemas import ProjectRef, TaskCard, TeamRef
 
 
 class _Strict(BaseModel):
@@ -52,16 +53,21 @@ class AssignmentMode(StrEnum):
 
 @dataclass(frozen=True)
 class BoardFilter:
-    """KX-03 (packet 024): the filter of a project board request. The server stores nothing.
+    """KX-03 (packet 024): the filter of a board request. The server stores nothing.
 
     `text` is trimmed, and None when blank. `people` and `teams` are sorted and unique, so one
-    filter has one form and one digest.
+    filter has one form and one digest. `teams` is a project board filter only.
+
+    Packet 075: `projects` and `origins` are team board filters only, sorted and unique. Both
+    origins are the same filter as no origin, so `origins` is then empty.
     """
 
     text: str | None = None
     mode: AssignmentMode = AssignmentMode.ANYONE
     people: tuple[uuid.UUID, ...] = ()
     teams: tuple[uuid.UUID, ...] = ()
+    projects: tuple[uuid.UUID, ...] = ()
+    origins: tuple[WorkOrigin, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -114,3 +120,50 @@ class ColumnPage(_Strict):
     total: int
     next_cursor: str | None
     done_window: DoneWindow | None
+
+
+# ---- Packet 075: the team board (KB-02, KX-02, KX-03) ----
+
+
+class TeamBoardCard(TaskCard):
+    """KX-02: a team board card also names its project. `project` is null for operational work,
+    and the client shows "Operational". The project board card stays `TaskCard`."""
+
+    project: ProjectRef | None
+
+
+class TeamBoardColumn(_Strict):
+    """One workflow column of a team board, as `BoardColumn`."""
+
+    status: WorkflowState
+    items: list[TeamBoardCard]
+    total: int
+    next_cursor: str | None
+
+
+class TeamBoard(_Strict):
+    team: TeamRef
+    columns: list[TeamBoardColumn]
+    done_window: DoneWindow
+
+
+class TeamColumnPage(_Strict):
+    """One page of one team board column, as `ColumnPage`."""
+
+    status: WorkflowState
+    items: list[TeamBoardCard]
+    total: int
+    next_cursor: str | None
+    done_window: DoneWindow | None
+
+
+class TeamBoardProjects(_Strict):
+    """The project choices of the team board filter, in name order (KX-03, D-06)."""
+
+    items: list[ProjectRef]
+
+
+class TeamBoardList(_Strict):
+    """The teams whose board the actor can open, in name order (AC-18)."""
+
+    items: list[TeamRef]

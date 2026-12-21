@@ -409,6 +409,28 @@ Do the steps after the task detail steps:
 4. Select "Clear filters". The board shows every card again.
 5. Select "My tasks" in the user bar. The page lists your open tasks. Check "Done" to add your Done tasks.
 
+### Team board API
+
+Packet 075 adds the read API of the team boards (KB-02, KX-03). There is no team board screen yet. Packet I3-02 of spec 065 adds it.
+
+| Route | What it does | Who can use it |
+|---|---|---|
+| `GET /api/v1/team-boards` | The teams whose board you can open, in name order | Everybody signed in. A Portfolio viewer gets an empty list |
+| `GET /api/v1/teams/{team_id}/board` | The first page of each column and the column totals, with `done`, `limit`, `sort` and `dir` as on the project board | Contributor members of the team and administrators |
+| `GET /api/v1/teams/{team_id}/board/columns/{status}` | Load more and the column reload, with `cursor` | Contributor members of the team and administrators |
+| `GET /api/v1/teams/{team_id}/board/people` | The people that the assignment filter offers: the enabled Contributor and administrator members of the team, names only | Contributor members of the team and administrators |
+| `GET /api/v1/teams/{team_id}/board/projects` | The projects that the project filter offers | Contributor members of the team and administrators |
+
+- A team board holds every task of the team that you can read, from projects and operational work together. Archived tasks and tasks of archived projects stay off it.
+- A card names its project. The `project` of an operational card is `null`.
+- A task of a restricted project that you cannot read is not on the board. It is not in the totals, the project choices or the pages.
+- The board and its column route take these filters:
+  - `q`, `assignment` and `assignee`, as on the project board
+  - `project`: repeated, at most 50. A project filter excludes operational work.
+  - `origin`: `project` or `operational`, repeated.
+- A project that you cannot see, or that does not exist, gives `422` with `invalid_reference`.
+- A Portfolio viewer, a Contributor who is not a member and a member of a retired team get `404`. An administrator can open the board of a retired team.
+
 ### Search
 
 Packet 037 adds global search (FND-01). Every signed-in role can search. A Portfolio viewer finds projects only.

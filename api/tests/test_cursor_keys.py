@@ -31,6 +31,7 @@ from pm.common.pagination import (
 from pm.common.problems import INVALID_CURSOR
 from pm.modules.activity import reading as activity_reading
 from pm.modules.boards import service as boards_service
+from pm.modules.boards import team_board
 from pm.modules.memberships import service as memberships_service
 from pm.modules.my_tasks import service as my_tasks_service
 from pm.modules.my_tasks.schemas import MyTaskFilter, WorkOrigin
@@ -169,6 +170,8 @@ def _worst_cases() -> list[tuple[str, list[Any]]]:
     # Packet 024: the people of the board filter (a user ID) and My tasks (a display number,
     # under a context with a fixed-length filter digest).
     cases.append((boards_service.people_context(uuid.UUID(largest)), [largest]))
+    # Packet 075: the people of the team board filter (a user ID).
+    cases.append((team_board.team_people_context(uuid.UUID(largest)), [largest]))
     cases.append((my_tasks_service.cursor_context(_largest_filter()), [BIGINT_MAX]))
     # Packet 037: search holds (group, record type, display number) under a context with a
     # fixed-length term digest.
@@ -221,6 +224,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         assignees_service.candidates_context(largest),
         activity_reading.cursor_context(largest),
         boards_service.people_context(largest),
+        team_board.team_people_context(largest),
         my_tasks_service.cursor_context(_largest_filter()),
         search_service.cursor_context("x" * 200),
     } | {inbox_service.cursor_context(state) for state in InboxState}

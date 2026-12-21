@@ -767,6 +767,24 @@ def test_readme_my_tasks_and_filters() -> None:
         assert phrase in text, phrase
 
 
+def test_readme_team_board_api() -> None:
+    """Packet 075 AC11: the README lists the team board routes and the team board filters."""
+    section = _section(_read("README.md"), "Local stack")
+    match = re.search(r"^### Team board API\n(.*?)(?=^### |\Z)", section, re.M | re.S)
+    assert match, "no Team board API section"
+    text = match.group(1)
+    for route in (
+        "`GET /api/v1/team-boards`",
+        "`GET /api/v1/teams/{team_id}/board`",
+        "`GET /api/v1/teams/{team_id}/board/columns/{status}`",
+        "`GET /api/v1/teams/{team_id}/board/people`",
+        "`GET /api/v1/teams/{team_id}/board/projects`",
+    ):
+        assert f"| {route} |" in text, route
+    for phrase in ("`project`", "`origin`", "`invalid_reference`", "`404`", "excludes operational"):
+        assert phrase in text, phrase
+
+
 def test_readme_search() -> None:
     """Packet 037 AC10: the README lists the search route, its rules and the steps."""
     section = _section(_read("README.md"), "Local stack")

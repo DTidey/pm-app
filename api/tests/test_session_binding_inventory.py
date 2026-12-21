@@ -52,6 +52,12 @@ CHECKED_READS = {
     "/api/v1/search",
     "/api/v1/me/notifications",
     "/api/v1/me/notifications/unread-count",
+    # Packet 075: the team board reads.
+    "/api/v1/teams/{team_id}/board",
+    "/api/v1/teams/{team_id}/board/columns/{status}",
+    "/api/v1/teams/{team_id}/board/people",
+    "/api/v1/teams/{team_id}/board/projects",
+    "/api/v1/team-boards",
 }
 # The GET routes outside /api/v1. They are not protected API routes (spec 051, "Route inventory").
 OUTSIDE_API = {"/auth/login", "/auth/callback", "/auth/signed-out", "/healthz", "/readyz"}
