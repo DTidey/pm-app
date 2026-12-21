@@ -28,8 +28,9 @@
 ## Tests
 - AT-64.8 and AT-64.10: `e2e/tests/purge-invalidation.spec.ts` "the purge reaches the open inbox of B live, and a hidden row sends B no frame (AT-64.8, AT-64.10)".
   - B signs in on a separate page. The live watch and the feed recorder are armed on the inbox page before its document loads.
-  - The test asserts one live connection, one user subscribe request, one confirmation and one `notifications.changed` frame for the inbox document.
-  - The baseline unread count comes from the first count read of the inbox document. It must answer 200 and be above 0.
+  - The test asserts one live connection, one user subscribe request and one confirmation for the inbox document.
+  - The recorder keeps every server frame after the confirmation, apart from heartbeats. Across both purges, the only such frame is `notifications.changed` for the confirmed subscription of B.
+  - The baseline unread count comes from the reload that follows the confirmation. Every read of the load must answer 200, and the count must be above 0.
   - After the readable purge, the test uses only feed reads that started after a mark set before the purge. Every count read and every list read must answer 200. The last count is the baseline minus 1.
   - Then the test checks the page: the readable row is gone, no alert shows, the inbox list shows, and the label shows the new count.
 - The channel: `tests/test_e2e_runner.py`, the nine packet 070 tests.
@@ -49,6 +50,7 @@
 - `docs/reviews/increment-2-acceptance.md` and `docs/reviews/increment-2-catalogue-run.md` still show AT-64.8 and AT-64.10 as Gap. They change to Pass after a recorded `E2E` run on the acceptance commit (DEC-47.11).
 - The teardown of `run_e2e.py` waits for the channel thread. Each Docker step of a request allows 600 seconds. A later change can give the requests one shared deadline and stop new work when the teardown starts.
 - A `subprocess.TimeoutExpired` error of a channel step names the Docker command in its message (`e2e/run_e2e.py`, `answer_request()`). A later change can reduce it to the step name.
+- A deeply nested request can raise `RecursionError` in the JSON decoder of the channel (`channel_title()` in `e2e/run_e2e.py`). The error escapes the request handler and stops the channel thread. A later change can refuse it as a bad request and test that the next valid request still gets an answer.
 - Packet 069 removes an unused purge function. The channel calls only the `notifications-purge` operator command. The batch e2e run checks that the two packets work together.
 
 ## Checks
