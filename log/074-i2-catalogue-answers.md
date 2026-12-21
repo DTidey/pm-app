@@ -2,7 +2,7 @@
 
 ## 2026-12-21: values, sources, scope limits
 
-- DEC-50.1 decides that each 03 test gets a planned increment in the 06 index. It gives no values. The values apply the TEST-01 rule (C): a part maps to the first increment that delivers its feature and its fixture data.
+- DEC-50.1 decides that each 03 test has a planned increment in the 06 index. It gives no values. The values apply the TEST-01 rule (C): a part maps to the first increment that delivers its feature and its fixture data.
 - Rule 1: the 23 access parents of the catalogue, section 9.2, keep 2 as their first increment. Their later parts come from the catalogue, section 10. This keeps the Increment 2 case set the same, except for the cases that DEC-50 names.
 - Rule 2: a test that an Increment row of 06, section 2.3, names takes that increment. AT-91 is "4" (Increment 4 row). AT-92 is "2 (team board in 3)" (Increment 2 row and DEC-45.15).
 - Rule 3: spec 065, "Acceptance tests and the parts that Increment 3 owns", is the approved Increment 3 plan (DEC-52.16). It gives AT-70–AT-73, AT-75, AT-78–AT-82, AT-84, AT-87, AT-101 and AT-104 their Increment 3 parts. Its "Cases with no packet in Increment 3" list gives AT-72 (reports in 5) and AT-74, AT-76 and AT-77 (Increments 4 and 5).
@@ -23,7 +23,7 @@
 
 ## 2026-12-21: round 2, every documented stage in the access rows
 
-- Codex review of `a9b8ea1`: some entries dropped a documented stage. 06, section 2.1, says "The index in section 5.2 shows the increment for each part." So each entry gives the first increment and names each later part.
+- Codex review of `a9b8ea1`: some entries dropped a documented stage. 06, section 2.1, asks for the increment of each part in the index. So each entry gives the first increment and names each later part.
 - Round 1 rule 1 kept 2 as the first increment of every catalogue parent. That hid the Increment 1 parts of the packet 007, 008 and 009 test plans. The new rule keeps each Increment 2 part, as the first value or as a part "in 2".
 - Increment 1 parts added from the test plans:
   - test plan 007: AT-22 (first admission), AT-24 (suspension), AT-108 (sign-out purge and `no-store`), AT-110 (bootstrap) and AT-111 (recovery command)
@@ -32,6 +32,16 @@
 - The Increment 2 parts use the words of the catalogue headings, for example "local grant of Contributor in 2" for AT-22.
 - AT-91 and AT-103: the 03 test text names dashboards and reports (AT-91) and PDF and CSV (both). These parts now show in 5 and 6.
 - AT-78: the test repeats for the task, project and bulk archive. DEC-46.4 and DEC-52.5 place the archive writes in Increment 4.
-- AT-108 is an extra row of the generalising check. The catalogue places all browser cases in Increment 2, so the entry names them "in 2". The PR draft lists it for the approver.
+- AT-108 is an extra row of the generalising check. The catalogue heading of AT-108 names all browser cases as the Increment 2 part. So the entry names them "in 2". DEC-50.10 already defers AT-108.33, and this packet does not change that deferral. The PR draft lists it for the approver.
 - No Increment 2 part leaves Increment 2. Only the seven cases of DEC-50.3, DEC-50.4 and DEC-50.5 leave.
 - Spec AC2 and its check change: a catalogue parent keeps its Increment 2 part. The AC5 check reads the live AT-111 sentence and the superseded note, not a count.
+
+## 2026-12-21: round 3, sentence length and approver items
+
+- Codex review of `7b0eee1`: three added sentences were over 25 words. A word count of every added sentence found more, in table cells and list items too.
+- The split sentences are in the PR draft, the spec, the test plan and this log. "Old" and "New" lines replace the long "->" lines.
+- Added text now uses "have" or "show" where it meant "become" or "receive".
+- Two long segments stay. Both are old text quoted word for word in a superseded note: the old 06 group rows and the AT-111 revision marks. A superseded note must keep the old text.
+- The 06 index values do not change in this round. 06 and 03 do not change.
+- The PR draft states the AT-108 catalogue heading exactly, and the DEC-50.10 deferral of AT-108.33.
+- A new approver item: the index entries summarise the catalogue headings. The individual catalogue cases stay Increment 2 cases.
