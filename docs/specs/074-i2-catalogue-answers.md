@@ -45,7 +45,8 @@ Out of scope / non-goals:
 
 ## Assumptions
 - DEC-50.1 decides that each 03 test gets an index entry. It does not list the values. The values apply the TEST-01 rule (C) with the sources in the "Edge cases" section.
-- The 23 access parents of the catalogue, section 9.2, keep Increment 2 as their first increment. So the Increment 2 case set changes only as DEC-50 states.
+- Each entry gives the first planned increment and names each later part with its increment (06, section 2.1: "The index in section 5.2 shows the increment for each part.").
+- The 23 access parents of the catalogue, section 9.2, keep their Increment 2 parts. So the Increment 2 case set changes only as DEC-50 states.
 - The revision date is the DEC-50 decision date, 2026-12-20, as for the DEC-47 index notes.
 
 ## Proposed behavior / API
@@ -63,7 +64,7 @@ Out of scope / non-goals:
 
 ## Acceptance criteria
 - AC1: the 06 index gives a planned increment for each 03 test: AT-14–AT-24, AT-38, AT-39, AT-41, AT-43, AT-70–AT-92 and AT-100–AT-111. No 03 row shows "—". An "Index revised (DEC-50.1)" note names the sources and keeps the old rows in a "Superseded by DEC-50.1" note.
-- AC2: the 23 access parents of the catalogue, section 9.2, show 2 as their first increment. Their later parts match the catalogue, section 10.
+- AC2: each of the 23 access parents of the catalogue, section 9.2, keeps its Increment 2 part. The entry shows it as the first increment or as a part "in 2". An Increment 1 part from the test plans of packets 007, 008 and 009 shows as the first increment. The later parts match the catalogue, section 10.
 - AC3: the AT-130 entry shows the team board and two-board samples in Increment 3 and the project page sample in Increment 4 (DEC-50.3). The AT-95 entry shows the comment and team-change parts in Increment 3 and the restore part in Increment 4 (DEC-50.4). Each keeps its old entry in a superseded note.
 - AC4: a C (DEC-50.3, DEC-50.4) note says that AT-130.11–AT-130.13 and AT-95.12–AT-95.14 are not Increment 2 cases.
 - AC5: the AT-111 P sentence names the suspension only, with a "Superseded by DEC-50.5" note. The sentence stays P.
@@ -82,10 +83,10 @@ Out of scope / non-goals:
 
 ## Edge cases
 - Sources of the values (AC1). The catalogue, sections 9.2 and 10, gives the 23 access parents with an Increment 2 part and their later parts. Spec 065 (DEC-52.16) gives the Increment 3 parts.
-- The Increment rows of 06, section 2.3, give AT-91 (Increment 4), AT-92 (Increment 2) and the identity tests (Increment 1).
-- DEC-37.12 and DEC-45.15 give the gates of AT-78, AT-101, AT-103 and AT-104.
-- Some values rest on the TEST-01 rule alone: AT-14, AT-19, AT-20, AT-21, AT-23, AT-43 and AT-109. The PR draft lists them for the approver.
-- AT-110 and AT-111 test features that partly exist in Increment 1. They keep 2, because the catalogue places them in Increment 2.
+- The test plans of packets 007, 008 and 009 give the Increment 1 parts. Examples are the first admission of AT-22, the bootstrap of AT-110 and the viewer team reads of AT-109.
+- The Increment rows of 06, section 2.3, give AT-91 (Increment 4) and AT-92 (Increment 2). The 03 test text names the later parts of AT-91 and AT-103.
+- DEC-37.12 and DEC-45.15 give the gates of AT-78, AT-101, AT-103 and AT-104. DEC-46.4 and DEC-52.5 place the archive writes of AT-78 in Increment 4.
+- AT-19 rests on the TEST-01 rule and the Increment 4 row alone. The PR draft lists it for the approver.
 - The new rows of AT-70–AT-90 and AT-100–AT-111 need a subject. Where the catalogue has a heading, the subject uses it. The other subjects are short descriptions of the 03 test text.
 
 ## Test guidance
@@ -97,3 +98,4 @@ Out of scope / non-goals:
 - 2026-12-21: the group rows split into one row for each test, so each test has its own entry.
 - 2026-12-21: 07 does not change. The DEC-50.21 table has no pattern for a done row.
 - 2026-12-21: where the sources give a later part, the entry shows it, as the other 06 entries do.
+- 2026-12-21, round 2: the entries also show the Increment 1 parts of the packet 007, 008 and 009 test plans. They also show the later parts that the 03 test text names.

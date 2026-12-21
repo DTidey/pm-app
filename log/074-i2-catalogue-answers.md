@@ -20,3 +20,18 @@
 - Dates: the revision marks use 2026-12-20, the DEC-50 decision date, as the DEC-47 notes used the DEC-47 date.
 - 07: the DEC-50.21 table and the DEC-47.18 table have no column or note that marks a row as done. So 07 does not change, as the brief asks.
 - No doc test reads the changed text, so no test changes.
+
+## 2026-12-21: round 2, every documented stage in the access rows
+
+- Codex review of `a9b8ea1`: some entries dropped a documented stage. 06, section 2.1, says "The index in section 5.2 shows the increment for each part." So each entry gives the first increment and names each later part.
+- Round 1 rule 1 kept 2 as the first increment of every catalogue parent. That hid the Increment 1 parts of the packet 007, 008 and 009 test plans. The new rule keeps each Increment 2 part, as the first value or as a part "in 2".
+- Increment 1 parts added from the test plans:
+  - test plan 007: AT-22 (first admission), AT-24 (suspension), AT-108 (sign-out purge and `no-store`), AT-110 (bootstrap) and AT-111 (recovery command)
+  - test plan 008: AT-14, AT-15, AT-16, AT-24, AT-38, AT-39 and AT-41
+  - test plan 009: AT-16, AT-39, AT-41 and AT-109.
+- The Increment 2 parts use the words of the catalogue headings, for example "local grant of Contributor in 2" for AT-22.
+- AT-91 and AT-103: the 03 test text names dashboards and reports (AT-91) and PDF and CSV (both). These parts now show in 5 and 6.
+- AT-78: the test repeats for the task, project and bulk archive. DEC-46.4 and DEC-52.5 place the archive writes in Increment 4.
+- AT-108 is an extra row of the generalising check. The catalogue places all browser cases in Increment 2, so the entry names them "in 2". The PR draft lists it for the approver.
+- No Increment 2 part leaves Increment 2. Only the seven cases of DEC-50.3, DEC-50.4 and DEC-50.5 leave.
+- Spec AC2 and its check change: a catalogue parent keeps its Increment 2 part. The AC5 check reads the live AT-111 sentence and the superseded note, not a count.

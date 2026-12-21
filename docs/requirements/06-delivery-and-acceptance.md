@@ -286,17 +286,17 @@ C (DEC-14, TEST-01): The planned increment column shows the first increment in w
 | AT-11 | C | Single counting of a shared task | This document, 5.3 | 3 |
 | AT-12 | C | Risks/issues separate from tasks | This document, 5.3 | 4 |
 | AT-13 | C | New task defaults and transitions | This document, 5.3 | 2 |
-| AT-14 | C | Restricted project grants | 03-access-control | 4 |
-| AT-15 | P | Removal of access routes | 03-access-control | 2 (comments in 3) |
-| AT-16 | C | Ungranted user and restricted tasks | 03-access-control | 2 (team board in 3) |
+| AT-14 | C | Restricted project grants | 03-access-control | 1 (grant management in 4) |
+| AT-15 | P | Removal of access routes | 03-access-control | 1 (tasks in 2, comments in 3) |
+| AT-16 | C | Ungranted user and restricted tasks | 03-access-control | 1 (My tasks and task create form in 2, team board in 3) |
 | AT-17 | C | Task project-link authority | 03-access-control | 2 |
 | AT-18 | C | Permitted project-link change | 03-access-control | 2 (comments in 3) |
 | AT-19 | P | Owner transfer | 03-access-control | 4 |
 | AT-20 | C | First sign-in admission | 03-access-control | 1 |
 | AT-21 | C | Issuer/subject identity | 03-access-control | 1 |
-| AT-22 | C | Viewer at first admission | 03-access-control | 2 |
+| AT-22 | C | Viewer at first admission | 03-access-control | 1 (local grant of Contributor in 2) |
 | AT-23 | C / P | User not assigned in Okta | 03-access-control | 1 |
-| AT-24 | C / P | Local permission changes and suspension | 03-access-control | 2 (grant change in 4) |
+| AT-24 | C / P | Local permission changes and suspension | 03-access-control | 1 (membership and role changes and suspension in 2, grant change in 4) |
 | AT-25 | C / P | Project archive and task flags | This document, 5.5 | 4 |
 | AT-26 | C | Restore rules for archived work | This document, 5.5 | 4 |
 | AT-27 | C | Archive and restore authority | This document, 5.5 | 4 |
@@ -310,10 +310,10 @@ C (DEC-14, TEST-01): The planned increment column shows the first increment in w
 | AT-35 | C / P | Session limits and suspension | This document, 5.6 | 1 (final in 7) |
 | AT-36 | P | Update and rollback rehearsal | This document, 5.6 | 7 |
 | AT-37 | C / P | Field boundaries and pagination | This document, 5.6 | 2 |
-| AT-38 | C | Viewer is read-only | 03-access-control | 2 (comments in 3, archive, progress updates and risks/issues in 4) |
-| AT-39 | C / P | Grants do not confer Contributor | 03-access-control | 2 (ownership transfer and historical references in 4) |
+| AT-38 | C | Viewer is read-only | 03-access-control | 1 (write attempts and task read in 2, comments in 3, archive, progress updates and risks/issues in 4) |
+| AT-39 | C / P | Grants do not confer Contributor | 03-access-control | 1 (membership and downgrade in 2, ownership transfer and historical references in 4) |
 | AT-40 | C / P | Newcomer starts local environment | This document, 5.7 | 1 |
-| AT-41 | C | Viewer task counts without details | 03-access-control | 2 (team board and discussion in 3) |
+| AT-41 | C | Viewer task counts without details | 03-access-control | 1 (counts, project board and task routes in 2, team board and discussion in 3) |
 | AT-42 | C / P | Report counting of shared tasks and projects | This document, 5.8 | 5 |
 | AT-43 | P | Viewer reporting boundary | 03-access-control | 5 |
 | AT-44 | C | Filters, populations and reconciliation | This document, 5.8 | 5 (exports in 6) |
@@ -350,7 +350,7 @@ C (DEC-14, TEST-01): The planned increment column shows the first increment in w
 | AT-75 | C | Update with a field key of another project | 03-access-control | 3 |
 | AT-76 | C | "Contributors only" fields for a Portfolio viewer | 03-access-control | 4 (dashboard in 5, PDF and CSV in 6) |
 | AT-77 | C | "Contributors only" field keys in viewer requests | 03-access-control | 4 (reports in 5) |
-| AT-78 | C | Export downloads after a disclosure change | 03-access-control | 3 (export jobs in 6) |
+| AT-78 | C | Export downloads after a disclosure change | 03-access-control | 3 (archive revision checks in 4, export jobs in 6) |
 | AT-79 | C | Operational task custom field values | 03-access-control | 3 (team CSV in 6) |
 | AT-80 | C | Person field and an ungranted person | 03-access-control | 3 |
 | AT-81 | C | Person field with a deactivated user | 03-access-control | 3 |
@@ -363,7 +363,7 @@ C (DEC-14, TEST-01): The planned increment column shows the first increment in w
 | AT-88 | C / P | Subscription closure on access loss | 03-access-control | 2 (grant removal in 4) |
 | AT-89 | C | Live connection and session deadlines | 03-access-control | 2 |
 | AT-90 | C | No replay after access loss | 03-access-control | 2 |
-| AT-91 | C | RAG rating authority and viewer read | 03-access-control | 4 |
+| AT-91 | C | RAG rating authority and viewer read | 03-access-control | 4 (dashboards and reports in 5, PDF and CSV in 6) |
 | AT-92 | C / P | Reorder denial and restricted-board reorder | 03-access-control | 2 (team board in 3) |
 | AT-93 | C / P | RAG set, history and reason rules | This document, 5.13 | 4 |
 | AT-94 | C / P | RAG in filters, dashboards, CSV and PDFs | This document, 5.13 | 5 (exports in 6) |
@@ -375,15 +375,15 @@ C (DEC-14, TEST-01): The planned increment column shows the first increment in w
 | AT-100 | C | No client sequence on live frames | 03-access-control | 2 (team board in 3) |
 | AT-101 | C | Task that leaves a team board | 03-access-control | 3 |
 | AT-102 | C / P | Revocation during hand-off | 03-access-control | 2 (grant removal in 4) |
-| AT-103 | C | RAG history access | 03-access-control | 4 |
+| AT-103 | C | RAG history access | 03-access-control | 4 (PDF and CSV in 6) |
 | AT-104 | C | Hidden cards in a team board column | 03-access-control | 3 |
 | AT-105 | C | Project-link attach and visibility confirmation | 03-access-control | 2 (comments in 3) |
 | AT-106 | C | Write authority under concurrent revocation | 03-access-control | 2 (bulk team change in 3, RAG change in 4) |
 | AT-107 | C | Client purge on partial access loss | 03-access-control | 2 (team board in 3, grant removal and project page in 4) |
-| AT-108 | C | Browser state after sign-out and account switch | 03-access-control | 2 |
-| AT-109 | C / P | No team filter for a Portfolio viewer | 03-access-control | 5 |
-| AT-110 | C / P | Administrator bootstrap | 03-access-control | 2 |
-| AT-111 | C / P | Last-administrator recovery | 03-access-control | 2 |
+| AT-108 | C | Browser state after sign-out and account switch | 03-access-control | 1 (browser cases in 2) |
+| AT-109 | C / P | No team filter for a Portfolio viewer | 03-access-control | 1 (dashboards and reports in 5) |
+| AT-110 | C / P | Administrator bootstrap | 03-access-control | 1 (bootstrap command in 2) |
+| AT-111 | C / P | Last-administrator recovery | 03-access-control | 1 (suspension, refused downgrade and recovery command in 2) |
 | AT-120 | C | Action-by-state matrix | This document, 5.14 | 4 |
 | AT-121 | C / P | Parent/child archive truth table | This document, 5.14 | 4 (reports in 5, exports in 6) |
 | AT-122 | C / P | Person-field cardinality and picker | This document, 5.14 | 3 |
@@ -426,9 +426,10 @@ Index revised 2026-12-11 (DEC-47.4): AT-06 shows its team board part in Incremen
 
 Index revised 2026-12-11 (DEC-47.5): AT-130 shows the part "with an export running" in Increment 6. AT-133 shows the overdue export file expiry in Increment 6. Superseded by DEC-47.5: AT-130 "2 (final in 7)" and AT-133 "2".
 
-Index revised 2026-12-20 (DEC-50.1): each test of 03-access-control shows its planned increment. The AT-70–AT-90 row and the AT-100–AT-111 row split into one row for each test. AT-112–AT-119 are not used. The values apply the TEST-01 rule. A part maps to the first increment that delivers its feature and its fixture data. The sources are these:
+Index revised 2026-12-20 (DEC-50.1): each test of 03-access-control shows its planned increment. The AT-70–AT-90 row and the AT-100–AT-111 row split into one row for each test. AT-112–AT-119 are not used. The values apply the TEST-01 rule. A part maps to the first increment that delivers its feature and its fixture data. Each entry names each later part with its increment (section 2.1, TEST-01). The sources are these:
 
 - the Increment rows of section 2.3
+- the test plans of packets 007, 008 and 009 for the Increment 1 parts
 - the replacement gates of DEC-37.12 and DEC-45.15, and DEC-47.2
 - the Increment 2 catalogue, sections 9.2 and 10 (DEC-47.10)
 - the Increment 3 plan of spec 065 (DEC-52.16).
