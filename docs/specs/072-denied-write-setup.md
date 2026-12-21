@@ -24,7 +24,7 @@
 |---|---|---|---|
 | AT-136 | C / P | docs/requirements/06-delivery-and-acceptance.md, 5.14 | Adds the real-denial (403) evidence of the C item AT-136.1 for task page "Save", "Move to", the drag, the reorder, "Create task" and "Create project" |
 | UX-01 | P | docs/requirements/01-work-management.md | The denied state of each write action of the checklist, with the real server |
-| LIF-01, LIF-02 | C (DEC-04) | 01-work-management.md, 03-access-control.md | The new demo project is Completed. The server refuses each task write in it. The tests use this rule. They do not change it |
+| LIF-01, LIF-02 | C (DEC-04) | 01-work-management.md, 03-access-control.md | The new demo project is Completed. The server refuses the task edit, the move, the reorder and the task create in it. The tests use this rule. They do not change it |
 | AC-04, AC-19 | C | docs/requirements/03-access-control.md | The role check of "Create project" (a Portfolio viewer gets 403) and the lifecycle check of the task writes |
 | DEC-50.20 | C | docs/requirements/07-decision-register.md, section 5.30 | Answer A (test setup for the task writes) and answer D (controlled "Create project" check) |
 | DEC-50.21 | C | 07-decision-register.md, section 5.30 | Row 5 |
@@ -54,7 +54,7 @@ Out of scope / non-goals:
 
 ## Assumptions
 - The web client does not hide a write control because of the lifecycle status of a project. The server decides (`web/src/Board.tsx`, `canWrite(me.role)`). So the board of a Completed project shows "Move to", the reorder buttons, the drag and "Create task" to a Contributor.
-- The server lets every user who can view a Completed project read its board. It refuses each task write in it with 403 (`api/src/pm/policy/actions.py`, `OPEN_LIFECYCLE`).
+- The server lets every user who can view a Completed project read its board. It refuses the task edit, the move, the reorder and the task create in it with 403 (`api/src/pm/policy/actions.py`, `OPEN_LIFECYCLE`). LIF-03 still allows some other writes, for example an authorised archive or restore. This packet tests only the four actions.
 - A role change to Portfolio viewer keeps the session. A create of a Portfolio viewer gets 403 (`api/tests/test_project_create_api.py::test_viewer_cannot_create`).
 - The e2e stack runs one worker (`e2e/playwright.config.ts`), so the role change of the option D test cannot affect a parallel test.
 
@@ -93,7 +93,7 @@ Each task-write test signs in as `contributor` and opens Kiosk rollout. It waits
 Each test also checks:
 - the content type `application/problem+json` of the real answer
 - the body `{"type": "forbidden", "title": "The action is not allowed.", "status": 403}` of the policy denial. A test-only fetch observer in the page reads a clone of the response. A CSRF rejection is also 403, but its type is `csrf_rejected`, so it fails the test
-- that the page sent exactly one write
+- that the interaction sent exactly one application write (POST, PUT, PATCH or DELETE to `/api/`), to the selected task or with the selected project, with the payload of the action
 - that the stored board and the stored task did not change.
 
 Option D for "Create project", as `docs/reviews/increment-2-acceptance.md`, section 8, item 15, describes it:
@@ -105,7 +105,7 @@ Option D for "Create project", as `docs/reviews/increment-2-acceptance.md`, sect
 
 ## Acceptance criteria
 - AC1: `dev-seed` writes Kiosk rollout: organisation visibility, owner `owner`, Completed, not archived, with 2 To Do tasks and 1 In Progress task of the team Platform. Every synthetic user lists it, and a Contributor reads its board. The existing demo and access rows keep their values.
-- AC2: in Kiosk rollout, each task write of the browser gets the real 403 with the forbidden body. That is the task edit, the move (also the drag), the reorder and the task create. The Contributor, the owner and the administrator get it. No row, no activity event and no display number changes.
+- AC2: in Kiosk rollout, the task edit, the move (also the drag), the reorder and the task create each get the real 403 with the forbidden body. The Contributor, the owner and the administrator get it. No row, no activity event and no display number changes.
 - AC3: the same writes in an open project succeed for the Contributor. So the 403 in Kiosk rollout comes from the Completed state, not from the role.
 - AC4: `dev-seed` stays idempotent. A rerun on a database that holds only the packet 012 demo data adds only Kiosk rollout, its 3 tasks and 4 activity events. The other rows do not change. A further rerun changes nothing.
 - AC5: in a real browser on the e2e stack, task page "Save", "Move to", the drag, the reorder and "Create task" in Kiosk rollout each get the real 403 of the server and show their denied message. The page sends exactly one write, and the stored state does not change (AT-136.1).

@@ -4,7 +4,7 @@ The demo starts with data: two projects with tasks in all four columns, one Done
 KX-05 window. A rerun changes nothing and takes no display number.
 
 Packet 072 (DEC-50.20 A, AT-136.1): a third project, Kiosk rollout, is Completed. Its board opens,
-and every task write in it gets the real 403 (LIF-01).
+and a task edit, move, reorder or create in it gets the real 403 (LIF-01).
 """
 
 from __future__ import annotations
@@ -165,8 +165,8 @@ async def test_kiosk_is_completed_and_readable(app: FastAPI, world: World) -> No
 
 
 async def _denied_writes(browser: Browser) -> list[Result]:
-    """Each task write that the browser makes in Kiosk rollout: Save, Move to (and the drag,
-    which sends the same move), the reorder and Create task."""
+    """The task writes of the browser that this packet tests in Kiosk rollout: Save, Move to
+    (and the drag, which sends the same move), the reorder and Create task."""
     cards = await _kiosk_cards(browser)
     second = cards[KIOSK_TODO[1]]
     return [
@@ -178,9 +178,9 @@ async def _denied_writes(browser: Browser) -> list[Result]:
     ]
 
 
-# Packet 072 AC2 (AT-136.1, LIF-01, AC-19): in Kiosk rollout, each task write of the browser gets
-# the real 403 for the Contributor, the owner and the administrator. Nothing changes: no row, no
-# activity event and no display number.
+# Packet 072 AC2 (AT-136.1, LIF-01, AC-19): in Kiosk rollout, the tested task writes of the
+# browser get the real 403 for the Contributor, the owner and the administrator. Nothing changes:
+# no row, no activity event and no display number.
 async def test_kiosk_task_writes_are_denied(app: FastAPI, world: World) -> None:
     await _seed(world)
     before = await value(world.engine, KIOSK_STATE, project=demo_project_id(KIOSK))

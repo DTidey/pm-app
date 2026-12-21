@@ -30,7 +30,9 @@ Path: `docs/test-plans/072-denied-write-setup.md`
   - waits for the real answer of the write with `page.waitForResponse`, and expects 403 with the content type `application/problem+json`
   - reads the body from a test-only fetch observer, and expects exactly one answer with the body of the policy denial (`type` `forbidden`, title "The action is not allowed."). The observer is an init script. It wraps `window.fetch`, reads a clone of each write answer and records it on `window.pmWriteAnswers`. A CSRF rejection (`csrf_rejected`, also 403) fails this check
   - expects the denied message on the screen
-  - counts the matching writes of the page with a request listener, and expects exactly one
+  - records every application write of the interaction (POST, PUT, PATCH or DELETE to `/api/`) with a request listener, and expects exactly one
+  - expects that write to target the selected task in its path, or for "Create task" the selected project in its payload
+  - expects the payload of the action: the title for "Save", `status` `blocked` with the shown revisions for "Move to", `status` `in_progress` with a project-board `drop` for the drag, `{"board": "project", "column": "todo", "to": "top"}` for the reorder, and the title, project and team Platform for "Create task"
   - reads the stored task and the stored To Do and In Progress columns, and expects no change.
 - AC6: the option D test reads the CSRF token in the page of B. The administrator sets the role of B to Portfolio viewer. B sends the create from the same page. The test expects 403 with the forbidden body. A `finally` block sets the role back to Contributor. The stored project list of the administrator does not hold the name.
 - AC7: `git diff --stat` shows no file under `api/src/pm/` outside `operator/`, no file under `web/src/` and no migration. The PR draft lists the checks.

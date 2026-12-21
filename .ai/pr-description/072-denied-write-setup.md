@@ -1,5 +1,5 @@
 ## Summary
-- DEC-50.20 A: `dev-seed` writes a third demo project, Kiosk rollout. It is Completed, so its board opens but the server refuses every task write in it with 403 (LIF-01).
+- DEC-50.20 A: `dev-seed` writes a third demo project, Kiosk rollout. It is Completed, so its board opens but the server refuses a task edit, move, reorder or create in it with 403 (LIF-01).
 - New Playwright tests perform task page "Save", "Move to", the drag, the reorder and "Create task" in Kiosk rollout. Each test checks the real 403 of the server and the denied message on the screen.
 - DEC-50.20 D: a controlled browser check shows the real 403 of `POST /api/v1/projects` after the role change of `contributor` to Portfolio viewer.
 - These tests give AT-136.1 the real-denial evidence that it still lacked (DEC-50.21, row 5). No application code changes.
@@ -22,7 +22,7 @@
 
 ## Acceptance Criteria
 - [x] AC1: `dev-seed` writes Kiosk rollout: organisation visibility, owner `owner`, Completed, not archived, with 2 To Do tasks and 1 In Progress task of the team Platform. Every synthetic user lists it, and a Contributor reads its board. The existing demo and access rows keep their values.
-- [x] AC2: in Kiosk rollout, each task write of the browser gets the real 403 with the forbidden body. That is the task edit, the move (also the drag), the reorder and the task create. The Contributor, the owner and the administrator get it. No row, no activity event and no display number changes.
+- [x] AC2: in Kiosk rollout, the task edit, the move (also the drag), the reorder and the task create each get the real 403 with the forbidden body. The Contributor, the owner and the administrator get it. No row, no activity event and no display number changes.
 - [x] AC3: the same writes in an open project succeed for the Contributor. So the 403 in Kiosk rollout comes from the Completed state, not from the role.
 - [x] AC4: `dev-seed` stays idempotent. A rerun on a database that holds only the packet 012 demo data adds only Kiosk rollout, its 3 tasks and 4 activity events. The other rows do not change. A further rerun changes nothing.
 - [x] AC5: in a real browser on the e2e stack, task page "Save", "Move to", the drag, the reorder and "Create task" in Kiosk rollout each get the real 403 of the server and show their denied message. The page sends exactly one write, and the stored state does not change (AT-136.1).
@@ -32,6 +32,7 @@
 ## Tests
 - AT-136.1, the M5 denied cells with the real 403: `e2e/tests/manual-m5-real-denied.spec.ts`, five task-write tests and the option D test.
 - Each task-write test checks the status 403, the content type `application/problem+json` and the body of the policy denial (`type` `forbidden`). A test-only fetch observer in the page reads a clone of the answer. A CSRF rejection (`csrf_rejected`, also 403) fails the test.
+- Each task-write test records every application write (POST, PUT, PATCH or DELETE to `/api/`) of the interaction and expects exactly one. That write must go to the selected task, or for "Create task" carry the selected project. Its payload must match the action: the title for "Save", the target status for the move and the drag, `to: "top"` for the reorder, and the title, project and team for "Create task".
 - Server side: `api/tests/test_demo_fixture.py::test_kiosk_task_writes_are_denied`, `test_kiosk_is_completed_and_readable`, `test_open_project_control`, `test_rerun_adds_only_kiosk`, `test_kiosk_ids_are_new`.
 - AT-136.14, AT-136.17, AT-136.22 and AT-136.26 keep their Vitest evidence. The new tests add the same messages with the real server.
 
@@ -42,6 +43,8 @@
 - `docs/reviews/increment-2-manual-sessions.md`, M5, "Denied writes (403)" and "Automated coverage": name the new spec. "Not reachable on the demo stack" is no longer true after a rerun of `dev-seed`. A docs packet changes it.
 - The next acceptance run cites this packet for AT-136.1. The run record keeps the state on `9f15750` (DEC-50.13).
 - A manual repeat of the M5 denied cells on the demo stack needs a rerun of `dev-seed` there. David decides when.
+- `api/tests/test_demo_fixture.py::test_open_project_control` checks only the create and one move. Add positive controls for the edit, the reorder and the drag, and send a valid drop payload for each denied role.
+- The comment above `KIOSK` in `api/src/pm/operator/demo_fixture.py` says "every task write in it gets 403". Round 4 changes only test code and docs, so it stays. A later change limits it to the edit, the move, the reorder and the create.
 
 ## Checks
 - `make lint`: pass.
