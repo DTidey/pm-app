@@ -31,6 +31,7 @@ CASES = {
     "at108-screen-signed-out.spec.ts": "a screen 401 in both orders (round 3)",
     "at108-evicted-tab.spec.ts": "a tab evicted with 4003 (packet 029 round 2)",
     "at108-first-frame.spec.ts": "the state before the first render and frame (packet 071)",
+    "at108-account-switch-gap.spec.ts": "the account-switch Gap cases (packet 080)",
 }
 BFCACHE_SWITCH = 'ignoreDefaultArgs: ["--disable-back-forward-cache"]'
 
@@ -171,6 +172,7 @@ LIVE_CASES = {
     "at108-session-expiry.spec.ts",
     "at108-evicted-tab.spec.ts",
     "at108-first-frame.spec.ts",
+    "at108-account-switch-gap.spec.ts",
 }
 
 
@@ -611,7 +613,8 @@ def test_round3_hold_query_phases_and_account() -> None:
         case = (TESTS / name).read_text("utf-8")
         assert "historyWriteProblems(historyWrites, " in case, name
         assert ", phases)" in case, name
-        if name != "at108-account-switch.spec.ts":
+        # Packet 080: an account switch has no signed-out phase between A and B.
+        if name not in {"at108-account-switch.spec.ts", "at108-account-switch-gap.spec.ts"}:
             assert "sessionEndPhases(historyWrites, firstAccount, endFrom" in case, name
     checks = (TESTS / "leak-check.spec.ts").read_text("utf-8")
     for text in (
