@@ -104,6 +104,12 @@ async def test_every_api_route_is_protected() -> None:
             "/api/v1/me/notifications",
             "/api/v1/me/notifications/{notification_id}/read",
             "/api/v1/me/notifications/read-all",
+            # Packet 075: the team board reads.
+            "/api/v1/teams/{team_id}/board",
+            "/api/v1/teams/{team_id}/board/columns/{status}",
+            "/api/v1/teams/{team_id}/board/people",
+            "/api/v1/teams/{team_id}/board/projects",
+            "/api/v1/team-boards",
         ):
             assert activity_class(app, path) is ActivityClass.INTERACTIVE
         # Packet 031 AC10 (SES-01 item 4, DEC-45.11): the unread count is the poll endpoint.

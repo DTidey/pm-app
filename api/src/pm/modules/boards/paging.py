@@ -1,7 +1,8 @@
 """Column cursors for Load more (KX-04 paging guarantees, ARCHITECTURE.md 5.3), packet 017.
 
 A cursor binds the board, the project, the column, the sort, the direction, the Done scope, the
-Done cutoff, the actor and, packet 024, a digest of the filter (KX-03). It holds the ID of the
+Done cutoff, the actor and, packet 024, a digest of the filter (KX-03). Packet 075: the board
+kind (project or team) and the scope ID (the project or the team). It holds the ID of the
 last card that the client got (the keyset anchor), the number of loaded cards and a fingerprint
 of the loaded range. It holds no rank and no sort value, and `CursorSealer` encrypts and
 authenticates it.
@@ -30,14 +31,21 @@ CURSOR_VERSION = 1
 @dataclass(frozen=True)
 class ColumnContext:
     """What a page request is bound to (KX-04): the board, the column, the filters and the sort
-    that the user sees."""
+    that the user sees. `scope_id` is the project of a project board or the team of a team
+    board (packet 075)."""
 
-    project_id: uuid.UUID
+    scope_id: uuid.UUID
     status: WorkflowState
     order: BoardOrder
     done: DoneScope
     actor_id: uuid.UUID
     board_filter: BoardFilter = BoardFilter()
+    board: Board = Board.PROJECT
+
+    @property
+    def project_id(self) -> uuid.UUID:
+        """The scope of a project board (the name before packet 075)."""
+        return self.scope_id
 
 
 @dataclass(frozen=True)
@@ -59,8 +67,8 @@ def fingerprint(total: int, ids: list[uuid.UUID]) -> str:
 def _bound(context: ColumnContext) -> dict[str, Any]:
     return {
         "v": CURSOR_VERSION,
-        "b": Board.PROJECT.value,
-        "p": str(context.project_id),
+        "b": context.board.value,
+        "p": str(context.scope_id),
         "c": context.status.value,
         "s": context.order.sort.value,
         "d": context.order.direction.value,

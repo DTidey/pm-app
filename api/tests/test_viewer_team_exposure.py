@@ -79,6 +79,21 @@ API_GET_ROUTES: dict[str, list[str]] = {
         "/api/v1/search?q=1",
         "/api/v1/search?q=T-1",
     ],
+    # Packet 075 (AC-02, AC-18, AT-41): every team board read gives a viewer the answer of a
+    # missing record, for every fixture team and a missing one. The team board list is empty.
+    **{
+        route: [
+            route.replace("{team_id}", str(record)).replace("{status}", "todo")
+            for record in [t.id for t in TEAMS] + [uuid.uuid7()]
+        ]
+        for route in (
+            "/api/v1/teams/{team_id}/board",
+            "/api/v1/teams/{team_id}/board/columns/{status}",
+            "/api/v1/teams/{team_id}/board/people",
+            "/api/v1/teams/{team_id}/board/projects",
+        )
+    },
+    "/api/v1/team-boards": ["/api/v1/team-boards"],
 }
 # Packet 012 AC14: the API routes without a GET method. `POST /api/v1/projects` shares its path
 # with the list. Viewers get 403 or 404 on each of them (test_demo_slice.py, the move tests).
