@@ -20,7 +20,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from pm.auth.models import metadata
 from pm.modules.tasks.enums import DESCRIPTION_MAX, TASK_TITLE_MAX, WorkflowState
@@ -70,6 +70,9 @@ task = Table(
     Column("created_by", UUID(as_uuid=True), ForeignKey("user.id"), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("updated_by", UUID(as_uuid=True), ForeignKey("user.id"), nullable=False),
+    # Packet 084 (spec 065 section f, ARCHITECTURE.md 5.2): the values keyed by field key. An
+    # absent key means empty. I3-12 writes them.
+    Column("custom_values", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
     CheckConstraint(
         f"btrim(title) <> '' AND char_length(title) <= {TASK_TITLE_MAX}", name="ck_task_title"
     ),
@@ -84,6 +87,13 @@ task = Table(
     ),
     Index("ix_task_project_board", "project_id", "workflow_state", "project_board_rank", "id"),
     Index("ix_task_team_board", "team_id", "workflow_state", "team_board_rank", "id"),
+    # Packet 084 (P, ARCHITECTURE.md 5.2): select, multi-select, person and checkbox filters.
+    Index(
+        "ix_task_custom_values",
+        "custom_values",
+        postgresql_using="gin",
+        postgresql_ops={"custom_values": "jsonb_path_ops"},
+    ),
 )
 
 # Packet 019 (TK-03, ARCHITECTURE.md 5.1): the unique (task, user) pair of equal assignees, with no

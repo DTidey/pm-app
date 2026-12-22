@@ -55,9 +55,11 @@ from pm.live.registry import LiveRegistry
 from pm.live.runtime import live_tasks
 from pm.live.stats import LiveStats
 from pm.modules.activity import router as activity_router
+from pm.modules.audit import router as audit_router
 from pm.modules.boards import router as boards_router
 from pm.modules.boards.errors import ColumnChangedError
 from pm.modules.comments import router as comments_router
+from pm.modules.fields import router as fields_router
 from pm.modules.memberships import router as memberships_router
 from pm.modules.my_tasks import router as my_tasks_router
 from pm.modules.notifications import router as notifications_router
@@ -224,6 +226,8 @@ def create_app(
     app.include_router(boards_router.router)
     app.include_router(activity_router.router)
     app.include_router(comments_router.router)
+    app.include_router(fields_router.router)
+    app.include_router(audit_router.router)
     app.include_router(my_tasks_router.router)
     app.include_router(search_router.router)
     app.include_router(notifications_router.router)

@@ -19,7 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from pm.auth.models import metadata
-from pm.modules.activity.enums import ActivityAction, Audience
+from pm.modules.activity.enums import RESERVED_ACTIONS, ActivityAction, Audience
 
 
 def _values(enum: type[ActivityAction] | type[Audience]) -> str:
@@ -39,7 +39,10 @@ activity = Table(
     Column("project_id", UUID(as_uuid=True), ForeignKey("project.id"), nullable=True),
     # ACT-01: safe before/after identifiers only, never titles or text.
     Column("details", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
-    CheckConstraint(f"action IN ({_values(ActivityAction)})", name="ck_activity_action"),
+    CheckConstraint(
+        f"action IN ({_values(ActivityAction)}, {', '.join(map(repr, RESERVED_ACTIONS))})",
+        name="ck_activity_action",
+    ),
     CheckConstraint(f"audience IN ({_values(Audience)})", name="ck_activity_audience"),
     CheckConstraint("action NOT LIKE 'task.%' OR task_id IS NOT NULL", name="ck_activity_task"),
     Index("ix_activity_task", "task_id", "occurred_at", "id"),

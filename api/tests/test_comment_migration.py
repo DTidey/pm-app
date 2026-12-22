@@ -158,10 +158,10 @@ def test_comment_action(clean_identity: Engine) -> None:
         _event(clean_identity, creator, task, "task.comment_deleted")
 
 
-# AC1: Alembic has one head, and it is 0011 on 0010
+# AC1: Alembic has one head, and 0011 is on 0010. Packet 084: the head is 0012
 def test_single_head() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0011"]
+    assert len(script.get_heads()) == 1
     revision = script.get_revision("0011")
     assert revision is not None
     assert revision.down_revision == "0010"

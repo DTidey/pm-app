@@ -101,6 +101,16 @@ API_GET_ROUTES: dict[str, list[str]] = {
         )
     },
     "/api/v1/team-boards": ["/api/v1/team-boards"],
+    # Packet 084 (AC-25 rule 4): a viewer gets an empty field list for a readable project and
+    # 404 for the others, 404 on a field and its preview, and 403 on the administrator audit.
+    "/api/v1/fields": [
+        f"/api/v1/fields?record_type=task&project_id={record}"
+        for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+    ]
+    + ["/api/v1/fields?record_type=task"],
+    "/api/v1/fields/{field_id}": [f"/api/v1/fields/{uuid.uuid7()}"],
+    "/api/v1/fields/{field_id}/promotion": [f"/api/v1/fields/{uuid.uuid7()}/promotion"],
+    "/api/v1/admin/audit": [f"/api/v1/admin/audit?task_id={uuid.uuid7()}"],
 }
 # Packet 012 AC14: the API routes without a GET method. `POST /api/v1/projects` shares its path
 # with the list. Viewers get 403 or 404 on each of them (test_demo_slice.py, the move tests).
@@ -130,6 +140,12 @@ API_WRITE_ROUTES = {
     "/api/v1/comments/{comment_id}",
     "/api/v1/comments/{comment_id}/hide",
     "/api/v1/comments/{comment_id}/unhide",
+    # Packet 084: the field definition writes. Viewers get 403 or 404 (test_fields_api.py).
+    # `POST /api/v1/fields` and `PATCH /api/v1/fields/{field_id}` share their paths with reads.
+    "/api/v1/fields/{field_id}/retire",
+    "/api/v1/fields/{field_id}/restore",
+    "/api/v1/fields/{field_id}/promote",
+    "/api/v1/projects/{project_id}/card-fields",
 }
 # The routes outside /api/v1. None of them reads a team table.
 OTHER_ROUTES = {

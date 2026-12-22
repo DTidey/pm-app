@@ -20,7 +20,8 @@ EXPECTED_GRANTS = {
     "session": {"SELECT", "INSERT", "UPDATE", "DELETE"},
     "login_request": {"SELECT", "INSERT", "DELETE"},
     # Packet 018 (revision 0005): administration writes append audit rows. Still no SELECT.
-    "admin_audit": {"INSERT"},
+    # Packet 084: revision 0012 adds SELECT for the administrator audit route.
+    "admin_audit": {"INSERT", "SELECT"},
 }
 SESSION_COLUMNS = {
     "id",
@@ -98,11 +99,12 @@ def test_profile_constraints(
         _insert_user(clean_identity, issuer, subject, role)
 
 
-# AC1 adversarial: the runtime role cannot delete a profile or read the audit
+# AC1 adversarial: the runtime role cannot delete a profile or change the audit. Packet 084: it
+# reads the audit since revision 0012
 def test_adversarial_runtime_role_limits(identity_urls: tuple[str, str]) -> None:
     engine = create_engine(identity_urls[1])
     try:
-        for sql in ('DELETE FROM "user"', "SELECT count(*) FROM admin_audit"):
+        for sql in ('DELETE FROM "user"', "UPDATE admin_audit SET action = 'x'"):
             with pytest.raises(Exception, match="permission denied"):
                 with engine.begin() as connection:
                     connection.execute(text(sql))

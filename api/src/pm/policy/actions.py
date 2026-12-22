@@ -48,6 +48,10 @@ class Action(StrEnum):
     COMMENT_ADD = "comment.add"
     COMMENT_EDIT = "comment.edit"
     COMMENT_HIDE = "comment.hide"
+    FIELD_READ = "field.read"
+    FIELD_MANAGE = "field.manage"
+    FIELD_PROMOTE = "field.promote"
+    AUDIT_READ = "audit.read"
     MY_TASKS_READ = "my_tasks.read"
     INBOX_USE = "inbox.use"
 
@@ -130,6 +134,16 @@ class CommentRecord:
 
     task: TaskRecord
     author_id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class FieldRecord:
+    """Packet 084: the policy inputs of a field definition on tasks. `project` is the visible
+    project of a project custom field, or None for an organisation field. `retired`: the
+    definition is retired (CF-09)."""
+
+    project: ProjectRecord | None
+    retired: bool = False
 
 
 def is_manager(actor: Actor, project: ProjectRecord) -> bool:
@@ -226,6 +240,32 @@ def _comment_edit(actor: Actor, record: CommentRecord) -> bool:
     return record.author_id == actor.user_id and _task_move(actor, record.task)
 
 
+def _field_manage(actor: Actor, record: FieldRecord) -> bool:
+    """Packet 084. AC-23 rules 1-3: an organisation field needs an administrator. AC-24 rules 1-3:
+    a project custom field needs the enabled owner with the Contributor role, or an
+    administrator. AC-24 rule 9 (LIF-02, LIF-03): no change on an archived project. A Closed
+    project allows it."""
+    if record.project is None:
+        return actor.is_administrator
+    return is_manager(actor, record.project) and not record.project.archived
+
+
+def _field_read(actor: Actor, record: FieldRecord) -> bool:
+    """Packet 084. AC-23 rule 9, AC-24 rules 4 and 6, AC-25 rule 4: a Contributor or an
+    administrator reads the task fields. The caller found the project with `visible_projects()`.
+    01 section 6.2 (P): a retired definition only for its defining authority."""
+    if not actor.is_contributor:
+        return False
+    return not record.retired or _field_manage(actor, FieldRecord(record.project))
+
+
+def _field_promote(actor: Actor, record: FieldRecord) -> bool:
+    """Packet 084, AC-23 rule 4, AC-24 rule 10, CF-14: an administrator promotes a project custom
+    field. AC-24 rule 9: not on an archived project."""
+    project = record.project
+    return actor.is_administrator and project is not None and not project.archived
+
+
 # One entry for each action: the record type and the rule. Anything else denies.
 _RULES: dict[str, Rule] = {
     Action.PROJECT_READ: _project(lambda actor, project: True),
@@ -262,6 +302,12 @@ _RULES: dict[str, Rule] = {
     Action.COMMENT_EDIT: ((CommentRecord,), _comment_edit),
     # AC-09, LIF-03: administrators hide and unhide in every state (moderation, not an edit).
     Action.COMMENT_HIDE: ((TaskRecord,), lambda actor, _record: actor.is_administrator),
+    # Packet 084: the field definitions on tasks (AC-23, AC-24, AC-25 rule 4).
+    Action.FIELD_READ: ((FieldRecord,), _field_read),
+    Action.FIELD_MANAGE: ((FieldRecord,), _field_manage),
+    Action.FIELD_PROMOTE: ((FieldRecord,), _field_promote),
+    # Packet 084 (ACT-01, spec 065 section d): the administrator audit, administrators only.
+    Action.AUDIT_READ: _no_record(lambda actor: actor.is_administrator),
     # Packet 024, AC-21 (MY-01): Contributors and administrators use My tasks.
     Action.MY_TASKS_READ: _no_record(lambda actor: actor.is_contributor),
     # Packet 031, AC-21 (NT-01-NT-03): Contributors and administrators use their own inbox.
