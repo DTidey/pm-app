@@ -134,11 +134,15 @@ def changed_settings(
 ) -> dict[str, Any]:
     """The stored settings after an edit (spec 065 section f).
 
-    Select options can be added, renamed, recoloured and reordered. Every existing option must
-    stay, with its ID (CF-10: removal needs a mapping). The person cardinality does not change
-    here: single to multiple is a CF-10 conversion (I3-19).
+    Packet 084 round 2: the keys that the edit names replace the stored keys. The other stored
+    keys stay, so an edit of `unit` keeps `decimal_places`. `unit: null` clears the unit.
+    Select options are one key: the list replaces the stored list. Options can be added,
+    renamed, recoloured and reordered. Every existing option must stay, with its ID (CF-10:
+    removal needs a mapping). The person cardinality does not change here: single to multiple
+    is a CF-10 conversion (I3-19).
     """
-    parsed = _parse(field_type, raw)
+    merged = raw if field_type in SELECT_TYPES else {**stored, **raw}
+    parsed = _parse(field_type, merged)
     if isinstance(parsed, PersonSettings) and parsed.cardinality.value != stored["cardinality"]:
         raise SettingsError()
     if field_type not in SELECT_TYPES or not isinstance(parsed, SelectSettings):

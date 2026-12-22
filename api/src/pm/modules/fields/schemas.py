@@ -51,7 +51,9 @@ class FieldCreate(_Strict):
 
 
 class FieldEdit(_Strict):
-    """An edit with `If-Match`. Only the named attributes change. `help_text: null` clears it."""
+    """An edit with `If-Match`. Only the named attributes change. `help_text: null` clears it.
+    In `settings`, only the named keys change. `options` is one key: its list replaces the
+    stored list, and it must keep every existing option."""
 
     label: Label | None = None
     help_text: HelpText | None = None

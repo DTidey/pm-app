@@ -18,6 +18,7 @@ from fastapi import FastAPI
 import pm.modules.fields.service as field_service
 from access_support import World, run, value
 from admin_support import audit_rows, revision
+from comment_support import enable_comments, moderate, new_comment
 from detail_support import INTRANET, OLD_PILOT, RESEARCH, new_task
 from field_support import (
     FIELD_KEYS,
@@ -248,6 +249,22 @@ async def test_at70_at60_administrator_changes_are_audited(app: FastAPI, world: 
     change = page["items"][2]["details"]
     assert change["changes"] == {"contributors_only": {"before": False, "after": True}}
     assert change["key"] == created["key"]
+    base = {
+        "field_id": field_id,
+        "key": created["key"],
+        "tier": "organisation",
+        "record_type": "task",
+        "project_id": None,
+    }
+    assert [item["details"] for item in page["items"][:2]] == [base, base]
+    made = page["items"][3]["details"]
+    assert (made["field_id"], made["label"], made["type"], made["settings"]) == (
+        field_id,
+        "Priority",
+        "text",
+        {},
+    )
+    assert all(item["operator_account"] == f"api:{world.users['admin']}" for item in page["items"])
     assert page["next_cursor"] is None
 
 
@@ -538,6 +555,17 @@ async def test_cf14_promotion(app: FastAPI, world: World) -> None:
     assert await value(world.engine, stored, k=created["key"], id=task["id"]) == "Kept"
     research = (await list_fields(owner, f"record_type=task&project_id={RESEARCH}")).json()
     assert _labels(research) == ["Shared"]
+    # AT-60, CF-12: one `field.promoted` row. It names the field as it was before the promotion.
+    rows = [r for r in await audit_rows(world.engine) if r["action"] == "field.promoted"]
+    assert [row["details"] for row in rows] == [
+        {
+            "field_id": created["id"],
+            "key": created["key"],
+            "tier": "project",
+            "record_type": "task",
+            "project_id": str(INTRANET),
+        }
+    ]
 
 
 # AC6 (CF-14, spec 065 section f): a change after the preview gives 409 `revision_conflict`
@@ -552,8 +580,11 @@ async def test_cf14_promotion_refusals(app: FastAPI, world: World) -> None:
     assert (stale.status, stale.json()["current"]["label"]) == (409, "Renamed")
     denied = await promote(owner, created["id"], if_match=2)
     assert (denied.status, denied.json()) == (403, FORBIDDEN)
+    shown = await preview(owner, created["id"])
+    assert (shown.status, shown.json()) == (403, FORBIDDEN)
     organisation = await new_field(admin, "Org")
     assert (await promote(admin, organisation["id"])).json() == NOT_PROMOTABLE
+    assert (await preview(admin, organisation["id"])).json() == NOT_PROMOTABLE
     await act(owner, created["id"], "retire")
     assert (await promote(admin, created["id"], if_match=3)).json() == NOT_PROMOTABLE
 
@@ -578,6 +609,7 @@ async def test_cf06_card_fields(app: FastAPI, world: World) -> None:
     keys = [second["key"], first["key"]]
     result = await card_fields(owner, INTRANET, keys)
     assert (result.status, result.json()) == (200, {"project_id": str(INTRANET), "keys": keys})
+    assert (await card_fields(owner, INTRANET, keys)).status == 200  # no change, no audit row
     listed = (await list_fields(owner, f"record_type=task&project_id={INTRANET}")).json()
     assert listed["card_field_keys"] == keys
     await act(owner, first["id"], "retire")  # CF-09: absent from cards, kept for a restore
@@ -587,6 +619,14 @@ async def test_cf06_card_fields(app: FastAPI, world: World) -> None:
     contributor = await world.browser(app, "contributor")
     denied = await card_fields(contributor, INTRANET, [])
     assert (denied.status, denied.json()) == (403, FORBIDDEN)
+    # AT-60, CF-12: one `project.card_fields_changed` row with the lists before and after. The
+    # repeated request above changed nothing and wrote no row.
+    rows = [
+        r for r in await audit_rows(world.engine) if r["action"] == "project.card_fields_changed"
+    ]
+    assert [row["details"] for row in rows] == [
+        {"project_id": str(INTRANET), "before": [], "after": keys}
+    ]
 
 
 # AC6 adversarial (AC-25 rule 17): an unknown key, a retired key, an organisation key and a key of
@@ -618,6 +658,7 @@ async def test_at78_revision_bumps(app: FastAPI, world: World) -> None:
     created = await new_field(admin, "Org", show_on_cards=True)
     project_field = await new_field(admin, "Project", project=INTRANET)
     steps = [
+        (create_field(admin, "No bump"), 0),
         (edit_field(admin, created["id"], {"contributors_only": True}, 1), 1),
         (edit_field(admin, created["id"], {"contributors_only": False}, 2), 1),
         (edit_field(admin, created["id"], {"contributors_only": False}, 3), 0),
@@ -631,7 +672,7 @@ async def test_at78_revision_bumps(app: FastAPI, world: World) -> None:
     for call, bumps in steps:
         before, pos = await revision(world.engine), await highest_pos(world.engine)
         result = await call
-        assert result.status == 200, result.body
+        assert result.status in (200, 201), result.body
         assert await revision(world.engine) == before + bumps
         assert await types_after(world.engine, pos) == ["access.changed"] * bumps
 
@@ -659,3 +700,123 @@ async def test_audit_route(app: FastAPI, world: World) -> None:
     other = await audit(admin, f"field_id={uuid.uuid7()}&cursor={first['next_cursor']}")
     assert other.status == 400
     assert len(await audit_rows(world.engine)) == 4
+
+
+# ---- Round 2: reorder, archived project, retired edit, settings merge, audit by task ----
+
+
+# AC4 (spec 065 section f, brief item 2): a reorder is a `PATCH` of `display_order`. The list
+# follows the new order. The revision rises and the audit row names the change
+async def test_reorder_by_display_order(app: FastAPI, world: World) -> None:
+    admin = await world.browser(app, "admin")
+    first = await new_field(admin, "First")
+    await new_field(admin, "Second")
+    assert _labels((await list_fields(admin)).json()) == ["First", "Second"]
+    moved = await edit_field(admin, first["id"], {"display_order": 5})
+    assert (moved.status, moved.json()["display_order"], moved.json()["revision"]) == (200, 5, 2)
+    assert _labels((await list_fields(admin)).json()) == ["Second", "First"]
+    page = (await audit(admin, f"field_id={first['id']}")).json()
+    assert page["items"][0]["details"]["changes"] == {"display_order": {"before": 0, "after": 5}}
+
+
+# AC3 (AC-24 rule 9, LIF-02): on an archived project, an edit, a retirement, a restoration, a
+# promotion and its preview of a project custom field are refused, also for an administrator
+# and for the owner. Nothing changes
+async def test_ac24_rule9_archived_project_field_changes(app: FastAPI, world: World) -> None:
+    sql = (
+        "INSERT INTO field_definition (id, key, tier, record_type, project_id, label, type,"
+        " display_order, state, created_by, updated_by)"
+        " VALUES (:id, :key, 'project', 'task', :p, 'Archived', 'text', 0, :state, :u, :u)"
+    )
+    active, retired = uuid.uuid7(), uuid.uuid7()
+    for field_id, key, state in ((active, "f_0000a1", "active"), (retired, "f_0000a2", "retired")):
+        await run(
+            world.engine,
+            sql,
+            id=field_id,
+            key=key,
+            p=OLD_PILOT,
+            state=state,
+            u=world.users["admin"],
+        )
+    before = await definitions(world.engine)
+    for name in ("admin", "contributor"):  # "contributor" owns Old pilot
+        browser = await world.browser(app, name)
+        results = [
+            await edit_field(browser, active, {"label": "X"}),
+            await act(browser, active, "retire"),
+            await act(browser, retired, "restore"),
+        ]
+        assert [(r.status, r.json()) for r in results] == [(403, FORBIDDEN)] * 3, name
+    admin = await world.browser(app, "admin")
+    for result in (await promote(admin, active), await preview(admin, active)):
+        assert (result.status, result.json()) == (403, FORBIDDEN)
+    assert await definitions(world.engine) == before
+    # The defining authority still reads the retired field (01 section 6.2, AC-24 rule 9).
+    assert (await read_field(admin, retired)).json()["state"] == "retired"
+    query = f"record_type=task&project_id={OLD_PILOT}&state=retired"
+    assert _labels((await list_fields(admin, query)).json()) == ["Archived"]
+
+
+# AC4 (CF-09): labels can change at any time, so the defining authority edits a retired field.
+# It stays retired. Another Contributor cannot read it, so the edit gets 404 (AC-25 rule 9)
+async def test_cf09_retired_field_edit(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    created = await new_field(owner, "Old name", project=INTRANET)
+    await act(owner, created["id"], "retire")
+    contributor = await world.browser(app, "contributor")
+    hidden = await edit_field(contributor, created["id"], {"label": "X"}, 2)
+    assert (hidden.status, hidden.json()) == (404, NOT_FOUND)
+    edited = await edit_field(owner, created["id"], {"label": "New name"}, 2)
+    assert edited.status == 200, edited.body
+    body = edited.json()
+    assert (body["label"], body["state"], body["revision"]) == ("New name", "retired", 3)
+
+
+# AC4 (round 2): an edit of `settings` changes only the named keys. `unit: null` clears the unit
+# and keeps the decimal places. The audit row holds the settings before and after
+async def test_settings_edit_changes_named_keys(app: FastAPI, world: World) -> None:
+    admin = await world.browser(app, "admin")
+    settings = {"decimal_places": 2, "unit": "kg"}
+    created = await new_field(admin, "Weight", "number", settings=settings)
+    unit = await edit_field(admin, created["id"], {"settings": {"unit": "g"}})
+    assert unit.json()["settings"] == {"decimal_places": 2, "unit": "g"}
+    places = await edit_field(admin, created["id"], {"settings": {"decimal_places": 3}}, 2)
+    assert places.json()["settings"] == {"decimal_places": 3, "unit": "g"}
+    cleared = await edit_field(admin, created["id"], {"settings": {"unit": None}}, 3)
+    assert cleared.json()["settings"] == {"decimal_places": 3, "unit": None}
+    unchanged = await edit_field(admin, created["id"], {"settings": {}}, 4)
+    assert (unchanged.json()["revision"], unchanged.json()["settings"]) == (
+        4,
+        cleared.json()["settings"],
+    )
+    page = (await audit(admin, f"field_id={created['id']}")).json()
+    assert page["items"][0]["details"]["changes"] == {
+        "settings": {
+            "before": {"decimal_places": 3, "unit": "g"},
+            "after": {"decimal_places": 3, "unit": None},
+        }
+    }
+    person = await new_field(admin, "Reviewer", "person", settings={"cardinality": "multiple"})
+    kept = await edit_field(admin, person["id"], {"settings": {}})
+    assert kept.json()["settings"] == {"cardinality": "multiple"}
+
+
+# AC7 (ACT-01, spec 065 section d): the task filter returns the audit rows of that task only,
+# for example the comment hide rows of packet 077
+async def test_audit_route_task_filter(app: FastAPI, world: World) -> None:
+    enable_comments(app)
+    admin = await world.browser(app, "admin")
+    first = await new_task(admin, project=INTRANET, title="First")
+    second = await new_task(admin, project=INTRANET, title="Second")
+    comments = [await new_comment(admin, task["id"]) for task in (first, second)]
+    for comment in comments:
+        assert (await moderate(admin, comment["id"], "hide")).status == 200
+    page = (await audit(admin, f"task_id={first['id']}")).json()
+    assert [(i["action"], i["details"]) for i in page["items"]] == [
+        ("comment.hidden", {"comment_id": comments[0]["id"], "task_id": first["id"]})
+    ]
+    assert page["next_cursor"] is None
+    contributor = await world.browser(app, "contributor")
+    denied = await audit(contributor, f"task_id={first['id']}")
+    assert (denied.status, denied.json()) == (403, FORBIDDEN)

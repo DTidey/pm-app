@@ -240,23 +240,30 @@ def _comment_edit(actor: Actor, record: CommentRecord) -> bool:
     return record.author_id == actor.user_id and _task_move(actor, record.task)
 
 
+def _field_authority(actor: Actor, record: FieldRecord) -> bool:
+    """AC-23, AC-24 rules 1-3: the defining authority of a field, in every project state."""
+    if record.project is None:
+        return actor.is_administrator
+    return is_manager(actor, record.project)
+
+
 def _field_manage(actor: Actor, record: FieldRecord) -> bool:
     """Packet 084. AC-23 rules 1-3: an organisation field needs an administrator. AC-24 rules 1-3:
     a project custom field needs the enabled owner with the Contributor role, or an
     administrator. AC-24 rule 9 (LIF-02, LIF-03): no change on an archived project. A Closed
     project allows it."""
-    if record.project is None:
-        return actor.is_administrator
-    return is_manager(actor, record.project) and not record.project.archived
+    archived = record.project is not None and record.project.archived
+    return _field_authority(actor, record) and not archived
 
 
 def _field_read(actor: Actor, record: FieldRecord) -> bool:
     """Packet 084. AC-23 rule 9, AC-24 rules 4 and 6, AC-25 rule 4: a Contributor or an
     administrator reads the task fields. The caller found the project with `visible_projects()`.
-    01 section 6.2 (P): a retired definition only for its defining authority."""
+    01 section 6.2 (P): a retired definition only for its defining authority. Round 2: also on an
+    archived project, where the authority reads but cannot change it (AC-24 rule 9)."""
     if not actor.is_contributor:
         return False
-    return not record.retired or _field_manage(actor, FieldRecord(record.project))
+    return not record.retired or _field_authority(actor, record)
 
 
 def _field_promote(actor: Actor, record: FieldRecord) -> bool:

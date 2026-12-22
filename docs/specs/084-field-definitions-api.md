@@ -11,7 +11,8 @@
 - Increment 3 adds custom fields on tasks in two tiers: organisation fields and project custom fields (CF-01). Main has no definition table, route or audit read.
 - Administrators define organisation fields. The project owner or an administrator defines the custom fields of one project (AC-23, AC-24).
 - This packet is the build packet I3-11 of `docs/specs/065-increment-3-design.md`. DEC-52.16 approves that design and its build plan.
-- Goal: the definition storage, the definition routes for both tiers on tasks, the limits, retire, restore, promotion, the card field choice, the audit rows and the audit read route. Values come with I3-12.
+- Goal: the definition storage and the definition routes for both tiers on tasks.
+- The routes include the limits, retire, restore, promotion, the card field choice, the audit rows and the audit read route. Values come with I3-12.
 
 ## Requirements covered
 
@@ -114,6 +115,9 @@ Out of scope / non-goals:
 - `record_type` other than `task` gets `422 record_type_not_available`, for the list and the create.
 - `state=retired` lists retired definitions only to their defining authority (01 section 6.2, P).
 - A reorder is a `PATCH` of `display_order`. A new field goes to the end of its set.
+- An edit of `settings` changes only the keys that it names. The other stored keys stay. For example, an edit of `unit` keeps `decimal_places`, and `unit: null` clears the unit.
+- The `options` list of a select field is one key. Its list replaces the stored list and must keep every existing option.
+- CF-09: labels change at any time. The defining authority can edit a retired field, and the field stays retired. Other users cannot read it, so they get `404`.
 - The request refuses extra fields. A body that names `key`, `tier`, `type`, `state` or `revision` gets `422` (AT-54).
 
 ### Authority
@@ -161,9 +165,9 @@ Out of scope / non-goals:
 ## Acceptance criteria
 
 - AC1: Migration `0012` creates `field_definition` with its checks and indexes, `task.custom_values` with its GIN index, `project.card_field_keys` and the two activity actions. The runtime role has exactly `SELECT, INSERT, UPDATE` on `field_definition` and `SELECT, INSERT` on `admin_audit`. The downgrade revokes the audit read and keeps the activity rows of the new actions.
-- AC2: An administrator creates organisation fields and an owner creates project custom fields of all nine types, with a generated key in the ARCHITECTURE.md 5.2 form. The list returns organisation fields first, then the project's fields. A project custom field appears only with its project. `record_type` other than `task` gets `422 record_type_not_available`. A Portfolio viewer gets no task field.
-- AC3: Only an administrator changes an organisation field. Only the enabled owner or an administrator changes a project custom field. An archived project blocks changes. A user who cannot read the project gets the answer of a missing record for its definitions, with the same body for a known and an unknown ID.
-- AC4: An edit with `If-Match` changes the named attributes and keeps the key. A stale edit gets `409` with the current field. Options keep their IDs. A removal, a cardinality change and settings that do not fit the type get `422`.
+- AC2: An administrator creates organisation fields, and an owner creates project custom fields. Both tiers allow all nine types, with a generated key in the ARCHITECTURE.md 5.2 form. The list returns organisation fields first, then the project's fields. A project custom field appears only with its project. `record_type` other than `task` gets `422 record_type_not_available`. A Portfolio viewer gets no task field.
+- AC3: Only an administrator changes an organisation field. Only the enabled owner or an administrator changes a project custom field. An archived project blocks every change, also a promotion. A user who cannot read the project gets the answer of a missing record for its definitions. A known ID and an unknown ID get the same body.
+- AC4: An edit with `If-Match` changes the named attributes and keeps the key. An edit of `settings` changes the named keys only. A `display_order` edit reorders the list. The authority can edit a retired field. A stale edit gets `409` with the current field. Options keep their IDs. A removal, a cardinality change and settings that do not fit the type get `422`.
 - AC5: A retirement keeps the stored values and hides the field from the active list. Only the defining authority lists retired fields. A restoration returns it. The limits of CF-11 apply to creates and restorations, retired fields do not count, and two concurrent creates at the limit cannot both pass.
 - AC6: An administrator promotes an active project custom field after the preview, with the preview revision in `If-Match`. The key and the values stay, the key leaves the card fields and the field counts toward the organisation limit. The owner chooses the card fields with active keys of the project only.
 - AC7: A `contributors_only` change, a retirement, a restoration and a promotion bump the disclosure revision once and write `access.changed`. Other changes do not. Every definition change writes an audit row. Only administrators read the audit route, by task or by field, newest first, with a cursor.
@@ -205,11 +209,11 @@ Out of scope / non-goals:
 
 - AC1 -> `api/tests/test_field_migration.py`: every test. `test_runtime_role_privileges` asserts the exact grants.
 - AC2 -> `api/tests/test_fields_api.py`: `test_at54_create_organisation_field`, `test_cf03_nine_types`, `test_cf03_settings_refused`, `test_cf05_cf06_flags_refused`, `test_cf02_record_type_not_available`, `test_at54_project_field_only_in_its_project`, `test_ac25_viewer_gets_no_task_fields`.
-- AC3 -> `test_at70_organisation_field_denied`, `test_at71_project_field_authority`, `test_at71_former_owner_denied`, `test_at72_hidden_project_definitions`, `test_ac24_rule9_archived_project`.
-- AC4 -> `test_at54_key_is_immutable`, `test_con01_stale_and_missing_if_match`, `test_cf10_option_edits`, `test_cf10_cardinality_and_null_label`.
+- AC3 -> `test_at70_organisation_field_denied`, `test_at71_project_field_authority`, `test_at71_former_owner_denied`, `test_at72_hidden_project_definitions`, `test_ac24_rule9_archived_project`, `test_ac24_rule9_archived_project_field_changes`.
+- AC4 -> `test_at54_key_is_immutable`, `test_con01_stale_and_missing_if_match`, `test_cf10_option_edits`, `test_cf10_cardinality_and_null_label`, `test_reorder_by_display_order`, `test_cf09_retired_field_edit`, `test_settings_edit_changes_named_keys`.
 - AC5 -> `test_at57_retire_and_restore`, `test_at59_organisation_limit`, `test_at59_project_limit`, `test_at59_option_limit`, `test_at59_restore_at_limit`, `test_at59_concurrent_creates_at_limit`, `test_key_collision_retries`.
 - AC6 -> `test_cf14_promotion`, `test_cf14_promotion_refusals`, `test_cf14_promotion_at_limit`, `test_cf06_card_fields`, `test_cf06_card_field_keys_not_available`.
-- AC7 -> `test_at78_revision_bumps`, `test_at70_at60_administrator_changes_are_audited`, `test_audit_route`.
+- AC7 -> `test_at78_revision_bumps`, `test_at70_at60_administrator_changes_are_audited`, `test_audit_route`, `test_audit_route_task_filter`, `test_cf14_promotion` and `test_cf06_card_fields` (their audit rows).
 - AC8 -> `api/tests/test_lock_order_fields.py` and `api/tests/test_lock_inventory.py`.
 
 ## Decision log
@@ -218,4 +222,6 @@ Out of scope / non-goals:
 - 2026-12-22: The `column.changed` event of a "show on cards" or card field change (spec 065 section f, New, so P under DEC-52.16) moves to I3-15. The hub fans out `column.changed` only for a task (`task_id` in `api/src/pm/live/fanout.py`), and packet 081 changes `api/src/pm/live/` now. No board shows custom fields before I3-15, so no open board misses a change.
 - 2026-12-22: `access.changed` of a field change holds the `kind` only. The access examination reads no other key of it, and AC-25 rule 8 gives the mark no read effect on task fields.
 - 2026-12-22: Promotion counts as a definition change of a project custom field, so an archived project blocks it (AC-24 rule 9).
-- 2026-12-22: New values that the documents leave open: the palette names, the unit label limit of 20 characters, and display orders from 0 to 1,000,000.
+- 2026-12-22: Some values are New, because the documents leave them open. They are the palette names, the unit label limit of 20 characters and display orders from 0 to 1,000,000.
+- 2026-12-22 (round 2): An edit of `settings` merges the named keys into the stored settings. The rule "only the named attributes change" then also holds inside `settings`. The `options` list is one key, so it replaces the stored list.
+- 2026-12-22 (round 2): The defining authority reads a retired field on an archived project. The authority depends on the person, not on the project state. AC-24 rule 9 blocks only changes.
