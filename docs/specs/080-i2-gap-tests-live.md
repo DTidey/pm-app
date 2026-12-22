@@ -73,7 +73,7 @@ Out of scope / non-goals:
   - Point 1: the revocation commits after the first access check and before the hand-off. No event is handed over.
   - The frames queued under the earlier revision do not leave on the strength of that revision.
   - Point 2: queued events are not handed over, and the closure comes within 5 seconds of the commit.
-  - Point 3: an event that commits while the fan-out is stopped is not handed over, and the closure comes within 5 seconds of the commit.
+  - Point 3: an R event and an Intranet event commit while the fan-out is stopped. After the restart, only the Intranet event arrives. The closure comes within 5 seconds of the commit.
   - A stalled access examination closes the connection within 5 seconds of the commit.
   - AT-100.2: the refetched board and task detail of both runs are equal, `detail_revision` included.
 - AC5: (AT-62.2, AT-62.4, AT-62.10, AT-62.13, AT-62.17, AT-62.18, AT-65.6, AT-65.9, AT-90.3, AT-90.4) The web tests use the live client of the app on a fake socket. One in-memory store answers every request, and the writes of A change it.
@@ -84,8 +84,10 @@ Out of scope / non-goals:
   - The live client reconnects by its own backoff. After that, the board and the task page both match the state that A saved during the disconnect.
   - After a reconnect that follows an access loss, the board and the task page refetch and show no data of the project.
 - AC6: (AT-107.2, AT-107.3, AT-107.4, AT-107.9, AT-108.12, AT-108.34) Two tabs share the storage and the session channel.
-  - After the purge control, both tabs remove every R card and value from the views, the stored answers and the storage. Both tabs refetch their open views.
-  - The drag on the R task ends, and a later drop sends no move. The editor on another R task shows no R data.
+  - After the purge control, both tabs remove every R card and value from the views and from the stored query data. The stored query data are the board answers, the task page answer and the filter options with the people list of R. Both tabs refetch their open views.
+  - The app writes no R value to localStorage, sessionStorage or Cache Storage. Its only storage entry is the column choice, with IDs only (DEC-29.5). So the test records every storage write and every cache opening of the whole run, and none holds an R value.
+  - The drag on the R task ends. The reloads then answer with the board again, so the columns are back. A drop of the old drag on a real column sends no move. A new drag with the same drop sends the move, as a control.
+  - The editor on another R task shows no R data.
   - After a sign-out in one of two live tabs, no queued refetch runs in either tab.
   - A resumed tab that finds no session leaves localStorage, sessionStorage and Cache Storage empty, and opens no IndexedDB database.
 - AC7: (AT-136.2, AT-136.3, AT-136.13, AT-136.16, AT-136.20, AT-136.21, AT-136.24, AT-136.25, AT-136.28) The server answer is held.
@@ -129,4 +131,6 @@ Out of scope / non-goals:
 ## Decision log
 - 2026-12-21: one new test file for each group of cases, so the existing tests keep their assertions.
 - 2026-12-21: the AT-88 closure tests start the clock before the request. This clock is an upper bound of the time from the commit. The AT-102 tests record the commit itself.
+- 2026-12-22, round 2: each negative assertion in the new tests now has a positive control in the same test. The PR draft lists each change.
+- 2026-12-22, round 2: AT-107.2 no longer claims a purge of browser storage. The app stores no R value there, so the test checks every write of the run.
 - 2026-12-21: AT-136.11 gets no test. Three of the four actions show no pending feedback to time, and a part measurement is option C of DEC-50.7, which David did not select.

@@ -71,23 +71,37 @@ const R_TASK: Task = {
   updated_by: ADA,
 };
 
-// The reads of R. After the removal each read waits until the test releases it, then answers
-// with the non-disclosing 404, so the checks "at once" run before any reload answers.
+// A person whom only the people list of the R board names: a value of the stored filter options.
+const RHEA = { id: "0190d000-0000-7000-8000-000000000077", name: "Rhea Restricted" };
+const PEOPLE = `GET /api/v1/projects/${PROJECT_ID}/board/people?limit=200`;
+const T1_CARD = { ...card(1, "todo"), title: "Secret plan" };
+const MOVE_T1 = `POST /api/v1/tasks/${T1_CARD.id}/move`;
+
+// The reads of R. After the removal each read waits until the test releases it. `release()`
+// answers with the non-disclosing 404, so the checks "at once" run before any reload answers.
+// `readmit()` answers with the readable answer instead, so the board shows its columns again.
 function rServer() {
   let removed = false;
-  const held: ((response: Response) => void)[] = [];
+  const held: { resolve: (response: Response) => void; body: () => unknown }[] = [];
   const read = (body: () => unknown) => () => {
     if (!removed) {
       return json(body());
     }
     const answer = deferred();
-    held.push(answer.resolve);
+    held.push({ resolve: answer.resolve, body });
     return answer.promise;
   };
+  const answerHeld = async (respond: (body: () => unknown) => Response) => {
+    while (held.length > 0) {
+      await act(async () => held.splice(0).forEach((each) => each.resolve(respond(each.body))));
+    }
+  };
   const fetchMock = stubApi({
-    [BOARD]: read(() => board([{ ...card(1, "todo"), title: "Secret plan" }, { ...card(30, "todo"), id: TASK_ID, title: "Write docs", assignees: [ADA] }])),
+    [BOARD]: read(() => board([T1_CARD, { ...card(30, "todo"), id: TASK_ID, title: "Write docs", assignees: [ADA] }])),
     [TASK]: read(() => R_TASK),
     [ACTIVITY]: read(() => ({ items: [], total: 0, next_cursor: null })),
+    [PEOPLE]: read(() => ({ items: [ADA, RHEA], total: 2, next_cursor: null })),
+    [MOVE_T1]: () => json({ ...T1_CARD, status: "in_progress", workflow_revision: 2 }),
     [`GET /api/v1/teams?limit=200`]: () => json({ items: [{ ...PLATFORM, retired: false }], total: 1, next_cursor: null }),
     [`GET /api/v1/tasks/${TASK_ID}/assignee-candidates?limit=200`]: () => json({ items: [ADA], total: 1, next_cursor: null }),
     [`GET /api/v1/tasks/${TASK_ID}/project-link-options`]: () =>
@@ -98,11 +112,8 @@ function rServer() {
     remove: () => {
       removed = true;
     },
-    release: async () => {
-      while (held.length > 0) {
-        await act(async () => held.splice(0).forEach((resolve) => resolve(NOT_FOUND())));
-      }
-    },
+    release: () => answerHeld(() => NOT_FOUND()),
+    readmit: () => answerHeld((body) => json(body())),
   };
 }
 
@@ -122,7 +133,8 @@ function tabClient(server: FakeServer) {
 
 // Tab one shows the board of R and drags T-1. Tab two shows the board of R and the task page of
 // another R task, T-30, with its editor open. Each tab has its own connection.
-async function twoTabs(r: ReturnType<typeof rServer>) {
+// With `filters`, tab one also shows the filter options of the R board, with the people list.
+async function twoTabs(r: ReturnType<typeof rServer>, { filters = false } = {}) {
   window.history.replaceState(null, "", `/tasks/${TASK_ID}`);
   const servers = [new FakeServer(), new FakeServer()];
   const [one, two] = servers.map(tabClient);
@@ -150,6 +162,12 @@ async function twoTabs(r: ReturnType<typeof rServer>) {
   for (const tab of tabs) {
     await within(tab).findByText("Live");
   }
+  if (filters) {
+    fireEvent.click(within(tabs[0]).getByRole("button", { name: "Show filters" }));
+    fireEvent.change(await within(tabs[0]).findByLabelText("Assigned to"), { target: { value: "people" } });
+    await within(tabs[0]).findByText(RHEA.name);
+    expect(callsTo(r.fetchMock, PEOPLE)).toHaveLength(1);
+  }
   // The drag in tab one, and the editor with a draft in tab two
   fireEvent.dragStart(within(tabs[0]).getByText("T-1").closest("li") as HTMLElement, { dataTransfer: dataTransfer() });
   fireEvent.click(within(tabs[1]).getByRole("button", { name: "Edit" }));
@@ -169,27 +187,34 @@ async function twoTabs(r: ReturnType<typeof rServer>) {
   return { tabs };
 }
 
-// Every R card and value: on the page, in the values of the form controls and in the storage of
-// the browser, which both tabs share.
+// Every R card and value, with the person of the stored filter options: on the page and in the
+// values of the form controls.
+const R_VALUES = [...R_TEXTS, RHEA.name];
+
 function expectNoR(where: string) {
   const page = document.body.textContent ?? "";
   const values = [...document.querySelectorAll("input, textarea, select")].map(
     (control) => (control as HTMLInputElement).value,
   );
-  const stored = [window.localStorage, window.sessionStorage].flatMap((storage) =>
-    Object.keys(storage).map((key) => `${key}=${storage.getItem(key) ?? ""}`),
-  );
-  for (const text of R_TEXTS) {
+  for (const text of R_VALUES) {
     expect(page, `${where}: "${text}" on the page`).not.toContain(text);
     expect(values.join("|"), `${where}: "${text}" in a control`).not.toContain(text);
-    expect(stored.join("|"), `${where}: "${text}" in storage`).not.toContain(text);
   }
 }
 
-test("AT-107.2: both tabs remove every R card and value from the views, the stored answers and the storage", async () => {
+// The stored query data of the two tabs are the board answers, the task page answer and the
+// filter options (useBoard, useTaskPage, useFilterOptions). Each tab showed them before the loss.
+// The reloads after the purge are held, so a tab that still holds one of them shows it "at once".
+// The browser storage holds no R value: the app writes only the column choice there, with IDs only
+// (columnChoice.ts, DEC-29.5), and opens no Cache Storage cache. So the test records every storage
+// write and cache opening of the whole run, from before the loss.
+test("AT-107.2: both tabs remove every R card and value from the views and the stored query data, and the browser storage gets no R value", async () => {
+  const setItem = vi.spyOn(Storage.prototype, "setItem");
+  const openCache = vi.fn();
+  vi.stubGlobal("caches", { keys: async () => [], open: openCache, delete: vi.fn() });
   const r = rServer();
-  await twoTabs(r);
-  // At once, before any reload answers: the stored answers of R are gone from both tabs
+  const { tabs } = await twoTabs(r, { filters: true });
+  // At once, before any reload answers: the stored answers and options of R are gone from both tabs
   expectNoR("at once");
   await r.release();
   await wait(400);
@@ -201,6 +226,14 @@ test("AT-107.2: both tabs remove every R card and value from the views, the stor
   await r.release();
   await wait(100);
   expectNoR("after a focus");
+  // The options of R load again only from a readable board answer, and none came
+  expect(callsTo(r.fetchMock, PEOPLE)).toHaveLength(1);
+  expect(within(tabs[0]).getByText("This project was not found.")).toBeTruthy();
+  const writes = setItem.mock.calls.map(([key, stored]) => `${key}=${stored}`).join("|");
+  for (const text of R_VALUES) {
+    expect(writes, `"${text}" written to the browser storage`).not.toContain(text);
+  }
+  expect(openCache).not.toHaveBeenCalled();
 });
 
 test("AT-107.9: both tabs refetch their open views after the purge control", async () => {
@@ -214,18 +247,30 @@ test("AT-107.9: both tabs refetch their open views after the purge control", asy
   await within(tabs[1]).findByText("This task was not found.");
 });
 
+const posts = (r: ReturnType<typeof rServer>) =>
+  r.fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+
+// The purge removes the columns, so a drop right after it has no target. Here the reloads answer
+// with the board again, so the columns are back while the old drag would still be active if the
+// purge had not ended it. A new drag with the same drop is the positive control.
 test("AT-107.3: the purge control cancels the drag on the R task", async () => {
   const r = rServer();
   const { tabs } = await twoTabs(r);
   expect(within(tabs[0]).getAllByRole("status").map((each) => each.textContent)).toContain(LOST_DRAG);
-  // The drag is over: a drop and the end of the drag send no move
-  fireEvent.dragOver(tabs[0], { dataTransfer: dataTransfer() });
-  fireEvent.drop(tabs[0], { dataTransfer: dataTransfer() });
-  await r.release();
-  await within(tabs[0]).findByText("This project was not found.");
+  await r.readmit();
+  const inProgress = await within(tabs[0]).findByRole("region", { name: /^In Progress/ });
+  expect(within(tabs[0]).getByText("T-1")).toBeTruthy();
+  // The old drag is over: a drop on a real column sends no move
+  fireEvent.dragOver(inProgress, { dataTransfer: dataTransfer() });
+  fireEvent.drop(inProgress, { dataTransfer: dataTransfer() });
   await wait(100);
-  expect(r.fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
-  expect(within(tabs[0]).queryByText("T-1")).toBeNull();
+  expect(posts(r)).toHaveLength(0);
+  // Control: a new drag of T-1 with the same drop sends the move
+  fireEvent.dragStart(within(tabs[0]).getByText("T-1").closest("li") as HTMLElement, { dataTransfer: dataTransfer() });
+  fireEvent.dragOver(inProgress, { dataTransfer: dataTransfer() });
+  fireEvent.drop(inProgress, { dataTransfer: dataTransfer() });
+  await waitFor(() => expect(callsTo(r.fetchMock, MOVE_T1)).toHaveLength(1));
+  expect(posts(r)).toHaveLength(1);
 });
 
 test("AT-107.4: the editor on another R task shows no R data after the purge control", async () => {

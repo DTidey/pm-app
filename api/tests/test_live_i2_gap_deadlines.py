@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from access_support import World, value
+from access_support import World, run, value
 from admin_support import PLATFORM, send
 from identity_support import Browser
 from live_support import (
@@ -38,6 +38,9 @@ CHANGE_EVERY = 0.2  # seconds between two changes of the other user
 CLOSURE_SECONDS = 5.0  # P (AC-27 rule 18)
 EVENT = {"type": "column.changed", "sub": "i", "column": "todo", "change": "created"}
 ACTIVITY = "SELECT last_user_activity_at FROM session WHERE token_hash = :h"
+BACKDATE = (
+    "UPDATE session SET last_user_activity_at = now() - interval '10 minutes' WHERE token_hash = :h"
+)
 
 
 @pytest.fixture
@@ -94,10 +97,16 @@ async def test_at66_2_received_event_frames_do_not_change_the_idle_clock(
     app: FastAPI, world: World, url: str
 ) -> None:
     """AT-66.2: B has the board open with no user action. A makes changes, and B receives
-    their event frames. The idle clock of B (`last_user_activity_at`) does not change."""
+    their event frames. The idle clock of B (`last_user_activity_at`) does not change.
+
+    The clock is first set 10 minutes back, past the 30-second write interval, so a write would
+    show. Positive control: a user action of B with the same session then moves the clock."""
     owner = await world.browser(app, "owner")
-    token = await token_of(world, app, "contributor")
+    contributor = await world.browser(app, "contributor")
+    token = contributor.session_token
+    assert token is not None
     hashed = session_token_hash(token)
+    await run(world.engine, BACKDATE, h=hashed)
     before = await value(world.engine, ACTIVITY, h=hashed)
     async with live_client(url, token) as client:
         await subscribed(client, "i", board(INTRANET))
@@ -107,6 +116,8 @@ async def test_at66_2_received_event_frames_do_not_change_the_idle_clock(
         await asyncio.sleep(0.5)
         assert await value(world.engine, ACTIVITY, h=hashed) == before
     assert await value(world.engine, ACTIVITY, h=hashed) == before
+    assert (await contributor.me(user_action=True)).status == 200
+    assert await value(world.engine, ACTIVITY, h=hashed) > before
 
 
 async def test_at89_2_idle_deadline_closes_while_event_frames_flow(

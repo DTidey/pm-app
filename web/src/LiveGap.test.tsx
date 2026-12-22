@@ -273,6 +273,9 @@ test("AT-65.6: a board that two users have open shows no presence indicator", as
   const labelled = [...document.querySelectorAll("[aria-label],[title]")].map(
     (element) => `${element.getAttribute("aria-label") ?? ""} ${element.getAttribute("title") ?? ""}`,
   );
+  // Control: the label scan reads real labels, and the connection stays live after the frame.
+  expect(labelled.length).toBeGreaterThan(0);
+  expect(screen.getByText("Live")).toBeTruthy();
   expect(labelled.join(" ")).not.toMatch(/viewing|watching|online|presence/i);
   // The client asks the server for no presence either: it sends hello and the subscribe only
   expect(server.last.sent.map((message) => message.type)).toEqual(["hello", "subscribe"]);
@@ -327,7 +330,8 @@ async function boardAndTask(store: Store, fetchMock: ReturnType<typeof stubApi>)
 const T30 = (): TaskCard => ({ ...card(30, "todo"), id: TASK_ID, title: "Write docs", assignees: [ADA] });
 
 // RT-07: a real reconnect through the backoff timer of the LiveClient, not an online event. A
-// saves through the API while B is offline, and the answers of B come from the same store.
+// saves through the API routes of the store while B is offline, and the answers of B come from
+// the same store. The edit and the move routes change both the card and the task detail.
 test("AT-65.9: after a real reconnect, the board and the task page of B both match the state that A saved", async () => {
   const store = new Store([T30(), card(1, "todo")]);
   store.task = taskOf(store.cards);
@@ -339,22 +343,34 @@ test("AT-65.9: after a real reconnect, the board and the task page of B both mat
       store.task = { ...taskOf(store.cards), description: change.description, detail_revision: 2, change_revision: 4 };
       return json(store.task);
     },
+    [`POST /api/v1/tasks/${TASK_ID}/move`]: (init) => {
+      const answer = store.move(TASK_ID, init);
+      if (answer.ok && store.task !== null) {
+        const { status, workflow_revision } = store.find(TASK_ID);
+        store.task = { ...store.task, status, workflow_revision, change_revision: store.task.change_revision + 1 };
+      }
+      return answer;
+    },
   });
   const { server, boardView, taskView } = await boardAndTask(store, fetchMock);
+  // Control: the old title and description show before the reconnect
+  expect(within(boardView).getByText("Write docs")).toBeTruthy();
+  expect(within(taskView).getByText("First draft")).toBeTruthy();
   server.last.serverClose(1006); // the connection of B drops
   expect(within(boardView).getByText(/^Reconnecting/)).toBeTruthy();
   // A saves an edit and moves the task while B is offline
   await act(async () => {
-    await fetch(`/api/v1/tasks/${TASK_ID}`, {
+    const edit = await fetch(`/api/v1/tasks/${TASK_ID}`, {
       method: "PATCH",
       body: JSON.stringify({ title: "Saved by A", description: "Second draft" }),
     });
-    await fetch(`/api/v1/tasks/${TASK_ID}/move`, {
+    const move = await fetch(`/api/v1/tasks/${TASK_ID}/move`, {
       method: "POST",
       body: JSON.stringify({ status: "done", expected_workflow_revision: 1 }),
     });
+    expect([edit.status, move.status]).toEqual([200, 200]);
   });
-  store.task = { ...taskOf(store.cards), description: "Second draft", detail_revision: 2, change_revision: 5 };
+  expect(store.task).toMatchObject({ title: "Saved by A", description: "Second draft", status: "done" });
   expect(server.sockets).toHaveLength(1);
   // The LiveClient reconnects on its own after its first backoff step of 1 second
   await waitFor(() => expect(server.sockets).toHaveLength(2), { timeout: 3000 });
@@ -381,9 +397,12 @@ test("AT-90.3, AT-90.4: a reconnect after access loss refetches the board and th
   store.task = taskOf(store.cards);
   const fetchMock = stubApi(store.routes());
   const { server, boardView, taskView } = await boardAndTask(store, fetchMock);
-  for (const text of ["Write docs", "Secret card", "Website relaunch", "First draft"]) {
-    expect(document.body.textContent).toContain(text);
+  const secrets = ["Write docs", "Secret card", "Website relaunch", "P-7", "T-1", "T-30", "First draft", "Ada Lovelace"];
+  // Control: every project text that the check below looks for shows before the access loss
+  for (const text of secrets) {
+    expect(document.body.textContent, text).toContain(text);
   }
+  expect(screen.getByRole("region", { name: /^To Do/ })).toBeTruthy();
   server.last.serverClose(1006);
   store.lost = true; // an administrator removes the membership while B is offline
   await waitFor(() => expect(server.sockets).toHaveLength(2), { timeout: 3000 });
@@ -401,7 +420,7 @@ test("AT-90.3, AT-90.4: a reconnect after access loss refetches the board and th
   // AT-90.4: no data of the project on the board or the task page
   await wait(400);
   const text = document.body.textContent ?? "";
-  for (const secret of ["Write docs", "Secret card", "Website relaunch", "P-7", "T-1", "T-30", "First draft", "Ada Lovelace"]) {
+  for (const secret of secrets) {
     expect(text, secret).not.toContain(secret);
   }
   expect(screen.queryByRole("region", { name: /^To Do/ })).toBeNull();

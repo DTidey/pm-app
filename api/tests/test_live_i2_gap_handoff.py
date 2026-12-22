@@ -53,6 +53,7 @@ from task_support import create_task
 
 CLOSURE_SECONDS = 5.0  # P (AC-27 rule 18): from the commit of the revocation
 CHANGES = 50  # AT-100: the second run makes 50 changes to R tasks
+EVENT_I = {"type": "column.changed", "sub": "i", "column": "todo", "change": "created"}
 
 
 class Gate:
@@ -142,6 +143,15 @@ def _hold_writer(monkeypatch: pytest.MonkeyPatch) -> Gate:
     return gate
 
 
+async def _still_live(app: FastAPI, world: World, client: Any) -> None:
+    """Positive control for an empty read: the same connection still hands over a new event of
+    the Intranet board, and a new Research event does not arrive."""
+    owner = await world.browser(app, "owner")
+    assert (await create_task(owner, PLATFORM, RESEARCH, "After R")).status == 201
+    assert (await create_task(owner, PLATFORM, INTRANET, "After I")).status == 201
+    assert await frames_for(client, 1.5) == [EVENT_I]
+
+
 def _event_checks(connection: LiveConnection) -> int:
     return sum(len(item.checks) for item in connection._queue)
 
@@ -165,7 +175,8 @@ async def _queue_screened_events(app: FastAPI, world: World, client: Any, gate: 
 
 # AT-102.1, AT-102.8 (point 1): each R event passed its first access check, then the revocation
 # commits, then the hand-off runs. No event leaves, and the subscription closes within 5 seconds
-# of the commit
+# of the commit. The dropped-frame count shows that the events existed, and the Intranet view of
+# the same connection still receives a new event
 async def test_at102_1_at102_8_revocation_after_first_check(
     app: FastAPI,
     world: World,
@@ -178,6 +189,7 @@ async def test_at102_1_at102_8_revocation_after_first_check(
     stats = app.state.live_registry.stats
     async with live_client(url, token) as client:
         await subscribed(client, "r", board(RESEARCH))
+        await subscribed(client, "i", board(INTRANET))
         before = stats.frames_dropped
         await _queue_screened_events(app, world, client, gate)
         await _remove(app, world)
@@ -186,12 +198,14 @@ async def test_at102_1_at102_8_revocation_after_first_check(
         assert await next_frame(client, CLOSURE_SECONDS) == closed("r")
         assert time.monotonic() - committed < CLOSURE_SECONDS
         assert await frames_for(client, 1.0) == []
+        await _still_live(app, world, client)
     assert stats.frames_dropped - before >= 1
 
 
 # AT-102.11: frames queued and screened under the revision before the commit. The closure of the
 # subscription is held back, so only the check before send can stop them. None leaves on the
-# strength of its earlier revision or its earlier check, though its subscription is still open
+# strength of its earlier revision or its earlier check, though its subscription is still open.
+# The dropped-frame count and a later Intranet event of the same connection are the controls
 async def test_at102_11_queued_frames_get_no_grace_from_old_revision(
     app: FastAPI,
     world: World,
@@ -215,6 +229,7 @@ async def test_at102_11_queued_frames_get_no_grace_from_old_revision(
     watcher: AccessWatcher = app.state.live_access
     async with live_client(url, token) as client:
         await subscribed(client, "r", board(RESEARCH))
+        await subscribed(client, "i", board(INTRANET))
         before = stats.frames_dropped
         connection = await _queue_screened_events(app, world, client, gate)
         subscription = connection.subscriptions["r"]
@@ -232,6 +247,7 @@ async def test_at102_11_queued_frames_get_no_grace_from_old_revision(
         real_apply(watcher, deferred[0])
         assert await next_frame(client, CLOSURE_SECONDS) == closed("r")
         assert await frames_for(client, 1.0) == []
+        await _still_live(app, world, client)
 
 
 def _gate_before_locks(monkeypatch: pytest.MonkeyPatch) -> Gate:
@@ -249,7 +265,8 @@ def _gate_before_locks(monkeypatch: pytest.MonkeyPatch) -> Gate:
 
 
 # AT-102.9 (point 2): events wait in the queue while the revocation commits. The closure comes
-# within 5 seconds of the commit, and no queued event leaves
+# within 5 seconds of the commit, and no queued event leaves. The dropped-frame count and a later
+# Intranet event of the same connection are the controls
 async def test_at102_9_queued_events_close_within_5s_of_commit(
     app: FastAPI,
     world: World,
@@ -263,6 +280,7 @@ async def test_at102_9_queued_events_close_within_5s_of_commit(
     stats = app.state.live_registry.stats
     async with live_client(url, token) as client:
         await subscribed(client, "r", board(RESEARCH))
+        await subscribed(client, "i", board(INTRANET))
         before = stats.frames_dropped
         gate.armed = True
         for number in range(3):
@@ -275,12 +293,14 @@ async def test_at102_9_queued_events_close_within_5s_of_commit(
         assert await next_frame(client, CLOSURE_SECONDS) == closed("r")
         assert time.monotonic() - committed < CLOSURE_SECONDS
         assert await frames_for(client, 1.0) == []
+        await _still_live(app, world, client)
     assert stats.frames_dropped - before >= 1
 
 
-# AT-102.4, AT-102.10 (point 3): the fan-out stops. An R event commits while it is stopped, then
-# the revocation commits. The closure comes within 5 seconds of the commit. When the fan-out runs
-# again, the event of the old authority is not handed over
+# AT-102.4, AT-102.10 (point 3): the fan-out stops. An R event and an Intranet event commit while
+# it is stopped, then the revocation commits. The closure comes within 5 seconds of the commit.
+# When the fan-out runs again, only the Intranet event arrives: the event of the old authority is
+# not handed over
 async def test_at102_4_at102_10_event_during_stopped_fan_out(
     app: FastAPI,
     world: World,
@@ -300,15 +320,19 @@ async def test_at102_4_at102_10_event_during_stopped_fan_out(
     token = await token_of(world, app, "contributor")
     async with live_client(url, token) as client:
         await subscribed(client, "r", board(RESEARCH))
+        await subscribed(client, "i", board(INTRANET))
         stop.armed = True
         await asyncio.wait_for(stop.entered.wait(), 5)
+        # Both events commit while the fan-out is stopped. The Intranet event is the control: the
+        # restarted fan-out hands over the events of the stop, so it must arrive
         assert (await create_task(owner, PLATFORM, RESEARCH, "While stopped")).status == 201
+        assert (await create_task(owner, PLATFORM, INTRANET, "Also stopped")).status == 201
         await _remove(app, world)
         committed = commit_clock.committed
         assert await next_frame(client, CLOSURE_SECONDS) == closed("r")
         assert time.monotonic() - committed < CLOSURE_SECONDS
         stop.open()
-        assert await frames_for(client, 2.0) == []
+        assert await frames_for(client, 2.0) == [EVENT_I]
 
 
 # AT-102.7: the access examination stalls after a membership removal. The connection closes

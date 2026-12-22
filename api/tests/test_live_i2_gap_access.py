@@ -78,11 +78,17 @@ async def _closure_after(client: ClientConnection, started: float) -> list[dict[
     return frames
 
 
-async def _no_research_event(app: FastAPI, world: World, client: ClientConnection) -> None:
-    """A later Research event reaches the connection no more."""
+async def _no_research_event(
+    app: FastAPI, world: World, url: str, client: ClientConnection
+) -> None:
+    """A later Research event reaches the connection no more. Positive control: a connection of
+    the owner on the same board receives that event in the same window."""
     owner = await world.browser(app, "owner")
-    assert (await create_task(owner, PLATFORM, RESEARCH, "Later")).status == 201
-    assert await frames_for(client, 1.5) == []
+    async with live_client(url, await token_of(world, app, "owner")) as witness:
+        await subscribed(witness, "r", board(RESEARCH))
+        assert (await create_task(owner, PLATFORM, RESEARCH, "Later")).status == 201
+        assert await frames_for(witness, 1.5) == [EVENT_R]
+    assert await frames_for(client, 0.5) == []
 
 
 # AT-88.4: the case of AT-88.1, with the clock started before the removal request
@@ -98,7 +104,7 @@ async def test_at88_4_membership_removal_closes_within_5s_of_commit(
         started = time.monotonic()
         assert (await send(admin, "DELETE", _membership_path(world))).status == 204
         assert await _closure_after(client, started) == [closed("r")]
-        await _no_research_event(app, world, client)
+        await _no_research_event(app, world, url, client)
 
 
 async def test_at88_2_at88_8_downgrade_closes_restricted_board(
@@ -114,21 +120,27 @@ async def test_at88_2_at88_8_downgrade_closes_restricted_board(
         started = time.monotonic()
         assert (await send(admin, "PATCH", path, {"role": "portfolio_viewer"})).status == 200
         assert await _closure_after(client, started) == [closed("r")]
-        await _no_research_event(app, world, client)
+        await _no_research_event(app, world, url, client)
 
 
 async def test_at88_3_at88_9_suspension_closes_connection_on_restricted_board(
     app: FastAPI, world: World, url: str
 ) -> None:
     """AT-88.3 and AT-88.9: a suspension closes the connection of a user on the restricted
-    board, within 5 seconds of the commit. No event frame comes before the close."""
+    board, within 5 seconds of the commit. A Research event that commits after the suspension
+    does not arrive before the close. Positive control: a Research event before the suspension
+    arrives."""
     admin = await world.browser(app, "admin")
+    owner = await world.browser(app, "owner")
     token = await token_of(world, app, "contributor")
     path = f"/api/v1/users/{world.users['contributor']}/suspend"
     async with live_client(url, token) as client:
         await subscribed(client, "r", board(RESEARCH))
+        assert (await create_task(owner, PLATFORM, RESEARCH, "Before")).status == 201
+        assert await next_frame(client) == EVENT_R
         started = time.monotonic()
         assert (await send(admin, "POST", path)).status == 200
+        assert (await create_task(owner, PLATFORM, RESEARCH, "After")).status == 201
         frames = await frames_until_close(client)
         elapsed = time.monotonic() - started
         await asyncio.wait_for(client.wait_closed(), CLOSURE_SECONDS)
@@ -221,17 +233,24 @@ async def test_at90_5_lost_board_answer_is_the_not_found_answer(
 ) -> None:
     """AT-90.5: after the access loss of AT-90.1, the lost board answers with the full 404
     not-found answer (03-access-control, section 5.2). Status, body and content type are the
-    same as for a project that does not exist."""
+    same as for a project that does not exist. Events of both boards commit during the
+    disconnect, and the reconnect replays none of them (AT-90.1). Positive control: a new
+    Intranet event after the reconnect arrives."""
     admin = await world.browser(app, "admin")
+    owner = await world.browser(app, "owner")
     contributor = await world.browser(app, "contributor")
     token = contributor.session_token
     assert token is not None
     async with live_client(url, token) as client:
         await subscribed(client, "r", board(RESEARCH))
     assert (await send(admin, "DELETE", _membership_path(world))).status == 204
+    assert (await create_task(owner, PLATFORM, RESEARCH, "Missed R")).status == 201
+    assert (await create_task(owner, PLATFORM, INTRANET, "Missed I")).status == 201
     async with live_client(url, token) as client:
         await subscribed(client, "i", board(INTRANET))
         assert await frames_for(client, 1.0) == []
+        assert (await create_task(owner, PLATFORM, INTRANET, "New I")).status == 201
+        assert await next_frame(client) == EVENT_I
     lost = await read_board(contributor, RESEARCH)
     missing = await read_board(contributor, "00000000-0000-7000-8000-000000000000")
     assert (lost.status, lost.json()) == (404, NOT_FOUND)

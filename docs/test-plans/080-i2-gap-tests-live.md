@@ -28,7 +28,7 @@ Path: `docs/test-plans/080-i2-gap-tests-live.md`
 | AT-65.6 | Vitest | `web/src/LiveGap.test.tsx` "AT-65.6: a board that two users have open shows no presence indicator" | Pass |
 | AT-65.9 | Vitest | `web/src/LiveGap.test.tsx` "AT-65.9: after a real reconnect, the board and the task page of B both match the state that A saved" | Pass |
 | AT-90.3, AT-90.4 | Vitest | `web/src/LiveGap.test.tsx` "AT-90.3, AT-90.4: a reconnect after access loss refetches the board and the task page, and no project data shows" | Pass |
-| AT-107.2 | Vitest | `web/src/LiveGapTabs.test.tsx` "AT-107.2: both tabs remove every R card and value from the views, the stored answers and the storage" | Pass |
+| AT-107.2 | Vitest | `web/src/LiveGapTabs.test.tsx` "AT-107.2: both tabs remove every R card and value from the views and the stored query data, and the browser storage gets no R value" | Pass |
 | AT-107.9 | Vitest | `web/src/LiveGapTabs.test.tsx` "AT-107.9: both tabs refetch their open views after the purge control" | Pass |
 | AT-107.3 | Vitest | `web/src/LiveGapTabs.test.tsx` "AT-107.3: the purge control cancels the drag on the R task" | Pass |
 | AT-107.4 | Vitest | `web/src/LiveGapTabs.test.tsx` "AT-107.4: the editor on another R task shows no R data after the purge control" | Pass |
@@ -85,6 +85,21 @@ Path: `docs/test-plans/080-i2-gap-tests-live.md`
   - AT-102.4: an Intranet event commits during the stop too. Only it arrives after the restart, so a stopped hub that drops every event fails the test.
   - AT-62.13: the shown time must equal the last update time and differ from both the first load time and the drop time.
   - AT-136: each expected-fail test has a passing twin with the same setup. So the setup is not the cause of the failure.
+- Positive controls (round 2). Each negative assertion has a control in the same test:
+  - AT-88.2, AT-88.4 and AT-88.8: an owner connection on the Research board receives the later Research event that the Contributor does not receive.
+  - AT-88.3 and AT-88.9: a Research event before the suspension arrives. A second Research event after the suspension does not arrive before the close.
+  - AT-90.5: events commit during the disconnect, and the reconnect replays none. A new Intranet event then arrives.
+  - AT-66.2: the test sets the idle clock 10 minutes back first. A user action on the same session then moves the clock.
+  - AT-102.1, AT-102.8, AT-102.9 and AT-102.11: after the closure, one Research and one Intranet event commit. Only the Intranet event arrives, so the connection still delivers.
+  - AT-107.2: the people list of R shows in tab one before the loss. Every R value shows before the loss.
+  - AT-107.3: a new drag with the same drop on the same column sends the move.
+  - AT-65.6: the label scan reads at least one label, and the indicator shows Live after the presence frame.
+  - AT-65.9, AT-90.3 and AT-90.4: each text that the test expects to be absent shows before the change.
+  - AT-108.5 and AT-108.6: at least one `/api/v1/` answer is read, a tab address is a task address, and history writes of A and of B exist.
+  - AT-108.22 and AT-108.23: the same frame checks find the private project, the filter summary and the filter field value in the frames before the switch.
+- Temporary mutations in round 2 (not in the packet):
+  - The purge kept the board answer (`ctx.clear()` removed in `web/src/useBoard.ts`). AT-107.2 then failed "at once", and AT-107.3 failed because the old drop sent a move.
+  - The lost-drag effect kept the dragged card (`web/src/boardDrag.ts`). AT-107.3 still passed, because the purge unmounts the columns and the drag state goes with them.
 
 ## Notes
 - Flaky risks: medium for the timing tests on a loaded host. Two runs of the hand-off file and two runs of the access files passed at a load average of about 7.

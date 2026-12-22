@@ -17,6 +17,12 @@
 - `e2e/tests/at108-account-switch-gap.spec.ts` (new): AT-108.5, AT-108.6, AT-108.22 and AT-108.23.
 - `tests/test_e2e_at108.py`: registers the new Playwright file in `CASES` and `LIVE_CASES`. An account switch has no signed-out phase, so the file gets the same `sessionEndPhases` exemption as `at108-account-switch.spec.ts`.
 - Spec, test plan, this PR draft, `docs/changelog/unreleased/080-i2-gap-tests-live.md` and `log/080-i2-gap-tests-live.md`.
+- Review round 2 (Claude review of `9fa50f8`, a new commit on top):
+  - AT-107.2: tab one opens the filters, so the stored query data of R include the people list. The test no longer claims a purge of browser storage. The app stores no R value there, so the test records every storage write and cache opening of the run.
+  - AT-107.3: the reloads after the purge answer with the board again. A drop of the old drag on the real In Progress column sends no move. A new drag with the same drop sends the move, as the control.
+  - AT-102.4: an Intranet subscription and an Intranet event during the stop. After the restart, only the Intranet event arrives.
+  - Generalising check: every negative assertion in the seven new files now has a positive control in the same test. The test plan lists each control.
+  - AT-65.9: the move route of the store now updates the task too. The hand-written state change after the requests is gone.
 
 ## Tests
 
@@ -52,7 +58,7 @@
 | AT-102.10 | `api/tests/test_live_i2_gap_handoff.py::test_at102_4_at102_10_event_during_stopped_fan_out` | Pass |
 | AT-102.11 | `api/tests/test_live_i2_gap_handoff.py::test_at102_11_queued_frames_get_no_grace_from_old_revision` | Pass |
 | AT-107.1 | `api/tests/test_live_i2_gap_access.py::test_at107_1_at107_6_at107_8_each_connection_gets_the_purge_control` | Pass |
-| AT-107.2 | `web/src/LiveGapTabs.test.tsx`::"AT-107.2: both tabs remove every R card and value from the views, the stored answers and the storage" | Pass |
+| AT-107.2 | `web/src/LiveGapTabs.test.tsx`::"AT-107.2: both tabs remove every R card and value from the views and the stored query data, and the browser storage gets no R value" | Pass |
 | AT-107.3 | `web/src/LiveGapTabs.test.tsx`::"AT-107.3: the purge control cancels the drag on the R task" | Pass |
 | AT-107.4 | `web/src/LiveGapTabs.test.tsx`::"AT-107.4: the editor on another R task shows no R data after the purge control" | Pass |
 | AT-107.6 | `api/tests/test_live_i2_gap_access.py::test_at107_1_at107_6_at107_8_each_connection_gets_the_purge_control` | Pass |
@@ -91,6 +97,9 @@
 - Readings to confirm:
   - AT-108.22: the test reads the case in two parts. No content of the Cache Storage entry of A shows in a frame of a background tab. The entry is gone before the tab shows B. Packet 071 records the stricter reading (no entry at the first frame) as an expected failure. Packet 073 changes that test.
   - AT-65.9, AT-90.3 and AT-107: the web tests use the live client of the app with its own reconnect backoff, on a fake socket. One in-memory store answers every request, and the writes of A go through the same routes. The API tests prove the server side.
+  - AT-65.9: the store is test code, not the API. Round 1 changed the stored task by hand after the two requests of A. Round 2 moved that change into the move route of the store, and the test asserts both answers and the stored state before the reconnect.
+  - AT-107.2: the app writes no R value to browser storage. Its only entry is the column choice, with IDs only (DEC-29.5). So the test proves that no R value is written during the run. It does not prove a purge of such an entry, because none exists.
+  - AT-107.3: after the purge the columns are gone, so the test answers the reloads with the board again to get a real drop target. That answer stands for a later read, not for the lost access.
   - AT-108.12: the two tabs are two module copies in one jsdom window. They share the storage and the session channel.
   - AT-108.34: the application opens no IndexedDB database. The test checks that no database exists after the purge.
   - AT-88.2 to AT-88.9: the clock starts before the revocation request, which is earlier than the commit. The AT-102 tests record the time in the SQLAlchemy `commit` event.
@@ -118,13 +127,13 @@
 - [x] AC9: (AT-136.11) No test. Listed above as a deferral candidate.
 - [x] AC10: No application code change. Expected failures name their case. `tests/test_e2e_at108.py` registers the new file.
 - [x] Security review: tests only, no meaningful security impact. The tests prove the AC-27 and AC-29 closure and purge rules.
-- Results (all with `UV_NO_SYNC=1`):
+- Results of round 2, on the round 2 commit. The checks ran before the last edit of this PR draft, so the code is the same (all with `UV_NO_SYNC=1`):
   - `make lint`: ruff, ruff format, mypy, import-linter, tsc and ESLint pass.
-  - `make test`: pytest 4381 passed in 25 minutes 48 seconds. Vitest 1108 passed and 5 expected fail (4 of this packet, 1 of packet 071). One failure: `web/scripts/eslint-config.test.mjs` "the normal lint run ignores the fixture and finds no error" timed out at 5,220 ms against its 5,000 ms limit, at a load average of about 9.
-  - Rerun of that file alone: 6 passed. A second full Vitest run at a load average of 12 failed that test again (6,937 ms) and `web/src/TaskForm.test.tsx` "create sends title, team and the open project with the CSRF token, then reloads". `TaskForm.test.tsx` alone passed twice, 11 of 11. This packet changes neither file.
-  - The web build and the no-eval check pass.
+  - `make test`: pytest 4381 passed in 24 minutes 54 seconds. Vitest 1109 passed and 5 expected fail (4 of this packet, 1 of packet 071), in 51 files. The web build and the no-eval check pass.
   - `make security`: Bandit, pip-audit and npm audit (web and e2e) report no finding.
   - `make changelog-check`: 12 fragment files pass.
   - `.github/scripts/validate_pr.py` with a fake event (base `origin/main`, head `HEAD`): "PR validation passed."
-  - The three new pytest files alone: 16 passed. Two earlier runs of each file passed at a load average of about 7.
-  - `flock /dev/shm/pm-e2e.lock make e2e-dev`: 110 passed, 11 skipped (the existing packet 063 `test.fixme` cases), in 11.7 minutes. "[e2e] PASSED". The three companion cases of packet 071 failed as expected. Both new tests passed.
+  - `flock /dev/shm/pm-e2e.lock make e2e-dev`: 110 passed, 11 skipped (the existing packet 063 `test.fixme` cases), in 12.1 minutes. "[e2e] PASSED". The three companion cases of packet 071 failed as expected. Both new tests passed with their new controls.
+- Results of round 1, on `9fa50f8`:
+  - `make test` had one failure under host load: `web/scripts/eslint-config.test.mjs` timed out at 5,220 ms against its 5,000 ms limit. That file passed alone, 6 of 6. This packet changes no such file.
+  - Every other check passed.

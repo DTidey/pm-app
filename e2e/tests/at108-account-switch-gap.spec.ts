@@ -49,8 +49,8 @@ const ALL_SEEDS = ["localStorage", "sessionStorage", "Cache Storage"];
 
 // AT-108.23: a frame whose text holds a line that is exactly the filter term. The recorder of
 // leaks.ts adds each visible field value as its own line, so this finds the filter field of A.
-function fieldLeaks(tab: { reports: Report[] }): Leak[] {
-  return tab.reports
+function fieldLeaks(reports: Report[]): Leak[] {
+  return reports
     .filter(isShown)
     .filter((report) => report.text.split("\n").some((line) => line.trim() === TEXT_TERM))
     .map((report) => ({ event: report.event, path: report.path, found: [`field value "${TEXT_TERM}"`] }));
@@ -78,6 +78,18 @@ async function recordFirstViewOf(context: BrowserContext, bar: string): Promise<
   return shown;
 }
 
+// AT-108.6: the number of `/api/v1/` answers, so that an empty list of Cache-Control problems
+// comes from answers that were read, not from no answer at all.
+function countApiAnswers(context: BrowserContext): { count: number } {
+  const seen = { count: 0 };
+  context.on("response", (response) => {
+    if (new URL(response.url()).pathname.startsWith("/api/v1/")) {
+      seen.count += 1;
+    }
+  });
+  return seen;
+}
+
 test("an account switch with a silent live channel keeps every address ID-only and every answer no-store (AT-108.5, AT-108.6)", async ({
   context,
 }) => {
@@ -85,6 +97,7 @@ test("an account switch with a silent live channel keeps every address ID-only a
   // never sends a frame or a close. Tab one learns of the switch at its focus.
   await context.routeWebSocket(LIVE, () => undefined);
   const caching = recordApiCaching(context);
+  const answers = countApiAnswers(context);
   const historyWrites = await recordHistoryWrites(context);
   const tabs = await recordTabs(context);
   const [one, two] = [await context.newPage(), await context.newPage()];
@@ -132,12 +145,19 @@ test("an account switch with a silent live channel keeps every address ID-only a
     expect(leaks, "frames with data of A after the switch").toEqual([]);
     // Both tabs: the board and task addresses of A, the Dex round trip and the addresses of B.
     expect(addresses[0].length, "the addresses of tab one").toBeGreaterThan(2);
+    // Control: the address of the task page that A opened is in the list that the check reads.
+    expect(addresses[0].some((address) => new URL(address).pathname.startsWith("/tasks/")), "a task address").toBe(true);
+    expect(notInAddresses, "the forbidden list holds the title of the opened task").toContain(KNOWN_TASK);
     expectIdOnlyAddresses(addresses.flat(), notInAddresses);
     const phases = [
       { from: 0, context: { account: firstAccount } },
       { from: switchMark, context: { account: secondAccount, hidden: hiddenForSecond } },
     ];
+    // Control: history writes of both accounts are in the list that the check reads.
+    expect(switchMark, "history writes of A").toBeGreaterThan(0);
+    expect(historyWrites.length, "history writes of B").toBeGreaterThan(switchMark);
     expect(historyWriteProblems(historyWrites, notInAddresses, phases), "history writes").toEqual([]);
+    expect(answers.count, "API answers read").toBeGreaterThan(0);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });
 });
@@ -146,8 +166,12 @@ test("account switch: no frame of a background tab shows the filter or the cache
   context,
 }) => {
   const caching = recordApiCaching(context);
+  const answers = countApiAnswers(context);
   const historyWrites = await recordHistoryWrites(context);
   const tabs = await recordTabs(context);
+  // The frames of A are recorded too, so that the frame checks below have a positive control: the
+  // same checks find the data and the filter of A in the frames before the switch.
+  tabs.arm();
   const frames = await recordFirstFrames(context);
   const viewOfB = await recordFirstViewOf(context, signedInText(second));
   const [one, two, three] = [await context.newPage(), await context.newPage(), await context.newPage()];
@@ -203,8 +227,8 @@ test("account switch: no frame of a background tab shows the filter or the cache
   await waitForStableView(one);
   await waitForStableView(two);
   const switchMark = historyWrites.length;
+  const [markOne, markTwo] = [tabs.reportsOf(one).mark(), tabs.reportsOf(two).mark()];
   const secondData = await test.step("tab three: B signs in through Dex in the same browser", async () => {
-    tabs.arm();
     await focusTab(context, three);
     await three.goto("/auth/login");
     await loginOnDex(three, second);
@@ -244,17 +268,31 @@ test("account switch: no frame of a background tab shows the filter or the cache
     await expect(two.getByRole("checkbox", { name: "Platform" })).not.toBeChecked();
   });
 
+  await test.step("control: the same checks find the data and the filter of A before the switch", async () => {
+    const found = (page: Page, mark: number) =>
+      tabs.reportsOf(page).leaks(0, forbidden, mark).flatMap((leak) => leak.found);
+    expect(found(one, markOne), "tab one showed the private project of A").toContain(PRIVATE);
+    expect(found(two, markTwo), "tab two showed the filter summary of A").toContain(FILTER_SUMMARY);
+    const before = fieldLeaks(tabs.reportsOf(two).reports.slice(0, markTwo));
+    expect(before.length, "tab two showed the filter field of A").toBeGreaterThan(0);
+  });
+
   await test.step("no frame of a background tab showed the filter, the cached page or other data of A", async () => {
-    const leaks = [...tabs.reportsOf(one).leaks(0, forbidden), ...tabs.reportsOf(two).leaks(0, forbidden)];
+    const leaks = [...tabs.reportsOf(one).leaks(markOne, forbidden), ...tabs.reportsOf(two).leaks(markTwo, forbidden)];
     expect(leaks, "AT-108.22, AT-108.23: frames with data of A after the switch").toEqual([]);
-    const fields = [...fieldLeaks(tabs.reportsOf(one)), ...fieldLeaks(tabs.reportsOf(two))];
+    const fields = [
+      ...fieldLeaks(tabs.reportsOf(one).reports.slice(markOne)),
+      ...fieldLeaks(tabs.reportsOf(two).reports.slice(markTwo)),
+    ];
     expect(fields, "AT-108.23: frames with the filter field of A").toEqual([]);
     expectIdOnlyAddresses(addresses.flat(), [...forbidden, TEXT_TERM]);
     const phases = [
       { from: 0, context: { account: firstAccount } },
       { from: switchMark, context: { account: secondAccount, hidden: hiddenForSecond } },
     ];
+    expect(historyWrites.length, "history writes of B").toBeGreaterThan(switchMark);
     expect(historyWriteProblems(historyWrites, [...forbidden, TEXT_TERM], phases), "history writes").toEqual([]);
+    expect(answers.count, "API answers read").toBeGreaterThan(0);
     expect(caching, "API answers without Cache-Control: no-store").toEqual([]);
   });
 });
