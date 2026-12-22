@@ -34,26 +34,45 @@ Path: `docs/test-plans/087-bulk-actions-api.md`
 | BK-02: one transaction, one activity entry for each changed task | `test_team_change_of_three_tasks`, `test_replacement_notifies_new_assignee` |
 | BK-02: a hidden item, non-disclosing (`not_found`) | `test_bk02_last_of_hundred_hidden` |
 | BK-02: a stale item (`bulk_stale`, DEC-52.7) | `test_bk02_stale_after_preview`, `test_bulk_and_single_move` (`move` first) |
-| BK-02: a denied item (AC-08, AC-17, LIF-03) | `test_bk02_denied_items` |
+| BK-02: a denied item (AC-08, AC-17, LIF-03) | `test_bk02_denied_items`, `test_bk02_denied_closed_project`, `test_bk02_replacement_denied` (4 cases) |
+| BK-02: a hidden item in a replacement | `test_bk02_replacement_hidden` |
+| BK-02: a failure after the first task UPDATE changes nothing | `test_bk02_partial_failure_changes_nothing` (both actions) |
 | BK-02: an invalid item (destination eligibility) | `test_replacement_ineligible_person`, `test_replacement_missing_person`, `test_destination_team_refused` |
 | BK-02: the team-retirement checklist uses the bulk team change | `test_retirement_checklist` |
 
 ## AC-19 and LIF-03 bulk rows
 
-- An archived task: `test_bk02_denied_items` (position 1).
-- A task of an archived Completed project (Old pilot): `test_bk02_denied_items` (position 2).
+| LIF-03 state | Team change | Replacement |
+|---|---|---|
+| Archived task | `test_bk02_denied_items` (position 1) | `test_bk02_replacement_denied` (`archived-task`) |
+| Archived project (Old pilot, Completed) | `test_bk02_denied_items` (position 2) | `test_bk02_replacement_denied` (`archived-project`) |
+| Closed project (Completed, not archived) | `test_bk02_denied_closed_project`, `test_closed_project_task_blocks_retirement` | `test_bk02_replacement_denied` (`closed-project`) |
+| Open | `test_team_change_of_three_tasks` | `test_replacement_notifies_new_assignee` |
+
+## Refusal classes and error codes for both actions
+
+| Code or class | Team change | Replacement |
+|---|---|---|
+| `not_found` | `test_bk02_last_of_hundred_hidden` | `test_bk02_replacement_hidden`, `test_bk02_replacement_denied` (`non-member`) |
+| `denied` | `test_bk02_denied_items` | `test_bk02_replacement_denied` |
+| `invalid` | Not a class of a team change. The team is checked once (`invalid_reference`) | `test_replacement_ineligible_person`, `test_replacement_missing_person` |
+| `409 bulk_stale` | `test_bk02_stale_after_preview`, `test_bulk_and_single_move` | `test_replacement_and_single_assignee_add`, `test_two_batches_opposite_order` |
+| `422` validation body | `test_bk01_body_refused` | `test_bk01_body_refused` (`same-person`) |
+| `422 invalid_reference` | `test_destination_team_refused` (3 cases) | Not a refusal of a replacement |
+| `403 forbidden` | `test_viewer_forbidden`, `test_at106_bulk_team_change_downgrade` | `test_viewer_forbidden` |
+| `503 write_conflict_retry` | `test_timeouts_with_disclosure_lock_held` | `test_timeouts_with_disclosure_lock_held` |
 
 ## Acceptance criteria coverage
 
 - AC1: `api/tests/test_bulk_api.py`: `test_preview_team_change_changes_nothing`, `test_preview_replacement_shows_assignees`.
 - AC2: `test_team_change_of_three_tasks`, `test_team_change_cards_at_bottom`, `test_patch_after_batch_conflicts`, `test_team_change_of_unchanged_task`.
-- AC3: `test_bk01_body_refused` (9 cases), `test_bk01_hundred_ids`, `test_bk02_last_of_hundred_hidden`, `test_bk02_stale_after_preview`, `test_bk02_denied_items`, `test_destination_team_refused` (2 cases), `test_viewer_forbidden`.
+- AC3: `test_bk01_body_refused` (9 cases), `test_bk01_hundred_ids`, `test_bk02_last_of_hundred_hidden`, `test_bk02_stale_after_preview`, `test_bk02_denied_items`, `test_bk02_denied_closed_project`, `test_bk02_replacement_denied` (4 cases), `test_bk02_replacement_hidden`, `test_bk02_partial_failure_changes_nothing` (2 cases), `test_destination_team_refused` (3 cases), `test_viewer_forbidden`. `test_closed_project_task_blocks_retirement` records the spec gap of round 2.
 - AC4: `test_replacement_notifies_new_assignee`, `test_replacement_variants` (3 cases), `test_replacement_ineligible_person`, `test_replacement_missing_person`. `web/src/TaskDetail.test.tsx`: "activity entries and Show more".
-- AC5: `test_outstanding_tasks_paged`, `test_outstanding_tasks_refused` (4 cases), `test_retirement_checklist`.
+- AC5: `test_outstanding_tasks_paged`, `test_outstanding_tasks_project_item`, `test_outstanding_tasks_refused` (4 cases), `test_retirement_checklist`.
 - AC6: `api/tests/test_bulk_concurrency.py`: `test_at106_bulk_team_change_grant_removal` and `test_at106_bulk_team_change_downgrade`, each in both orders.
-- AC7: `test_team_change_lock_order`, `test_replacement_lock_order`, `test_bulk_and_single_move` (2 orders), `test_two_batches_opposite_order`, `test_timeouts_with_disclosure_lock_held`.
+- AC7: `test_team_change_lock_order`, `test_replacement_lock_order`, `test_bulk_and_single_move` (2 orders), `test_two_batches_opposite_order`, `test_replacement_and_single_assignee_add` (2 orders), `test_timeouts_with_disclosure_lock_held` (2 actions), `test_timeouts_refuse_other_text` (3 cases).
 - AC8: `api/tests/test_bulk_live.py`: `test_departures_only_for_readable_tasks`, `test_scope_records_admissible`, `test_inbox_affected_by_each_record`.
-- AC9: `api/tests/test_assignee_replaced_migration.py`: `test_activity_action`, `test_runtime_role_privileges`, `test_single_head`, `test_upgrade_and_downgrade`. `test_database.py` (head `0013`).
+- AC9: `api/tests/test_assignee_replaced_migration.py`: `test_activity_action`, `test_runtime_role_privileges`, `test_single_head`, `test_upgrade_and_downgrade`, `test_actions_match_the_enum`. `test_database.py` (head `0013`).
 
 ## Adversarial cases
 

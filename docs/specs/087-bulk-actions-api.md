@@ -199,13 +199,13 @@ Out of scope / non-goals:
 
 - AC1 -> `api/tests/test_bulk_api.py`: `test_preview_team_change_changes_nothing`, `test_preview_replacement_shows_assignees`.
 - AC2 -> `test_team_change_of_three_tasks`, `test_team_change_cards_at_bottom`, `test_patch_after_batch_conflicts`, `test_team_change_of_unchanged_task`.
-- AC3 -> `test_bk01_body_refused`, `test_bk01_hundred_ids`, `test_bk02_last_of_hundred_hidden`, `test_bk02_stale_after_preview`, `test_bk02_denied_items`, `test_destination_team_refused`, `test_viewer_forbidden`.
+- AC3 -> `test_bk01_body_refused`, `test_bk01_hundred_ids`, `test_bk02_last_of_hundred_hidden`, `test_bk02_stale_after_preview`, `test_bk02_denied_items`, `test_bk02_denied_closed_project`, `test_bk02_replacement_denied`, `test_bk02_replacement_hidden`, `test_bk02_partial_failure_changes_nothing`, `test_destination_team_refused`, `test_viewer_forbidden`.
 - AC4 -> `test_replacement_notifies_new_assignee`, `test_replacement_variants`, `test_replacement_ineligible_person`, `test_replacement_missing_person`, and `web/src/TaskDetail.test.tsx` ("activity entries and Show more").
-- AC5 -> `test_outstanding_tasks_paged`, `test_outstanding_tasks_refused`, `test_retirement_checklist`.
+- AC5 -> `test_outstanding_tasks_paged`, `test_outstanding_tasks_project_item`, `test_outstanding_tasks_refused`, `test_retirement_checklist`.
 - AC6 -> `api/tests/test_bulk_concurrency.py`: `test_at106_bulk_team_change_grant_removal`, `test_at106_bulk_team_change_downgrade`.
-- AC7 -> `test_team_change_lock_order`, `test_replacement_lock_order`, `test_bulk_and_single_move`, `test_two_batches_opposite_order`, `test_timeouts_with_disclosure_lock_held`.
+- AC7 -> `test_team_change_lock_order`, `test_replacement_lock_order`, `test_bulk_and_single_move`, `test_two_batches_opposite_order`, `test_replacement_and_single_assignee_add`, `test_timeouts_with_disclosure_lock_held`, `test_timeouts_refuse_other_text`.
 - AC8 -> `api/tests/test_bulk_live.py`: `test_departures_only_for_readable_tasks`, `test_scope_records_admissible`, `test_inbox_affected_by_each_record`.
-- AC9 -> `api/tests/test_assignee_replaced_migration.py`, `test_database.py` (head `0013`).
+- AC9 -> `api/tests/test_assignee_replaced_migration.py` (with `test_actions_match_the_enum`), `test_database.py` (head `0013`).
 
 ## Decision log
 
@@ -213,4 +213,7 @@ Out of scope / non-goals:
 - 2026-12-22: The refusal lists every failed position, not only the first. Spec 065 says that the error names the position and the class. A list of all positions lets the I3-10 screen show every bad item at once, and it discloses nothing more.
 - 2026-12-22: A task that the action does not change is allowed and left as it is. Examples: a task without X, or a task already in the team. This matches the single writes, where an assignee remove of a non-assignee and a `PATCH` with the current team change nothing.
 - 2026-12-22: The destination team is checked once for the request, with the single team write answer `422 invalid_reference`. It is the same team for every task, so a per-item class adds nothing.
+- 2026-12-22 (round 2): The branch is rebased on packet 086. The model derives `ck_activity_action` from `ActivityAction`, and the actions of migration `0013` equal that set.
+- 2026-12-22 (round 2): Spec gap, no behaviour change. The outstanding count includes a task of a Closed or archived project. The bulk team change gives `denied` for it, also to an administrator (LIF-03). Such a team cannot retire. The PR draft lists the options for a decision.
+- 2026-12-22 (round 2): A replacement does not have the AC-17 `denied` case. An operational task of another team is not readable, so it is `not_found`.
 - 2026-12-22: The lock of the old team board columns. Spec 065 says "every affected board column, on both boards". The batch locks all columns of the old and the new team boards in one sorted list. The single team write locks only the new board. The extra locks write nothing and keep the order.

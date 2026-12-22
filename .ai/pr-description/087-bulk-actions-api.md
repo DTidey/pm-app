@@ -26,14 +26,23 @@
 
 ## Tests
 
-- `api/tests/test_bulk_api.py` (new, 34 cases): every route, rule and refusal. BK-01 limits, BK-02 refusals, the LIF-03 bulk rows, the replacement variants, the outstanding tasks and the retirement checklist.
-- `api/tests/test_bulk_concurrency.py` (new, 10 cases):
+- `api/tests/test_bulk_api.py` (new, 45 cases): every route, rule and refusal. BK-01 limits, BK-02 refusals, the LIF-03 bulk rows, the replacement variants, the outstanding tasks and the retirement checklist.
+- Round 2 added these cases:
+  - the replacement `denied` branch: an archived task, an archived Completed project and a Closed project. A non-member on an operational task gets `not_found`, because the task is not readable (AC-17)
+  - the replacement `not_found` case, and the `403` of a viewer for a replacement
+  - a hidden destination team (`422 invalid_reference`, the same body as a missing team)
+  - a Closed project for a team change
+  - the outstanding item of a project task
+  - a failure after the first task UPDATE, for both actions: nothing commits.
+- `api/tests/test_bulk_concurrency.py` (new, 16 cases):
   - AT-106: the bulk team change of three tasks against a grant removal and a downgrade, in both orders
   - the lock order of both actions with the lock recorder
   - a concurrent move in both orders, and two batches in opposite orders at a barrier: no deadlock, no retry
-  - the timeouts with the disclosure lock held: `503` after the retries, nothing changes.
+  - a replacement against a single assignee add, in both orders: no deadlock, no retry
+  - the timeouts with the disclosure lock held, for both actions: `503` after the retries, nothing changes
+  - the `Timeouts` check refuses any text other than a duration literal.
 - `api/tests/test_bulk_live.py` (new, 3 cases): a watcher gets the departures of the tasks that it reads only. The scope records are admissible. The inbox examination reads every record.
-- `api/tests/test_assignee_replaced_migration.py` (new, 4 cases): the check, the grants, the single head and upgrade and downgrade.
+- `api/tests/test_assignee_replaced_migration.py` (new, 5 cases): the check, the grants, the single head, upgrade and downgrade, and the migration actions against `ActivityAction`.
 - `web/src/TaskDetail.test.tsx`: the "Replaced X with Y" text.
 - Updated inventories: the Alembic head (`test_database.py`, `test_field_migration.py`), write, read snapshot, session binding, viewer route walk, cursor contexts and lock sites.
 - The write inventory counts 0 helper calls for the preview: it is a read in one snapshot.
@@ -53,8 +62,13 @@
 ## Items for the approver
 
 - Migration `0013`. Spec 065 lists it as `0012`. Main already holds `0012_field_definition` (packet 084), so the merge order rule gives `0013`. The content is exactly the `0012` row: `task.assignee_replaced` in `ck_activity_action`, no grant. It is not applied to any shared database: not to `pm_app_dev` and not to `pm_app_demo`. Only the test databases of the suite ran it.
-- Packet 086 (PR #135) merged into `origin/main` (`6e55562`) during this work. The branch stays on its base `2349e10`. This packet does not edit `edit.py`, `service.py` or `assignees.py`. It imports `_live_events()`, `_touch()`, `_assignee_events()` and `_reference_team()` from them.
-- A merge with `6e55562` has 3 content conflicts. Both packets add actions and entries in `api/src/pm/modules/activity/enums.py`, `reading.py` and `schemas.py`. Keep both sides. A rebase needs a new `make test` run.
+- The branch is rebased on `origin/main` `6e55562` (packet 086). The 3 conflicts in `api/src/pm/modules/activity/` kept both sides. Migration `0013` chains from `0012`. Its action list equals `ActivityAction`, from which the model check comes now.
+- This packet does not edit `edit.py`, `service.py` or `assignees.py`. It imports `_live_events()`, `_touch()`, `_assignee_events()` and `_reference_team()` from them. These imports resolve on the rebased tree.
+- Spec gap, no behaviour change (round 2):
+  - `outstanding-tasks` and `retire_team()` count every task that is not Done and not archived. This includes a task of a Completed or Cancelled project, and a task of an archived project.
+  - The bulk team change gives `denied` for such a task, also to an administrator. LIF-03 applies to every role (`_task_move()`). `test_closed_project_task_blocks_retirement` shows it.
+  - So a team with such a task cannot retire. The single `PATCH` gives the same refusal.
+  - Options: exclude these tasks from the count, allow the move for this case, or let the checklist mark them. This packet picks none. A decision is needed.
 - `run_protected_write()` gets a `timeouts` keyword (default none). Spec 065 section g asks for it for I3-09 and I3-19. No existing caller changes.
 - The `access.changed` payload gets one new key, `tasks`, with records of exactly four keys. An image before this packet skips such a change in its inbox examination.
 - Choices that spec 065 leaves open (P under DEC-52.16):
@@ -71,22 +85,24 @@
 - I3-08: the status and comment notification kinds. `KINDS` already maps `task.assignee_replaced`.
 - ARCHITECTURE.md 4.5 and 6.4: the `timeouts` argument and the `tasks` key of `access.changed`. A docs packet records them.
 - 01-work-management, BK-02: the refusal format (positions and classes). A docs packet records it.
+- Retirement with a task of a Closed or archived project (see "Items for the approver"). The options: exclude it from the count, allow its move, or let the checklist mark it. A decision comes first.
+- A `statement_timeout` (SQLSTATE 57014) gives `500`, because `run_protected_write()` retries only deadlocks and lock timeouts. A later packet can map it to `503`.
 - The 3-second measurement goal of a 100-task bulk action (spec 065 section j) belongs to I3-20.
 
 ## Checks
 
-The checks ran on the branch only, on base `2349e10`. The branch does not merge `origin/main`.
+The checks ran on the branch, rebased on `origin/main` `6e55562`. During the runs, main moved to `7661c12` (packets 082 and 085). The branch merges with `7661c12` with no conflict. The checks did not run on that merge.
 
 - `make lint`: passed.
-- `make test`: passed. pytest 4787 passed. Vitest 1228 passed and 4 expected fail, in 56 files. The web build and the no-eval check passed.
+- `make test`: passed. pytest 4883 passed. Vitest 1234 passed and 4 expected fail, in 57 files. The web build and the no-eval check passed.
 - `make security`: passed (Bandit, pip-audit, npm audit in web/ and e2e/).
 - `make changelog-check`: passed.
-- `.github/scripts/validate_pr.py` with a fake event (base `origin/main`, head `HEAD`): passed.
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 109 passed, 11 skipped and 4 failed. All 4 failures are in the AT-108 project, the same 4 that packet 084 recorded:
+- `.github/scripts/validate_pr.py` with a fake event (base `origin/main` `6e55562`, head `HEAD`): passed.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`, run alone: 109 passed, 11 skipped and 4 failed. Only the 4 AT-108 tests fail. They fail on main too, and packet 085 fixes them:
   - `at108-account-switch.spec.ts:54`
   - `at108-first-frame.spec.ts:139`
   - `at108-first-frame.spec.ts:210`
   - `at108-two-tabs.spec.ts:46`
-- This packet changes no sign-out, account switch or Cache Storage code. Packet 085 works on these AT-108 cases.
+- A first e2e run, at the same time as `make test`, had 2 more failures. `team-board-order.spec.ts:88` timed out waiting for the move request of a drag. `at108-first-frame.spec.ts:272` showed the same Cache Storage defect as the other AT-108 cases. Both passed in the run alone.
 
 Generated with [Claude Code](https://claude.com/claude-code)
