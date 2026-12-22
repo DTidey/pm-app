@@ -7,7 +7,7 @@
 // route (KX-03). It offers no team.
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type ApiResult, currentSession, inSession } from "./api";
+import { type OnSignedOut, type ApiResult, currentSession, inSession } from "./api";
 import {
   type BoardTarget,
   type Person,
@@ -69,7 +69,7 @@ export function useFilterOptions(
   target: BoardTarget,
   guarded: Guarded,
   open: boolean,
-  onSignedOut: () => void,
+  onSignedOut: OnSignedOut,
   onDenied?: () => void,
 ): { options: FilterOptions; reset: () => void; refresh: () => void } {
   const [options, setOptions] = useState<FilterOptions>(NOT_LOADED);
@@ -84,7 +84,7 @@ export function useFilterOptions(
       return; // the board closed
     }
     if (teams.kind === "signed-out") {
-      onSignedOut();
+      onSignedOut(teams.reason);
       return;
     }
     if (teams.kind === "not-found" && onDenied !== undefined) {
@@ -96,7 +96,7 @@ export function useFilterOptions(
       return;
     }
     if (people.kind === "signed-out") {
-      onSignedOut(); // allPeople stops at the first page that answers 401
+      onSignedOut(people.reason); // allPeople stops at the first page that answers 401
       return;
     }
     if (people.kind === "not-found" && onDenied !== undefined) {

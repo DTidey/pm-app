@@ -191,6 +191,22 @@ export class LiveClient {
     this.listeners.clear();
   }
 
+  // Packet 073 round 2 (AC-29 rule 7): the session of the tab ended. The client stops now, as for
+  // a 4001 close: no further frame reaches a subscription, the queued reloads go, and no listener
+  // is told, so nothing renders. The app disposes the client after its purge.
+  halt(): void {
+    this.clearRetry();
+    this.checkRound += 1;
+    this.verifying = false;
+    const socket = this.socket;
+    this.detach();
+    socket?.close(1000);
+    if (this.current !== "stopped") {
+      this.resetEntries(true);
+      this.current = "stopped";
+    }
+  }
+
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -352,7 +368,10 @@ export class LiveClient {
     this.resetEntries(code === SESSION_ENDED);
     if (code === SESSION_ENDED) {
       // Spec 027: the session ended. No reconnect. The app hides the content and reads /me.
-      this.setState("stopped");
+      // Packet 073 (AC-29 rule 7): the listeners are not told. A told listener renders before
+      // the purge of the app ends. After the purge, the app hides the content and disposes this
+      // client.
+      this.current = "stopped";
       this.options.onSessionEnded();
       return;
     }

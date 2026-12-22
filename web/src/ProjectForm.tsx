@@ -14,7 +14,7 @@ import {
   VISIBILITY_LABELS,
   type Visibility,
 } from "./labels";
-import { type SessionHandle, currentSession } from "./api";
+import { type OnSignedOut, type SessionHandle, currentSession } from "./api";
 import { type Project, type ProjectCreateBody, createProject } from "./projectsApi";
 
 const FIELDS = ["name", "description", "start_date", "target_date", "priority", "visibility"];
@@ -56,7 +56,7 @@ interface ProjectFormProps {
   // Packet 051 round 3: the session of the write. The list reloads only while it is current.
   onCreated: (project: Project, session: SessionHandle | null) => void;
   onCancel: () => void;
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
 }
 
 export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: ProjectFormProps) {
@@ -83,7 +83,7 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
     if (result.kind === "ok") {
       onCreated(result.data, session);
     } else if (result.kind === "signed-out") {
-      onSignedOut();
+      onSignedOut(result.reason);
     } else if (result.kind === "invalid") {
       setErrors(fieldErrors(result.items, FIELDS));
     } else if (result.kind === "forbidden") {

@@ -431,3 +431,13 @@ function stubTaskBody() {
     updated_by: null,
   };
 }
+
+// Packet 073 round 6 (AC4, DEC-48): the team board list passes the reason of its own 401 answer to
+// the App, as every other screen does, so a kept `session_changed` answer reads /me again.
+test.each(["session_changed", "unauthenticated"])("a %s answer of the team board list gives its reason", async (reason) => {
+  stubApi({ [TEAM_BOARDS]: () => json({ type: reason, status: 401 }, 401) });
+  const onSignedOut = vi.fn();
+  render(<TeamBoardList navigate={() => undefined} onSignedOut={onSignedOut} />);
+  await waitFor(() => expect(onSignedOut).toHaveBeenCalledWith(reason));
+  expect(screen.queryByRole("alert")).toBeNull();
+});

@@ -3,7 +3,7 @@
 // server answers, so the screen never disagrees with the server.
 import { useCallback, useRef, useState } from "react";
 
-import { type ApiResult, type Interaction, currentSession, isCurrentSession } from "./api";
+import { type OnSignedOut, type ApiResult, type Interaction, currentSession, isCurrentSession } from "./api";
 import { failureMessage } from "./adminMessages";
 
 export interface AdminWrite {
@@ -21,7 +21,7 @@ export interface AdminWrite {
 
 export function useAdminWrite(
   reload: (interaction: Interaction) => Promise<void>,
-  onSignedOut: () => void,
+  onSignedOut: OnSignedOut,
   onAccessLost: () => void,
 ): AdminWrite {
   const [pending, setPending] = useState(false);
@@ -49,7 +49,7 @@ export function useAdminWrite(
       // Round 5: decide a loss of access first. adminRequest() already reported a 401 or 403 to
       // the rule. After a loss no follow-up request goes out: no reload.
       if (result.kind === "signed-out") {
-        onSignedOut();
+        onSignedOut(result.reason);
         return false;
       }
       if (result.kind === "forbidden") {

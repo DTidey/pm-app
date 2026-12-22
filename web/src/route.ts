@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { isPositionKey } from "./boardPosition";
+import { sessionFrozen } from "./sessionFreeze";
 
 export type Route =
   | { name: "home" }
@@ -144,6 +145,9 @@ export type ReturnState = BoardReturn | TeamBoardReturn;
 
 export type Navigate = (path: string, state?: ReturnState) => void;
 
+// Packet 073 round 2 (AT-108.1, DEC-29.5): from a session end until the App commits the next
+// view, no screen of the old session writes the history (sessionFreeze.ts). The writes below and
+// `navigate()` do nothing then.
 // Packet 034 round 4 (PM-33 A, AC-29): every history write that carries a filter or a board
 // return names the account that wrote it. After an account switch, an entry of another account
 // loses its query and its state before a screen reads them, so B never gets A's filters.
@@ -224,6 +228,9 @@ export function teamBoardReturn(): TeamBoardReturn | null {
 }
 
 export function rememberTaskOpening(taskId: string, projectId: string | null): void {
+  if (sessionFrozen()) {
+    return;
+  }
   const state: unknown = window.history.state;
   const base = typeof state === "object" && state !== null ? state : {};
   const next = { ...base, openingTaskId: taskId, openingProjectId: projectId };
@@ -233,12 +240,18 @@ export function rememberTaskOpening(taskId: string, projectId: string | null): v
 // Packet 024: the board marks its own history entry before it opens a task, so the browser Back
 // button is a return (KX-07). The address does not change.
 export function markBoardEntry(state: ReturnState): void {
+  if (sessionFrozen()) {
+    return;
+  }
   window.history.replaceState(withAccount(state), "", window.location.href);
 }
 
 // Packet 017 (KX-11): the board keeps its sort in the query of the current address. The entry
 // is replaced, not added, so Back still leaves the board. The path stays the same.
 export function replaceQuery(query: string): void {
+  if (sessionFrozen()) {
+    return;
+  }
   const path = window.location.pathname;
   const state = withAccount(window.history.state);
   window.history.replaceState(state, "", query === "" ? path : `${path}?${query}`);
@@ -263,6 +276,9 @@ export function useRoute(): [Route, Navigate, number] {
   }, []);
 
   const navigate = useCallback((path: string, state?: ReturnState) => {
+    if (sessionFrozen()) {
+      return;
+    }
     window.history.pushState(withAccount(state ?? null), "", path);
     setLocation((current) => ({ pathname: window.location.pathname, visit: current.visit + 1 }));
   }, []);

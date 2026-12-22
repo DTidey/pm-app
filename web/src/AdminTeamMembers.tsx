@@ -21,6 +21,7 @@ import { ADMIN_TEAMS_PATH, type Navigate } from "./route";
 import { type AdminWrite, useAdminWrite } from "./useAdminWrite";
 import { useApiData } from "./useApiData";
 import { TableScroll } from "./TableScroll";
+import type { OnSignedOut } from "./api";
 
 interface TeamData {
   team: AdminTeam;
@@ -52,7 +53,7 @@ interface AdminTeamMembersProps {
   teamId: string;
   me: Me;
   navigate: Navigate;
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
   onSessionChanged: () => void;
 }
 

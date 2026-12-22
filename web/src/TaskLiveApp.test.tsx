@@ -121,14 +121,16 @@ function leaks(): string[] {
   return ["Secret plan", "Secret notes", "Secret draft"].filter((s) => text.includes(s) || values.includes(s));
 }
 
-// AC10 (AT-108 live part, AC-29 rule 7): a 4001 close unmounts the task page with its editor in
-// the same task as the close. No request of the page goes out before /me answers
-test("a 4001 close removes the task page and its draft at once, and only /me goes out", async () => {
+// AC10 (AT-108 live part, AC-29 rule 7): a 4001 close unmounts the task page with its editor
+// right after the purge (packet 073), before /me answers. No request of the page goes out before
+// /me answers
+test("a 4001 close removes the task page and its draft after the purge, and only /me goes out", async () => {
   const me = deferred();
   const calls = stubTab(me.promise, () => json(SECRET));
   const socket = await liveEditor();
   const from = calls.length;
   socket.serverClose(4001);
+  await act(async () => undefined);
   expect(leaks()).toEqual([]);
   expect(within(screen.getByRole("main")).getByText("Loading.")).toBeTruthy();
   act(() => {
@@ -152,5 +154,39 @@ test("a live reload that answers 401 ends the session and removes the task page 
   expect(leaks()).toEqual([]);
   me.resolve(new Response("{}", { status: 401 }));
   await screen.findByRole("link", { name: "Sign in" });
+  expect(leaks()).toEqual([]);
+});
+
+// Packet 073 round 2 (AC1, AC8, e2e "the screen 401 before the /me 401"): a screen 401 starts
+// the purge, and the Cache Storage step is held. After the purge, the task page gets its 401
+// answer. The hide commits first, so the page never renders that answer: its back link never
+// turns into "All projects" from the purged history state.
+test("after a held purge of a screen 401, the task page never renders its signed-out answer", async () => {
+  window.history.replaceState({ projectId: PROJECT_ID, query: "" }, "", `/tasks/${TASK_ID}`);
+  const held = deferred();
+  // The first purge waits for the test. A later purge answers in a later task, as a browser does.
+  let keyReads = 0;
+  vi.stubGlobal("caches", {
+    keys: () =>
+      ++keyReads === 1
+        ? held.promise.then(() => ["seed"])
+        : new Promise<string[]>((resolve) => setTimeout(() => resolve([]), 20)),
+    delete: async () => true,
+  });
+  const me = deferred();
+  stubTab(me.promise, () => json({ type: "unauthenticated" }, 401));
+  const socket = await liveEditor();
+  socket.frame({ type: "task.changed", sub: socket.subOf(TOPIC), task_id: TASK_ID, change: "detail" });
+  // The 401 started the purge: the history state is gone, and the Cache Storage step waits.
+  await waitFor(() => expect(window.history.state).toBeNull());
+  const seen: string[] = [];
+  const observer = new MutationObserver(() => seen.push(document.body.textContent ?? ""));
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+  await act(async () => undefined);
+  expect(seen, "no render while the purge waits").toEqual([]);
+  await act(async () => held.resolve(new Response(null)));
+  expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+  observer.disconnect();
+  expect(seen.filter((text) => text.includes("All projects"))).toEqual([]);
   expect(leaks()).toEqual([]);
 });

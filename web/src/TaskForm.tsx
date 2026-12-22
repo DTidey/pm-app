@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 
-import { type ApiResult, type Interaction, type SessionHandle, currentSession, isCurrentSession } from "./api";
+import { type OnSignedOut, type ApiResult, type Interaction, type SessionHandle, currentSession, isCurrentSession } from "./api";
 import {
   type Person,
   type TaskCreateBody,
@@ -53,7 +53,7 @@ type TaskFormProps = FormContext & {
   // Packet 051 round 3: the session of the write. The board reloads only while it is current.
   onCreated: (task: CreatedTask, session: SessionHandle | null) => void;
   onCancel: () => void;
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
   // Packet 076 round 6 (AT-41): the people read of the board team denied access, so the actor lost
   // this board. The board then applies its denial, as for a denied board read.
   onBoardDenied?: () => void;
@@ -391,7 +391,7 @@ export function TaskForm(props: TaskFormProps) {
     } else if (result.kind === "ok") {
       onCreated(result.data as CreatedTask, session);
     } else if (result.kind === "signed-out") {
-      onSignedOut();
+      onSignedOut(result.reason);
     } else if (result.kind === "invalid") {
       setErrors(fieldErrors(result.items, onTeamBoard ? TEAM_FIELDS : FIELDS));
     } else {

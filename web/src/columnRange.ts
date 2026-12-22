@@ -1,7 +1,7 @@
 // Packet 017: a reload of the loaded range of one column (KX-04), and its messages. The server
 // gives at most 200 cards for each request, so a long range comes back page by page. Review
 // round 3: the board queue runs it, so it needs no guard against other requests.
-import type { ApiResult } from "./api";
+import type { ApiResult, SessionEnd } from "./api";
 import type { BoardColumn, ColumnPage, ColumnRequest } from "./boardApi";
 
 export type ColumnFetch = (
@@ -10,7 +10,7 @@ export type ColumnFetch = (
 
 export type RangeResult =
   | { kind: "ok"; page: ColumnPage; items: BoardColumn["items"] }
-  | { kind: "signed-out" }
+  | { kind: "signed-out"; reason: SessionEnd }
   | { kind: "failed"; message: string; denied?: Denial; rejected?: true };
 
 // Packet 029 round 5 (blocker 2): a 403 or 404 of a column read. The column read checks the same

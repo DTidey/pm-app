@@ -28,7 +28,7 @@ import {
   visibleData,
 } from "./browser-state";
 import { forbiddenTexts } from "./leaks";
-import { USERS, column, escapeRegExp, signIn, signedInText } from "./support";
+import { SIGN_OUT, USERS, column, escapeRegExp, signIn, signedInText } from "./support";
 
 const person = USERS.contributor;
 const ME = "/api/v1/me";
@@ -160,12 +160,16 @@ for (const order of ORDERS) {
 
     await test.step("the tab gets the focus: the sign-in link, no return state, no seeds", async () => {
       await focusTab(context, page);
-      // F1: while the purge waits for its Cache Storage delete, the signed-in content is gone
-      // and the signed-out view is not shown yet.
+      // F1: while the purge waits for its Cache Storage delete, the signed-out view is not shown
+      // yet. Packet 073 (AC-29 rule 7): the tab renders nothing before the purge ends, so the view
+      // already shown stays until then (AC-29 rule 9), and the hide follows the purge.
       const pending = () => page.evaluate(() => (window as unknown as HeldDelete).pmE2eDeletePending);
       await expect.poll(pending, { message: "the held Cache Storage delete" }).toBe(true);
-      await expect(page.getByText(signedInText(person))).toHaveCount(0);
       await expect(page.getByRole("link", { name: "Sign in" })).toHaveCount(0);
+      // Packet 073 round 6: the signed-in view of A stays until the purge ends. This reverses the
+      // hide during the hold of packet 034 (PM-33 A, F1).
+      await expect(page.getByRole("button", { name: SIGN_OUT })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 2 }).first()).toBeVisible();
       await page.evaluate(() => (window as unknown as HeldDelete).pmE2eReleaseDelete?.());
       await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
       await expect.poll(() => answers.length, { message: "both 401 answers" }).toBe(2);

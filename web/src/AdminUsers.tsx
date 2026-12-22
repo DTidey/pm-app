@@ -6,7 +6,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 
 import { type AdminUser, changeRole, listUsers, reactivateUser, suspendUser } from "./adminApi";
 import { AdminNav } from "./AdminNav";
-import { type Me, ROLE_LABELS, type Role } from "./api";
+import { type OnSignedOut, type Me, ROLE_LABELS, type Role } from "./api";
 import type { Navigate } from "./route";
 import { type AdminWrite, useAdminWrite } from "./useAdminWrite";
 import { useApiData } from "./useApiData";
@@ -17,7 +17,7 @@ const ROLES = Object.keys(ROLE_LABELS) as Role[];
 interface AdminUsersProps {
   me: Me;
   navigate: Navigate;
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
   // The App closes the admin screens and re-reads /me (round 4 rule), after an own demotion or
   // an own suspension. adminRequest() reports every 401 and 403 itself.
   onSessionChanged: () => void;

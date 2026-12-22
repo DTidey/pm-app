@@ -100,9 +100,9 @@ test("no session, no live connection", async () => {
   expect(server.sockets).toHaveLength(0);
 });
 
-// AT-108 (live part): a sign-out in another tab ends the session. The tab hides at once, with no
-// focus, and the /me 401 purges it
-test("a 4001 close hides the content at once, reads /me without the marker and purges on a 401", async () => {
+// AT-108 (live part): a sign-out in another tab ends the session. The tab hides right after the
+// purge, with no focus, and the /me 401 purges it
+test("a 4001 close hides the content after the purge, reads /me without the marker and purges on a 401", async () => {
   const me = deferred();
   const mock = stubApi({
     "GET /api/v1/me": sequence(() => json(ME), () => me.promise),
@@ -113,9 +113,10 @@ test("a 4001 close hides the content at once, reads /me without the marker and p
   window.localStorage.setItem("seed", "A");
   window.history.replaceState({ projectId: PROJECT_ID, query: "" }, "", window.location.pathname);
   server.last.serverClose(4001);
-  // Round 2 (finding 1): in the same task as the close event, every signed-in screen is gone
+  // Round 2 (finding 1): every signed-in screen is gone before /me answers. Packet 073 (AC-29
+  // rule 7): right after the purge, not in the same task as the close event.
+  await waitFor(() => expect(within(screen.getByRole("main")).getByText("Loading.")).toBeTruthy());
   const main = screen.getByRole("main");
-  expect(within(main).getByText("Loading.")).toBeTruthy();
   expect(within(main).queryByText("Ada Lovelace")).toBeNull();
   expect(within(main).queryByText("T-1")).toBeNull();
   expect(main.querySelector(".user-bar")).toBeNull();
@@ -295,6 +296,8 @@ test("a 4001 stops a queued board read, and a same-user /me shows only a fresh b
     window.dispatchEvent(new Event("focus"));
   });
   server.last.serverClose(4001);
+  // Packet 073: the board goes right after the purge.
+  await act(async () => undefined);
   expect(screen.queryByText("Old board")).toBeNull();
   // The held read answers, and the queued read never goes out while /me waits
   await act(async () => focusLoad.resolve(json(board([{ ...card(1, "todo"), title: "Old board" }]))));
@@ -357,6 +360,8 @@ test("a tab that waits after a 4003 purges at once on the session signal of a si
   server.last.serverClose(4003);
   await screen.findByText(/^Reconnecting/);
   channel().deliver("session-end");
+  // Packet 073: the screens go right after the purge, before /me answers.
+  await act(async () => undefined);
   expect(screen.queryByText("A secret")).toBeNull();
   expect(screen.queryByText("Ada Lovelace")).toBeNull();
   // Round 7 (DEC-48): the session-end path of packet 051 purges, then reads /me
@@ -383,6 +388,7 @@ test("a session signal makes a tab of A read /me and show only B", async () => {
   await screen.findByText("A secret");
   // The signal of another tab: this tab reads /me and switches
   channel().deliver("session-end");
+  await act(async () => undefined);
   expect(screen.queryByText("A secret")).toBeNull();
   await screen.findByText("Bea Byte");
   await screen.findByText("T-2");
@@ -467,10 +473,13 @@ test("a signed-out tab ignores the signal", async () => {
 
 test("without BroadcastChannel the app works and posts nothing", async () => {
   vi.stubGlobal("BroadcastChannel", undefined);
-  stubApi({ "GET /api/v1/me": () => json(ME), [BOARD]: () => json(board([card(1, "todo")])) });
+  // Packet 073: the second /me waits, so the check sees the hide before the same user returns.
+  const me = deferred();
+  stubApi({ "GET /api/v1/me": sequence(() => json(ME), () => me.promise), [BOARD]: () => json(board([card(1, "todo")])) });
   render(<App />);
   await liveBoardOf("Ada Lovelace");
   server.last.serverClose(4001);
+  await act(async () => undefined);
   expect(screen.queryByText("T-1")).toBeNull();
 });
 
@@ -586,32 +595,50 @@ test.each(CHANGES.flatMap((change) => [[change, "queued"], [change, "held by a d
 );
 
 // Round 3 (finding 3): a 4001 confirmed for the same user. The search memory, the history state
-// and the storage of the old session go, and the new screen gets no old search term
-test("after a 4001 and the same user, the search memory and the browser state are gone", async () => {
-  window.history.replaceState(null, "", "/search");
-  const search = "GET /api/v1/search?q=budget&limit=50";
-  stubApi({
-    "GET /api/v1/me": sequence(() => json(ME), () => json({ ...ME, csrf_token: "csrf-new" })),
-    [search]: () => json({ items: [], total: 0, next_cursor: null }),
-  });
-  render(<App />);
-  await screen.findByText("Ada Lovelace");
-  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "budget" } });
-  fireEvent.click(screen.getByRole("button", { name: "Search", exact: true } as never));
-  await waitFor(() => expect(screen.getByRole("searchbox")).toHaveProperty("value", "budget"));
-  window.localStorage.setItem("seed", "A");
-  window.sessionStorage.setItem("seed", "A");
-  window.history.replaceState({ projectId: PROJECT_ID, query: "" }, "", window.location.pathname);
-  await waitFor(() => expect(server.sockets).toHaveLength(1));
-  server.accept();
-  server.last.serverClose(4001);
-  await screen.findByText("Ada Lovelace");
-  await waitFor(() => expect(server.sockets).toHaveLength(2));
-  expect(screen.getByRole("searchbox")).toHaveProperty("value", "");
-  expect(window.localStorage.length).toBe(0);
-  expect(window.sessionStorage.length).toBe(0);
-  expect(window.history.state).toBeNull();
-});
+// and the storage of the old session go, and the new screen gets no old search term.
+// Packet 073 round 4 (Codex finding 2 of 2c2f674): also when a focus /me of the same user replaces
+// the 4001 recovery while the Cache Storage step of the purge waits.
+test.each(["the /me recovery", "a focus /me during the held purge"])(
+  "after a 4001 and the same user through %s, the search memory and the browser state are gone",
+  async (path) => {
+    window.history.replaceState(null, "", "/search");
+    const search = "GET /api/v1/search?q=budget&limit=50";
+    stubApi({
+      "GET /api/v1/me": sequence(() => json(ME), () => json({ ...ME, csrf_token: "csrf-new" })),
+      [search]: () => json({ items: [], total: 0, next_cursor: null }),
+    });
+    const held = deferred();
+    if (path !== "the /me recovery") {
+      vi.stubGlobal("caches", { keys: () => held.promise.then(() => []), delete: async () => true });
+    }
+    render(<App />);
+    await screen.findByText("Ada Lovelace");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "budget" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search", exact: true } as never));
+    await waitFor(() => expect(screen.getByRole("searchbox")).toHaveProperty("value", "budget"));
+    window.localStorage.setItem("seed", "A");
+    window.sessionStorage.setItem("seed", "A");
+    window.history.replaceState({ projectId: PROJECT_ID, query: "" }, "", window.location.pathname);
+    await waitFor(() => expect(server.sockets).toHaveLength(1));
+    server.accept();
+    server.last.serverClose(4001);
+    if (path !== "the /me recovery") {
+      // The purge waits for its Cache Storage step. A focus sends /me, which replaces the recovery.
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await settle();
+      expect(screen.getByRole("searchbox")).toHaveProperty("value", "budget");
+      await act(async () => held.resolve(new Response(null)));
+    }
+    await waitFor(() => expect(server.sockets).toHaveLength(2));
+    await screen.findByText("Ada Lovelace");
+    expect(screen.getByRole("searchbox")).toHaveProperty("value", "");
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+    expect(window.history.state).toBeNull();
+  },
+);
 
 // Round 3 (finding 3): a late 401 of the unmounted board after a same-user 4001 does not end the
 // new session. The epoch advanced, and the gate of the old board closed

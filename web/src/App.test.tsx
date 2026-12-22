@@ -635,9 +635,11 @@ test("a 401 of the old session while the account switch clears the browser state
   fireEvent.click(createButton);
   expect(callsTo(mock, "POST /api/v1/tasks")).toHaveLength(1);
   focus();
-  await waitFor(() => expect(screen.queryByText("A secret")).toBeNull());
-  // The account-switch purge waits on its Cache Storage step.
-  expect(purges).toHaveLength(1);
+  // The account-switch purge waits on its Cache Storage step. Packet 073 (AC-29 rule 7): the tab
+  // renders nothing before the purge ends, so the view of A stays as it was and B does not show.
+  await waitFor(() => expect(purges).toHaveLength(1));
+  expect(shown("A secret")).toBe(true);
+  expect(screen.queryByText("Bea Byte")).toBeNull();
   // Round 2: the App reads the body of every 401, so the checks run after that read.
   await answerJson(create, json({ type: "unauthenticated" }, 401));
   // The 401 of session A starts no purge and no /me read. Nothing shows in between.
@@ -1013,9 +1015,10 @@ async function resumeDuringPendingSwitch() {
   render(<App />);
   await screen.findByText("A secret");
   focus();
-  await waitFor(() => expect(screen.queryByText("A secret")).toBeNull());
-  // The switch to B started its purge, which waits on the Cache Storage step.
-  expect(purges).toHaveLength(1);
+  // The switch to B started its purge, which waits on the Cache Storage step. Packet 073: the
+  // tab renders nothing before the purge ends.
+  await waitFor(() => expect(purges).toHaveLength(1));
+  expect(screen.queryByText("Bea Byte")).toBeNull();
   setVisibility("hidden");
   setVisibility("visible");
   // The resume sent the newer /me, which the tests answer later.
@@ -1032,7 +1035,8 @@ test("a resume during a pending switch stops it. The new answer decides the user
   // Round 3: the stopped switch sends no extra /me.
   expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(3);
   expect(screen.queryByText("Bea Byte")).toBeNull();
-  expect(screen.queryByText("A secret")).toBeNull();
+  // Packet 073: the resume hides the view of A. It stays mounted, so the same user gets it back.
+  expect(shown("A secret")).toBe(false);
   expect(shown("Ada Lovelace")).toBe(false);
   expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
   expect(shown("Loading.")).toBe(true);
@@ -1499,14 +1503,19 @@ test("a screen 401 that answers before /me purges the history state and the stor
   expect(window.history.state).toEqual({ probe: "kept" });
 });
 
-// Packet 034 round 4 (PM-33 A, F1): a screen 401 hides the signed-in content, waits for the
-// whole purge (the Cache Storage delete too), and only then shows the signed-out view.
+// Packet 034 round 4 (PM-33 A, F1): a screen 401 waits for the whole purge (the Cache Storage
+// delete too), and only then shows the signed-out view. Packet 073 (AC-29 rule 7): the tab
+// renders nothing before the purge ends, so the view of A stays until then.
 test("a screen 401 shows the sign-in link only after the Cache Storage purge ends", async () => {
   window.history.replaceState(null, "", `/projects/${PROJECT_ID}`);
   const pendingDelete = deferred();
+  const deletes: string[] = [];
   vi.stubGlobal("caches", {
     keys: async () => ["pm-cache"],
-    delete: () => pendingDelete.promise.then(() => true),
+    delete: (name: string) => {
+      deletes.push(name);
+      return pendingDelete.promise.then(() => true);
+    },
   });
   const focusMe = deferred();
   signedIn({
@@ -1518,14 +1527,16 @@ test("a screen 401 shows the sign-in link only after the Cache Storage purge end
   render(<App />);
   await screen.findByText("A secret");
   focus();
-  await waitFor(() => expect(shown("A secret")).toBe(false));
-  expect(shown("Ada Lovelace")).toBe(false);
+  await waitFor(() => expect(deletes).toEqual(["pm-cache"]));
+  expect(shown("A secret")).toBe(true);
   expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+  expect(window.history.state).toBeNull();
   await act(async () => {
     pendingDelete.resolve(json({}));
   });
   expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
   expect(shown("A secret")).toBe(false);
+  expect(shown("Ada Lovelace")).toBe(false);
 });
 
 // Packet 034 round 4 (PM-33 A, F2): Back to an entry that user A made does not apply A's filter

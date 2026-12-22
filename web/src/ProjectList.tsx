@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
-import { type ApiResult, type Me, type SessionHandle, canWrite, isCurrentSession } from "./api";
+import { type OnSignedOut, type ApiResult, type Me, type SessionHandle, canWrite, isCurrentSession } from "./api";
 import { LIFECYCLE_LABELS, WORKFLOW_LABELS, WORKFLOW_STATES } from "./labels";
 import { Link } from "./Link";
 import { ProjectForm } from "./ProjectForm";
@@ -15,7 +15,7 @@ import { TableScroll } from "./TableScroll";
 interface ProjectListProps {
   me: Me;
   navigate: Navigate;
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
 }
 
 export function ProjectList({ me, navigate, onSignedOut }: ProjectListProps) {

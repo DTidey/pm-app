@@ -2,15 +2,18 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
+  type ApiResult,
   apiFetch,
   canWrite,
   clearBrowserState,
   currentSession,
-  currentSessionEnd,
+  currentSessionEnded,
   fetchMe,
   inSession,
+  registerSessionEnd,
   requestJson,
   setSessionToken,
+  SIGNED_OUT_PATH,
   signOut,
 } from "./api";
 
@@ -142,7 +145,7 @@ test("a body is sent as JSON with Content-Type", async () => {
 });
 
 test.each([
-  [401, {}, { kind: "signed-out" }],
+  [401, {}, { kind: "signed-out", reason: "unauthenticated" }],
   [403, { type: "csrf_rejected" }, { kind: "forbidden" }],
   [404, { type: "not_found" }, { kind: "not-found" }],
   // Packet 019: the `current` record of a revision conflict reaches the screen.
@@ -235,11 +238,14 @@ test("a 401 marks only the session that sent the request, with its reason", asyn
   const changed = { type: "session_changed", title: "The session changed. Read /api/v1/me again.", status: 401 };
   // A 401 without a JSON body is a plain 401.
   fetchMock.mockResolvedValueOnce(new Response("not json", { status: 401 }));
-  expect(await requestJson("/api/v1/projects", { interaction: "background" })).toEqual({ kind: "signed-out" });
-  expect(currentSessionEnd()).toBe("unauthenticated");
+  expect(await requestJson("/api/v1/projects", { interaction: "background" })).toEqual({
+    kind: "signed-out",
+    reason: "unauthenticated",
+  });
+  expect(currentSessionEnded()).toBe(true);
   setSessionToken(null);
   setSessionToken("tok-1");
-  expect(currentSessionEnd()).toBeNull();
+  expect(currentSessionEnded()).toBe(false);
   // An answer of tok-1 that arrives after tok-2 applied marks tok-1 only.
   let answer: (response: Response) => void = () => undefined;
   fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (answer = resolve)));
@@ -248,16 +254,20 @@ test("a 401 marks only the session that sent the request, with its reason", asyn
   setSessionToken("tok-2");
   answer(new Response(JSON.stringify(changed), { status: 401 }));
   expect(await old).toEqual({ kind: "failed" });
-  expect(first?.ended).toBe("session_changed");
-  expect(currentSessionEnd()).toBeNull();
+  expect(first?.ended).toBe(true);
+  expect(currentSessionEnded()).toBe(false);
   // The current session: its own answer marks it. The same token keeps the handle and the mark.
+  // Packet 073 round 4: the reason travels on the answer only.
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(changed), { status: 401 }));
-  expect(await requestJson("/api/v1/projects", { interaction: "background" })).toEqual({ kind: "signed-out" });
-  expect(currentSessionEnd()).toBe("session_changed");
+  expect(await requestJson("/api/v1/projects", { interaction: "background" })).toEqual({
+    kind: "signed-out",
+    reason: "session_changed",
+  });
+  expect(currentSessionEnded()).toBe(true);
   setSessionToken("tok-2");
-  expect(currentSessionEnd()).toBe("session_changed");
+  expect(currentSessionEnded()).toBe(true);
   setSessionToken(null);
-  expect(currentSessionEnd()).toBeNull();
+  expect(currentSessionEnded()).toBe(false);
 });
 
 // Round 2 (finding 1): a request bound to a session that is no longer current sends nothing.
@@ -300,6 +310,184 @@ test("a 401 of an older session gives failed and leaves the current session unma
   setSessionToken("tok-2");
   answer(new Response(JSON.stringify({ type: "unauthenticated" }), { status: 401 }));
   expect(await old).toEqual({ kind: "failed" });
-  expect(first?.ended).toBe("unauthenticated");
-  expect(currentSessionEnd()).toBeNull();
+  expect(first?.ended).toBe(true);
+  expect(currentSessionEnded()).toBe(false);
+});
+
+// Packet 073 (AC-29 rule 7): a screen renders its answer at once. So requestJson() holds an answer
+// while a session-end purge runs, until its Cache Storage step ends.
+function heldCacheStorage(): { release: () => void; fail: (error: Error) => void } {
+  let release: () => void = () => undefined;
+  let fail: (error: Error) => void = () => undefined;
+  const keys = new Promise<string[]>((resolve, reject) => {
+    release = () => resolve([]);
+    fail = reject;
+  });
+  vi.stubGlobal("caches", { keys: () => keys, delete: async () => true });
+  return { release: () => release(), fail: (error) => fail(error) };
+}
+
+async function settled<T>(promise: Promise<T>): Promise<{ done: boolean }> {
+  const state = { done: false };
+  void promise.then(() => (state.done = true));
+  for (let turn = 0; turn < 20; turn += 1) {
+    await Promise.resolve();
+  }
+  return state;
+}
+
+test("requestJson holds an answer until the running purge ends", async () => {
+  fetchMock.mockResolvedValue(new Response(JSON.stringify({ a: 1 }), { status: 200 }));
+  setSessionToken("csrf-held");
+  const cache = heldCacheStorage();
+  const purge = clearBrowserState("/");
+  const answer = requestJson<{ a: number }>("/api/v1/projects", { interaction: "background" });
+  expect((await settled(answer)).done).toBe(false);
+  cache.release();
+  await purge;
+  expect(await answer).toEqual({ kind: "ok", data: { a: 1 } });
+  setSessionToken(null);
+});
+
+test("a failed purge ends the hold too", async () => {
+  fetchMock.mockResolvedValue(new Response(JSON.stringify({ a: 1 }), { status: 200 }));
+  setSessionToken("csrf-held");
+  const cache = heldCacheStorage();
+  const purge = clearBrowserState("/");
+  const answer = requestJson<{ a: number }>("/api/v1/projects", { interaction: "background" });
+  cache.fail(new Error("storage"));
+  await expect(purge).rejects.toThrow("storage");
+  expect(await answer).toEqual({ kind: "ok", data: { a: 1 } });
+  setSessionToken(null);
+});
+
+test("without a purge an answer is not held", async () => {
+  fetchMock.mockResolvedValue(new Response(JSON.stringify({ a: 1 }), { status: 200 }));
+  setSessionToken("csrf-free");
+  expect(await requestJson("/api/v1/projects", { interaction: "background" })).toEqual({ kind: "ok", data: { a: 1 } });
+  setSessionToken(null);
+});
+
+// Round 2 (packet 051, DEC-48): the first 401 of the current session starts the end once. Round 4:
+// the fallback runs after the callers had their turn, with the reason of the newest request.
+test("a 401 of the current session starts the end once and settles after its last answer", async () => {
+  const told: string[] = [];
+  const restore = registerSessionEnd({
+    started: () => told.push(`started ${String(currentSessionEnded())}`),
+    settled: (reason) => told.push(`settled ${reason}`),
+  });
+  try {
+    setSessionToken("csrf-old");
+    const older = currentSession();
+    setSessionToken("csrf-new");
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ type: "unauthenticated" }), { status: 401 }));
+    // A 401 of an older session tells nothing.
+    expect(await requestJson("/api/v1/projects", { interaction: "background", session: older })).toEqual({
+      kind: "failed",
+    });
+    expect(told).toEqual([]);
+    expect(await requestJson("/api/v1/projects", { interaction: "background" })).toEqual({
+      kind: "signed-out",
+      reason: "unauthenticated",
+    });
+    // The fallback runs in a later task, after the caller could keep the answer.
+    expect(told).toEqual(["started true"]);
+    await vi.waitFor(() => expect(told).toEqual(["started true", "settled unauthenticated"]));
+  } finally {
+    restore();
+    setSessionToken(null);
+  }
+});
+
+// Round 4 (packet 051 round 4, DEC-48): each answer carries its own reason, whatever the order of
+// arrival. The fallback takes the reason of the newest request by start order, not the last to
+// arrive.
+test.each([
+  ["session_changed", "unauthenticated", "older first"],
+  ["unauthenticated", "session_changed", "older first"],
+  ["session_changed", "unauthenticated", "newer first"],
+  ["unauthenticated", "session_changed", "newer first"],
+])("an older %s and a newer %s answer, %s: each carries its reason, the newer settles", async (older, newer, arrival) => {
+  const told: string[] = [];
+  const seen: string[] = [];
+  const restore = registerSessionEnd({
+    started: () => told.push("started"),
+    settled: (reason) => told.push(`settled ${reason}`),
+  });
+  try {
+    setSessionToken("csrf-two");
+    let answerOlder: (response: Response) => void = () => undefined;
+    let answerNewer: (response: Response) => void = () => undefined;
+    fetchMock
+      .mockReturnValueOnce(new Promise<Response>((resolve) => (answerOlder = resolve)))
+      .mockReturnValueOnce(new Promise<Response>((resolve) => (answerNewer = resolve)));
+    const note = (name: string) => (result: ApiResult<unknown>) => {
+      seen.push(`${name} ${result.kind === "signed-out" ? result.reason : result.kind}`);
+    };
+    const one = requestJson("/api/v1/projects", { interaction: "background" }).then(note("older"));
+    const two = requestJson("/api/v1/projects", { interaction: "background" }).then(note("newer"));
+    const [first, second] =
+      arrival === "older first"
+        ? [() => answerOlder(new Response(JSON.stringify({ type: older }), { status: 401 })), () => answerNewer(new Response(JSON.stringify({ type: newer }), { status: 401 }))]
+        : [() => answerNewer(new Response(JSON.stringify({ type: newer }), { status: 401 })), () => answerOlder(new Response(JSON.stringify({ type: older }), { status: 401 }))];
+    first();
+    await (arrival === "older first" ? one : two);
+    // One request is still in flight, so nothing chose.
+    expect(told).toEqual(["started"]);
+    second();
+    await Promise.all([one, two]);
+    await vi.waitFor(() => expect(told).toEqual(["started", `settled ${newer}`]));
+    expect(seen.sort()).toEqual([`newer ${newer}`, `older ${older}`]);
+  } finally {
+    restore();
+    setSessionToken(null);
+  }
+});
+
+// Packet 073 round 5 (Codex finding 3 of ed7c957): two purges run, and the second ends first. The
+// hold of the answers ends only when the first ends too.
+function firstPurgeHeld(): () => void {
+  let release: () => void = () => undefined;
+  const held = new Promise<string[]>((resolve) => {
+    release = () => resolve([]);
+  });
+  let calls = 0;
+  vi.stubGlobal("caches", {
+    keys: () => (++calls === 1 ? held : Promise.resolve([])),
+    delete: async () => true,
+  });
+  return release;
+}
+
+test("the hold ends only when every purge ends, also when the second ends first", async () => {
+  fetchMock.mockResolvedValue(new Response(JSON.stringify({ a: 1 }), { status: 200 }));
+  setSessionToken("csrf-two-purges");
+  const release = firstPurgeHeld();
+  const first = clearBrowserState("/");
+  await clearBrowserState("/");
+  const answer = requestJson<{ a: number }>("/api/v1/projects", { interaction: "background" });
+  expect((await settled(answer)).done).toBe(false);
+  release();
+  await first;
+  expect(await answer).toEqual({ kind: "ok", data: { a: 1 } });
+  setSessionToken(null);
+});
+
+test("sign-out navigates only after the purge of the App ends too", async () => {
+  fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+  const release = firstPurgeHeld();
+  const navigate = vi.fn();
+  let appPurge: Promise<void> = Promise.resolve();
+  const result = signOut("csrf-out", {
+    clearMemory: () => {
+      appPurge = clearBrowserState("/projects");
+    },
+    navigate,
+  });
+  expect((await settled(result)).done).toBe(false);
+  expect(navigate).not.toHaveBeenCalled();
+  release();
+  await appPurge;
+  expect(await result).toBe("signed-out");
+  expect(navigate).toHaveBeenCalledWith(SIGNED_OUT_PATH);
 });

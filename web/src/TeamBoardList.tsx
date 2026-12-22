@@ -3,6 +3,7 @@
 // administrator, and none for a Portfolio viewer. Each name opens the team board.
 import { Button } from "@/components/ui/button";
 
+import type { OnSignedOut } from "./api";
 import { listTeamBoards } from "./boardApi";
 import { Link } from "./Link";
 import { type Navigate, TEAM_BOARDS_PATH, teamBoardPath } from "./route";
@@ -10,7 +11,7 @@ import { useApiData } from "./useApiData";
 
 interface TeamBoardListProps {
   navigate: Navigate;
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
 }
 
 export function TeamBoardList({ navigate, onSignedOut }: TeamBoardListProps) {

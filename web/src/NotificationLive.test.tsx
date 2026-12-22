@@ -888,6 +888,8 @@ test("a 4001 close ends the session and stops the feed", async () => {
   await goLive();
   await waitFor(() => expect(rows()).toEqual(["T-1"]));
   server.last.serverClose(4001);
+  // Packet 073 (AC-29 rule 7): the rows go right after the purge.
+  await act(async () => undefined);
   expect(rows()).toEqual([]);
   await screen.findByRole("link", { name: "Sign in" });
   expect(callsTo(mock, "GET /api/v1/me")).toHaveLength(2);

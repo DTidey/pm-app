@@ -7,7 +7,7 @@ import { adminRequest, firstFailure, registerAdminGate } from "./adminSession";
 import { deferred, json, stubApi, testGate } from "./testSupport";
 
 const OK: ApiResult<number> = { kind: "ok", data: 1 };
-const SIGNED_OUT: ApiResult<number> = { kind: "signed-out" };
+const SIGNED_OUT: ApiResult<number> = { kind: "signed-out", reason: "unauthenticated" };
 const FORBIDDEN: ApiResult<number> = { kind: "forbidden" };
 const NOT_FOUND: ApiResult<number> = { kind: "not-found" };
 const FAILED: ApiResult<number> = { kind: "failed" };

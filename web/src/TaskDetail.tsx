@@ -13,7 +13,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 
 import { Button } from "@/components/ui/button";
 
-import { type ApiResult, type Me, canWrite } from "./api";
+import { type OnSignedOut, type ApiResult, type Me, canWrite } from "./api";
 import { pageQuery, parseFilters } from "./boardFilters";
 import { parseOrder } from "./boardSort";
 import { WORKFLOW_LABELS } from "./labels";
@@ -49,7 +49,7 @@ interface TaskDetailProps {
   taskId: string;
   me: Me;
   navigate: Navigate;
-  onSignedOut: () => void;
+  onSignedOut: OnSignedOut;
 }
 
 // KX-07 and KX-11: "Back to board" restores the sort of the board that opened the task. The

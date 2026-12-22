@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { LiveClient, type SocketFactory } from "./live";
+import { onSessionFreeze } from "./sessionFreeze";
 
 export const LiveContext = createContext<LiveClient | null>(null);
 
@@ -46,7 +47,10 @@ export function useLiveSession(
     });
     next.start();
     setClient(next);
+    // Packet 073 round 2 (AC-29 rule 7): a session end stops the client at once, with no render.
+    const offFreeze = onSessionFreeze(() => next.halt());
     return () => {
+      offFreeze();
       next.dispose();
       setClient((current) => (current === next ? null : current));
     };
