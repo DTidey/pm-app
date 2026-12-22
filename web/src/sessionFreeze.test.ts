@@ -2,6 +2,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 
 import { readColumn, saveColumn } from "./columnChoice";
+import { DiscussionPurges } from "./discussionPurge";
 import { markBoardEntry, replaceQuery } from "./route";
 import { freezeSession, onSessionFreeze, sessionFrozen, thawSession } from "./sessionFreeze";
 
@@ -65,4 +66,26 @@ test("a freeze does not block focus or visibility events", () => {
   window.dispatchEvent(new Event("focus"));
   expect(focused).toHaveBeenCalledTimes(1);
   window.removeEventListener("focus", focused);
+});
+
+// Packet 085 (AC-29 rule 7, AT-108.37): a discussion purge during the freeze tells no view of the
+// ended session, so nothing renders before the purge of the App ends. The generation still rises,
+// so an answer from before the purge stays stale. After the thaw, the listeners run again.
+test("a purge during a session freeze tells no listener but raises the generation", () => {
+  const purges = new DiscussionPurges();
+  const told = vi.fn();
+  const stop = purges.subscribe(told);
+  purges.confirm("task-1");
+  expect(told).toHaveBeenCalledTimes(1);
+  const before = purges.generation("task-1");
+  freezeSession();
+  purges.revoke("task-1");
+  purges.purge("task-1");
+  expect(told).toHaveBeenCalledTimes(1);
+  expect(purges.generation("task-1")).toBe(before + 2);
+  expect(purges.canShowDiscussion("task-1")).toBe(false);
+  thawSession();
+  purges.purge("task-1");
+  expect(told).toHaveBeenCalledTimes(2);
+  stop();
 });

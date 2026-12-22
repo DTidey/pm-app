@@ -8,8 +8,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { App } from "./App";
+import { DISCUSSION_VIEW, PURGE_CHANNEL } from "./discussionPurge";
 import { FakeServer, FakeSocket } from "./liveTestSupport";
-import { PROJECT_ID, board, card, json, stubApi, stubViewport } from "./testSupport";
+import { SESSION_CHANNEL } from "./sessionSignal";
+import { type Handler, PLATFORM, PROJECT_ID, board, card, json, stubApi, stubViewport } from "./testSupport";
 
 const ME = {
   id: "0190-user",
@@ -441,4 +443,189 @@ test("a column choice and a link click during a held sign-out change and store n
   expect(screen.queryByText("T-2")).toBeNull();
   // After the purge, the next view takes user input again.
   expect(await screen.findByRole("link", { name: "Sign in" })).toBeTruthy();
+});
+
+// Packet 085 (AT-108.19, AT-108.21, AT-108.35 to AT-108.38, AC-29 rule 7, DEC-29.5): a task page
+// with a confirmed live subscription and a loaded project-link preview. Packet 077 revokes the
+// discussion of the task on every close of the subscription, and the preview drops its answer on
+// that purge. Before packet 085, that drop rendered on the old screen before the Cache Storage
+// delete ended. Each session-end path now runs every old-session handler inside the freeze, and a
+// discussion purge during the freeze tells no view.
+const TASK_ID = "0190c000-0000-7000-8000-000000000085";
+const TASK = {
+  id: TASK_ID,
+  display_id: "T-85",
+  title: "Secret plan",
+  description: "Secret notes",
+  status: "todo",
+  archived: false,
+  project: { id: PROJECT_ID, display_id: "P-7", name: "Website relaunch" },
+  team: PLATFORM,
+  assignees: [],
+  detail_revision: 1,
+  workflow_revision: 1,
+  scope_revision: 1,
+  change_revision: 1,
+  updated_by: { id: ME.id, name: ME.name },
+};
+const LINK_OPTIONS = {
+  team: PLATFORM,
+  detach: false,
+  destinations: [
+    {
+      project: { id: "0190a000-0000-7000-8000-000000000002", display_id: "P-2", name: "Intranet refresh" },
+      visibility: "organisation",
+      owner: { id: ME.id, name: ME.name },
+      people: [],
+      teams: [],
+      preview_token: "token-a",
+    },
+  ],
+  total: 1,
+  detach_preview_token: null,
+  detail_revision: 1,
+  description: "Secret notes",
+  comments: [],
+  comment_total: 0,
+  comments_next_cursor: null,
+};
+
+function taskRoutes(extra: Record<string, Handler> = {}): Record<string, Handler> {
+  return {
+    "GET /api/v1/me": () => json(ME),
+    [`GET /api/v1/tasks/${TASK_ID}`]: () => json(TASK),
+    [`GET /api/v1/tasks/${TASK_ID}/activity?limit=50`]: () => json({ items: [], total: 0, next_cursor: null }),
+    [`GET /api/v1/tasks/${TASK_ID}/assignee-candidates?limit=200`]: () =>
+      json({ items: [], total: 0, next_cursor: null }),
+    [`GET /api/v1/tasks/${TASK_ID}/project-link-options`]: () => json(LINK_OPTIONS),
+    ...extra,
+  };
+}
+
+// The task page of A: the subscription is confirmed, so the preview loaded and the page shows
+// "Change project". Seeded storage and a task opening state of A.
+async function signedInTaskPage(): Promise<void> {
+  window.history.replaceState(null, "", `/tasks/${TASK_ID}`);
+  render(<App navigate={() => undefined} />);
+  await screen.findByRole("heading", { level: 2, name: "Secret plan (T-85)" });
+  await waitFor(() => expect(server.sockets).toHaveLength(1));
+  const socket = server.accept();
+  const topic = `task:${TASK_ID}`;
+  // `sent` holds the messages of the client. `accept()` confirmed every subscribe sent by then.
+  // Under load, the page can subscribe after the open, so only then the test confirms it here.
+  const sent = () => socket.sent.some((m) => m.type === "subscribe" && m.topic === topic);
+  if (!sent()) {
+    await waitFor(() => expect(sent()).toBe(true));
+    socket.frame({ type: "subscribed", sub: socket.subOf(topic) });
+  }
+  await screen.findByRole("button", { name: "Change project" });
+  await act(async () => undefined);
+  window.localStorage.setItem("seed", "A");
+  window.sessionStorage.setItem("seed", "A");
+  window.history.replaceState({ openingTaskId: TASK_ID }, "", window.location.pathname);
+}
+
+function channelNamed(name: string): FakeChannel {
+  const open = FakeChannel.channels.filter((channel) => !channel.closed && channel.name === name);
+  expect(open, `one open ${name} channel`).toHaveLength(1);
+  return open[0];
+}
+
+test("AT-108.37, AT-108.38: a 4001 live close on a task page renders nothing before the purge", async () => {
+  const recorder = recordOrder();
+  const release = holdCaches(recorder.order);
+  stubApi(taskRoutes());
+  await signedInTaskPage();
+  recorder.start();
+  server.last.serverClose(4001);
+  await expectNoRenderUntilCacheDelete(recorder.order, release);
+});
+
+test("AT-108.35, AT-108.36: the session signal of another tab on a task page renders nothing before the purge", async () => {
+  const recorder = recordOrder();
+  const release = holdCaches(recorder.order);
+  stubApi(taskRoutes());
+  await signedInTaskPage();
+  recorder.start();
+  channelNamed(SESSION_CHANNEL).deliver("session-end");
+  await expectNoRenderUntilCacheDelete(recorder.order, release);
+});
+
+test("AT-108.1: the own sign-out on a task page renders nothing before the purge", async () => {
+  const recorder = recordOrder();
+  const release = holdCaches(recorder.order);
+  stubApi(
+    taskRoutes({
+      "POST /auth/logout": () => {
+        recorder.start();
+        return new Response(null, { status: 204 });
+      },
+    }),
+  );
+  await signedInTaskPage();
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  await waitFor(() => expect(recorder.order).toContain("localStorage"));
+  await expectNoRenderUntilCacheDelete(recorder.order, release);
+});
+
+// Adversarial: a discussion purge of another tab arrives while the purge of this tab waits. It
+// tells no view of the frozen task page, so nothing renders and the preview loads nothing.
+test("a discussion purge of another tab during the held purge renders and loads nothing", async () => {
+  const recorder = recordOrder();
+  const release = holdCaches(recorder.order);
+  const mock = stubApi(taskRoutes());
+  await signedInTaskPage();
+  const purgeChannel = channelNamed(PURGE_CHANNEL);
+  recorder.start();
+  server.last.serverClose(4001);
+  const calls = mock.mock.calls.length;
+  purgeChannel.deliver({ view: DISCUSSION_VIEW, task_id: TASK_ID });
+  await act(async () => undefined);
+  expect(recorder.order, `no render while the purge waits: ${recorder.order.join(", ")}`).not.toContain("render");
+  expect(mock.mock.calls.length).toBe(calls);
+  await expectNoRenderUntilCacheDelete(recorder.order, release);
+});
+
+// AT-108 session expiry (DEC-37.3): a live reload of the task page gets a 401 of the current
+// session. The App freezes and purges at the 401 status, and the frozen page renders nothing
+// before the purge ends.
+test("AT-108 session expiry: a screen 401 on a task page renders nothing before the purge", async () => {
+  const recorder = recordOrder();
+  const release = holdCaches(recorder.order);
+  let expired = false;
+  let reads = 0;
+  stubApi(
+    taskRoutes({
+      // A later /me stays pending, so only the purge decides the view.
+      "GET /api/v1/me": () => (++reads === 1 ? json(ME) : new Promise<Response>(() => undefined)),
+      [`GET /api/v1/tasks/${TASK_ID}`]: () => (expired ? json({ type: "unauthenticated" }, 401) : json(TASK)),
+    }),
+  );
+  await signedInTaskPage();
+  const socket = server.last;
+  expired = true;
+  recorder.start();
+  socket.frame({ type: "task.changed", sub: socket.subOf(`task:${TASK_ID}`), task_id: TASK_ID, change: "detail" });
+  // Longer than the debounce of the live reload (REFETCH_DEBOUNCE_MS).
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+  await waitFor(() => expect(recorder.order).toContain("localStorage"));
+  await expectNoRenderUntilCacheDelete(recorder.order, release);
+});
+
+// AT-108.21, AT-108.37, AT-108.38 (account switch): a focus refresh of the task page gets the /me
+// answer of user B. The App freezes the page of A and purges before the view of B renders.
+test("AT-108.37, AT-108.38: an account switch on a task page renders nothing before the purge", async () => {
+  const recorder = recordOrder();
+  const release = holdCaches(recorder.order);
+  let reads = 0;
+  const other = { ...ME, id: "0190-other", name: "Grace Hopper", csrf_token: "csrf-other" };
+  stubApi(taskRoutes({ "GET /api/v1/me": () => json(++reads === 1 ? ME : other) }));
+  await signedInTaskPage();
+  recorder.start();
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => expect(recorder.order).toContain("localStorage"));
+  await expectNoRenderUntilCacheDelete(recorder.order, release);
+  expect(await screen.findByText("Grace Hopper")).toBeTruthy();
 });

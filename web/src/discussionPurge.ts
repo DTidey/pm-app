@@ -13,6 +13,8 @@
 // two tabs with separate state on one channel.
 import { createContext, useContext } from "react";
 
+import { sessionFrozen } from "./sessionFreeze";
+
 export const PURGE_CHANNEL = "pm-purge";
 export const DISCUSSION_VIEW = "task-discussion";
 const MAX_ID_LENGTH = 64;
@@ -96,6 +98,12 @@ export class DiscussionPurges {
 
   private apply(taskId: string): void {
     this.generations.set(taskId, this.generation(taskId) + 1);
+    // Packet 085 (AC-29 rule 7, DEC-29.5): during a session freeze, every listener is a view of
+    // the ended session. A told view renders before the purge of the App ends. The App replaces
+    // these views after the purge, so none is told.
+    if (sessionFrozen()) {
+      return;
+    }
     for (const listener of [...this.listeners]) {
       listener(taskId);
     }

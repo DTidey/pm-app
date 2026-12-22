@@ -365,16 +365,23 @@ export class LiveClient {
     }
     const heard = this.heard;
     this.detach();
-    this.resetEntries(code === SESSION_ENDED);
     if (code === SESSION_ENDED) {
       // Spec 027: the session ended. No reconnect. The app hides the content and reads /me.
       // Packet 073 (AC-29 rule 7): the listeners are not told. A told listener renders before
       // the purge of the app ends. After the purge, the app hides the content and disposes this
       // client.
-      this.current = "stopped";
-      this.options.onSessionEnded();
+      // Packet 085: the app learns of the end before any subscription reset. It freezes the old
+      // screens, and its freeze hook halts this client, so every reset runs inside the freeze.
+      // Without a hook, halt() resets here. After the hook, it is a no-op. A throwing callback
+      // still stops the client.
+      try {
+        this.options.onSessionEnded();
+      } finally {
+        this.halt();
+      }
       return;
     }
+    this.resetEntries(false);
     if (code === CONNECTION_LIMIT) {
       // A 4003 close reconnects only when the user comes back to this tab (`wake`), so tabs of
       // one session do not push each other out in a loop. A sibling tab tells this tab of a
