@@ -15,7 +15,7 @@ import { LiveContext } from "./liveContext";
 import { FakeServer } from "./liveTestSupport";
 import type { TaskComment, TaskDetail as Task } from "./taskApi";
 import { TaskDetail } from "./TaskDetail";
-import { EDIT_CONFLICT, EDIT_HIDDEN, LOAD_MORE, SAVE_FAILED } from "./TaskDiscussion";
+import { EDIT_CLOSED_UNCHANGED, EDIT_CONFLICT, EDIT_HIDDEN, LOAD_MORE, SAVE_FAILED } from "./TaskDiscussion";
 import {
   ADMIN,
   CONTRIBUTOR,
@@ -669,15 +669,17 @@ const focusKey = () => document.activeElement?.getAttribute("data-focus");
 test("AT-31: after Hide, focus waits for the late list and lands on Unhide", async () => {
   const list2 = deferred();
   const hidden = comment("c1", { author: BEA, hidden: true, body: SECRET, moderation: MODERATION, revision: 2 });
-  stub({
+  const fetchMock = stub({
     [LIST]: answers(() => list([comment("c1", { author: BEA })]), () => list2.promise),
     [hide("c1")]: () => json(hidden),
   });
   renderTask(ADMIN);
   const section = await loaded();
   pressEnter(within(section).getByRole("button", { name: /^Hide/ }));
-  await waitFor(() => expect(within(section).getByRole("button", { name: /^Hide/ })).toHaveProperty("disabled", false));
+  await waitFor(() => expect(callsTo(fetchMock, hide("c1"))).toHaveLength(1));
   await settle();
+  // Round 3: Hide stays off until the refetched list arrives
+  expect(within(section).getByRole("button", { name: /^Hide/ })).toHaveProperty("disabled", true);
   expect(focusKey()).not.toBe("c1:item");
   await later(list2, list([hidden]));
   await waitFor(() => expect(focusKey()).toBe("c1:unhide"));
@@ -809,4 +811,155 @@ test("an ordinary reader sees no hidden conflict text and no moderator", async (
   expect(await within(section).findByText(EDIT_CONFLICT)).toBeTruthy();
   expect(section.textContent).not.toContain(SECRET);
   expect(within(section).queryByText(/^Current text:/)).toBeNull();
+});
+
+// ---- Round 3 ----
+
+// Finding 1: the write stays pending until the refetched list arrives. A second press in that
+// window sends nothing, so no duplicate comment and no spurious conflict
+test("a second Add while the list refetches sends one POST", async () => {
+  const list2 = deferred();
+  const fetchMock = stub({
+    [LIST]: answers(() => list([]), () => list2.promise),
+    [ADD]: () => json(comment("c1", { body: "Once" }), 201),
+  });
+  renderTask();
+  const section = await loaded();
+  type(addBox(), "Once");
+  fireEvent.click(within(section).getByRole("button", { name: "Add comment" }));
+  await waitFor(() => expect(callsTo(fetchMock, ADD)).toHaveLength(1));
+  await settle();
+  const button = within(section).getByRole("button", { name: "Add comment" });
+  expect(button).toHaveProperty("disabled", true);
+  expect(addBox().disabled).toBe(true);
+  fireEvent.click(button);
+  fireEvent.submit(button.closest("form") as HTMLFormElement);
+  await later(list2, list([comment("c1", { body: "Once" })]));
+  expect(await within(section).findByText("Comment added.")).toBeTruthy();
+  expect(callsTo(fetchMock, ADD)).toHaveLength(1);
+  expect(addBox().value).toBe("");
+});
+
+test("a second Save while the list refetches sends one PATCH and shows no conflict", async () => {
+  const list2 = deferred();
+  const fetchMock = stub({
+    [LIST]: answers(() => list([comment("c1")]), () => list2.promise),
+    [edit("c1")]: () => json(comment("c1", { body: "Saved once", revision: 2 })),
+  });
+  renderTask();
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: /^Edit/ }));
+  type(within(section).getByLabelText("Edit comment"), "Saved once");
+  fireEvent.click(within(section).getByRole("button", { name: "Save comment" }));
+  await waitFor(() => expect(callsTo(fetchMock, edit("c1"))).toHaveLength(1));
+  await settle();
+  const save = within(section).getByRole("button", { name: "Save comment" });
+  expect(save).toHaveProperty("disabled", true);
+  fireEvent.submit(save.closest("form") as HTMLFormElement);
+  await later(list2, list([comment("c1", { body: "Saved once", revision: 2, edited_at: "2026-12-22T11:00:00Z" })]));
+  expect(await within(section).findByText("Comment saved.")).toBeTruthy();
+  expect(callsTo(fetchMock, edit("c1"))).toHaveLength(1);
+  expect(within(section).queryByText(EDIT_CONFLICT)).toBeNull();
+});
+
+test.each([
+  ["Hide", false, hide],
+  ["Unhide", true, unhide],
+])("a second %s while the list refetches sends one request", async (name, isHidden, route) => {
+  const list2 = deferred();
+  const before = comment("c1", { author: BEA, hidden: isHidden, moderation: isHidden ? MODERATION : null });
+  const after = { ...before, hidden: !isHidden, moderation: MODERATION, revision: 2 };
+  const fetchMock = stub({ [LIST]: answers(() => list([before]), () => list2.promise), [route("c1")]: () => json(after) });
+  renderTask(ADMIN);
+  const section = await loaded();
+  const button = within(section).getByRole("button", { name: new RegExp(`^${name} the comment`) });
+  fireEvent.click(button);
+  await waitFor(() => expect(callsTo(fetchMock, route("c1"))).toHaveLength(1));
+  await settle();
+  expect(button).toHaveProperty("disabled", true);
+  fireEvent.click(button);
+  await later(list2, list([after]));
+  expect(callsTo(fetchMock, route("c1"))).toHaveLength(1);
+});
+
+// Finding 2: an edit with no changes closes on a purge, whatever the refetch answers. The opened
+// body never stays on the screen of an ordinary reader
+test.each([
+  ["a failed list", () => json({}, 500)],
+  ["a 404 list", () => json({ type: "not_found" }, 404)],
+  ["a held list", () => new Promise<Response>(() => undefined)],
+])("a purge with %s closes an unchanged edit and shows no old body", async (_name, refetch) => {
+  stub({ [LIST]: answers(() => list([comment("c1", { body: SECRET })]), refetch) });
+  const { purges } = renderTask();
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: /^Edit/ }));
+  expect((within(section).getByLabelText("Edit comment") as HTMLTextAreaElement).value).toBe(SECRET);
+  act(() => purges.purge(TASK_ID));
+  await settle();
+  expect(within(section).queryByLabelText("Edit comment")).toBeNull();
+  expect(screen.queryByDisplayValue(SECRET)).toBeNull();
+  expect(document.body.textContent).not.toContain(SECRET);
+  expect(within(section).getByText(EDIT_CLOSED_UNCHANGED)).toBeTruthy();
+});
+
+// Finding 2: changed text stays as unsaved input (RT-03), and closes when the list shows the
+// comment hidden
+test("a purge keeps a changed edit, which closes when the list shows the comment hidden", async () => {
+  const list2 = deferred();
+  stub({ [LIST]: answers(() => list([comment("c1", { body: SECRET })]), () => list2.promise) });
+  const { purges } = renderTask();
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: /^Edit/ }));
+  type(within(section).getByLabelText("Edit comment"), "My new words");
+  act(() => purges.purge(TASK_ID));
+  await settle();
+  expect((within(section).getByLabelText("Edit comment") as HTMLTextAreaElement).value).toBe("My new words");
+  expect(document.body.textContent).not.toContain(SECRET);
+  await later(list2, list([comment("c1", { hidden: true, body: null })]));
+  expect(await within(section).findByText(EDIT_HIDDEN)).toBeTruthy();
+  expect(within(section).queryByLabelText("Edit comment")).toBeNull();
+});
+
+// Finding 3: a refetch loads at most 200 comments. An open edit on comment 230 stays on screen
+test("an open edit beyond the 200 refetched comments stays on screen", async () => {
+  const all = Array.from({ length: 250 }, (_, n) => comment(`c${n}`, { author: n === 230 ? ME : BEA }));
+  stub({
+    [LIST]: () => list(all, null, 250),
+    [`GET /api/v1/tasks/${TASK_ID}/comments?limit=200`]: () => list(all.slice(0, 200), "next-200", 250),
+  });
+  const { purges } = renderTask();
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: /^Edit the comment/ }));
+  const box = within(section).getByLabelText("Edit comment");
+  type(box, "Edit of comment 230");
+  act(() => purges.purge(TASK_ID));
+  expect(await within(section).findByText("200 of 250 comments are shown.")).toBeTruthy();
+  expect(within(section).getByLabelText("Edit comment")).toBe(box);
+  expect((box as HTMLTextAreaElement).value).toBe("Edit of comment 230");
+  expect(within(section).getByRole("button", { name: "Save comment" })).toBeTruthy();
+});
+
+// Finding 4: a conflict refetches the list. Cancel, then Edit, seeds the current text and revision,
+// so the next save gets no second conflict
+test("AT-28: after a conflict, Cancel and Edit save against the current revision", async () => {
+  const current = comment("c1", { body: "Text from another tab", revision: 4 });
+  const fetchMock = stub({
+    [LIST]: answers(() => list([comment("c1")]), () => list([current])),
+    [edit("c1")]: answers(() => json({ type: "revision_conflict", current }, 409), () => json({ ...current, body: "Final", revision: 5 })),
+  });
+  renderTask();
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: /^Edit/ }));
+  type(within(section).getByLabelText("Edit comment"), "My words");
+  fireEvent.click(within(section).getByRole("button", { name: "Save comment" }));
+  expect(await within(section).findByText(EDIT_CONFLICT)).toBeTruthy();
+  await waitFor(() => expect(callsTo(fetchMock, LIST)).toHaveLength(2));
+  fireEvent.click(within(section).getByRole("button", { name: "Cancel" }));
+  fireEvent.click(await within(section).findByRole("button", { name: /^Edit/ }));
+  const box = within(section).getByLabelText("Edit comment") as HTMLTextAreaElement;
+  expect(box.value).toBe("Text from another tab");
+  type(box, "Final");
+  fireEvent.click(within(section).getByRole("button", { name: "Save comment" }));
+  expect(await within(section).findByText("Comment saved.")).toBeTruthy();
+  expect(headersOf(callsTo(fetchMock, edit("c1"))[1])["If-Match"]).toBe('"4"');
 });

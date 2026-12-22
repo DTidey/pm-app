@@ -62,9 +62,9 @@ Out of scope / non-goals:
 ### Section
 
 - The heading "Discussion" follows the description and its editor. The activity follows the section.
-- The list is oldest first, 50 comments for each page.:
-  - "Load more comments" adds the next page with the cursor of the API. The label follows DEC-52.4 ("Load more")
-  - the form of "Show more activity".
+- The list is oldest first, with 50 comments for each page.
+- "Load more comments" adds the next page with the cursor of the API.
+- The label follows DEC-52.4 ("Load more") in the form of the activity button "Show more activity".
 - Each comment shows the author, the server time in UTC and the "Edited" marker when `edited_at` is set.
 - The text renders as text, never as HTML.
 - A state line says "Loading the discussion.", "No comments yet.", "N comments." or "N of M comments are shown.".
@@ -106,6 +106,8 @@ Out of scope / non-goals:
 | A refetch closes an edit | The message | Not used |
 
 - A focus target waits until it is in the page and enabled. A write waits for its refetched list before it moves focus.
+- A write stays pending until its refetched list arrives. Its box and its buttons stay off in that window, so no second press sends the same write again.
+- After a `revision_conflict`, the section also refetches the list. So a new edit starts from the current text and revision.
 - When the control is gone, focus goes to the comment, or to the message after a refusal.
 - An edit sends the comment `revision` in `If-Match`.
 
@@ -137,17 +139,23 @@ Out of scope / non-goals:
 - The text of the add box and of an open edit stays during a refetch (RT-03). Both forms stay mounted, so a live change does not move focus or interrupt input (AT-31).
 - A focused control of the list gets focus back after the refetch.
 - An open edit closes, and its text goes, when the refetched comment is hidden, or when a complete list no longer holds it. A purge also drops the current text of a conflict.
+- A purge closes an open edit whose text still equals the body that opened it. This applies also when the refetch fails, answers `404` or waits. So the box never shows a body that a hide made unreadable. The section says "The discussion changed, so the edit with no changes closed.".
+- An open edit with changed text stays as unsaved input after a purge. The body that opened it leaves memory.
+- An open edit whose comment is not in the loaded pages shows after them. A refetch loads at most 200 comments, so this case is possible. The form never disappears while the edit is open.
 - These events remove the add draft and an open edit:
   - a page purge, that is a loss of access (AC-29 rule 3)
   - sign-out, an account switch and a session expiry
   - a change of the task.
 - An open edit also goes when its comment becomes hidden or gone. The add draft stays.
-- These events keep both drafts: a `comments` change, a `view.refetch`, a purge message of another tab, a reconnect and a new `subscribed`.
+- These events keep the add draft and an open edit with changed text:
+  - a `comments` change and a `view.refetch`
+  - a purge message of another tab
+  - a reconnect and a new `subscribed`.
+- The same events close an open edit with no changes.
 
 ## Acceptance criteria
 
-- AC1: The task page shows:
-  - "Discussion" after the description and before the activity. The list is oldest first and pages with "Load more comments". Each comment shows the author, the time and the "Edited" marker.
+- AC1: The task page shows "Discussion" after the description and before the activity. The list is oldest first and pages with "Load more comments". Each comment shows the author, the time and the "Edited" marker.
 - AC2: A Contributor or administrator adds a comment on a task that is not archived. The counter counts characters as the server does. A blank body or a body over 10,000 characters sends nothing, and the text is never cut. The saved state shows only after the server answers.
 - AC3: Only the author sees Edit, on a comment that is not hidden, on a task that is not archived. The edit sends `If-Match`. A stale edit keeps the text and shows the current text. An edit of a hidden comment closes and discards its text.
 - AC4: Only an administrator sees Hide and Unhide. The administrator sees the retained body, "Hidden" and the moderation actor and time. An ordinary reader sees the placeholder and never a body. A Portfolio viewer sees no control.
@@ -237,7 +245,9 @@ Out of scope / non-goals:
 - 2026-12-22: A `404` of a comment request does not purge the page. The comment routes answer `404` in deploy step 1 while the task stays readable. The task reload decides the access loss.
 - 2026-12-22: The open edit keeps the ID, revision, author and times of its comment, never the body. During a refetch, the list then shows only the edit, so the text box stays mounted and keeps focus.
 - 2026-12-22: The e2e stack runs deploy step 2. The comment journey needs the comment routes. The setting is for the throwaway stack only.
-- 2026-12-22 (round 2): the button is:
-  - "Load more comments". DEC-52.4 says "Load more". The activity list names its button "Show more activity", so the label adds the noun in the same form.
+- 2026-12-22 (round 2): the button is "Load more comments". DEC-52.4 says "Load more". The activity list names its button "Show more activity", so the label adds the noun in the same form.
 - 2026-12-22 (round 2): a write waits for its refetched list before it moves focus. A focus target waits until it is enabled. A refusal returns focus to the box or the pressed control.
 - 2026-12-22 (round 2): the conflict text and the moderation actor follow the rule of a hidden body. Only an administrator sees them.
+- 2026-12-22 (round 3): a write stays pending until its refetched list arrives. A second press before that sends nothing, so no duplicate comment and no false conflict appear.
+- 2026-12-22 (round 3): a purge closes an open edit with no changes. The refetch can fail or wait, and the box must never keep a body that a hide made unreadable.
+- 2026-12-22 (round 3): an open edit outside the refetched 200 comments shows after them. A `revision_conflict` refetches the list.

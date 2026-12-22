@@ -27,9 +27,7 @@
 ## What each role gets
 
 - Contributor: reads the discussion, adds comments on a task that is not archived and edits their own comments that are not hidden. A hidden comment is a placeholder with the author and the time.
-- Service administrator: as a Contributor, plus Hide and Unhide on every comment in every state. The retained body of a hidden comment shows with:
-  - "Hidden"
-  - "Hidden by <name>, <time>".
+- Service administrator: as a Contributor, plus Hide and Unhide on every comment in every state. The retained body of a hidden comment shows with "Hidden" and "Hidden by <name>, <time>".
 - Portfolio viewer: the task page answers "This task was not found." (AC-02). The comment route answers `404`.
 
 ## Tests
@@ -97,14 +95,27 @@
 - Finding 5: `useDiscussionWrites.ts`, `useDiscussionFocus.ts`, `CommentList`, `OpenEdit` and `TaskMain` (in `TaskDetail.tsx`). No behaviour change.
   - `TaskDetail` is shorter than on main, but it still has more than 50 lines, as before this packet.
 - Finding 6: the button is "Load more comments" (DEC-52.4 "Load more", in the form of "Show more activity").
-- Finding 7:
-  - "1 comment."
-  - "1 of 3 comments is shown."
-  - "Remove 1 character.". Tests "the counts use the singular for one"
-  - "one shown of many uses the singular verb".
+- Finding 7: the screen says "1 comment.", "1 of 3 comments is shown." and "Remove 1 character.".
+  - Tests: "the counts use the singular for one" and "one shown of many uses the singular verb".
 - Hardening: the conflict text and the moderation actor show only to an administrator. Test "an ordinary reader sees no hidden conflict text and no moderator".
 - "Load more" now moves focus to the first added comment. Test "AT-31: Load more moves focus to the first added comment".
 - The tests ran on this branch only. `origin/main` moved (PR #130), and the branch was not merged with it.
+
+## Round 3 (Claude review of `a1e6bd2`)
+
+- Finding 1: a write stays pending until its refetched list arrives. A ref guard in the runner also stops a second submit by any path. Tests:
+  - "a second Add while the list refetches sends one POST"
+  - "a second Save while the list refetches sends one PATCH and shows no conflict"
+  - "a second %s while the list refetches sends one request" (Hide and Unhide).
+- Finding 2: a purge closes an open edit whose text still equals the body that opened it. Changed text stays as unsaved input. Tests:
+  - "a purge with %s closes an unchanged edit and shows no old body" (a failed list, a `404` list and a held list)
+  - "a purge keeps a changed edit, which closes when the list shows the comment hidden".
+- Finding 3: an open edit outside the refetched 200 comments shows after them. Test "an open edit beyond the 200 refetched comments stays on screen".
+- Finding 4: a `revision_conflict` refetches the list. Test "AT-28: after a conflict, Cancel and Edit save against the current revision".
+- Finding 5: the garbled lists of the spec and this description are complete sentences again.
+- Nine of the ten new tests fail on `a1e6bd2`. The tenth ("a purge keeps a changed edit") checks behaviour that `a1e6bd2` already had.
+- A round 2 test now also checks that Hide stays off until the list arrives. The test is "AT-31: after Hide, focus waits for the late list and lands on Unhide".
+- Drafts across a `comments` refetch, a reconnect or a `subscribed`: unchanged. Refer to "Items for the approver".
 
 ## Not in this PR (Follow-ups)
 
@@ -115,17 +126,22 @@
   - "Changed by" names the moderator after a hide
   - the stricter `422` and the audience cost.
 - The docs packet of spec 065 (I3-00 follow-ups): no new item from this packet.
+- `TaskAssignees.tsx` (packet 043) turns Add off while the candidate list of a new task load runs. A live task reload right after a save opens this short window. The e2e step "Add assignee" of `walk-through` can then press a button that turns off. This packet does not change `TaskAssignees.tsx`. A follow-up can make the step wait for a stable list, or keep Add on with the last list.
 
 ## Checks
 
-Round 2, on `a458cd6` and this amend. The tests ran on this branch only. The branch was not merged with `origin/main`.
+Round 3, on the head of this branch. The tests ran on this branch only. The branch was not merged with `origin/main`.
 
 - `make lint`: passed.
-- `make test`:
-  - pytest: 4,576 passed and 1 failed. `test_live_inbox_before.py::test_two_changes_in_one_examination` waited too long for a live frame (load average 10 on 4 CPUs). Alone, the file passes (2 tests). This packet changes no API code.
-  - Vitest: 1,219 passed and 1 failed. The ESLint-config test took 7.1 seconds against its 5-second limit. Alone, `web/scripts/eslint-config.test.mjs` passes (6 tests).
+- `make test`, each stage on its own:
+  - pytest: passed (4,577 tests).
+  - Vitest: 1,229 passed and 1 failed. The ESLint-config test took 5.1 seconds against its 5-second limit (load average 10 to 13 on 4 CPUs).
+  - Alone, `web/scripts/eslint-config.test.mjs` failed twice at the 5-second limit (5.1 and 5.5 seconds). With a 30-second limit, all 6 tests pass. In round 2 the same suite passed alone at the normal limit.
   - `npm --prefix web run build` and `check:no-eval`: passed.
 - `make security`: passed (Bandit clean, no known vulnerabilities).
 - `make changelog-check`: passed.
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: passed. 116 passed, 11 skipped, 0 failed. The comment journeys and AT-96.1 passed.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 115 passed, 11 skipped, 1 failed. The comment journeys and AT-96.1 passed.
+  - The failure is `walk-through`, step "Add assignee". The Add press had no effect.
+  - Alone, three runs of `walk-through` gave 1 failure at the same step and 2 passes.
+  - Rounds 1 and 2 passed this step in three full runs.
 - `.github/scripts/validate_pr.py` (base `origin/main`, head `HEAD`): passed.

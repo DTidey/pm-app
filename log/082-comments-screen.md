@@ -26,3 +26,15 @@
 - Hardening: the conflict text and the moderation actor show only to an administrator. Each needed one line.
 - Generalising check, stale returns: `load()` returns early only when a newer load or a purge follows, and that path shows the loading state. `loadMore()` now resets its pending state on every return of the newest request. `run()` clears `pending` before every return except an unmounted section.
 
+## 2026-12-22: review round 3 (Claude review of `a1e6bd2`)
+
+- Finding 1: round 2 cleared `pending` before the refetch. For one list round trip, the buttons were on and the text was still in the box. A second press posted a duplicate comment or sent an old `If-Match`. The runner now clears `pending` after the refetch. A ref guard also stops a second submit by any path, for example a form submit without the button.
+- Finding 2: an open edit seeds its box with the body. After a hide, a purge and a failed refetch, the box still showed that body to an ordinary reader. The edit now keeps the opened body until the next purge. On a purge, an edit with no changes closes. An edit with changed text stays (RT-03), and the opened body leaves memory.
+- Finding 3: a refetch loads at most 200 comments. An open edit on a later comment was in no list, so neither the form nor any Edit button showed. The list now shows the open edit after the loaded pages.
+- Finding 4: a `revision_conflict` updated the edit but not the list. Cancel, then Edit, started again from the old revision. The runner now refetches after a `revision_conflict` too.
+- Generalising check, the window between a server answer and the refetched list:
+  - add, save, hide and unhide: the write stays pending, and the runner guard refuses a second write
+  - `load()` and a refresh have no control of their own
+  - Load more stays off while its request runs, and its answer and the end of `loadingMore` render together.
+- Generalising check, open edit states: a purge with no changes closes the edit. A purge with changed text keeps only the typed text. A failed or held list shows the open edit alone. A complete list without the comment, or a list with the comment hidden, closes it. An edit outside the loaded pages shows after them.
+

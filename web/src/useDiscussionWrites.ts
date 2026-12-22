@@ -50,12 +50,16 @@ export interface EditState {
   errors: string[] | undefined;
   // The current text of a 409 `revision_conflict`. A purge of the discussion removes it.
   current: string | null;
+  // Round 3: the body that seeded the box. A purge removes it. When the text still equals it, a
+  // purge closes the edit, so the box never shows a body that a hide made unreadable.
+  opened: string | null;
 }
 
 // The fields of a comment that an open edit keeps. The body stays out of it.
-function editOf(comment: TaskComment, text: string): EditState {
+function editOf(comment: TaskComment, text: string, opened: string | null = null): EditState {
   const { id, revision, author, created_at, edited_at, hidden, moderation } = comment;
-  return { comment: { id, revision, author, created_at, edited_at, hidden, moderation }, text, errors: undefined, current: null };
+  const kept = { id, revision, author, created_at, edited_at, hidden, moderation };
+  return { comment: kept, text, errors: undefined, current: null, opened };
 }
 
 function bodyErrors(result: ApiResult<unknown>): string[] | undefined {
@@ -83,6 +87,9 @@ function useRunner(context: WriteContext) {
   const [notice, setNotice] = useState("");
   const [alert, setAlert] = useState("");
   const mounted = useRef(true);
+  // Round 3: true from the start of a write until its refetched list. A second submit in that
+  // window, by any path, sends nothing.
+  const active = useRef(false);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -93,19 +100,29 @@ function useRunner(context: WriteContext) {
     setNotice(nextNotice);
     setAlert(nextAlert);
   };
-  // One write. After an ok answer it waits for the refetched list (finding 1 of round 2). Null
-  // when the page closed, another write runs or the section unmounted.
+  // One write. After an ok answer, and after a `revision_conflict` (round 3, finding 4), it waits
+  // for the refetched list. Round 3, finding 1: the write stays pending until then, so no control
+  // can send the same write again before the list and the form show the result. Null when the
+  // page closed, another write runs or the section unmounted.
   const run = async (key: string, call: () => Promise<ApiResult<TaskComment>>) => {
-    setPending(key);
-    const result = await write(call, false);
-    if (!mounted.current) {
+    if (active.current) {
       return null;
     }
-    setPending(null);
-    if (result?.kind === "ok") {
-      await refresh();
+    active.current = true;
+    setPending(key);
+    try {
+      const result = await write(call, false);
+      if (mounted.current && (result?.kind === "ok" || (result?.kind === "conflict" && result.problem === "revision_conflict"))) {
+        await refresh();
+      }
+      if (!mounted.current) {
+        return null;
+      }
+      setPending(null);
+      return result;
+    } finally {
+      active.current = false;
     }
-    return mounted.current ? result : null;
   };
   return { pending, notice, alert, setAlert, report, run };
 }
@@ -178,7 +195,7 @@ function useEdit(context: WriteContext, runner: Runner) {
   };
   const startEdit = (comment: TaskComment) => {
     runner.report("", "");
-    setEditing(editOf(comment, comment.body ?? ""));
+    setEditing(editOf(comment, comment.body ?? "", comment.body));
     focus("edit");
   };
   const cancelEdit = () => {

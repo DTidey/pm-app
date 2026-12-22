@@ -91,11 +91,13 @@ interface CommentListProps {
 }
 
 // The comments. While a refetch runs, only an open edit shows, with the same key, so its text box
-// stays mounted and keeps focus.
+// stays mounted and keeps focus. Round 3, finding 3: an open edit whose comment is not in the
+// loaded pages (a refetch loads at most 200) shows after them, so the form never disappears.
 function CommentList({ task, me, busy, comments, writes }: CommentListProps) {
   const { editing } = writes;
-  const shown: TaskComment[] =
-    comments?.kind === "ok" ? comments.data.items : editing === null ? [] : [{ ...editing.comment, task_id: task.id, body: null }];
+  const items = comments?.kind === "ok" ? comments.data.items : [];
+  const missing = editing !== null && !items.some((item) => item.id === editing.comment.id);
+  const shown: TaskComment[] = missing ? [...items, { ...editing.comment, task_id: task.id, body: null }] : items;
   if (shown.length === 0) {
     return null;
   }
@@ -176,22 +178,33 @@ function DiscussionState({ comments }: { comments: Discussion["comments"] }) {
   return <p>{total === 0 ? "No comments yet." : countText(items.length, total)}</p>;
 }
 
+export const EDIT_CLOSED_UNCHANGED = "The discussion changed, so the edit with no changes closed.";
+
 // RT-03 exception: an open edit closes when the refetched list shows its comment hidden, or a
 // complete list does not hold it. Focus goes to the message. A purge also drops the current text
-// of a conflict.
+// of a conflict and the opened body. Round 3, finding 2: a purge closes an edit whose text still
+// equals the opened body, so the box never shows a body that a hide made unreadable. Changed text
+// stays as unsaved input (RT-03).
 function useClosedEdit(
   comments: ApiResult<Page<TaskComment>> | null,
-  writes: Pick<Writes, "editing" | "setEditing" | "setAlert">,
-  focus: (key: string) => void,
+  writes: Pick<Writes, "editing" | "setEditing" | "setAlert" | "report">,
+  focus: (key: string, fallback?: "item" | "alert") => void,
 ) {
-  const { editing, setEditing, setAlert } = writes;
+  const { editing, setEditing, setAlert, report } = writes;
   useEffect(() => {
     if (editing === null) {
       return;
     }
     if (comments === null) {
-      if (editing.current !== null) {
-        setEditing({ ...editing, current: null });
+      if (editing.opened !== null && editing.text === editing.opened) {
+        const inEdit = document.activeElement?.getAttribute("data-focus") === "edit";
+        setEditing(null);
+        report(EDIT_CLOSED_UNCHANGED, "");
+        if (inEdit) {
+          focus(`${editing.comment.id}:edit`);
+        }
+      } else if (editing.current !== null || editing.opened !== null) {
+        setEditing({ ...editing, current: null, opened: null });
       }
       return;
     }
@@ -204,5 +217,5 @@ function useClosedEdit(
       setAlert(found === undefined ? EDIT_GONE : EDIT_HIDDEN);
       focus("alert");
     }
-  }, [comments, editing, setEditing, setAlert, focus]);
+  }, [comments, editing, setEditing, setAlert, report, focus]);
 }

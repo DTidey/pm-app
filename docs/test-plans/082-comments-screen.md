@@ -75,6 +75,18 @@ Path: `docs/test-plans/082-comments-screen.md`
   - the focus checks in the AC2 to AC4 tests (`pressEnter` on each control).
 - AC8: `e2e/tests/comments.spec.ts` (2 cases). `tests/test_e2e_runner.py`: `test_env_file` and `test_e2e_compose_model` check `PM_COMMENTS_ENABLED=true` on the e2e stack.
 
+## Round 3 coverage
+
+- AC2 and AC4, one request for each press:
+  - "a second Add while the list refetches sends one POST"
+  - "a second Save while the list refetches sends one PATCH and shows no conflict"
+  - "a second %s while the list refetches sends one request" (Hide and Unhide).
+- AC3: "AT-28: after a conflict, Cancel and Edit save against the current revision".
+- AC6, an open edit after a purge:
+  - "a purge with %s closes an unchanged edit and shows no old body" (3 cases)
+  - "a purge keeps a changed edit, which closes when the list shows the comment hidden"
+  - "an open edit beyond the 200 refetched comments stays on screen".
+
 ## Adversarial cases
 
 - A comment body with HTML markup renders as text. No element comes from it ("a comment body with markup is text").
