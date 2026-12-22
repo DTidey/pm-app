@@ -8,11 +8,18 @@ from __future__ import annotations
 
 import uuid
 from enum import StrEnum
-from typing import Annotated, Self
+from typing import Annotated, Any, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from pm.common.text import StorableText
+from pm.modules.fields.enums import (
+    KEY_PATTERN,
+    ORGANISATION_FIELDS_MAX,
+    PROJECT_FIELDS_MAX,
+    FieldType,
+    Tier,
+)
 from pm.modules.projects.enums import Visibility
 from pm.modules.tasks.enums import (
     ASSIGNEES_MAX,
@@ -52,6 +59,15 @@ PreviewToken = Annotated[StorableText, Field(min_length=1, max_length=64)]
 
 AssigneeIds = Annotated[list[uuid.UUID], Field(max_length=ASSIGNEES_MAX), AfterValidator(distinct)]
 
+# Packet 086 (spec 065 section f): custom field values by field key. A `null` value clears the key.
+# The service checks each key against the live definitions and each value against its type. At
+# most one value for each field that a task can hold (CF-11: 50 organisation and 30 project fields).
+FieldKey = Annotated[str, Field(pattern=KEY_PATTERN)]
+CustomValues = Annotated[
+    dict[FieldKey, Any],
+    Field(min_length=1, max_length=ORGANISATION_FIELDS_MAX + PROJECT_FIELDS_MAX),
+]
+
 
 class TaskCreate(_Strict):
     """KX-06: title (required), description (optional), one team, project or operational.
@@ -63,6 +79,9 @@ class TaskCreate(_Strict):
     team_id: uuid.UUID
     project_id: uuid.UUID | None = None
     assignee_ids: AssigneeIds = []
+    # Packet 086 (DEC-52.11): optional custom field values. A task with the KX-06 inputs alone
+    # still works. A null value means empty, as an absent key does.
+    custom_values: CustomValues | None = None
 
 
 class ReorderEdge(StrEnum):
@@ -169,6 +188,22 @@ class TaskCard(_Strict):
     assignees: list[UserRef]
 
 
+class FieldValue(_Strict):
+    """Packet 086 (CF-06, KX-07): one active field of the task, its display data and its value.
+    `value` is the stored value (ARCHITECTURE.md 5.2), or null when the key is absent (empty).
+    Select values are option IDs. `settings` holds the options with their current labels."""
+
+    field_id: uuid.UUID
+    key: str
+    tier: Tier
+    label: str
+    help_text: str | None
+    type: FieldType
+    settings: dict[str, Any]
+    display_order: int
+    value: Any
+
+
 class TaskDetail(_Strict):
     """Packet 019 (KX-07): the task detail. `detail_revision` is also the `ETag` (CON-01).
 
@@ -196,6 +231,10 @@ class TaskDetail(_Strict):
     updated_by: Annotated[
         UserRef, Field(description="The actor of the latest committed change of the task.")
     ]
+    # Packet 086 (CF-06, KX-07): every active organisation task field in display order, then every
+    # active project custom field of the task's project. Every reader of the task reads them
+    # (AC-25 rules 4 and 8). A retired field is absent (CF-09).
+    custom_fields: list[FieldValue]
 
 
 class TaskUpdate(_Strict):
@@ -214,12 +253,17 @@ class TaskUpdate(_Strict):
     team_id: uuid.UUID | None = None
     project_id: uuid.UUID | None = None
     preview_token: PreviewToken | None = None
+    # Packet 086 (spec 065 section f): the custom field values to set or clear (null). Only the
+    # named keys change. Not with `project_id`: `422 link_with_detail_change` (AT-123).
+    custom_values: CustomValues | None = None
 
     @model_validator(mode="after")
     def _some_field(self) -> Self:
         sent = self.model_fields_set
         if not sent:
             raise ValueError("name at least one field to change")
+        if "custom_values" in sent and self.custom_values is None:
+            raise ValueError("custom_values must be an object of keys and values")
         if "title" in sent and self.title is None:
             raise ValueError("the title cannot be cleared")
         if "team_id" in sent and self.team_id is None:

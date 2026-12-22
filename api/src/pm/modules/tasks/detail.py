@@ -13,16 +13,19 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.models import user
+from pm.modules.fields.task_values import task_fields
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.tasks.enums import DISPLAY_PREFIX
-from pm.modules.tasks.schemas import ProjectRef, TaskDetail, TeamRef, UserRef
+from pm.modules.tasks.schemas import FieldValue, ProjectRef, TaskDetail, TeamRef, UserRef
 from pm.modules.tasks.service import _read_row, assignees_of
 from pm.policy.actor import Actor
 from pm.policy.snapshot import actor_snapshot
 
 
-def detail_from_row(row: Any, assignees: list[UserRef], updated_by: UserRef) -> TaskDetail:
-    """A `card_statement()` row, its assignees and its last actor as the task detail."""
+def detail_from_row(
+    row: Any, assignees: list[UserRef], updated_by: UserRef, fields: list[FieldValue]
+) -> TaskDetail:
+    """A `card_statement()` row, its assignees, its last actor and its fields as the task detail."""
     project_ref = None
     if row.project_id is not None:
         project_ref = ProjectRef(
@@ -45,6 +48,7 @@ def detail_from_row(row: Any, assignees: list[UserRef], updated_by: UserRef) -> 
         scope_revision=row.scope_revision,
         change_revision=row.change_revision,
         updated_by=updated_by,
+        custom_fields=fields,
     )
 
 
@@ -60,7 +64,8 @@ async def read_detail(connection: AsyncConnection, actor: Actor, task_id: uuid.U
     """The detail of a task that the actor can read, in the caller transaction. 404 otherwise."""
     row = await _read_row(connection, actor, task_id)
     assignees = await assignees_of(connection, [row.id])
-    return detail_from_row(row, assignees[row.id], await _last_actor(connection, row))
+    fields = await task_fields(connection, row)  # packet 086 (CF-06, KX-07)
+    return detail_from_row(row, assignees[row.id], await _last_actor(connection, row), fields)
 
 
 async def task_detail(engine: AsyncEngine, actor: Actor, task_id: uuid.UUID) -> TaskDetail:

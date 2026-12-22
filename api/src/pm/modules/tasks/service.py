@@ -29,6 +29,12 @@ from pm.live.enums import Change, EventType
 from pm.live.outbox import column_changed, task_changed
 from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import created_details, record_task_activity, workflow_details
+from pm.modules.fields.task_values import (
+    ValuePlan,
+    lock_definitions,
+    plan_values,
+    record_value_activity,
+)
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.projects.models import project
 from pm.modules.tasks.assignment import lock_users, record_assignment
@@ -213,7 +219,9 @@ async def _insert_assignees(
     return notified
 
 
-async def _insert_task(connection: AsyncConnection, actor: Actor, body: TaskCreate) -> uuid.UUID:
+async def _insert_task(
+    connection: AsyncConnection, actor: Actor, body: TaskCreate, plan: ValuePlan
+) -> uuid.UUID:
     """KX-04 and ARCHITECTURE.md 5.3: the bottom of To Do on every board where the task appears.
 
     Packet 045: with assignees, the actor and assignee `user` rows are locked at step 5 in ID
@@ -231,6 +239,7 @@ async def _insert_task(connection: AsyncConnection, actor: Actor, body: TaskCrea
             description=body.description,
             team_id=body.team_id,
             project_id=body.project_id,
+            custom_values=plan.set,  # packet 086 (DEC-52.11): the optional values
             project_board_rank=ranks.get(Board.PROJECT),
             team_board_rank=ranks[Board.TEAM],
             created_by=actor.user_id,
@@ -245,13 +254,21 @@ async def _insert_task(connection: AsyncConnection, actor: Actor, body: TaskCrea
         project_id=body.project_id,
         details=created_details(body.team_id, body.project_id),
     )
+    if plan.changes:
+        created = await _read_row(connection, actor, task_id)
+        await record_value_activity(connection, actor, created, plan)
     return task_id
 
 
 async def create_task(engine: AsyncEngine, actor: Actor, body: TaskCreate) -> TaskView:
     """AC-06 (project task) or AC-07 and AC-17 (operational task). New tasks start in To Do.
     Packet 045 (KX-06): the assignees are checked after the create authority and saved in the
-    same transaction."""
+    same transaction.
+
+    Packet 086 (DEC-52.11): optional custom field values, checked as in an update against the
+    organisation fields and the fields of the chosen project. The definitions are locked FOR
+    SHARE after the project and before the board columns."""
+    requested = body.custom_values or {}
 
     async def work(connection: AsyncConnection, authority: WriteAuthority) -> TaskView:
         fresh = authority.actor
@@ -263,7 +280,9 @@ async def create_task(engine: AsyncEngine, actor: Actor, body: TaskCreate) -> Ta
         if not authorize(fresh, Action.TASK_CREATE, TaskCreateRecord(locked_project, team_record)):
             raise ForbiddenError()
         await _check_assignees(connection, body)
-        task_id = await _insert_task(connection, fresh, body)
+        definitions = await lock_definitions(connection, list(requested))
+        plan = plan_values(definitions, body.project_id, requested, {})
+        task_id = await _insert_task(connection, fresh, body, plan)
         notified = await _insert_assignees(connection, fresh, task_id, body)
         row = await _read_row(connection, fresh, task_id)
         column_changed(authority.events, row, WorkflowState.TODO.value, Change.CREATED)

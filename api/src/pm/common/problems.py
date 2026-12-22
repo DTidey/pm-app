@@ -308,6 +308,51 @@ def field_key_not_available(key: str) -> dict[str, Any]:
     }
 
 
+def field_value_not_valid(key: str, label: str) -> dict[str, Any]:
+    """Packet 086 (CF-11, 01 section 12.1, AT-37): one value does not fit its field. Nothing is
+    truncated. The answer names the field by its key and label: the actor can read the field."""
+    return {
+        "type": "field_value_not_valid",
+        "title": "A field value is not valid.",
+        "status": 422,
+        "key": key,
+        "label": label,
+    }
+
+
+def person_values_not_available(key: str) -> dict[str, Any]:
+    """Packet 086: person values come with I3-13 (CF-08, CF-16). Until then every person value
+    is refused, with the key that the request sent."""
+    return {
+        "type": "person_values_not_available",
+        "title": "Person field values are not available yet.",
+        "status": 422,
+        "key": key,
+    }
+
+
+# Packet 086 (spec 065 section f): the 422 answers of a task write with `custom_values`.
+VALUE_INVALID_RESPONSE: dict[int | str, dict[str, Any]] = {
+    422: {
+        "description": "The body is not valid, or a custom field key or value is not valid.",
+        "content": {
+            MEDIA_TYPE: {
+                "examples": {
+                    body["type"]: {"value": body}
+                    for body in (
+                        INVALID_REFERENCE,
+                        LINK_WITH_DETAIL_CHANGE,
+                        field_key_not_available("f_0000aa"),
+                        field_value_not_valid("f_0000aa", "Priority"),
+                        person_values_not_available("f_0000aa"),
+                    )
+                }
+            }
+        },
+    }
+}
+
+
 FIELD_WRITE_RESPONSES: dict[int | str, dict[str, Any]] = {
     409: {
         **conflict_response(REVISION_CONFLICT, FIELD_LIMIT_REACHED, FIELD_NOT_PROMOTABLE)[409],

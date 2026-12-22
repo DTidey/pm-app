@@ -24,6 +24,7 @@ OPTION_KEYS = {
     "comments",
     "comment_total",
     "comments_next_cursor",  # round 2: the next page of the preview comments
+    "removed_fields",  # packet 086 (CF-17)
 }
 DESTINATION_KEYS = {"project", "visibility", "owner", "people", "teams", "preview_token"}
 

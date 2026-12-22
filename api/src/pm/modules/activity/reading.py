@@ -26,6 +26,7 @@ from pm.common.pagination import (
 from pm.modules.activity.enums import ActivityAction, Audience
 from pm.modules.activity.models import activity
 from pm.modules.activity.schemas import ActivityPage, ProjectLabel, TeamLabel
+from pm.modules.activity.values import definitions_of, hidden_entries, last_move, value_items
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.projects.models import project
 from pm.modules.tasks.models import task
@@ -49,6 +50,7 @@ class Labels:
     """The current labels of the people, teams and projects that a page of entries names."""
 
     def __init__(self) -> None:
+        self.fields: dict[str, Any] = {}  # packet 086: the definitions by key
         self.users: dict[str, UserRef] = {}
         self.teams: dict[str, TeamLabel] = {}
         self.projects: dict[str, ProjectLabel] = {}
@@ -85,6 +87,7 @@ async def _labels(connection: AsyncConnection, actor: Actor, rows: list[Any]) ->
         labels.projects[str(found.id)] = ProjectLabel(
             id=found.id, display_id=display_id, name=found.name
         )
+    labels.fields = await definitions_of(connection, rows)
     return labels
 
 
@@ -118,6 +121,10 @@ def _entry(row: Any, labels: Labels) -> dict[str, Any]:
             from_project=labels.project(details["from_project_id"]),
             to_project=labels.project(details["to_project_id"]),
         )
+    elif action is ActivityAction.TASK_CUSTOM_VALUES_CHANGED:
+        entry.update(changes=value_items(details, labels.fields))
+    elif action is ActivityAction.TASK_CUSTOM_VALUES_REMOVED:  # CF-17: no key, no value
+        entry.update(project=labels.project(details["project_id"]))
     elif action is not ActivityAction.TASK_COMMENT_ADDED:  # packet 077: no text, no comment ID
         entry.update(assignee=labels.user(details["user_id"]))
     return entry
@@ -134,12 +141,15 @@ async def task_activity(
     context = cursor_context(task_id)
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         readable = visible_tasks(actor).where(task.c.id == task_id)
-        if (await connection.execute(readable)).one_or_none() is None:
+        found = (await connection.execute(readable)).one_or_none()
+        if found is None:
             raise NotFoundError()
+        moved = await last_move(connection, task_id)
         entries = select(activity).where(
             activity.c.task_id == task_id,
             activity.c.audience == Audience.TASK_READERS.value,
             activity.c.action.in_(sorted(READABLE_ACTIONS)),
+            ~hidden_entries(found.project_id, moved),  # packet 086: AC-25 rule 23, CF-17
         )
         page = entries.order_by(activity.c.occurred_at.desc(), activity.c.id.desc()).limit(
             limit + 1

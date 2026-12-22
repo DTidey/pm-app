@@ -22,13 +22,20 @@ Packet 077 (spec 065 section b, AT-105): a body with `project_id` cannot also na
 description or the team (`422 link_with_detail_change`). The body alone decides it, so the answer
 discloses nothing about the task. A project-link change checks the preview token after every
 authority check, inside the access-change transaction (`preview.py`).
+
+Packet 086 (spec 065 section f): `custom_values` sets or clears custom field values. The named
+definitions are locked FOR SHARE after the projects and before the board columns and the task
+row. A value change is a detail change: `detail_revision` and `change_revision` rise, with one
+activity entry for each key scope and the detail events. A body with `project_id` and
+`custom_values` gets `422 link_with_detail_change` after the authority check (AT-123). A project
+move removes the source project's values in the same transaction (CF-17).
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import func
@@ -39,6 +46,17 @@ from pm.live.enums import Change
 from pm.live.outbox import OutboxEvents, column_changed, task_changed
 from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import edited_details, record_task_activity, team_details
+from pm.modules.fields.task_values import (
+    NO_CHANGE,
+    ValuePlan,
+    lock_definitions,
+    plan_values,
+    record_removal,
+    record_value_activity,
+    removal_expression,
+    source_fields,
+    values_expression,
+)
 from pm.modules.tasks.detail import read_detail
 from pm.modules.tasks.enums import WorkflowState
 from pm.modules.tasks.errors import RevisionConflictError
@@ -62,6 +80,7 @@ from pm.policy.errors import ForbiddenError, NotFoundError
 from pm.policy.write import WriteAuthority, bump_disclosure_revision, run_protected_write
 
 TEXT_FIELDS = ("title", "description")
+VALUES_FIELD = "custom_values"  # the `fields` of the detail events of a value change
 LINK_EXCLUSIVE = frozenset({*TEXT_FIELDS, "team_id"})  # packet 077: not with `project_id`
 Work = Callable[[AsyncConnection, WriteAuthority], Awaitable[TaskDetail]]
 
@@ -107,6 +126,8 @@ class _Changes:
     fields: list[str]
     new_team: uuid.UUID | None
     link: NewProject | None
+    values: ValuePlan = NO_CHANGE  # packet 086: the custom field values to set or clear
+    removed: dict[str, Any] = field(default_factory=dict)  # packet 086: CF-17, key to value
 
 
 async def _values(connection: AsyncConnection, locked: Any, changes: _Changes) -> dict[str, Any]:
@@ -120,6 +141,8 @@ async def _values(connection: AsyncConnection, locked: Any, changes: _Changes) -
         values["team_board_rank"] = await bottom_rank(connection, column)
     if changes.link is not None:
         values.update(await link_values(connection, locked, changes.link))
+        if changes.removed:
+            values["custom_values"] = removal_expression(list(changes.removed))  # CF-17
     if values:
         values["scope_revision"] = task.c.scope_revision + 1  # CON-01: a scope change
     return values
@@ -137,6 +160,8 @@ async def _apply(
     fields, new_team = changes.fields, changes.new_team
     values: dict[str, Any] = {name: getattr(body, name) for name in fields}
     values.update(await _values(connection, locked, changes))
+    if changes.values.changes:
+        values["custom_values"] = values_expression(changes.values)
     if not values:
         return
     values.update(
@@ -152,14 +177,20 @@ async def _apply(
         await record_task_activity(
             connection, action=ActivityAction.TASK_EDITED, details=details, **event
         )
+    if changes.values.changes:
+        await record_value_activity(connection, actor, locked, changes.values)
     if new_team is not None:
         details = team_details(locked.team_id, new_team)
         await record_task_activity(
             connection, action=ActivityAction.TASK_TEAM_CHANGED, details=details, **event
         )
-    _live_events(events, locked, fields, new_team)
+    detail_fields = [*fields, VALUES_FIELD] if changes.values.changes else fields
+    _live_events(events, locked, detail_fields, new_team)
     if changes.link is not None:
         await record_link(connection, actor, locked, changes.link, events)
+        if changes.removed:
+            to_project = changes.link.project_id
+            await record_removal(connection, actor, locked, to_project, changes.removed)
 
 
 def _live_events(
@@ -227,18 +258,27 @@ async def _update(
     if scope_change and not access_change:
         raise _AccessChangeNeeded()
     projects = await lock_link_projects(connection, actor, seen, changes.link)
+    requested = body.custom_values or {}
+    definitions = await lock_definitions(connection, list(requested))  # after the projects
     if changes.new_team is not None:
         await _new_team_columns(connection, actor, changes.new_team)
     locked = await _lock_task(connection, actor, task_id)
     if (locked.project_id, locked.team_id) != (seen.project_id, seen.team_id):
         raise RevisionConflictError(await read_detail(connection, actor, task_id))
     _check(actor, locked, projects, changes, "project_id" in body.model_fields_set)
+    if "project_id" in body.model_fields_set and requested:
+        raise ConflictError(LINK_WITH_DETAIL_CHANGE)  # spec 065 round 7: after the authority
     if locked.detail_revision != expected:
         raise RevisionConflictError(await read_detail(connection, actor, task_id))
     if changes.link is not None:
         link = changes.link.project_id
         await check_preview(connection, locked, link, body.preview_token, required=require_token)
-    changes = _Changes(_changed_fields(body, locked), changes.new_team, changes.link)
+    plan = plan_values(definitions, locked.project_id, requested, locked.custom_values)
+    removed: dict[str, Any] = {}
+    if changes.link is not None:
+        fields = await source_fields(connection, locked)
+        removed = {row.key: locked.custom_values[row.key] for row in fields}
+    changes = _Changes(_changed_fields(body, locked), changes.new_team, changes.link, plan, removed)
     await _apply(connection, actor, locked, body, changes, events)
     if changes.new_team is not None:
         # AC-25 rule 20: old-team access ends

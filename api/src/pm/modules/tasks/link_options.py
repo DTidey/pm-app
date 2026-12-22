@@ -37,10 +37,15 @@ from pm.common.pagination import (
 from pm.common.problems import LINK_PREVIEW_CHANGED, ConflictError
 from pm.modules.comments.enums import PREVIEW_COMMENTS_MAX
 from pm.modules.comments.reading import preview_comments
+from pm.modules.fields.task_values import source_fields
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.projects.models import project, project_access_grant
 from pm.modules.tasks.preview import audiences, detach_audience, preview_token
-from pm.modules.tasks.preview_schemas import PreviewCommentPage, ProjectLinkPreview
+from pm.modules.tasks.preview_schemas import (
+    PreviewCommentPage,
+    ProjectLinkPreview,
+    RemovedField,
+)
 from pm.modules.tasks.schemas import LinkDestination, ProjectRef, TeamRef, UserRef
 from pm.modules.tasks.service import _read_row
 from pm.modules.teams.models import team
@@ -197,6 +202,7 @@ async def project_link_options(
         comments, comment_total, last = await preview_comments(
             connection, row.id, PREVIEW_COMMENTS_MAX
         )
+        removed = await source_fields(connection, row)  # packet 086 (CF-17)
     return ProjectLinkPreview(
         team=team_readers,
         detach=detach,
@@ -208,6 +214,7 @@ async def project_link_options(
         comments=comments,
         comment_total=comment_total,
         comments_next_cursor=_preview_cursor(row, last),
+        removed_fields=[RemovedField(key=found.key, label=found.label) for found in removed],
     )
 
 

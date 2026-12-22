@@ -24,6 +24,33 @@ export interface TaskDetail {
   change_revision: number;
   // The actor of the latest committed change ("Changed by <name>").
   updated_by: Person;
+  // Packet 086 (CF-06, KX-07): the active fields of the task with their values. The server always
+  // sends it. Optional here, so the task fixtures of earlier packets stay valid.
+  custom_fields?: FieldValue[];
+}
+
+// Packet 086: one active custom field of a task. `value` is the stored value (option IDs for the
+// select types), or null when the task has no value. The task page shows them from I3-15 on.
+export interface FieldValue {
+  field_id: string;
+  key: string;
+  tier: "organisation" | "project";
+  label: string;
+  help_text: string | null;
+  type: string;
+  settings: Record<string, unknown>;
+  display_order: number;
+  value: unknown;
+}
+
+// Packet 086 (CF-12): one field of a value change. `values_shown` is false for a retired field
+// and for long text. Select values hold the current option labels.
+export interface ValueItem {
+  key: string;
+  label: string;
+  values_shown: boolean;
+  before: unknown;
+  after: unknown;
 }
 
 // Only the fields that change. The edit form sends no project field: the project-link control
@@ -62,6 +89,9 @@ export type ActivityEntry = EntryBase &
     | { action: "task.assignee_added" | "task.assignee_removed"; assignee: Person }
     // Packet 077: a new comment. The entry holds no text (NT-02).
     | { action: "task.comment_added" }
+    // Packet 086 (CF-12, CF-17): value changes, and the values that a project move removed.
+    | { action: "task.custom_values_changed"; changes: ValueItem[] }
+    | { action: "task.custom_values_removed"; project: ProjectLabel }
   );
 
 // Packet 077 (AC-09, AT-29): one comment as the reader may see it. A hidden comment has a null
@@ -106,6 +136,9 @@ export interface ProjectLinkOptions {
   comment_total: number;
   // Round 2: null when `comments` holds every comment. Otherwise the cursor of the next page.
   comments_next_cursor: string | null;
+  // Packet 086 (CF-17): the fields of the current project whose values every move removes. The
+  // server always sends it. Optional here, so the fixtures of earlier packets stay valid.
+  removed_fields?: { key: string; label: string }[];
 }
 
 // Packet 077 round 2: a next page of the preview comments.
