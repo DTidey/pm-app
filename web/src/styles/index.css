@@ -572,6 +572,38 @@
     font-size: 0.8125rem;
   }
 
+  /* Packet 082 (KX-07): the Discussion section of the task page, oldest first. */
+  .discussion,
+  .comments,
+  .comment-form {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .comment {
+    display: grid;
+    gap: 0.375rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .comment-meta,
+  .comment-count,
+  .comment-moderation,
+  .comment-placeholder {
+    font-size: 0.8125rem;
+    color: var(--color-muted-foreground);
+  }
+
+  .comment-meta time {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .comment-author {
+    font-weight: 600;
+    color: var(--color-foreground);
+  }
+
   /* MY-01, NT-03, FND-01: the lists of My tasks, the inbox and the search results */
   .my-tasks,
   .inbox,

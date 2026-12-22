@@ -1,0 +1,15 @@
+# Packet 082: the comments screen (I3-07)
+
+## 2026-12-22: choices inside spec 065, section b
+
+- Drafts and purges: the brief says that a draft never survives a purge or a loss of access. RT-03 (C) says "Never discard unsaved text", and KX-07 (C) says the same for editors. A `comments` change names no comment, so most discussion purges come from a comment of another user, not from an access loss. The screen therefore keeps the drafts during a discussion refetch. The drafts go with the page purge (AC-29 rule 3), the end of the session and a task change, because these unmount the section. An open edit also goes when its comment becomes hidden or gone. That is the RT-03 exception for unreadable data, as the author can no longer read the body (AC-09). The PR lists this reading for the approver.
+- The open edit keeps only the ID, revision, author and times of its comment. It never keeps the body. During a refetch the list shows only that edit, with the same React key, so the text box stays mounted and keeps focus. The C rule of AT-31 says that a live change does not move focus or interrupt input.
+- Focus across a purge: a purge removes the list at once, so a focused Hide or Edit button unmounts. A purge listener records the `data-focus` key of the focused control before React renders, and the focus effect returns focus to it after the load.
+- `404` of a comment request: the comment routes answer `404` in deploy step 1 (packet 077) while the task stays readable. A page purge there empties a readable task page. So the section shows "The discussion is not available." and the page reloads the task. The task reload purges when the task is gone.
+- `428`: `api.ts` maps it to `failed`. The client always sends `If-Match`, so a `428` is not reachable from the screen. It shows the general failure message. Changing `api.ts` for one unreachable answer touches every screen.
+- Refetch size: after a purge, the section asks for as many comments as it showed, at most 200 (`MAX_LIMIT`). So a reader of a long discussion keeps the loaded part after a comment of another user.
+- Counter: the server counts code points (`len()` in Python), so the client counts `[...text].length`, not `text.length`. An emoji counts as one character.
+- No `maxLength` on the text box: a browser cuts a paste at `maxLength` silently, and AT-37 forbids silent truncation. The screen refuses a long body with a message.
+- Test support: when a test does not name the comment route, `stubApi()` answers the first comment page with an empty page. It does the same for the unread count (packet 031). Without it, every test that confirms a task subscription needs a new handler.
+- e2e: `run_e2e.py` sets `PM_COMMENTS_ENABLED=true` for the throwaway stack. The comment journey needs the routes. The default of `compose.yaml` stays `false`.
+- KX-07 position: section h of spec 065 covers Back to board only. The KX-07 discussion row of the acceptance mapping places the section in the KX-07 order. So the packet keeps no discussion position on Back to task.

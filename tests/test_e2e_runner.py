@@ -177,6 +177,8 @@ def test_env_file(tmp_path: Path) -> None:
     assert values["PM_RUNTIME_DATABASE_ROLE"] == "pm_e2e_runtime"
     # Packet 034 (AT-108 session expiry): the API minimum idle limit, for the e2e stack only
     assert values["PM_SESSION_IDLE_SECONDS"] == "60"
+    # Packet 082: the e2e stack runs comment deploy step 2 (the comment journey)
+    assert values["PM_COMMENTS_ENABLED"] == "true"
     path = tmp_path / "e2e.env"
     runner.write_env_file(path, values)
     assert path.stat().st_mode & 0o777 == 0o600
@@ -314,6 +316,8 @@ def test_e2e_compose_model(e2e_model: dict, tmp_path: Path) -> None:
     assert services["api-dev"]["environment"]["PM_OIDC_ISSUER"] == "https://pm.localhost:18443/dex"
     # Packet 034: the env file of the run sets the short idle limit of the e2e stack
     assert services["api-dev"]["environment"]["PM_SESSION_IDLE_SECONDS"] == "60"
+    # Packet 082: comment deploy step 2 on the e2e stack
+    assert services["api-dev"]["environment"]["PM_COMMENTS_ENABLED"] == "true"
     assert all(service["image"].endswith(f":e2e-{RUN_ID}") for service in _built(services))
 
 

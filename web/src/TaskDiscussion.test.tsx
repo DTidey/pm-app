@@ -1,0 +1,654 @@
+// Packet 082: the Discussion section of the task page (spec 065 section b, KX-07, CO-01, AC-09).
+// AT-08 (add, edit, hide), AT-29 (the placeholder and the retained body), AT-31 (keyboard, labels
+// and focus after each action), DEC-52.4 (oldest first, Show more), DEC-52.13 (10,000 characters)
+// and the refusals of the packet 077 routes (403, 404, 409, 422, 428). The static tests confirm
+// the subscription by hand. The live tests use a real LiveClient on a fake socket.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import type { Me } from "./api";
+import { BLANK_MESSAGE } from "./CommentForm";
+import { HIDDEN_PLACEHOLDER } from "./DiscussionComment";
+import { DISCUSSION_VIEW, DiscussionPurgeContext, DiscussionPurges, PURGE_CHANNEL } from "./discussionPurge";
+import { LiveClient } from "./live";
+import { LiveContext } from "./liveContext";
+import { FakeServer } from "./liveTestSupport";
+import type { TaskComment, TaskDetail as Task } from "./taskApi";
+import { TaskDetail } from "./TaskDetail";
+import { EDIT_CONFLICT, EDIT_HIDDEN, SAVE_FAILED } from "./TaskDiscussion";
+import {
+  ADMIN,
+  CONTRIBUTOR,
+  type Handler,
+  PLATFORM,
+  PROJECT_ID,
+  VIEWER,
+  bodyOf,
+  callsTo,
+  confirmedDiscussion,
+  deferred,
+  headersOf,
+  json,
+  pressEnter,
+  settle,
+  stubApi,
+} from "./testSupport";
+
+const TASK_ID = "0190c000-0000-7000-8000-000000000082";
+const OTHER_TASK = "0190c000-0000-7000-8000-000000000083";
+const BEA = { id: "0190d000-0000-7000-8000-000000000002", name: "Bea Builder" };
+const ME = { id: CONTRIBUTOR.id, name: CONTRIBUTOR.name };
+const SECRET = "Words that the administrator hid";
+const TASK = `GET /api/v1/tasks/${TASK_ID}`;
+const ACTIVITY = `GET /api/v1/tasks/${TASK_ID}/activity?limit=50`;
+const CANDIDATES = `GET /api/v1/tasks/${TASK_ID}/assignee-candidates?limit=200`;
+const OPTIONS = `GET /api/v1/tasks/${TASK_ID}/project-link-options`;
+const LIST = `GET /api/v1/tasks/${TASK_ID}/comments?limit=50`;
+const ADD = `POST /api/v1/tasks/${TASK_ID}/comments`;
+const edit = (id: string) => `PATCH /api/v1/comments/${id}`;
+const hide = (id: string) => `POST /api/v1/comments/${id}/hide`;
+const unhide = (id: string) => `POST /api/v1/comments/${id}/unhide`;
+
+function task(extra: Partial<Task> = {}): Task {
+  return {
+    id: TASK_ID,
+    display_id: "T-82",
+    title: "Discussed task",
+    description: "Task notes",
+    status: "todo",
+    archived: false,
+    project: { id: PROJECT_ID, display_id: "P-1", name: "Private budget" },
+    team: PLATFORM,
+    assignees: [],
+    detail_revision: 1,
+    workflow_revision: 1,
+    scope_revision: 1,
+    change_revision: 1,
+    updated_by: BEA,
+    ...extra,
+  };
+}
+
+function comment(id: string, extra: Partial<TaskComment> = {}): TaskComment {
+  return {
+    id,
+    task_id: TASK_ID,
+    author: ME,
+    created_at: "2026-12-22T09:30:00.000000Z",
+    edited_at: null,
+    hidden: false,
+    body: `Body of ${id}`,
+    revision: 1,
+    moderation: null,
+    ...extra,
+  };
+}
+
+const MODERATION = { hidden_at: "2026-12-22T10:00:00Z", hidden_by: { id: "0190-admin", name: "Ada Admin" } };
+
+function list(items: TaskComment[], next_cursor: string | null = null, total = items.length) {
+  return json({ items, total, next_cursor });
+}
+
+// Answers in order. The last answer repeats.
+function answers(...bodies: (() => Response | Promise<Response>)[]): Handler {
+  let index = 0;
+  return () => bodies[Math.min(index++, bodies.length - 1)]();
+}
+
+function stub(extra: Record<string, Handler> = {}) {
+  return stubApi({
+    [TASK]: () => json(task()),
+    [ACTIVITY]: () => json({ items: [], total: 0, next_cursor: null }),
+    [CANDIDATES]: () => json({ items: [], total: 0, next_cursor: null }),
+    [OPTIONS]: () => json({ team: PLATFORM, detach: false, destinations: [], total: 0 }),
+    ...extra,
+  });
+}
+
+function renderTask(me: Me = CONTRIBUTOR, purges = confirmedDiscussion(TASK_ID)) {
+  const page = (id: string) => (
+    <DiscussionPurgeContext.Provider value={purges}>
+      <TaskDetail taskId={id} me={me} navigate={vi.fn()} onSignedOut={vi.fn()} />
+    </DiscussionPurgeContext.Provider>
+  );
+  const view = render(page(TASK_ID));
+  return { view, purges, show: (id: string) => view.rerender(page(id)) };
+}
+
+function discussion(): HTMLElement {
+  return screen.getByRole("region", { name: "Discussion" });
+}
+
+async function loaded(): Promise<HTMLElement> {
+  await screen.findByRole("heading", { level: 3, name: "Discussion" });
+  await waitFor(() => expect(within(discussion()).queryByText("Loading the discussion.")).toBeNull());
+  return discussion();
+}
+
+function addBox(): HTMLTextAreaElement {
+  return within(discussion()).getByLabelText("Add a comment");
+}
+
+function type(box: HTMLElement, value: string) {
+  fireEvent.change(box, { target: { value } });
+}
+
+beforeEach(() => {
+  window.history.replaceState(null, "", `/tasks/${TASK_ID}`);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+// KX-07 (C): the discussion comes after the description and before the activity
+test("KX-07: the Discussion section sits between the description and the activity", async () => {
+  stub({ [LIST]: () => list([comment("c1")]) });
+  renderTask();
+  await loaded();
+  const headings = screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
+  const at = (name: string) => headings.indexOf(name);
+  expect(at("Description")).toBeLessThan(at("Discussion"));
+  expect(at("Discussion")).toBeLessThan(at("Activity"));
+});
+
+// DEC-52.4 (C): oldest first, as the server orders them. Show more comments adds the next page
+// in the session of the first page
+test("DEC-52.4: oldest first, and Show more comments adds the next page", async () => {
+  const fetchMock = stub({
+    [LIST]: () => list([comment("c1"), comment("c2")], "next-1", 3),
+    [`GET /api/v1/tasks/${TASK_ID}/comments?limit=50&cursor=next-1`]: () => list([comment("c3")], null, 3),
+  });
+  renderTask();
+  const section = await loaded();
+  const bodies = () => within(section).getAllByRole("listitem").map((item) => item.querySelector(".task-description")?.textContent);
+  expect(bodies()).toEqual(["Body of c1", "Body of c2"]);
+  expect(within(section).getByText("2 of 3 comments are shown.")).toBeTruthy();
+  fireEvent.click(within(section).getByRole("button", { name: "Show more comments" }));
+  await waitFor(() => expect(bodies()).toEqual(["Body of c1", "Body of c2", "Body of c3"]));
+  expect(within(section).queryByRole("button", { name: "Show more comments" })).toBeNull();
+  expect(headersOf(callsTo(fetchMock, LIST)[0])["X-PM-Interaction"]).toBeUndefined();
+});
+
+// AT-08 (C) and AT-31: a Contributor adds a comment with the keyboard. The request carries the
+// CSRF token and the body. The saved state shows only after the server answers, the box empties
+// and focus returns to it
+test("AT-08: a Contributor adds a comment, and focus returns to the box", async () => {
+  const later = deferred();
+  const fetchMock = stub({
+    [LIST]: answers(() => list([]), () => list([comment("c1", { body: "First words" })])),
+    [ADD]: () => later.promise,
+  });
+  renderTask();
+  const section = await loaded();
+  expect(within(section).getByText("No comments yet.")).toBeTruthy();
+  type(addBox(), "First words");
+  pressEnter(within(section).getByRole("button", { name: "Add comment" }));
+  expect(await within(section).findByText("Saving.")).toBeTruthy();
+  expect(within(section).queryByText("Comment added.")).toBeNull();
+  await act(async () => later.resolve(json(comment("c1", { body: "First words" }), 201)));
+  expect(await within(section).findByText("Comment added.")).toBeTruthy();
+  const call = callsTo(fetchMock, ADD)[0];
+  expect(bodyOf(call)).toEqual({ body: "First words" });
+  expect(headersOf(call)["X-PM-CSRF-Token"]).toBe(CONTRIBUTOR.csrf_token);
+  expect(headersOf(call)["X-PM-Interaction"]).toBe("user");
+  expect(await within(section).findByText("First words")).toBeTruthy();
+  expect(addBox().value).toBe("");
+  await waitFor(() => expect(document.activeElement).toBe(addBox()));
+});
+
+// AT-08 (C): the author edits their own comment with If-Match. Another person's comment has no
+// Edit. AT-31: focus returns to Edit after the save
+test("AT-08: the author edits their own comment, and only their own", async () => {
+  const fetchMock = stub({
+    [LIST]: answers(
+      () => list([comment("c1"), comment("c2", { author: BEA })]),
+      () => list([comment("c1", { body: "Better words", edited_at: "2026-12-22T11:00:00Z", revision: 2 }), comment("c2", { author: BEA })]),
+    ),
+    [edit("c1")]: () => json(comment("c1", { body: "Better words", revision: 2 })),
+  });
+  renderTask();
+  const section = await loaded();
+  const items = within(section).getAllByRole("listitem");
+  expect(within(items[1]).queryByRole("button", { name: /^Edit/ })).toBeNull();
+  pressEnter(within(items[0]).getByRole("button", { name: /^Edit the comment of Ada Lovelace/ }));
+  const box = within(section).getByLabelText("Edit comment");
+  await waitFor(() => expect(document.activeElement).toBe(box));
+  expect((box as HTMLTextAreaElement).value).toBe("Body of c1");
+  type(box, "Better words");
+  fireEvent.click(within(section).getByRole("button", { name: "Save comment" }));
+  expect(await within(section).findByText("Comment saved.")).toBeTruthy();
+  const call = callsTo(fetchMock, edit("c1"))[0];
+  expect(headersOf(call)["If-Match"]).toBe('"1"');
+  expect(bodyOf(call)).toEqual({ body: "Better words" });
+  expect(await within(section).findByText("Edited")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement?.getAttribute("data-focus")).toBe("c1:edit"));
+});
+
+// AT-31: Cancel closes the edit with no request, and focus returns to Edit
+test("AT-31: Cancel closes the edit and returns focus to Edit", async () => {
+  const fetchMock = stub({ [LIST]: () => list([comment("c1")]) });
+  renderTask();
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: /^Edit/ }));
+  type(within(section).getByLabelText("Edit comment"), "Unsent words");
+  pressEnter(within(section).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(document.activeElement?.getAttribute("data-focus")).toBe("c1:edit"));
+  expect(within(section).queryByLabelText("Edit comment")).toBeNull();
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+});
+
+// AT-08 and AT-29 (C): an administrator hides a comment. The record stays, with its body marked
+// Hidden and the moderation actor and time (AT-29 P). Unhide shows it again. Focus moves to the
+// control that replaced the one the user pressed
+test("AT-08 and AT-29: an administrator hides and unhides, and the record stays", async () => {
+  const hidden = comment("c1", { author: BEA, hidden: true, body: SECRET, moderation: MODERATION, revision: 2 });
+  const shown = comment("c1", { author: BEA, body: SECRET, moderation: MODERATION, revision: 3 });
+  const fetchMock = stub({
+    [LIST]: answers(() => list([comment("c1", { author: BEA, body: SECRET })]), () => list([hidden]), () => list([shown])),
+    [hide("c1")]: () => json(hidden),
+    [unhide("c1")]: () => json(shown),
+  });
+  renderTask(ADMIN);
+  const section = await loaded();
+  expect(within(section).queryByRole("button", { name: /^Edit/ })).toBeNull();
+  pressEnter(within(section).getByRole("button", { name: /^Hide the comment of Bea Builder/ }));
+  expect(await within(section).findByText("Comment hidden.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement?.getAttribute("data-focus")).toBe("c1:unhide"));
+  expect(within(section).getByText(SECRET)).toBeTruthy();
+  expect(within(section).getByText("Hidden")).toBeTruthy();
+  expect(within(section).getByText(/^Hidden by Ada Admin/)).toBeTruthy();
+  expect(headersOf(callsTo(fetchMock, hide("c1"))[0])["X-PM-CSRF-Token"]).toBe(ADMIN.csrf_token);
+  fireEvent.click(within(section).getByRole("button", { name: /^Unhide/ }));
+  expect(await within(section).findByText("Comment unhidden.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement?.getAttribute("data-focus")).toBe("c1:hide"));
+  expect(within(section).getByText(/^Last hidden by Ada Admin/)).toBeTruthy();
+});
+
+// AT-29 (C): an ordinary reader gets the placeholder with the author and the time, never a body.
+// Adversarial: an answer that holds a body with `hidden: true` still shows no body
+test("AT-29: an ordinary reader sees the placeholder of a hidden comment", async () => {
+  stub({
+    [LIST]: () =>
+      list([
+        comment("c1", { author: BEA, hidden: true, body: null }),
+        comment("c2", { hidden: true, body: SECRET }),
+      ]),
+  });
+  renderTask();
+  const section = await loaded();
+  const items = within(section).getAllByRole("listitem");
+  expect(items[0].textContent).toContain("Bea Builder");
+  expect(items[0].textContent).toContain("2026-12-22 09:30 UTC");
+  expect(items[0].textContent).toContain(HIDDEN_PLACEHOLDER);
+  expect(items[1].textContent).toContain(HIDDEN_PLACEHOLDER);
+  expect(section.textContent).not.toContain(SECRET);
+  // The author cannot edit a hidden comment (409 comment_hidden on the server)
+  expect(within(section).queryByRole("button", { name: /^Edit/ })).toBeNull();
+});
+
+// CO-01 (C): a Portfolio viewer gets no add box and no controls, also with a task answer
+test("CO-01: a Portfolio viewer gets no comment controls", async () => {
+  stub({ [LIST]: () => list([comment("c1")]) });
+  renderTask(VIEWER);
+  const section = await loaded();
+  expect(within(section).queryByRole("textbox")).toBeNull();
+  expect(within(section).queryAllByRole("button")).toEqual([]);
+});
+
+// LIF-03 (C): add and edit only in the Open state. An archived task shows neither. An
+// administrator still hides (moderation in every state)
+test("LIF-03: an archived task offers no add and no edit, and hide stays", async () => {
+  stub({ [TASK]: () => json(task({ archived: true })), [LIST]: () => list([comment("c1")]) });
+  renderTask(ADMIN);
+  const section = await loaded();
+  expect(within(section).queryByLabelText("Add a comment")).toBeNull();
+  expect(within(section).queryByRole("button", { name: /^Edit/ })).toBeNull();
+  expect(within(section).getByRole("button", { name: /^Hide/ })).toBeTruthy();
+});
+
+// DEC-52.13 (C) and AT-37: the counter counts characters as the server does. A body over 10,000
+// characters shows an error and sends nothing. The text is never cut. A blank body sends nothing
+test("DEC-52.13: the counter, the limit and no silent truncation", async () => {
+  const fetchMock = stub({ [LIST]: () => list([]) });
+  renderTask();
+  const section = await loaded();
+  type(addBox(), "\u{1F600}ab");
+  expect(within(section).getByText("3 of 10,000 characters")).toBeTruthy();
+  const long = "x".repeat(10_001);
+  type(addBox(), long);
+  expect(within(section).getByText("10,001 of 10,000 characters")).toBeTruthy();
+  expect(addBox().getAttribute("aria-invalid")).toBe("true");
+  fireEvent.click(within(section).getByRole("button", { name: "Add comment" }));
+  expect(await within(section).findByText("The comment is too long. Remove 1 characters.")).toBeTruthy();
+  expect(addBox().value).toBe(long);
+  type(addBox(), "x".repeat(10_000));
+  expect(addBox().getAttribute("aria-invalid")).toBe("false");
+  type(addBox(), " \n\t ");
+  fireEvent.click(within(section).getByRole("button", { name: "Add comment" }));
+  expect(await within(section).findByText(BLANK_MESSAGE)).toBeTruthy();
+  expect(callsTo(fetchMock, ADD)).toHaveLength(0);
+  expect(addBox().hasAttribute("maxlength")).toBe(false);
+});
+
+// The refusals of the add route. Each one keeps the draft (KX-07). A 404 does not purge the page:
+// the comment routes also answer 404 in deploy step 1
+test.each([
+  [403, { type: "forbidden" }, "You cannot comment on this task. The task is possibly closed, or your access changed."],
+  [404, { type: "not_found" }, "The discussion is not available."],
+  [428, { type: "if_match_required" }, SAVE_FAILED],
+  [500, {}, SAVE_FAILED],
+])("an add refused with %i keeps the draft", async (status, body, message) => {
+  stub({ [LIST]: () => list([]), [ADD]: () => json(body, status) });
+  renderTask();
+  const section = await loaded();
+  type(addBox(), "Kept words");
+  fireEvent.click(within(section).getByRole("button", { name: "Add comment" }));
+  expect(await within(section).findByText(message)).toBeTruthy();
+  expect(addBox().value).toBe("Kept words");
+  expect(screen.getByRole("heading", { level: 2, name: "Discussed task (T-82)" })).toBeTruthy();
+});
+
+// A 422 of the server shows its message at the box, which keeps the text
+test("an add refused with 422 shows the server message at the box", async () => {
+  stub({
+    [LIST]: () => list([]),
+    [ADD]: () => json({ detail: [{ loc: ["body", "body"], msg: "Value error, must not be blank" }] }, 422),
+  });
+  renderTask();
+  const section = await loaded();
+  type(addBox(), " x");
+  fireEvent.click(within(section).getByRole("button", { name: "Add comment" }));
+  expect(await within(section).findByText("must not be blank")).toBeTruthy();
+  expect(addBox().getAttribute("aria-invalid")).toBe("true");
+  expect(addBox().value).toBe(" x");
+});
+
+// CON-01 and RT-03 (C): a stale edit gets 409 with the current comment. The text stays, the
+// current text shows, and the next save sends the current revision
+test("AT-28: a stale edit keeps the text and saves against the current revision", async () => {
+  const current = comment("c1", { body: "Text from another tab", revision: 4 });
+  const fetchMock = stub({
+    [LIST]: () => list([comment("c1")]),
+    [edit("c1")]: answers(() => json({ type: "revision_conflict", current }, 409), () => json(current)),
+  });
+  renderTask();
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: /^Edit/ }));
+  type(within(section).getByLabelText("Edit comment"), "My words");
+  fireEvent.click(within(section).getByRole("button", { name: "Save comment" }));
+  expect(await within(section).findByText(EDIT_CONFLICT)).toBeTruthy();
+  expect(within(section).getByText("Current text: Text from another tab")).toBeTruthy();
+  expect((within(section).getByLabelText("Edit comment") as HTMLTextAreaElement).value).toBe("My words");
+  fireEvent.click(within(section).getByRole("button", { name: "Save comment" }));
+  await waitFor(() => expect(callsTo(fetchMock, edit("c1"))).toHaveLength(2));
+  expect(headersOf(callsTo(fetchMock, edit("c1"))[1])["If-Match"]).toBe('"4"');
+});
+
+// AC-09 (C) and the RT-03 exception: 409 comment_hidden closes the edit and discards its text,
+// because the author can no longer read the body
+test("an edit of a comment that an administrator hid closes with its text", async () => {
+  stub({
+    [LIST]: answers(() => list([comment("c1")]), () => list([comment("c1", { hidden: true, body: null })])),
+    [edit("c1")]: () => json({ type: "comment_hidden" }, 409),
+  });
+  renderTask();
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: /^Edit/ }));
+  type(within(section).getByLabelText("Edit comment"), "Unsaved words");
+  fireEvent.click(within(section).getByRole("button", { name: "Save comment" }));
+  expect(await within(section).findByText(EDIT_HIDDEN)).toBeTruthy();
+  expect(within(section).queryByLabelText("Edit comment")).toBeNull();
+  expect(section.textContent).not.toContain("Unsaved words");
+});
+
+// AC-09 (C): a refused edit (403) keeps the text and says why
+test("an edit refused with 403 keeps the text", async () => {
+  stub({ [LIST]: () => list([comment("c1")]), [edit("c1")]: () => json({ type: "forbidden" }, 403) });
+  renderTask();
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: /^Edit/ }));
+  type(within(section).getByLabelText("Edit comment"), "Kept edit");
+  fireEvent.click(within(section).getByRole("button", { name: "Save comment" }));
+  expect(await within(section).findByText(/^You cannot edit this comment/)).toBeTruthy();
+  expect((within(section).getByLabelText("Edit comment") as HTMLTextAreaElement).value).toBe("Kept edit");
+});
+
+// A hide refused with 403 (the role changed) says that only administrators can hide
+test("a hide refused with 403 names the rule", async () => {
+  stub({ [LIST]: () => list([comment("c1", { author: BEA })]), [hide("c1")]: () => json({ type: "forbidden" }, 403) });
+  renderTask(ADMIN);
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: /^Hide/ }));
+  expect(await within(section).findByText("Only service administrators can hide and unhide comments.")).toBeTruthy();
+});
+
+// Deploy step 1 (packet 077): the list answers 404 while the task is readable. The page keeps the
+// task, says that the discussion is not available and reads the task again
+test("a comment list 404 does not purge the task page", async () => {
+  const fetchMock = stub({ [LIST]: () => json({ type: "not_found" }, 404) });
+  renderTask();
+  await screen.findByRole("heading", { level: 2, name: "Discussed task (T-82)" });
+  expect(await within(discussion()).findByText("The discussion is not available.")).toBeTruthy();
+  await waitFor(() => expect(callsTo(fetchMock, TASK).length).toBeGreaterThanOrEqual(2));
+  expect(screen.getByRole("heading", { level: 2, name: "Discussed task (T-82)" })).toBeTruthy();
+});
+
+// Adversarial: markup in a comment body is text, never HTML
+test("a comment body with markup is text", async () => {
+  stub({ [LIST]: () => list([comment("c1", { body: '<img src=x onerror="alert(1)"><b>bold</b>' })]) });
+  renderTask();
+  const section = await loaded();
+  expect(within(section).getByText('<img src=x onerror="alert(1)"><b>bold</b>')).toBeTruthy();
+  expect(section.querySelector("img, b")).toBeNull();
+});
+
+// Adversarial: a comment ID that `encodeURIComponent` cannot encode sends nothing and fails
+test("an edit of a comment with a broken ID sends nothing", async () => {
+  const broken = "c\uD800";
+  const fetchMock = stub({ [LIST]: () => list([comment(broken)]) });
+  renderTask();
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: /^Edit/ }));
+  type(within(section).getByLabelText("Edit comment"), "Words");
+  fireEvent.click(within(section).getByRole("button", { name: "Save comment" }));
+  expect(await within(section).findByText(SAVE_FAILED)).toBeTruthy();
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+});
+
+// Adversarial (AC-29 rule 4): a purge while the first list read is in flight. The late answer,
+// which holds a body that a hide removed, shows nothing. The load after the purge shows the
+// placeholder
+test("AT-87: a late list answer from before a purge shows no hidden body", async () => {
+  const slow = deferred();
+  stub({ [LIST]: answers(() => slow.promise, () => list([comment("c1", { author: BEA, hidden: true, body: null })])) });
+  const { purges } = renderTask();
+  await screen.findByRole("heading", { level: 3, name: "Discussion" });
+  act(() => purges.purge(TASK_ID));
+  await act(async () => slow.resolve(list([comment("c1", { author: BEA, body: SECRET })])));
+  expect(await within(discussion()).findByText(HIDDEN_PLACEHOLDER)).toBeTruthy();
+  expect(discussion().textContent).not.toContain(SECRET);
+});
+
+// A change of the task drops the discussion and the draft of the old task
+test("a task switch drops the discussion and its draft", async () => {
+  stub({
+    [LIST]: () => list([comment("c1", { body: SECRET })]),
+    [`GET /api/v1/tasks/${OTHER_TASK}`]: () => json(task({ id: OTHER_TASK, display_id: "T-83", title: "Other task" })),
+    [`GET /api/v1/tasks/${OTHER_TASK}/activity?limit=50`]: () => json({ items: [], total: 0, next_cursor: null }),
+    [`GET /api/v1/tasks/${OTHER_TASK}/assignee-candidates?limit=200`]: () => json({ items: [], total: 0, next_cursor: null }),
+    [`GET /api/v1/tasks/${OTHER_TASK}/project-link-options`]: () => json({ team: PLATFORM, detach: false, destinations: [], total: 0 }),
+  });
+  const purges = new DiscussionPurges();
+  purges.confirm(TASK_ID);
+  purges.confirm(OTHER_TASK);
+  const { show } = renderTask(CONTRIBUTOR, purges);
+  await loaded();
+  expect(discussion().textContent).toContain(SECRET);
+  type(addBox(), "Draft for the first task");
+  show(OTHER_TASK);
+  await screen.findByRole("heading", { level: 2, name: "Other task (T-83)" });
+  await settle();
+  expect(document.body.textContent).not.toContain(SECRET);
+  expect(document.body.textContent).not.toContain("Draft for the first task");
+});
+
+// ---- Live: a real LiveClient on a fake socket ----
+
+class FakeChannel {
+  static channels: FakeChannel[] = [];
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  closed = false;
+  constructor(readonly name: string) {
+    FakeChannel.channels.push(this);
+  }
+  postMessage(): void {}
+  close(): void {
+    this.closed = true;
+  }
+}
+
+let clients: LiveClient[] = [];
+
+afterEach(() => {
+  clients.forEach((client) => client.dispose());
+  clients = [];
+});
+
+async function renderLive(me: Me = CONTRIBUTOR) {
+  vi.stubGlobal("BroadcastChannel", FakeChannel);
+  FakeChannel.channels = [];
+  const server = new FakeServer();
+  const purges = new DiscussionPurges();
+  const client = new LiveClient({
+    csrfToken: me.csrf_token,
+    url: "wss://pm.localhost:8443/api/v1/live",
+    socket: server.factory,
+    random: () => 0,
+    onSessionEnded: vi.fn(),
+    onCheckSession: vi.fn(),
+  });
+  clients.push(client);
+  client.start();
+  render(
+    <DiscussionPurgeContext.Provider value={purges}>
+      <LiveContext.Provider value={client}>
+        <TaskDetail taskId={TASK_ID} me={me} navigate={vi.fn()} onSignedOut={vi.fn()} />
+      </LiveContext.Provider>
+    </DiscussionPurgeContext.Provider>,
+  );
+  await screen.findByRole("heading", { level: 3, name: "Discussion" });
+  return { server, purges };
+}
+
+// AC-29 and the 077 rule: no comment request before `subscribed`, and a close holds the list
+test("AT-87: the discussion loads only after subscribed, and a close holds it", async () => {
+  const fetchMock = stub({ [LIST]: () => list([comment("c1", { body: SECRET })]) });
+  const { server } = await renderLive();
+  await screen.findByRole("heading", { level: 2, name: "Discussed task (T-82)" });
+  await settle();
+  expect(callsTo(fetchMock, LIST)).toHaveLength(0);
+  expect(within(discussion()).getByText("Loading the discussion.")).toBeTruthy();
+  const socket = server.accept();
+  expect(await within(discussion()).findByText(SECRET)).toBeTruthy();
+  socket.serverClose(1011);
+  expect(discussion().textContent).not.toContain(SECRET);
+  expect(within(discussion()).getByText("Loading the discussion.")).toBeTruthy();
+});
+
+// AT-87 and AT-31: a `comments` frame drops the shown bodies at once and refetches. The draft in
+// the add box stays, and focus stays in the box (a live change does not interrupt input)
+test("AT-87: a comments frame refetches and keeps the draft and focus", async () => {
+  const fetchMock = stub({
+    [LIST]: answers(() => list([comment("c1", { author: BEA, body: SECRET })]), () => list([comment("c1", { author: BEA, hidden: true, body: null })])),
+  });
+  const { server } = await renderLive();
+  const socket = server.accept();
+  const sub = socket.subOf(`task:${TASK_ID}`);
+  expect(await within(discussion()).findByText(SECRET)).toBeTruthy();
+  type(addBox(), "Half a thought");
+  addBox().focus();
+  socket.frame({ type: "task.changed", sub, task_id: TASK_ID, change: "comments" });
+  expect(discussion().textContent).not.toContain(SECRET);
+  expect(await within(discussion()).findByText(HIDDEN_PLACEHOLDER)).toBeTruthy();
+  expect(callsTo(fetchMock, LIST)).toHaveLength(2);
+  expect(addBox().value).toBe("Half a thought");
+  expect(document.activeElement).toBe(addBox());
+});
+
+// RT-03 (C): an open edit keeps its text and its focus across a refetch. The RT-03 exception: it
+// closes and discards the text when the refetched comment is hidden
+test("an open edit survives a refetch and closes when its comment is hidden", async () => {
+  let hidden = false;
+  stub({ [LIST]: () => list([comment("c1", hidden ? { hidden: true, body: null } : {})]) });
+  const { server } = await renderLive();
+  const socket = server.accept();
+  const sub = socket.subOf(`task:${TASK_ID}`);
+  await within(discussion()).findByText("Body of c1");
+  fireEvent.click(within(discussion()).getByRole("button", { name: /^Edit/ }));
+  const box = within(discussion()).getByLabelText("Edit comment");
+  type(box, "Edit in progress");
+  box.focus();
+  socket.frame({ type: "task.changed", sub, task_id: TASK_ID, change: "comments" });
+  await settle();
+  expect(within(discussion()).getByLabelText("Edit comment")).toBe(box);
+  expect(document.activeElement).toBe(box);
+  expect((box as HTMLTextAreaElement).value).toBe("Edit in progress");
+  hidden = true;
+  socket.frame({ type: "view.refetch", sub });
+  expect(await within(discussion()).findByText(EDIT_HIDDEN)).toBeTruthy();
+  expect(within(discussion()).queryByLabelText("Edit comment")).toBeNull();
+  expect(document.body.textContent).not.toContain("Edit in progress");
+});
+
+// AT-31: focus on a control of the list stays on it across a refetch by another user's change
+test("AT-31: focus on Hide returns after a refetch", async () => {
+  stub({ [LIST]: () => list([comment("c1", { author: BEA })]) });
+  const { server } = await renderLive(ADMIN);
+  const socket = server.accept();
+  const sub = socket.subOf(`task:${TASK_ID}`);
+  const button = await within(discussion()).findByRole("button", { name: /^Hide/ });
+  button.focus();
+  socket.frame({ type: "task.changed", sub, task_id: TASK_ID, change: "comments" });
+  await waitFor(() => expect(document.activeElement?.getAttribute("data-focus")).toBe("c1:hide"));
+});
+
+// AC-29 rule 3 (C): a lost task (subscription.closed, then 404) purges the page. The discussion
+// and both drafts leave the page
+test("AC-29: a page purge removes the discussion and every draft", async () => {
+  let gone = false;
+  stub({
+    [TASK]: () => (gone ? json({ type: "not_found" }, 404) : json(task())),
+    [ACTIVITY]: () => (gone ? json({ type: "not_found" }, 404) : json({ items: [], total: 0, next_cursor: null })),
+    [LIST]: () => list([comment("c1", { body: SECRET })]),
+  });
+  const { server } = await renderLive();
+  const socket = server.accept();
+  const sub = socket.subOf(`task:${TASK_ID}`);
+  await within(discussion()).findByText(SECRET);
+  type(addBox(), "Draft that must go");
+  fireEvent.click(within(discussion()).getByRole("button", { name: /^Edit/ }));
+  type(within(discussion()).getByLabelText("Edit comment"), "Edit that must go");
+  gone = true;
+  socket.frame({ type: "subscription.closed", sub, reason: "access" });
+  expect(await screen.findByText("This task was not found.")).toBeTruthy();
+  const page = document.body.textContent ?? "";
+  expect(page).not.toContain(SECRET);
+  expect(page).not.toContain("Draft that must go");
+  expect(page).not.toContain("Edit that must go");
+  expect(screen.queryByRole("region", { name: "Discussion" })).toBeNull();
+});
+
+// AC-29 (spec 065 section f): a purge message of another tab drops the bodies here too
+test("AT-87: a purge message of another tab drops the bodies", async () => {
+  const fetchMock = stub({ [LIST]: () => list([comment("c1", { body: SECRET })]) });
+  const { server } = await renderLive();
+  server.accept();
+  await within(discussion()).findByText(SECRET);
+  const channel = FakeChannel.channels.find((each) => !each.closed && each.name === PURGE_CHANNEL);
+  act(() => channel?.onmessage?.(new MessageEvent("message", { data: { view: DISCUSSION_VIEW, task_id: TASK_ID } })));
+  expect(discussion().textContent).not.toContain(SECRET);
+  await waitFor(() => expect(callsTo(fetchMock, LIST)).toHaveLength(2));
+});

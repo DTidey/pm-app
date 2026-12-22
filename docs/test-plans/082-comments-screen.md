@@ -1,0 +1,57 @@
+# Test Plan: comments-screen
+
+Path: `docs/test-plans/082-comments-screen.md`
+
+## What changed
+
+- `web/src/TaskDiscussion.tsx` (new): the Discussion section, its writes, refusals, focus and drafts.
+- `web/src/DiscussionComment.tsx` (new): one comment, the placeholder, the markers and the controls.
+- `web/src/CommentForm.tsx` (new): the text box, the counter and the local checks.
+- `web/src/useDiscussion.ts` (new): the comment pages under the purge rule of packet 077.
+- `web/src/commentsApi.ts` (new): the five comment routes of packet 077.
+- `web/src/TaskDetail.tsx`: the section in the KX-07 order. `web/src/styles/index.css`: the section styles.
+- `web/src/testSupport.ts`: an empty comment page for the tests that do not name the comment route.
+- `e2e/tests/comments.spec.ts` (new), `e2e/playwright.config.ts` (project `comments`), `e2e/run_e2e.py` (deploy step 2 on the e2e stack) and `tests/test_e2e_runner.py`.
+- `e2e/tests/purge-invalidation.spec.ts`: the API move sends the preview token (deploy step 2). `tests/test_design_tokens.py`: the list `comments`.
+
+## Acceptance tests (06)
+
+| AT | Part | Level | Test |
+|---|---|---|---|
+| AT-08 | A Contributor adds and edits their own comment. Another ordinary user cannot edit it. An administrator hides it and the record stays. Viewers cannot comment | Web, browser | Vitest "AT-08: a Contributor adds a comment, and focus returns to the box", "AT-08: the author edits their own comment, and only their own", "AT-08 and AT-29: an administrator hides and unhides, and the record stays", "CO-01: a Portfolio viewer gets no comment controls". Playwright "AT-08, AT-09, AT-29, AT-31: the comment journey of each role" |
+| AT-09 (P) | Comment part: a comment added through the project board shows the same discussion through the team board | Browser | Playwright step "AT-09: the owner opens the task from the team board and reads the same discussion" |
+| AT-29 | An ordinary reader sees a placeholder. An administrator sees the retained body with the moderation actor and time | Web, browser | Vitest "AT-29: an ordinary reader sees the placeholder of a hidden comment", "AT-08 and AT-29: ...". Playwright steps "AT-08, AT-29: the administrator hides the comment" and "AT-29: both ordinary readers get the placeholder with no reload" |
+| AT-31 | Comment journey (DEC-47.7): keyboard, simple pointer, focus and the narrow screen | Web, browser | Vitest "AT-31: Cancel closes the edit and returns focus to Edit", "AT-31: focus on Hide returns after a refetch". Playwright keyboard steps and "AT-31: the comment journey on a narrow screen" |
+| AT-28 | Regression: a stale comment edit keeps the text and shows the current comment | Web | "AT-28: a stale edit keeps the text and saves against the current revision" |
+| AT-37 (P) | Regression: no silent truncation at the comment limit | Web | "DEC-52.13: the counter, the limit and no silent truncation" |
+| AT-87 | Regression: a hidden comment leaves the open page at once, also with a late answer | Web | "AT-87: a comments frame refetches and keeps the draft and focus", "AT-87: a late list answer from before a purge shows no hidden body", "AT-87: a purge message of another tab drops the bodies", "AT-87: the discussion loads only after subscribed, and a close holds it" |
+
+## Acceptance criteria coverage
+
+- AC1: "KX-07: the Discussion section sits between the description and the activity", "DEC-52.4: oldest first, and Show more comments adds the next page".
+- AC2: "AT-08: a Contributor adds a comment, and focus returns to the box", "DEC-52.13: the counter, the limit and no silent truncation".
+- AC3: "AT-08: the author edits their own comment, and only their own", "AT-28: a stale edit keeps the text and saves against the current revision", "an edit of a comment that an administrator hid closes with its text".
+- AC4: "AT-08 and AT-29: an administrator hides and unhides, and the record stays", "AT-29: an ordinary reader sees the placeholder of a hidden comment", "CO-01: a Portfolio viewer gets no comment controls", "LIF-03: an archived task offers no add and no edit, and hide stays".
+- AC5: "an add refused with %i keeps the draft" (4 cases: 403, 404, 428, 500), "an add refused with 422 shows the server message at the box", "an edit refused with 403 keeps the text", "a hide refused with 403 names the rule", "a comment list 404 does not purge the task page".
+- AC6: "AT-87: the discussion loads only after subscribed, and a close holds it", "AT-87: a comments frame refetches and keeps the draft and focus", "AT-87: a late list answer from before a purge shows no hidden body", "AT-87: a purge message of another tab drops the bodies", "an open edit survives a refetch and closes when its comment is hidden", "AC-29: a page purge removes the discussion and every draft", "a task switch drops the discussion and its draft".
+- AC7: "AT-31: Cancel closes the edit and returns focus to Edit", "AT-31: focus on Hide returns after a refetch", and the focus checks in the AC2 to AC4 tests (`pressEnter` on each control).
+- AC8: `e2e/tests/comments.spec.ts` (2 cases). `tests/test_e2e_runner.py`: `test_env_file` and `test_e2e_compose_model` check `PM_COMMENTS_ENABLED=true` on the e2e stack.
+
+## Adversarial cases
+
+- A comment body with HTML markup renders as text. No element comes from it ("a comment body with markup is text").
+- An answer holds a body with `hidden: true` for an ordinary reader. The screen still shows the placeholder ("AT-29: an ordinary reader sees the placeholder of a hidden comment").
+- A comment ID that `encodeURIComponent` cannot encode sends no request ("an edit of a comment with a broken ID sends nothing").
+- A purge while the first list read is in flight. The late answer holds a hidden body and shows nothing ("AT-87: a late list answer from before a purge shows no hidden body").
+- A body of 10,001 characters, an emoji and a body of white space only ("DEC-52.13: ...").
+
+## Commands
+
+- `npm --prefix web test`, `npm --prefix web run typecheck`, `npm --prefix web run lint`.
+- `make lint`, `make test`, `make security`, `make changelog-check`.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev` (Playwright project `comments` on the throwaway stack).
+
+## Not covered here
+
+- The AT-84 comment case and the comment notifications: I3-08.
+- The AT-31 screen-size and WCAG 2.2 verdict: Increment 7 (DEC-47.7, DEC-50.14). The axe scan of the task page with a discussion is a follow-up.
