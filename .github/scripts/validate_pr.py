@@ -36,6 +36,14 @@ SPEC_AC_PATTERN = re.compile(r"^\s*-\s*(AC\d+):", flags=re.MULTILINE)
 NUMBERED_PACKET_PATTERN = re.compile(PACKET_NAME)
 PACKET_DIRS = ("docs/specs/", "docs/test-plans/", ".ai/pr-description/")
 PACKET_DIR_EXEMPT_NAMES = {"README.md", ".gitkeep"}
+# Changelog rules of packet 083. Same line and heading rules as changelog_fragments.py.
+CHANGELOG = "CHANGELOG.md"
+UNRELEASED = "## Unreleased"
+LEVEL2_HEADING = re.compile(r"##[ \t]+(\S+)")
+FRAGMENT_DIR = "docs/changelog/unreleased/"
+FRAGMENT_README = FRAGMENT_DIR + "README.md"
+PACKET_PREFIX = re.compile(r"[0-9]{3}-")
+HUNK_HEADER = re.compile(r"@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? @@")
 
 
 def git_paths(*args: str) -> list[str]:
@@ -167,6 +175,119 @@ def artifact_checked_ac_ids(path: str) -> set[str]:
     return checked_ac_ids(content)
 
 
+def unreleased_line_numbers(text: str) -> set[int]:
+    """1-based numbers of every `## Unreleased` line and its body, up to the next `##` heading."""
+    numbers: set[int] = set()
+    inside = False
+    for number, line in enumerate(text.split("\n"), start=1):
+        if line == UNRELEASED:
+            inside = True
+        elif LEVEL2_HEADING.match(line):
+            inside = False
+        if inside:
+            numbers.add(number)
+    return numbers
+
+
+def added_lines(diff: str) -> list[tuple[int, str]]:
+    """(new line number, text) of every added line in a `-U0` unified diff of one file."""
+    added: list[tuple[int, str]] = []
+    number: int | None = None
+    for line in diff.split("\n"):
+        header = HUNK_HEADER.match(line)
+        if header:
+            number = int(header.group(1))
+        elif number is not None and line.startswith("+"):
+            added.append((number, line[1:]))
+            number += 1
+    return added
+
+
+def unreleased_additions(diff: str, head_text: str) -> list[int]:
+    """Added non-blank lines that land in the `## Unreleased` section of the head file."""
+    section = unreleased_line_numbers(head_text)
+    return [n for n, text in added_lines(diff) if n in section and text.strip()]
+
+
+def fragment_path(body: str, branch: str | None) -> str:
+    spec = extract_spec_link(body)
+    if spec:
+        return FRAGMENT_DIR + Path(spec).name
+    if branch:
+        return FRAGMENT_DIR + branch_fragment_name(branch)
+    return FRAGMENT_DIR + "<packet file stem>.md"
+
+
+def changelog_errors(base: str, head: str, body: str, branch: str | None) -> list[str]:
+    diff = subprocess.check_output(  # nosec B603 B607
+        [
+            "git",
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "-U0",
+            f"{base}...{head}",
+            "--",
+            CHANGELOG,
+        ]
+    ).decode("utf-8", errors="replace")
+    head_text = subprocess.check_output(  # nosec B603 B607
+        ["git", "show", f"{head}:{CHANGELOG}"]
+    ).decode("utf-8", errors="replace")
+    numbers = unreleased_additions(diff, head_text)
+    if not numbers:
+        return []
+    listed = ", ".join(str(n) for n in numbers)
+    return [
+        f"{CHANGELOG} adds lines to `{UNRELEASED}` (head lines {listed}). Only "
+        f"`make changelog-release` changes that section. Write the entry in "
+        f"{fragment_path(body, branch)} instead."
+    ]
+
+
+def branch_fragment_name(branch: str) -> str:
+    return branch.removeprefix("hermes/").replace("/", "-") + ".md"
+
+
+def added_files(base: str, head: str) -> list[str]:
+    return git_paths("diff", "--name-only", "--no-renames", "--diff-filter=A", f"{base}...{head}")
+
+
+def branch_fragment_errors(added: list[str], branch: str) -> list[str]:
+    """An added unnumbered fragment must carry the name of the PR head branch."""
+    expected = branch_fragment_name(branch)
+    return [
+        f"Unnumbered changelog fragment {path} does not match the PR head branch "
+        f"{branch!r}. Use {FRAGMENT_DIR}{expected}, or the packet file stem."
+        for path in sorted(added)
+        if path.startswith(FRAGMENT_DIR)
+        and path != FRAGMENT_README
+        and "/" not in path.removeprefix(FRAGMENT_DIR)
+        and not PACKET_PREFIX.match(Path(path).name)
+        and Path(path).name != expected
+    ]
+
+
+def head_branch(pull_request: dict[str, object]) -> str | None:
+    head = pull_request.get("head")
+    ref = head.get("ref") if isinstance(head, dict) else None
+    return ref if isinstance(ref, str) and ref else None
+
+
+def changelog_rule_errors(
+    files: list[str], deleted: set[str], base: str, head: str, body: str, branch: str | None
+) -> list[str]:
+    errors: list[str] = []
+    if CHANGELOG in files and CHANGELOG not in deleted:
+        errors.extend(changelog_errors(base, head, body, branch))
+    if branch is None:
+        print("Notice: the event has no pull_request.head.ref. Skipping the fragment branch check.")
+    else:
+        errors.extend(branch_fragment_errors(added_files(base, head), branch))
+    return errors
+
+
 def main() -> int:
     event_path = os.environ.get("GITHUB_EVENT_PATH")
     if not event_path:
@@ -197,7 +318,8 @@ def main() -> int:
         errors.append("PR body is empty. Fill in the PR template.")
     if require_spec and not touched_specs:
         errors.append("Code changes detected without a spec update/addition under docs/specs/*.md.")
-    invalid_paths = invalid_packet_paths(files, deleted_files(base_sha, head_sha))
+    deleted = deleted_files(base_sha, head_sha)
+    invalid_paths = invalid_packet_paths(files, deleted)
     if invalid_paths:
         errors.append(
             "Packet files in docs/specs/, docs/test-plans/ and .ai/pr-description/ must use "
@@ -283,6 +405,9 @@ def main() -> int:
                         f"Checked acceptance criteria not found in {linked_spec} "
                         f"within PR draft {pr_draft_path}: {draft_unknown_acs_text}"
                     )
+    errors.extend(
+        changelog_rule_errors(files, deleted, base_sha, head_sha, body, head_branch(pull_request))
+    )
 
     if errors:
         print("PR validation failed:")

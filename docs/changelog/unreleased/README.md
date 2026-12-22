@@ -4,7 +4,7 @@ This folder holds one changelog fragment for each packet or branch (packet 067).
 
 File name:
 - For a packet: the packet file stem, for example `067-changelog-fragments.md`. A spec with the same name must exist in `docs/specs/`.
-- For a branch without a packet number: the branch name without `hermes/`, with `-` for each `/`. The check tests the syntax of this name only, not the branch.
+- For a branch without a packet number: the branch name without `hermes/`, with `-` for each `/`. `make changelog-check` tests the syntax of this name. CI compares a new unnumbered fragment name with the PR head branch (packet 083).
 - Lower-case ASCII letters, digits and hyphens only, then `.md`. The first character is a letter or a digit.
 - The fragment is a plain file. It must not be a symbolic link.
 
@@ -20,6 +20,9 @@ Rules:
 - A fragment records the outcome of the packet. Write it once and edit it in place in later rounds.
 - The reasoning of each round goes in `log/<packet file stem>.md`.
 - `make changelog-check` checks every rule above, apart from the branch name. CI runs the same check in `make test`.
+- CI also runs `.github/scripts/validate_pr.py` on each PR (packet 083):
+  - It refuses a PR that adds or changes a non-blank line in the `## Unreleased` section of `CHANGELOG.md`. A release PR passes.
+  - It refuses a new unnumbered fragment with a name that does not match the PR head branch.
 - `make changelog-preview` prints the next release section.
 - Only an explicit release request runs `make changelog-release VERSION=x.y.z`. It moves the existing `## Unreleased` content of `CHANGELOG.md` and all fragments into the version section. Then it deletes the fragments that it used.
 
