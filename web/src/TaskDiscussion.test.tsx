@@ -341,7 +341,7 @@ test.each([
   [428, { type: "if_match_required" }, SAVE_FAILED],
   [500, {}, SAVE_FAILED],
 ])("an add refused with %i keeps the draft", async (status, body, message) => {
-  stub({ [LIST]: () => list([]), [ADD]: () => json(body, status) });
+  const fetchMock = stub({ [LIST]: () => list([]), [ADD]: () => json(body, status) });
   renderTask();
   const section = await loaded();
   type(addBox(), "Kept words");
@@ -349,6 +349,10 @@ test.each([
   expect(await within(section).findByText(message)).toBeTruthy();
   expect(addBox().value).toBe("Kept words");
   expect(screen.getByRole("heading", { level: 2, name: "Discussed task (T-82)" })).toBeTruthy();
+  if (status === 404) {
+    // Round 6: the page reads the task again, and the task read decides
+    await waitFor(() => expect(callsTo(fetchMock, TASK).length).toBeGreaterThanOrEqual(2));
+  }
 });
 
 // A 422 of the server shows its message at the box, which keeps the text
@@ -390,7 +394,7 @@ test("AT-28: a stale edit keeps the text and saves against the current revision"
 // AC-09 (C) and the RT-03 exception: 409 comment_hidden closes the edit and discards its text,
 // because the author can no longer read the body
 test("an edit of a comment that an administrator hid closes with its text", async () => {
-  stub({
+  const fetchMock = stub({
     [LIST]: answers(() => list([comment("c1")]), () => list([comment("c1", { hidden: true, body: null })])),
     [edit("c1")]: () => json({ type: "comment_hidden" }, 409),
   });
@@ -402,6 +406,10 @@ test("an edit of a comment that an administrator hid closes with its text", asyn
   expect(await within(section).findByText(EDIT_HIDDEN)).toBeTruthy();
   expect(within(section).queryByLabelText("Edit comment")).toBeNull();
   expect(section.textContent).not.toContain("Unsaved words");
+  // Round 6: the answer refetches the list with no live frame, so the hidden body goes at once
+  expect(callsTo(fetchMock, LIST)).toHaveLength(2);
+  expect(within(section).getByText(HIDDEN_PLACEHOLDER)).toBeTruthy();
+  expect(section.textContent).not.toContain("Body of c1");
 });
 
 // AC-09 (C): a refused edit (403) keeps the text and says why
@@ -1038,7 +1046,7 @@ test.each([
   const author = kind === "edit" ? ME : BEA;
   const hidden = kind === "unhide" ? { hidden: true, moderation: MODERATION } : {};
   const route = { edit, hide, unhide }[kind as "edit" | "hide" | "unhide"]("c1");
-  stub({
+  const fetchMock = stub({
     [LIST]: () => list([comment("c1", { author, ...hidden })]),
     [route]: () => json(body, status),
   });
@@ -1056,4 +1064,34 @@ test.each([
     expect((within(section).getByLabelText("Edit comment") as HTMLTextAreaElement).value).toBe("Kept edit");
   }
   expect(screen.getByRole("heading", { level: 2, name: "Discussed task (T-82)" })).toBeTruthy();
+  // Round 6: a 404 (the comment is gone) refetches the list and reads the task again
+  expect(callsTo(fetchMock, LIST)).toHaveLength(status === 404 ? 2 : 1);
+  if (status === 404) {
+    expect(callsTo(fetchMock, TASK).length).toBeGreaterThanOrEqual(2);
+  }
+});
+
+// ---- Round 6 ----
+
+// Finding 2: focus on Load more, then a purge reload returns the last page. Focus goes to the
+// heading and the request ends. A later Load more button does not take focus
+test("AT-31: a focus target that is gone after a reload ends at the heading", async () => {
+  stub({
+    [LIST]: answers(
+      () => list([comment("c1")], "next-1", 2),
+      () => list([comment("c1"), comment("c2")]),
+      () => list([comment("c1"), comment("c2")], "next-2", 3),
+    ),
+  });
+  const { purges } = renderTask();
+  const section = await loaded();
+  within(section).getByRole("button", { name: LOAD_MORE }).focus();
+  act(() => purges.purge(TASK_ID));
+  await waitFor(() => expect(focusKey()).toBe("heading"));
+  expect(within(section).queryByRole("button", { name: LOAD_MORE })).toBeNull();
+  addBox().focus();
+  act(() => purges.purge(TASK_ID));
+  expect(await within(section).findByRole("button", { name: LOAD_MORE })).toBeTruthy();
+  await settle();
+  expect(document.activeElement).toBe(addBox());
 });

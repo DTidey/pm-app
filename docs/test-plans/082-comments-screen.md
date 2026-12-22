@@ -112,6 +112,15 @@ Path: `docs/test-plans/082-comments-screen.md`
 | Hide, Unhide | 403 with focus | "AT-31: a refused %s returns focus to the pressed control" |
 | Unhide | 404, 500 | "a %s refused with %i shows its message" |
 
+## Round 6 coverage
+
+- AC5 and AC6, a refetch after an answer that says the server state changed:
+  - `comment_hidden`: "an edit of a comment that an administrator hid closes with its text" (second list read, placeholder, no old body)
+  - `404` of edit, hide and unhide: "a %s refused with %i shows its message" (second list read and task read)
+  - `404` of add: "an add refused with %i keeps the draft" (task read)
+  - `revision_conflict`: "AT-28: after a conflict, Cancel and Edit save against the current revision" (second list read).
+- AC7: "AT-31: a focus target that is gone after a reload ends at the heading".
+
 ## Adversarial cases
 
 - A comment body with HTML markup renders as text. No element comes from it ("a comment body with markup is text").

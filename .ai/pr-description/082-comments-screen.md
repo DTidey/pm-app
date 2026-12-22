@@ -32,7 +32,7 @@
 
 ## Tests
 
-- New: `web/src/TaskDiscussion.test.tsx` (62 test cases: 44 tests and 5 `test.each` blocks with 18 cases), `web/src/DiscussionSession.test.tsx` (3 tests) and `e2e/tests/comments.spec.ts` (2 cases).
+- New: `web/src/TaskDiscussion.test.tsx` (63 test cases: 45 tests and 5 `test.each` blocks with 18 cases), `web/src/DiscussionSession.test.tsx` (3 tests) and `e2e/tests/comments.spec.ts` (2 cases).
 - AT cases by name:
   - Vitest:
     - "AT-08: a Contributor adds a comment, and focus returns to the box"
@@ -142,9 +142,23 @@
 - Every function that this packet added is now 50 lines or fewer. `TaskDetail` (packet 019) has 135 lines. It had 159 lines on the branch base, and this packet only moved its main panel into `TaskMain`.
 - Finding 2: "a %s refused with %i shows its message" now also covers unhide 404 and unhide 500, on a hidden comment.
 
+## Round 6 (Claude review of `2efc900`)
+
+- Finding 1: the runner refetches the list after `409 comment_hidden` and after a `404`, as it did after ok and `revision_conflict`. A hidden or gone comment leaves the screen with no live frame. Tests:
+  - "an edit of a comment that an administrator hid closes with its text" now checks the second list read and the placeholder
+  - "a %s refused with %i shows its message" now checks the list read and the task read after a `404` (edit, hide and unhide).
+- Finding 2: once the list shows, a focus request with a missing target resolves at once. It ends at the comment, the requested fallback or the heading. Test "AT-31: a focus target that is gone after a reload ends at the heading".
+- The Follow-up line about a pending focus request is removed, because no request stays pending now.
+- Finding 3: "an add refused with %i keeps the draft" checks the task read after a `404`.
+- Refetch after each answer of a write:
+  - ok: list refetched. `revision_conflict`: list refetched. `comment_hidden`: list refetched.
+  - `404`: list refetched, and the page reads the task again.
+  - `403`: no list refetch. The page reads the task again (page write guard). The control stays, with the message.
+  - `422`, `428` and other failures: no refetch. The server state did not change.
+- Five of the six new assertions fail on `2efc900`. The add `404` check passes on it too, because the page write guard already read the task again.
+
 ## Not in this PR (Follow-ups)
 
-- A pending focus request can pull focus back if the user moves focus first.
 - An API field such as `can_comment`, or the project lifecycle state on the task read. The screen can then hide add and edit in every case that the server refuses.
 - I3-08: the notification kinds `STATUS` and `COMMENT`, and the AT-84 comment case.
 - An axe scan of the task page with a discussion, with the AT-31 verdict in Increment 7 (DEC-47.7, DEC-50.14).
@@ -157,14 +171,17 @@
 
 ## Checks
 
-Round 5, on the head of this branch. The tests ran on this branch only. The branch was not merged with `origin/main`.
+Round 6, on the head of this branch. The tests ran on this branch only. The branch was not merged with `origin/main`.
 
 - `make lint`: passed.
 - `make test`:
   - pytest: passed (4,577 tests).
-  - Vitest: 1,240 passed and 1 failed. The ESLint-config test took 5.9 seconds against its 5-second limit (load average 6 to 7 on 4 CPUs). This test is outside this packet.
-  - Alone, `web/scripts/eslint-config.test.mjs` passed 3 times out of 3 (6 tests each, load average 6.6 to 7.1). In round 4 the full Vitest run passed it.
+  - Vitest, full run 1: 1,241 passed and 1 failed. The ESLint-config test took 5.7 seconds against its 5-second limit. The load average was 9.2 at the end of the run.
+  - Vitest, full run 2, started at load average 4.0: 1,241 passed and 1 failed. The same test took 5.1 seconds. The load average was 7.8 at the end, because the run itself loads the 4 CPUs.
   - `npm --prefix web run build` and `check:no-eval`: passed.
+- The ESLint-config test lints all of `src` and `scripts`. At load average 6.7 to 7.2, the lint took 4.4 to 4.8 seconds on the branch base and 4.6 to 5.0 seconds on this branch.
+  - So the base is already near the limit under load. This packet adds about 2,500 lines to `web/src` and 0.2 to 0.4 seconds to the lint.
+  - This packet does not change the test or its limit. In round 4 the full Vitest run passed it at load average 3 to 5.
 - `make security`: passed (Bandit clean, no known vulnerabilities).
 - `make changelog-check`: passed.
 - `flock /dev/shm/pm-e2e.lock make e2e-dev`: passed. 116 passed, 11 skipped, 0 failed. `walk-through` and the comment journeys passed. No AT-108 test failed.

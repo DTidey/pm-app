@@ -19,19 +19,21 @@ interface FocusRequest {
   fallback: FocusFallback;
 }
 
-// The element of `key`, or its fallback. Null while neither is in the page and usable.
+// The element of `key`, or its fallback. Null while the target is disabled, or while the list is
+// not shown and the target is not in the page. Round 6: once the list is shown, a missing target
+// always resolves, at the latest to the heading, so no request stays pending.
 function targetOf(scope: HTMLElement, request: FocusRequest, listShown: boolean): HTMLElement | null {
-  const usable = (element: HTMLElement | null) =>
-    element !== null && !(element as HTMLButtonElement | HTMLTextAreaElement).disabled ? element : null;
-  const exact = usable(scope.querySelector<HTMLElement>(`[data-focus="${request.key}"]`));
-  if (exact !== null || !listShown) {
-    return exact;
+  const find = (key: string) => scope.querySelector<HTMLElement>(`[data-focus="${key}"]`);
+  const exact = find(request.key);
+  if (exact !== null) {
+    return (exact as HTMLButtonElement | HTMLTextAreaElement).disabled ? null : exact;
   }
-  if (request.fallback === "alert" || request.fallback === "heading") {
-    return scope.querySelector<HTMLElement>(`[data-focus="${request.fallback}"]`);
+  if (!listShown) {
+    return null;
   }
-  const id = request.key.split(":")[0];
-  return scope.querySelector<HTMLElement>(`[data-focus="${id}:item"]`);
+  const item = request.key.includes(":") ? find(`${request.key.split(":")[0]}:item`) : null;
+  const fallback = request.fallback === "item" ? item : find(request.fallback);
+  return fallback ?? item ?? find("heading");
 }
 
 // `listShown`: the list answer is in the page (not held, not loading). A fallback waits for it.

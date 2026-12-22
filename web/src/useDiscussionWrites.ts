@@ -100,10 +100,11 @@ function useRunner(context: WriteContext) {
     setNotice(nextNotice);
     setAlert(nextAlert);
   };
-  // One write. After an ok answer, and after a `revision_conflict` (round 3, finding 4), it waits
-  // for the refetched list. Round 3, finding 1: the write stays pending until then, so no control
-  // can send the same write again before the list and the form show the result. Null when the
-  // page closed, another write runs or the section unmounted.
+  // One write. After an answer that says the server state changed, it waits for the refetched
+  // list: ok, `revision_conflict` (round 3), `comment_hidden` and a `404` (round 6). The page write
+  // guard also reads the task again after a `404`. Round 3, finding 1: the write stays pending
+  // until then, so no control can send the same write again before the list and the form show the
+  // result. Null when the page closed, another write runs or the section unmounted.
   const run = async (key: string, call: () => Promise<ApiResult<TaskComment>>) => {
     if (active.current) {
       return null;
@@ -112,7 +113,7 @@ function useRunner(context: WriteContext) {
     setPending(key);
     try {
       const result = await write(call, false);
-      if (mounted.current && (result?.kind === "ok" || (result?.kind === "conflict" && result.problem === "revision_conflict"))) {
+      if (mounted.current && result !== null && changedOnServer(result)) {
         await refresh();
       }
       if (!mounted.current) {
@@ -128,6 +129,14 @@ function useRunner(context: WriteContext) {
 }
 
 type Runner = ReturnType<typeof useRunner>;
+
+// Round 6: the answers after which the shown list can be out of date.
+function changedOnServer(result: ApiResult<TaskComment>): boolean {
+  if (result.kind === "ok" || result.kind === "not-found") {
+    return true;
+  }
+  return result.kind === "conflict" && (result.problem === "revision_conflict" || result.problem === "comment_hidden");
+}
 
 // AT-08: add. Focus returns to the box after every answer.
 function useAdd(context: WriteContext, runner: Runner) {

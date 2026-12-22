@@ -60,3 +60,10 @@
 - Function lengths of this packet after the split: the longest new functions have 38 lines (`useLoad` and `useLoadMore`). `TaskDetail` has 135 lines, down from 159 on the branch base. It is older than this packet.
 - Finding 2: the refusal `test.each` covers unhide 404 and 500.
 
+## 2026-12-22: review round 6 (Claude review of `2efc900`)
+
+- Finding 1: `changedOnServer()` lists the answers that refetch the list: ok, `revision_conflict`, `comment_hidden` and `404`. A `403` changes no comment, and the page write guard already reads the task again. `422` and `428` mean that the request was refused before any change.
+- Finding 2: `targetOf()` resolved nothing for a key without a colon when its target was gone, so the request stayed pending. A later "Load more comments" button then took focus. Once the list shows, a missing target now resolves to the comment, the requested fallback or the heading. A disabled target still waits.
+- Finding 3: the add `404` row checks the task read. It passes on `2efc900` too, because the page write guard reloads the task after a `404`.
+- The ESLint-config test timed out in both full Vitest runs (5.7 and 5.1 seconds). At the same load, the lint took 4.4 to 4.8 seconds on the branch base and 4.6 to 5.0 seconds on the branch. The test lints all of `src`, so the code of this packet adds 0.2 to 0.4 seconds. The PR description records this for David.
+

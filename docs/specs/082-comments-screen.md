@@ -106,8 +106,10 @@ Out of scope / non-goals:
 | A refetch closes an edit | The message | Not used |
 
 - A focus target waits until it is in the page and enabled. A write waits for its refetched list before it moves focus.
+- Once the list shows, a missing target resolves at once. Focus goes to the comment, the requested fallback or the heading "Discussion". No request stays pending.
 - A write stays pending until its refetched list arrives. Its box and its buttons stay off in that window, so no second press sends the same write again.
 - After a `revision_conflict`, the section also refetches the list. So a new edit starts from the current text and revision.
+- After `409 comment_hidden` and after a `404` of an edit, a hide or an unhide, the section also refetches the list. A hidden or gone comment then leaves the screen with no live frame. The page also reads the task again after a `404`.
 - When the control is gone, focus goes to the comment, or to the message after a refusal.
 - An edit sends the comment `revision` in `If-Match`.
 
@@ -261,3 +263,4 @@ Out of scope / non-goals:
 - 2026-12-22 (round 3): a purge closes an open edit with no changes. The refetch can fail or wait, and the box must never keep a body that a hide made unreadable.
 - 2026-12-22 (round 3): an open edit outside the refetched 200 comments shows after them. A `revision_conflict` refetches the list.
 - 2026-12-22 (round 4): a failed refetch keeps a list with no purge since its load, as `useTaskPage.ts` keeps the task. A purge always drops the list. "Try again" gives a way back after every failed load.
+- 2026-12-22 (round 6): every answer that says the server state changed refetches the list: ok, `revision_conflict`, `comment_hidden` and `404`. A focus request with a missing target ends at the heading.
