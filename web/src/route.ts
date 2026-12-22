@@ -2,6 +2,8 @@
 // The page address holds IDs only (DEC-29.5).
 import { useCallback, useEffect, useState } from "react";
 
+import { isPositionKey } from "./boardPosition";
+
 export type Route =
   | { name: "home" }
   | { name: "my-tasks" }
@@ -116,9 +118,12 @@ export function taskPath(taskId: string): string {
 // project ID and the board sort keys only (DEC-29.5), so "Back to board" restores the sort.
 // Packet 024: the query also holds the filter keys, never the text (KX-07). The same state on a
 // board entry marks a return to the board, so the board restores its text from page memory.
+// Packet 079 (KX-07 usable position, DEC-52.15): `position` is the random key of the board visit
+// in the session-bound position store (boardPosition.ts). It is no count and no offset.
 export interface BoardReturn {
   projectId: string;
   query: string;
+  position?: string;
 }
 
 // Packet 076 (KX-07): the same history state for a task page that a team board opened. It holds
@@ -126,6 +131,13 @@ export interface BoardReturn {
 export interface TeamBoardReturn {
   teamId: string;
   query: string;
+  position?: string;
+}
+
+// Packet 079: the position key of a history state, only when it has the key form.
+function positionOf(state: object): { position?: string } {
+  const { position } = state as { position?: unknown };
+  return isPositionKey(position) ? { position } : {};
 }
 
 export type ReturnState = BoardReturn | TeamBoardReturn;
@@ -178,7 +190,9 @@ export function boardReturn(): BoardReturn | null {
     return null;
   }
   const { projectId, query } = state as Partial<BoardReturn>;
-  return typeof projectId === "string" && typeof query === "string" ? { projectId, query } : null;
+  return typeof projectId === "string" && typeof query === "string"
+    ? { projectId, query, ...positionOf(state) }
+    : null;
 }
 
 // Packet 043 (round 3): the task page keeps the project of the task at its first load in its
@@ -204,7 +218,9 @@ export function teamBoardReturn(): TeamBoardReturn | null {
     return null;
   }
   const { teamId, query } = state as Partial<TeamBoardReturn>;
-  return typeof teamId === "string" && typeof query === "string" ? { teamId, query } : null;
+  return typeof teamId === "string" && typeof query === "string"
+    ? { teamId, query, ...positionOf(state) }
+    : null;
 }
 
 export function rememberTaskOpening(taskId: string, projectId: string | null): void {

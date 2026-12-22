@@ -525,6 +525,8 @@ test("Enter on a reorder action and on the task link works on the narrow view", 
   expect(navigate).toHaveBeenCalledWith(`/tasks/${second.id}`, {
     projectId: PROJECT_ID,
     query: "",
+    // Packet 079 (KX-07 usable position): the random key of the board visit.
+    position: expect.stringMatching(/^[a-z]{20}$/),
   });
 });
 

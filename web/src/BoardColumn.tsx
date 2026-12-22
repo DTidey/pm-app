@@ -71,6 +71,8 @@ export function BoardColumn(props: BoardColumnProps) {
           {column.items.map((card, index) => (
             <li
               key={card.id}
+              // Packet 079 (KX-07): the anchor of the usable position (boardPosition.ts)
+              data-card-id={card.id}
               className={drag.dragging === card.id ? "card dragging" : "card"}
               {...drag.card(column, index)}
             >

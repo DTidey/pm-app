@@ -22,6 +22,7 @@ import { AdminUsers } from "./AdminUsers";
 import { type AdminCheck, adminAvailable, registerAdminGate } from "./adminSession";
 import { TopBar } from "./AppShell";
 import { Board, TeamBoard, type TextMemory } from "./Board";
+import { PositionMemory } from "./boardPosition";
 import { dropForeignColumns } from "./columnChoice";
 import { Inbox } from "./Inbox";
 import { InboxLink, UnreadCountReader } from "./InboxLink";
@@ -698,6 +699,8 @@ function Screen(props: ScreenProps) {
   // Packet 024 (KX-07): the board text terms in page memory. The Screen key holds the user, so
   // an account switch and a sign-out drop them.
   const [textMemory] = useState<TextMemory>(() => new Map());
+  // Packet 079 (KX-07 usable position, DEC-52.15): the board positions, under the same key rule.
+  const [positionMemory] = useState(() => new PositionMemory());
   // Packet 018: an admin path renders an admin screen only under the round 4 rule. A user who is
   // not an administrator gets the "not found" screen. While a re-check is pending or failed, the
   // path shows nothing, and the message above the screen says why. No admin request goes out,
@@ -808,6 +811,7 @@ function Screen(props: ScreenProps) {
         navigate={navigate}
         onSignedOut={onSignedOut}
         textMemory={textMemory}
+        positionMemory={positionMemory}
       />
     );
   }
@@ -833,6 +837,7 @@ function Screen(props: ScreenProps) {
         navigate={navigate}
         onSignedOut={onSignedOut}
         textMemory={textMemory}
+        positionMemory={positionMemory}
       />
     );
   }
