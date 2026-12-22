@@ -13,3 +13,16 @@
 - Test support: when a test does not name the comment route, `stubApi()` answers the first comment page with an empty page. It does the same for the unread count (packet 031). Without it, every test that confirms a task subscription needs a new handler.
 - e2e: `run_e2e.py` sets `PM_COMMENTS_ENABLED=true` for the throwaway stack. The comment journey needs the routes. The default of `compose.yaml` stays `false`.
 - KX-07 position: section h of spec 065 covers Back to board only. The KX-07 discussion row of the acceptance mapping places the section in the KX-07 order. So the packet keeps no discussion position on Back to task.
+
+## 2026-12-22: review round 2 (Claude review of `a5e99cc`)
+
+- Finding 1, focus race: a write now waits for its refetched list before it asks for focus. The focus hook also waits until its target is in the page and enabled. The item fallback applies only when a list answer is shown. The new test holds the list answer and sends no live frame.
+- Finding 2, focus after a refusal: each refusal asks for focus on the add box, the edit box or the pressed control. The fallback is the message, which has `tabIndex={-1}`. In jsdom a disabled button keeps focus, so the refused Hide and Unhide test also passes on the round 1 code. The add, edit and `comment_hidden` tests fail on it.
+- Finding 3, Load more stuck: a counter of Load more requests. A load or a purge adds 1 and ends the pending state. A late answer resets the pending state only for the newest request.
+- Finding 4, session tests: `DiscussionSession.test.tsx` runs the whole App. The App has an inert socket, so the test confirms the task subscription on `browserPurges` by hand. No App change.
+- Finding 5, function length: `useDiscussionWrites.ts` (a runner and one hook for each write), `useDiscussionFocus.ts`, `CommentList` and `OpenEdit`. `TaskMain` in `TaskDetail.tsx` holds the description, the editor and the discussion. `TaskDetail` is now shorter than on main. It still has more than 50 lines, as it had before this packet.
+- Finding 6, label: "Load more comments". DEC-52.4 says "Load more". The activity list uses "Show more activity", so the label adds the noun in the same form.
+- Finding 7: the singular for one comment and one character.
+- Hardening: the conflict text and the moderation actor show only to an administrator. Each needed one line.
+- Generalising check, stale returns: `load()` returns early only when a newer load or a purge follows, and that path shows the loading state. `loadMore()` now resets its pending state on every return of the newest request. `run()` clears `pending` before every return except an unmounted section.
+

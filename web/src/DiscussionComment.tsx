@@ -22,6 +22,7 @@ export interface CommentControls {
   onHidden: (hidden: boolean) => void;
 }
 
+// Round 2 hardening: administrators only (AT-29). An ordinary answer never holds it.
 function Moderation({ comment }: { comment: TaskComment }) {
   if (comment.moderation === null) {
     return null;
@@ -101,7 +102,7 @@ export function DiscussionComment({
           ) : (
             <p className="task-description">{body}</p>
           )}
-          <Moderation comment={comment} />
+          {reveal && <Moderation comment={comment} />}
           {controls !== null && <Actions comment={comment} controls={controls} label={label} />}
         </>
       )}

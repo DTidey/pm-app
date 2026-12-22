@@ -2,7 +2,7 @@
 // text. The counter counts characters as the server does. The box has no `maxLength`, so a long
 // paste is never cut (no silent truncation, AT-37). A body over the limit or a blank body shows an
 // error and sends nothing. Explicit Save and Cancel, and a pending state (KX-07).
-import { type FormEvent, type RefObject, useId } from "react";
+import { type FormEvent, useId } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -21,7 +21,10 @@ export function localError(text: string): string | null {
     return BLANK_MESSAGE;
   }
   const over = commentLength(text) - COMMENT_MAX;
-  return over > 0 ? `The comment is too long. Remove ${number.format(over)} characters.` : null;
+  if (over <= 0) {
+    return null;
+  }
+  return `The comment is too long. Remove ${number.format(over)} ${over === 1 ? "character" : "characters"}.`;
 }
 
 interface CommentFormProps {
@@ -34,12 +37,11 @@ interface CommentFormProps {
   pending: boolean;
   busy: boolean;
   errors: string[] | undefined;
-  box: RefObject<HTMLTextAreaElement | null>;
   focusKey: string;
 }
 
 export function CommentForm(props: CommentFormProps) {
-  const { label, submitLabel, text, onText, onSubmit, onCancel, pending, busy, errors, box, focusKey } = props;
+  const { label, submitLabel, text, onText, onSubmit, onCancel, pending, busy, errors, focusKey } = props;
   const id = useId();
   const count = commentLength(text);
   const counterId = `${id}-count`;
@@ -57,7 +59,6 @@ export function CommentForm(props: CommentFormProps) {
         <Label htmlFor={`${id}-body`}>{label}</Label>
         <Textarea
           id={`${id}-body`}
-          ref={box}
           data-focus={focusKey}
           value={text}
           disabled={pending}

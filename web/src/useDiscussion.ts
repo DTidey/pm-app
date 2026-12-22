@@ -23,9 +23,10 @@ export interface Discussion {
   // Null while held or loading. A failed first load keeps its failure kind.
   comments: ApiResult<Page<TaskComment>> | null;
   loadingMore: boolean;
-  loadMore: () => Promise<void>;
-  // Load the first pages again (after an own write).
-  refresh: () => void;
+  // The ID of the first comment of the added page, or null when no page was added.
+  loadMore: () => Promise<string | null>;
+  // Load the first pages again (after an own write). Ends when the answer is shown or dropped.
+  refresh: () => Promise<void>;
 }
 
 function sizeFor(shown: number): number {
@@ -37,6 +38,9 @@ export function useDiscussion(taskId: string, request: Guarded, reloadPage: () =
   const [comments, setComments] = useState<ApiResult<Page<TaskComment>> | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const loads = useRef(0);
+  // Round 2: every Show more request adds 1. A load or a purge also adds 1, so a stale answer of
+  // an earlier request never leaves `loadingMore` set.
+  const more = useRef(0);
   // The number of comments shown before the last purge, and the session of the shown pages.
   const shown = useRef(0);
   const session = useRef<SessionHandle | null>(null);
@@ -48,8 +52,15 @@ export function useDiscussion(taskId: string, request: Guarded, reloadPage: () =
     [purges, taskId],
   );
 
+  // A new load makes every Show more request in flight stale, so it ends their pending state.
+  const endMore = useCallback(() => {
+    more.current += 1;
+    setLoadingMore(false);
+  }, []);
+
   const load = useCallback(async () => {
     const mine = ++loads.current;
+    endMore();
     const generation = purges.generation(taskId);
     if (!purges.canShowDiscussion(taskId)) {
       setComments(null);
@@ -71,7 +82,7 @@ export function useDiscussion(taskId: string, request: Guarded, reloadPage: () =
       session.current = start;
     }
     setComments(result);
-  }, [current, purges, reloadPage, request, taskId]);
+  }, [current, endMore, purges, reloadPage, request, taskId]);
 
   // AC-29 rules 3 and 4: a purge drops the pages at once. Then a new load, only while confirmed.
   useEffect(
@@ -80,7 +91,6 @@ export function useDiscussion(taskId: string, request: Guarded, reloadPage: () =
         if (purged === taskId) {
           loads.current += 1;
           setComments(null);
-          setLoadingMore(false);
           void load();
         }
       }),
@@ -94,12 +104,13 @@ export function useDiscussion(taskId: string, request: Guarded, reloadPage: () =
     };
   }, [load]);
 
-  const loadMore = useCallback(async () => {
+  const loadMore = useCallback(async (): Promise<string | null> => {
     const page = comments?.kind === "ok" ? comments.data : null;
     if (page === null || page.next_cursor === null) {
-      return;
+      return null;
     }
     const mine = loads.current;
+    const requested = ++more.current;
     const generation = purges.generation(taskId);
     const cursor = page.next_cursor;
     setLoadingMore(true);
@@ -107,23 +118,26 @@ export function useDiscussion(taskId: string, request: Guarded, reloadPage: () =
       () => inSession(session.current, () => listComments(taskId, COMMENT_PAGE, cursor, "user")),
       false,
     );
-    if (next === null || !current(mine, generation)) {
-      return;
+    if (requested === more.current) {
+      setLoadingMore(false); // round 2: also for a closed page or a stale answer
     }
-    setLoadingMore(false);
+    if (next === null || !current(mine, generation)) {
+      return null;
+    }
     if (next.kind === "not-found") {
       reloadPage();
     }
     if (next.kind !== "ok") {
       setComments(next);
-      return;
+      return null;
     }
     const items = [...page.items, ...next.data.items];
     shown.current = items.length;
     setComments({ kind: "ok", data: { ...next.data, items } });
+    return next.data.items[0]?.id ?? null;
   }, [comments, current, purges, reloadPage, request, taskId]);
 
-  const refresh = useCallback(() => void load(), [load]);
+  const refresh = useCallback(() => load(), [load]);
 
   return { comments, loadingMore, loadMore, refresh };
 }

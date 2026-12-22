@@ -15,7 +15,7 @@ import { LiveContext } from "./liveContext";
 import { FakeServer } from "./liveTestSupport";
 import type { TaskComment, TaskDetail as Task } from "./taskApi";
 import { TaskDetail } from "./TaskDetail";
-import { EDIT_CONFLICT, EDIT_HIDDEN, SAVE_FAILED } from "./TaskDiscussion";
+import { EDIT_CONFLICT, EDIT_HIDDEN, LOAD_MORE, SAVE_FAILED } from "./TaskDiscussion";
 import {
   ADMIN,
   CONTRIBUTOR,
@@ -154,9 +154,9 @@ test("KX-07: the Discussion section sits between the description and the activit
   expect(at("Discussion")).toBeLessThan(at("Activity"));
 });
 
-// DEC-52.4 (C): oldest first, as the server orders them. Show more comments adds the next page
+// DEC-52.4 (C): oldest first, as the server orders them. Load more adds the next page
 // in the session of the first page
-test("DEC-52.4: oldest first, and Show more comments adds the next page", async () => {
+test("DEC-52.4: oldest first, and Load more adds the next page", async () => {
   const fetchMock = stub({
     [LIST]: () => list([comment("c1"), comment("c2")], "next-1", 3),
     [`GET /api/v1/tasks/${TASK_ID}/comments?limit=50&cursor=next-1`]: () => list([comment("c3")], null, 3),
@@ -166,9 +166,9 @@ test("DEC-52.4: oldest first, and Show more comments adds the next page", async 
   const bodies = () => within(section).getAllByRole("listitem").map((item) => item.querySelector(".task-description")?.textContent);
   expect(bodies()).toEqual(["Body of c1", "Body of c2"]);
   expect(within(section).getByText("2 of 3 comments are shown.")).toBeTruthy();
-  fireEvent.click(within(section).getByRole("button", { name: "Show more comments" }));
+  fireEvent.click(within(section).getByRole("button", { name: LOAD_MORE }));
   await waitFor(() => expect(bodies()).toEqual(["Body of c1", "Body of c2", "Body of c3"]));
-  expect(within(section).queryByRole("button", { name: "Show more comments" })).toBeNull();
+  expect(within(section).queryByRole("button", { name: LOAD_MORE })).toBeNull();
   expect(headersOf(callsTo(fetchMock, LIST)[0])["X-PM-Interaction"]).toBeUndefined();
 });
 
@@ -322,7 +322,7 @@ test("DEC-52.13: the counter, the limit and no silent truncation", async () => {
   expect(within(section).getByText("10,001 of 10,000 characters")).toBeTruthy();
   expect(addBox().getAttribute("aria-invalid")).toBe("true");
   fireEvent.click(within(section).getByRole("button", { name: "Add comment" }));
-  expect(await within(section).findByText("The comment is too long. Remove 1 characters.")).toBeTruthy();
+  expect(await within(section).findByText("The comment is too long. Remove 1 character.")).toBeTruthy();
   expect(addBox().value).toBe(long);
   type(addBox(), "x".repeat(10_000));
   expect(addBox().getAttribute("aria-invalid")).toBe("false");
@@ -651,4 +651,162 @@ test("AT-87: a purge message of another tab drops the bodies", async () => {
   act(() => channel?.onmessage?.(new MessageEvent("message", { data: { view: DISCUSSION_VIEW, task_id: TASK_ID } })));
   expect(discussion().textContent).not.toContain(SECRET);
   await waitFor(() => expect(callsTo(fetchMock, LIST)).toHaveLength(2));
+});
+
+// ---- Round 2: focus after each action with an answer that arrives after React rendered ----
+
+// Release a held answer after one macrotask, so React rendered the pending state first.
+async function later(held: ReturnType<typeof deferred>, response: Response) {
+  await settle();
+  await act(async () => held.resolve(response));
+  await settle();
+}
+
+const focusKey = () => document.activeElement?.getAttribute("data-focus");
+
+// Finding 1: the refetched list arrives late and no live frame comes. Focus waits for it and lands
+// on Unhide, never on the comment item of the old list
+test("AT-31: after Hide, focus waits for the late list and lands on Unhide", async () => {
+  const list2 = deferred();
+  const hidden = comment("c1", { author: BEA, hidden: true, body: SECRET, moderation: MODERATION, revision: 2 });
+  stub({
+    [LIST]: answers(() => list([comment("c1", { author: BEA })]), () => list2.promise),
+    [hide("c1")]: () => json(hidden),
+  });
+  renderTask(ADMIN);
+  const section = await loaded();
+  pressEnter(within(section).getByRole("button", { name: /^Hide/ }));
+  await waitFor(() => expect(within(section).getByRole("button", { name: /^Hide/ })).toHaveProperty("disabled", false));
+  await settle();
+  expect(focusKey()).not.toBe("c1:item");
+  await later(list2, list([hidden]));
+  await waitFor(() => expect(focusKey()).toBe("c1:unhide"));
+});
+
+// Finding 2: after each refusal, focus goes to a defined control (late answers)
+test("AT-31: a refused add returns focus to the box", async () => {
+  const held = deferred();
+  stub({ [LIST]: () => list([]), [ADD]: () => held.promise });
+  renderTask();
+  const section = await loaded();
+  type(addBox(), "Kept words");
+  pressEnter(within(section).getByRole("button", { name: "Add comment" }));
+  await later(held, json({ type: "forbidden" }, 403));
+  await waitFor(() => expect(document.activeElement).toBe(addBox()));
+});
+
+test("AT-31: a refused edit returns focus to the edit box", async () => {
+  const held = deferred();
+  stub({ [LIST]: () => list([comment("c1")]), [edit("c1")]: () => held.promise });
+  renderTask();
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: /^Edit/ }));
+  type(within(section).getByLabelText("Edit comment"), "Kept edit");
+  pressEnter(within(section).getByRole("button", { name: "Save comment" }));
+  await later(held, json({ type: "forbidden" }, 403));
+  await waitFor(() => expect(document.activeElement).toBe(within(section).getByLabelText("Edit comment")));
+});
+
+test("AT-31: an edit closed by comment_hidden moves focus to the message", async () => {
+  const held = deferred();
+  stub({ [LIST]: () => list([comment("c1")]), [edit("c1")]: () => held.promise });
+  renderTask();
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: /^Edit/ }));
+  type(within(section).getByLabelText("Edit comment"), "Lost edit");
+  pressEnter(within(section).getByRole("button", { name: "Save comment" }));
+  await later(held, json({ type: "comment_hidden" }, 409));
+  await waitFor(() => expect(document.activeElement?.textContent).toBe(EDIT_HIDDEN));
+});
+
+test.each([
+  ["Hide", false, hide],
+  ["Unhide", true, unhide],
+])("AT-31: a refused %s returns focus to the pressed control", async (name, isHidden, route) => {
+  const held = deferred();
+  stub({
+    [LIST]: () => list([comment("c1", { author: BEA, hidden: isHidden, moderation: isHidden ? MODERATION : null })]),
+    [route("c1")]: () => held.promise,
+  });
+  renderTask(ADMIN);
+  const section = await loaded();
+  pressEnter(within(section).getByRole("button", { name: new RegExp(`^${name} the comment`) }));
+  await later(held, json({ type: "forbidden" }, 403));
+  expect(await within(section).findByText("Only service administrators can hide and unhide comments.")).toBeTruthy();
+  await waitFor(() => expect(focusKey()).toBe(`c1:${name.toLowerCase()}`));
+});
+
+// Load more: focus goes to the first comment of the added page (late answer)
+test("AT-31: Load more moves focus to the first added comment", async () => {
+  const held = deferred();
+  stub({
+    [LIST]: () => list([comment("c1")], "next-1", 2),
+    [`GET /api/v1/tasks/${TASK_ID}/comments?limit=50&cursor=next-1`]: () => held.promise,
+  });
+  renderTask();
+  const section = await loaded();
+  pressEnter(within(section).getByRole("button", { name: LOAD_MORE }));
+  await later(held, list([comment("c2")], null, 2));
+  await waitFor(() => expect(focusKey()).toBe("c2:item"));
+});
+
+// Finding 3: an own write ends while Load more waits. The late page answer is stale, and the
+// button does not stay off
+test("Load more does not stay off after a write ends during its request", async () => {
+  const held = deferred();
+  stub({
+    [LIST]: () => list([comment("c1")], "next-1", 3),
+    [`GET /api/v1/tasks/${TASK_ID}/comments?limit=50&cursor=next-1`]: () => held.promise,
+    [ADD]: () => json(comment("c9"), 201),
+  });
+  renderTask();
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: LOAD_MORE }));
+  await waitFor(() => expect(within(section).getByRole("button", { name: LOAD_MORE })).toHaveProperty("disabled", true));
+  type(addBox(), "New words");
+  fireEvent.click(within(section).getByRole("button", { name: "Add comment" }));
+  expect(await within(section).findByText("Comment added.")).toBeTruthy();
+  await later(held, list([comment("c2")], null, 3));
+  await waitFor(() => expect(within(section).getByRole("button", { name: LOAD_MORE })).toHaveProperty("disabled", false));
+  expect(within(section).queryByText("Body of c2")).toBeNull();
+});
+
+// Finding 7: the singular for one comment and one character
+test("the counts use the singular for one", async () => {
+  stub({ [LIST]: () => list([comment("c1")]) });
+  renderTask();
+  const section = await loaded();
+  expect(within(section).getByText("1 comment.")).toBeTruthy();
+  type(addBox(), "x".repeat(10_001));
+  fireEvent.click(within(section).getByRole("button", { name: "Add comment" }));
+  expect(await within(section).findByText("The comment is too long. Remove 1 character.")).toBeTruthy();
+  type(addBox(), "x".repeat(10_002));
+  fireEvent.click(within(section).getByRole("button", { name: "Add comment" }));
+  expect(await within(section).findByText("The comment is too long. Remove 2 characters.")).toBeTruthy();
+});
+
+test("one shown of many uses the singular verb", async () => {
+  stub({ [LIST]: () => list([comment("c1")], "next-1", 3) });
+  renderTask();
+  const section = await loaded();
+  expect(within(section).getByText("1 of 3 comments is shown.")).toBeTruthy();
+});
+
+// Round 2 hardening (AC-09): an ordinary reader never sees a hidden body in the conflict text, and
+// never sees the moderation actor, also when an answer holds them
+test("an ordinary reader sees no hidden conflict text and no moderator", async () => {
+  const current = comment("c1", { hidden: true, body: SECRET, revision: 4, moderation: MODERATION });
+  stub({
+    [LIST]: () => list([comment("c1"), comment("c2", { author: BEA, moderation: MODERATION })]),
+    [edit("c1")]: () => json({ type: "revision_conflict", current }, 409),
+  });
+  renderTask();
+  const section = await loaded();
+  expect(section.textContent).not.toContain("Ada Admin");
+  fireEvent.click(within(section).getByRole("button", { name: /^Edit/ }));
+  type(within(section).getByLabelText("Edit comment"), "My words");
+  fireEvent.click(within(section).getByRole("button", { name: "Save comment" }));
+  expect(await within(section).findByText(EDIT_CONFLICT)).toBeTruthy();
+  expect(section.textContent).not.toContain(SECRET);
+  expect(within(section).queryByText(/^Current text:/)).toBeNull();
 });

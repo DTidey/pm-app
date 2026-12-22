@@ -1,6 +1,6 @@
 ### Added
 - The task page has a Discussion section after the description and before the activity, build packet I3-07 of spec 065 (packet `082-comments-screen`):
-  - comments oldest first, with "Show more comments", the author, the time and the "Edited" marker
+  - comments oldest first, with "Load more comments", the author, the time and the "Edited" marker
   - Contributors and administrators add comments on a task that is not archived, with a counter for the 10,000-character limit
   - the author edits their own comment. A stale edit keeps the text and shows the current text
   - administrators hide and unhide comments. They see the retained body with the moderation actor and time

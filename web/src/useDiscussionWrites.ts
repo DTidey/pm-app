@@ -1,0 +1,249 @@
+// Packet 082 (KX-07, CO-01, AC-09): the writes of the Discussion section. Add, edit, hide and
+// unhide, each with pending, saved, denied and conflict states. Every write goes through the page
+// write guard (one write at a time). After an ok answer the section waits for the refetched list,
+// then moves focus (AT-31). After a refusal, focus returns to the box or to the pressed control,
+// or to the message when the control is gone. The text stays, except after `comment_hidden`.
+import { useEffect, useRef, useState } from "react";
+
+import type { ApiResult } from "./api";
+import { localError } from "./CommentForm";
+import { addComment, editComment, isComment, setCommentHidden } from "./commentsApi";
+import { type FieldErrors, fieldErrors } from "./fieldErrors";
+import type { TaskComment } from "./taskApi";
+import type { FocusFallback } from "./useDiscussionFocus";
+import type { Guarded } from "./useTaskPage";
+
+export const EDIT_CONFLICT =
+  "This comment changed while you edited it. The current text is shown. Your text is kept. " +
+  "Save again to replace the current text.";
+export const EDIT_HIDDEN = "An administrator hid this comment. The edit closed and its unsaved text was discarded.";
+export const EDIT_GONE = "This comment can no longer be edited. The edit closed and its unsaved text was discarded.";
+export const SAVE_FAILED = "The comment was not saved. Try again.";
+
+const DENIED: Record<"add" | "edit" | "moderate", string> = {
+  add: "You cannot comment on this task. The task is possibly closed, or your access changed.",
+  edit: "You cannot edit this comment. The task is possibly closed, or your access changed.",
+  moderate: "Only service administrators can hide and unhide comments.",
+};
+
+type WriteKind = keyof typeof DENIED;
+
+// The message of a refused write. Null for a sign-out (the app shell handles it).
+function refusal(result: ApiResult<unknown>, kind: WriteKind): string | null {
+  switch (result.kind) {
+    case "signed-out":
+      return null;
+    case "forbidden":
+      return DENIED[kind];
+    case "not-found":
+      return kind === "add" ? "The discussion is not available." : "This comment is not available.";
+    case "invalid":
+      return "The comment was not saved. Check the text.";
+    default:
+      return SAVE_FAILED; // also 428 and every other failure
+  }
+}
+
+export interface EditState {
+  comment: Pick<TaskComment, "id" | "revision" | "author" | "created_at" | "edited_at" | "hidden" | "moderation">;
+  text: string;
+  errors: string[] | undefined;
+  // The current text of a 409 `revision_conflict`. A purge of the discussion removes it.
+  current: string | null;
+}
+
+// The fields of a comment that an open edit keeps. The body stays out of it.
+function editOf(comment: TaskComment, text: string): EditState {
+  const { id, revision, author, created_at, edited_at, hidden, moderation } = comment;
+  return { comment: { id, revision, author, created_at, edited_at, hidden, moderation }, text, errors: undefined, current: null };
+}
+
+function bodyErrors(result: ApiResult<unknown>): string[] | undefined {
+  if (result.kind !== "invalid") {
+    return undefined;
+  }
+  const errors: FieldErrors = fieldErrors(result.items, ["body"]);
+  return Object.values(errors).flat();
+}
+
+export interface WriteContext {
+  taskId: string;
+  write: Guarded;
+  csrfToken: () => string;
+  refresh: () => Promise<void>;
+  focus: (key: string, fallback?: FocusFallback) => void;
+  // True for an administrator: a hidden body can show (AC-09).
+  reveal: boolean;
+}
+
+// The shared state of the writes: one pending write, the saved notice and the refusal message.
+function useRunner(context: WriteContext) {
+  const { write, refresh } = context;
+  const [pending, setPending] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const [alert, setAlert] = useState("");
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const report = (nextNotice: string, nextAlert: string) => {
+    setNotice(nextNotice);
+    setAlert(nextAlert);
+  };
+  // One write. After an ok answer it waits for the refetched list (finding 1 of round 2). Null
+  // when the page closed, another write runs or the section unmounted.
+  const run = async (key: string, call: () => Promise<ApiResult<TaskComment>>) => {
+    setPending(key);
+    const result = await write(call, false);
+    if (!mounted.current) {
+      return null;
+    }
+    setPending(null);
+    if (result?.kind === "ok") {
+      await refresh();
+    }
+    return mounted.current ? result : null;
+  };
+  return { pending, notice, alert, setAlert, report, run };
+}
+
+type Runner = ReturnType<typeof useRunner>;
+
+// AT-08: add. Focus returns to the box after every answer.
+function useAdd(context: WriteContext, runner: Runner) {
+  const { taskId, csrfToken, focus } = context;
+  const [draft, setDraft] = useState("");
+  const [addErrors, setAddErrors] = useState<string[] | undefined>();
+  const submitAdd = async () => {
+    const local = localError(draft);
+    if (local !== null) {
+      setAddErrors([local]);
+      focus("add", "alert");
+      return;
+    }
+    runner.report("", "");
+    setAddErrors(undefined);
+    const result = await runner.run("add", () => addComment(taskId, draft, csrfToken()));
+    if (result === null) {
+      return;
+    }
+    if (result.kind === "ok") {
+      setDraft("");
+      runner.report("Comment added.", "");
+    } else {
+      setAddErrors(bodyErrors(result));
+      runner.setAlert(refusal(result, "add") ?? "");
+    }
+    focus("add", "alert");
+  };
+  const typeDraft = (text: string) => {
+    setDraft(text);
+    setAddErrors(undefined);
+  };
+  return { draft, addErrors, submitAdd, typeDraft };
+}
+
+// AT-08: the author's edit. Focus goes to Edit after a save or Cancel, to the box after a refusal
+// and to the message when the edit closed.
+function useEdit(context: WriteContext, runner: Runner) {
+  const { csrfToken, focus, reveal } = context;
+  const [editing, setEditing] = useState<EditState | null>(null);
+  const submitEdit = async () => {
+    if (editing === null) {
+      return;
+    }
+    const local = localError(editing.text);
+    if (local !== null) {
+      setEditing({ ...editing, errors: [local] });
+      focus("edit", "alert");
+      return;
+    }
+    runner.report("", "");
+    const { id, revision } = editing.comment;
+    const result = await runner.run("edit", () => editComment(id, revision, editing.text, csrfToken()));
+    if (result === null) {
+      return;
+    }
+    if (result.kind === "ok") {
+      setEditing(null);
+      runner.report("Comment saved.", "");
+      focus(`${id}:edit`);
+      return;
+    }
+    const closed = applyEditFailure(result, editing, reveal, setEditing, runner.setAlert);
+    focus(closed ? "alert" : "edit", "alert");
+  };
+  const startEdit = (comment: TaskComment) => {
+    runner.report("", "");
+    setEditing(editOf(comment, comment.body ?? ""));
+    focus("edit");
+  };
+  const cancelEdit = () => {
+    const id = editing?.comment.id;
+    setEditing(null);
+    if (id !== undefined) {
+      focus(`${id}:edit`);
+    }
+  };
+  const typeEdit = (text: string) => setEditing((open) => (open === null ? null : { ...open, text, errors: undefined }));
+  return { editing, setEditing, submitEdit, startEdit, cancelEdit, typeEdit };
+}
+
+// AT-08, AT-29: hide and unhide. Focus goes to the control that replaced the pressed one, or back
+// to the pressed control after a refusal.
+function useModeration(context: WriteContext, runner: Runner) {
+  const { csrfToken, focus } = context;
+  return async (comment: TaskComment, hidden: boolean) => {
+    runner.report("", "");
+    const result = await runner.run(`moderate:${comment.id}`, () => setCommentHidden(comment.id, hidden, csrfToken()));
+    if (result === null) {
+      return;
+    }
+    if (result.kind === "ok") {
+      runner.report(hidden ? "Comment hidden." : "Comment unhidden.", "");
+      focus(`${comment.id}:${hidden ? "unhide" : "hide"}`);
+      return;
+    }
+    runner.setAlert(refusal(result, "moderate") ?? "");
+    focus(`${comment.id}:${hidden ? "hide" : "unhide"}`, "alert");
+  };
+}
+
+export function useDiscussionWrites(context: WriteContext) {
+  const runner = useRunner(context);
+  return {
+    ...runner,
+    ...useAdd(context, runner),
+    ...useEdit(context, runner),
+    moderate: useModeration(context, runner),
+  };
+}
+
+// Returns true when the edit closed.
+function applyEditFailure(
+  result: ApiResult<TaskComment>,
+  editing: EditState,
+  reveal: boolean,
+  setEditing: (next: EditState | null) => void,
+  setAlert: (alert: string) => void,
+): boolean {
+  if (result.kind === "conflict" && result.problem === "comment_hidden") {
+    setEditing(null);
+    setAlert(EDIT_HIDDEN);
+    return true;
+  }
+  if (result.kind === "conflict" && isComment(result.current, editing.comment.id)) {
+    const fresh = editOf(result.current, editing.text);
+    // Round 2 hardening: a hidden body shows only to an administrator (AC-09).
+    const current = result.current.hidden && !reveal ? null : result.current.body;
+    setEditing({ ...fresh, current });
+    setAlert(EDIT_CONFLICT);
+    return false;
+  }
+  setEditing({ ...editing, errors: bodyErrors(result) });
+  setAlert(refusal(result, "edit") ?? "");
+  return false;
+}

@@ -1,0 +1,67 @@
+// Packet 082 (AT-31, DEC-47.7): focus in the Discussion section. Each action names a target by its
+// `data-focus` key, and a fallback for a target that is gone:
+// - "item": the comment of the key, for example after a hide that removes the Hide button
+// - "alert": the message of the section, for example after a refusal that closed the edit.
+// The request waits until the target is in the page and enabled, so an answer that arrives after
+// React rendered still moves focus to a defined control.
+//
+// A live change does not move focus (C, DEC-47.7). A purge removes the list at once, so the key of
+// a focused control of the list is kept, and focus returns to it after the next load.
+import { type RefObject, useCallback, useEffect, useState } from "react";
+
+import { useDiscussionPurges } from "./discussionPurge";
+
+export type FocusFallback = "item" | "alert";
+
+interface FocusRequest {
+  key: string;
+  fallback: FocusFallback;
+}
+
+// The element of `key`, or its fallback. Null while neither is in the page and usable.
+function targetOf(scope: HTMLElement, request: FocusRequest, listShown: boolean): HTMLElement | null {
+  const usable = (element: HTMLElement | null) =>
+    element !== null && !(element as HTMLButtonElement | HTMLTextAreaElement).disabled ? element : null;
+  const exact = usable(scope.querySelector<HTMLElement>(`[data-focus="${request.key}"]`));
+  if (exact !== null || !listShown) {
+    return exact;
+  }
+  if (request.fallback === "alert") {
+    return scope.querySelector<HTMLElement>('[data-focus="alert"]');
+  }
+  const id = request.key.split(":")[0];
+  return scope.querySelector<HTMLElement>(`[data-focus="${id}:item"]`);
+}
+
+// `listShown`: the list answer is in the page (not held, not loading). A fallback waits for it.
+export function useDiscussionFocus(
+  taskId: string,
+  section: RefObject<HTMLElement | null>,
+  listShown: unknown,
+): (key: string, fallback?: FocusFallback) => void {
+  const [request, setRequest] = useState<FocusRequest | null>(null);
+  const focus = useCallback((key: string, fallback: FocusFallback = "item") => setRequest({ key, fallback }), []);
+  useEffect(() => {
+    if (request === null || section.current === null) {
+      return;
+    }
+    const target = targetOf(section.current, request, listShown !== null);
+    if (target !== null) {
+      target.focus();
+      setRequest(null);
+    }
+  });
+  const purges = useDiscussionPurges();
+  useEffect(
+    () =>
+      purges.subscribe((purged) => {
+        const active = document.activeElement;
+        const key = active instanceof HTMLElement ? active.dataset.focus : undefined;
+        if (purged === taskId && key !== undefined && section.current?.contains(active) === true) {
+          focus(key);
+        }
+      }),
+    [purges, taskId, section, focus],
+  );
+  return focus;
+}

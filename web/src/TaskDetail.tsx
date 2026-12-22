@@ -42,7 +42,7 @@ import type { TaskDetail as Task } from "./taskApi";
 import { TaskEditForm } from "./TaskEditForm";
 import { TaskProjectLink } from "./TaskProjectLink";
 import { useLiveTask } from "./useLiveTask";
-import { useTaskPage } from "./useTaskPage";
+import { type TaskPage, useTaskPage } from "./useTaskPage";
 
 // Packet 030 (RT-03 exceptions, AC-29 rule 3): the notices name no task, because the user can
 // possibly no longer read it.
@@ -125,8 +125,6 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
   const purged = useRef<() => void>(() => undefined);
   const onPurge = useCallback(() => purged.current(), []);
   const page = useTaskPage(taskId, onSignedOut, onPurge);
-  const { reload } = page;
-  const reloadPage = useCallback(() => void reload("background"), [reload]);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState("");
   const [alert, setAlert] = useState("");
@@ -232,49 +230,15 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
                 report={report}
               />
             </div>
-            <div className="panel task-main">
-              <section aria-labelledby="description-heading">
-                <h3 id="description-heading">Description</h3>
-                <p className="task-description">{task.description ?? "No description."}</p>
-              </section>
-              {writer && !editing && (
-                <Button
-                  variant="outline"
-                  type="button"
-                  disabled={page.busy}
-                  onClick={() => {
-                    report("", "");
-                    setEditing(true);
-                  }}
-                >
-                  Edit
-                </Button>
-              )}
-              {writer && editing && (
-                <TaskEditForm
-                  task={task}
-                  busy={page.busy}
-                  csrfToken={csrfToken}
-                  request={page.request}
-                  write={page.write}
-                  onDone={(message) => {
-                    setEditing(false);
-                    report(message, "");
-                  }}
-                  onCancel={() => setEditing(false)}
-                />
-              )}
-              <TaskDiscussion
-                key={task.id}
-                task={task}
-                me={me}
-                busy={page.busy}
-                csrfToken={csrfToken}
-                request={page.request}
-                write={page.write}
-                reloadPage={reloadPage}
-              />
-            </div>
+            <TaskMain
+              task={task}
+              me={me}
+              page={page}
+              csrfToken={csrfToken}
+              editing={editing}
+              setEditing={setEditing}
+              report={report}
+            />
           </div>
         </>
       )}
@@ -287,5 +251,68 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
         <TaskActivity activity={page.activity} onMore={() => void page.loadMoreActivity()} />
       )}
     </section>
+  );
+}
+
+interface TaskMainProps {
+  task: Task;
+  me: Me;
+  page: TaskPage;
+  csrfToken: () => string;
+  editing: boolean;
+  setEditing: (editing: boolean) => void;
+  report: (notice: string, alert: string) => void;
+}
+
+// The main panel in the KX-07 order: the description, its editor, then the discussion (packet
+// 082, moved out of TaskDetail in round 2 with no change of behaviour).
+function TaskMain({ task, me, page, csrfToken, editing, setEditing, report }: TaskMainProps) {
+  const writer = canWrite(me.role);
+  const { reload } = page;
+  const reloadPage = useCallback(() => void reload("background"), [reload]);
+  return (
+    <div className="panel task-main">
+      <section aria-labelledby="description-heading">
+        <h3 id="description-heading">Description</h3>
+        <p className="task-description">{task.description ?? "No description."}</p>
+      </section>
+      {writer && !editing && (
+        <Button
+          variant="outline"
+          type="button"
+          disabled={page.busy}
+          onClick={() => {
+            report("", "");
+            setEditing(true);
+          }}
+        >
+          Edit
+        </Button>
+      )}
+      {writer && editing && (
+        <TaskEditForm
+          task={task}
+          busy={page.busy}
+          csrfToken={csrfToken}
+          request={page.request}
+          write={page.write}
+          onDone={(message) => {
+            setEditing(false);
+            report(message, "");
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      )}
+      <TaskDiscussion
+        key={task.id}
+        task={task}
+        me={me}
+        busy={page.busy}
+        csrfToken={csrfToken}
+        request={page.request}
+        write={page.write}
+        reloadPage={reloadPage}
+      />
+    </div>
   );
 }

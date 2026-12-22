@@ -4,7 +4,7 @@
 - Test plan: `docs/test-plans/082-comments-screen.md`
 - PR draft: `.ai/pr-description/082-comments-screen.md`
 - Build packet I3-07 of spec 065, "Increment 3 design" (DEC-52.16): the Discussion section of the task page on the comment API of packet 077.
-- The section comes after the description and before the activity (KX-07). It lists the comments oldest first, with "Show more comments" (DEC-52.4).
+- The section comes after the description and before the activity (KX-07). It lists the comments oldest first, with "Load more comments" (DEC-52.4).
 - Contributors and administrators add comments. The author edits their own comment. Administrators hide and unhide. Ordinary readers see a placeholder for a hidden comment (CO-01, AC-09, AT-29).
 - The section follows the purge rule of packet 077. Drafts stay during a refetch and leave with a page purge or the end of the session.
 - No API change, no migration and no new dependency.
@@ -27,18 +27,36 @@
 ## What each role gets
 
 - Contributor: reads the discussion, adds comments on a task that is not archived and edits their own comments that are not hidden. A hidden comment is a placeholder with the author and the time.
-- Service administrator: as a Contributor, plus Hide and Unhide on every comment in every state. The retained body of a hidden comment shows with "Hidden" and "Hidden by <name>, <time>".
+- Service administrator: as a Contributor, plus Hide and Unhide on every comment in every state. The retained body of a hidden comment shows with:
+  - "Hidden"
+  - "Hidden by <name>, <time>".
 - Portfolio viewer: the task page answers "This task was not found." (AC-02). The comment route answers `404`.
 
 ## Tests
 
-- New: `web/src/TaskDiscussion.test.tsx` (30 tests, with 4 cases in one `test.each`) and `e2e/tests/comments.spec.ts` (2 cases).
+- New: `web/src/TaskDiscussion.test.tsx` (41 tests, with two `test.each` blocks), `web/src/DiscussionSession.test.tsx` (3 tests) and `e2e/tests/comments.spec.ts` (2 cases).
 - AT cases by name:
-  - Vitest "AT-08: a Contributor adds a comment, and focus returns to the box", "AT-08: the author edits their own comment, and only their own", "AT-08 and AT-29: an administrator hides and unhides, and the record stays"
-  - Vitest "AT-29: an ordinary reader sees the placeholder of a hidden comment", "AT-28: a stale edit keeps the text and saves against the current revision", "DEC-52.13: the counter, the limit and no silent truncation"
-  - Vitest "AT-31: Cancel closes the edit and returns focus to Edit", "AT-31: focus on Hide returns after a refetch"
-  - Vitest "AT-87: the discussion loads only after subscribed, and a close holds it", "AT-87: a comments frame refetches and keeps the draft and focus", "AT-87: a late list answer from before a purge shows no hidden body", "AT-87: a purge message of another tab drops the bodies"
-  - Playwright "AT-08, AT-09, AT-29, AT-31: the comment journey of each role" (owner, contributor, admin and viewer, with the second reader live) and "AT-31: the comment journey on a narrow screen".
+  - Vitest:
+    - "AT-08: a Contributor adds a comment, and focus returns to the box"
+    - "AT-08: the author edits their own comment, and only their own"
+    - "AT-08 and AT-29: an administrator hides and unhides, and the record stays".
+  - Vitest:
+    - "AT-29: an ordinary reader sees the placeholder of a hidden comment"
+    - "AT-28: a stale edit keeps the text and saves against the current revision"
+    - "DEC-52.13: the counter, the limit and no silent truncation".
+  - Vitest:
+    - "AT-31: Cancel closes the edit and returns focus to Edit"
+    - "AT-31: focus on Hide returns after a refetch"
+    - the round 2 focus tests (refer to "Round 2").
+  - Vitest `DiscussionSession.test.tsx`: sign-out, account switch and expiry remove every comment draft
+  - Vitest:
+    - "AT-87: the discussion loads only after subscribed, and a close holds it"
+    - "AT-87: a comments frame refetches and keeps the draft and focus"
+    - "AT-87: a late list answer from before a purge shows no hidden body"
+    - "AT-87: a purge message of another tab drops the bodies".
+  - Playwright:
+    - "AT-08, AT-09, AT-29, AT-31: the comment journey of each role" (owner, contributor, admin and viewer, with the second reader live)
+    - "AT-31: the comment journey on a narrow screen".
 - Adversarial cases:
   - markup as text
   - a hidden body in an answer for an ordinary reader
@@ -48,7 +66,7 @@
 
 ## Acceptance criteria
 
-- [x] AC1: "Discussion" after the description and before the activity. Oldest first, "Show more comments", author, time and "Edited".
+- [x] AC1: "Discussion" after the description and before the activity. Oldest first, "Load more comments", author, time and "Edited".
 - [x] AC2: Add on a task that is not archived. The counter counts as the server does. A blank or too long body sends nothing, and nothing is cut. Saved only after the answer.
 - [x] AC3: Edit only for the author, on a comment that is not hidden. `If-Match`. A stale edit keeps the text. `comment_hidden` closes the edit with its text.
 - [x] AC4: Hide and Unhide only for administrators, with the retained body and the moderation actor and time. Placeholder for ordinary readers. No control for a viewer.
@@ -59,11 +77,34 @@
 
 ## Items for the approver
 
-- Drafts and purges: the brief says that a draft comment never survives a purge or a loss of access. The screen keeps the drafts during a discussion refetch, because RT-03 (C) says "Never discard unsaved text" and a `comments` change is mostly a comment of another user. A loss of access (page purge), the end of the session and a task change remove every draft. An open edit of a comment that becomes hidden closes with its text (RT-03 exception). If David wants every discussion purge to clear the drafts, that is a change of RT-03 and needs a DEC.
+- Drafts and purges: the brief says that a draft comment never survives a purge or a loss of access. The screen keeps the drafts during a discussion refetch. RT-03 (C) says "Never discard unsaved text", and a `comments` change is mostly a comment of another user. The spec, section "Purge rules", lists the events that drop and keep the drafts. A loss of access (page purge), sign-out, an account switch, an expiry and a task change remove every draft. An open edit of a comment that becomes hidden closes with its text (RT-03 exception). If David wants every discussion purge to clear the drafts, that is a change of RT-03 and needs a DEC.
 - A `404` of a comment request does not purge the page, because the comment routes answer `404` in deploy step 1. The page reloads the task, and the task read decides.
 - The e2e stack now runs deploy step 2 (`PM_COMMENTS_ENABLED=true`). The default in `compose.yaml` stays `false`.
 - Section h of spec 065 covers the position on Back to board only. This packet keeps no discussion position on Back to task.
 - Security review: done in the spec. No server change. The screen renders text only, shows no hidden body to an ordinary reader and drops bodies and drafts on every purge of the access rules. No secrets, dependency, file or network change.
+
+## Round 2 (Claude review of `a5e99cc`)
+
+- Finding 1: a write waits for its refetched list before it moves focus. Test "AT-31: after Hide, focus waits for the late list and lands on Unhide" (it fails on `a5e99cc`).
+- Finding 2: focus after each refusal. Tests:
+  - "AT-31: a refused add returns focus to the box"
+  - "AT-31: a refused edit returns focus to the edit box"
+  - "AT-31: an edit closed by comment_hidden moves focus to the message"
+  - "AT-31: a refused %s returns focus to the pressed control" (Hide and Unhide).
+- Finding 2 note: in jsdom a disabled button keeps focus, so the Hide and Unhide case also passes on `a5e99cc`. The other three fail on it.
+- Finding 3: Load more ends its pending state after a newer load. Test "Load more does not stay off after a write ends during its request".
+- Finding 4: `web/src/DiscussionSession.test.tsx` runs the App for sign-out, an account switch and a session expiry. Each removes the discussion and both drafts.
+- Finding 5: `useDiscussionWrites.ts`, `useDiscussionFocus.ts`, `CommentList`, `OpenEdit` and `TaskMain` (in `TaskDetail.tsx`). No behaviour change.
+  - `TaskDetail` is shorter than on main, but it still has more than 50 lines, as before this packet.
+- Finding 6: the button is "Load more comments" (DEC-52.4 "Load more", in the form of "Show more activity").
+- Finding 7:
+  - "1 comment."
+  - "1 of 3 comments is shown."
+  - "Remove 1 character.". Tests "the counts use the singular for one"
+  - "one shown of many uses the singular verb".
+- Hardening: the conflict text and the moderation actor show only to an administrator. Test "an ordinary reader sees no hidden conflict text and no moderator".
+- "Load more" now moves focus to the first added comment. Test "AT-31: Load more moves focus to the first added comment".
+- The tests ran on this branch only. `origin/main` moved (PR #130), and the branch was not merged with it.
 
 ## Not in this PR (Follow-ups)
 
@@ -77,14 +118,14 @@
 
 ## Checks
 
+Round 2, on `a458cd6` and this amend. The tests ran on this branch only. The branch was not merged with `origin/main`.
+
 - `make lint`: passed.
-- `make test`: not green in one run. Details:
-  - pytest: 4,576 passed and 1 failed (`test_lists_keep_markers_or_role`, the new list). After the fix, `tests/test_design_tokens.py` passes (55). A full pytest rerun did not fit the time cap.
-  - Vitest: 1,205 passed and 1 failed. The failure is the ESLint-config test at its 5-second limit under host load (load average 9 on 4 CPUs). Alone with a 30-second limit, it passes.
+- `make test`:
+  - pytest: 4,576 passed and 1 failed. `test_live_inbox_before.py::test_two_changes_in_one_examination` waited too long for a live frame (load average 10 on 4 CPUs). Alone, the file passes (2 tests). This packet changes no API code.
+  - Vitest: 1,219 passed and 1 failed. The ESLint-config test took 7.1 seconds against its 5-second limit. Alone, `web/scripts/eslint-config.test.mjs` passes (6 tests).
   - `npm --prefix web run build` and `check:no-eval`: passed.
 - `make security`: passed (Bandit clean, no known vulnerabilities).
 - `make changelog-check`: passed.
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: two runs, both with the 2 comment cases passing.
-  - Run 1: 115 passed, 1 failed. `purge-invalidation` got `428` without a token. The spec now sends it.
-  - Run 2: 115 passed, 1 failed. `purge-invalidation` passed. `manual-m1-keyboard-reorder` (AT-96.1, board order after Move to top) failed once. It passed in run 1, and this packet changes no board code. A rerun waited for the lock of another packet and was stopped.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: passed. 116 passed, 11 skipped, 0 failed. The comment journeys and AT-96.1 passed.
 - `.github/scripts/validate_pr.py` (base `origin/main`, head `HEAD`): passed.

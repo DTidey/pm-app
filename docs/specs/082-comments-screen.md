@@ -26,7 +26,7 @@
 | RT-03 | C | `docs/requirements/01-work-management.md` | A live change keeps the unsaved text. The exception for unreadable data closes an edit of a hidden comment |
 | LIF-03 | C | `docs/requirements/01-work-management.md` | No add box and no Edit on an archived task. Hide stays |
 | DEC-52.3 | C | `docs/requirements/07-decision-register.md` | Edit by the author with no time limit. No delete. Hide and unhide by administrators |
-| DEC-52.4 | C | `docs/requirements/07-decision-register.md` | Oldest first, with "Show more comments" at the end |
+| DEC-52.4 | C | `docs/requirements/07-decision-register.md` | "Oldest first, with Load more at the end". The button is "Load more comments" |
 | DEC-52.13 | C | `docs/requirements/07-decision-register.md` | At most 10,000 characters, with a counter |
 | DEC-52.16 | C | `docs/requirements/07-decision-register.md` | Builds I3-07 of the approved plan |
 | DEC-47.7 | C | `docs/requirements/07-decision-register.md` | The comment journey of AT-31 |
@@ -37,7 +37,7 @@ Acceptance tests: AT-08 (screen part), AT-09 (P, comment part), AT-29 (screen pa
 
 In scope:
 
-- `web/src/TaskDiscussion.tsx`, `DiscussionComment.tsx`, `CommentForm.tsx`, `useDiscussion.ts` and `commentsApi.ts` (new).
+- `web/src/TaskDiscussion.tsx`, `DiscussionComment.tsx`, `CommentForm.tsx`, `useDiscussion.ts`, `useDiscussionFocus.ts`, `useDiscussionWrites.ts` and `commentsApi.ts` (new).
 - `web/src/TaskDetail.tsx`: the section in the KX-07 order. `web/src/styles/index.css`: the section styles.
 - `web/src/testSupport.ts`: an empty comment page for the tests that do not name the comment route.
 - Vitest tests and one Playwright spec (`e2e/tests/comments.spec.ts`).
@@ -62,7 +62,9 @@ Out of scope / non-goals:
 ### Section
 
 - The heading "Discussion" follows the description and its editor. The activity follows the section.
-- The list is oldest first, 50 comments for each page. "Show more comments" adds the next page with the cursor of the API.
+- The list is oldest first, 50 comments for each page.:
+  - "Load more comments" adds the next page with the cursor of the API. The label follows DEC-52.4 ("Load more")
+  - the form of "Show more activity".
 - Each comment shows the author, the server time in UTC and the "Edited" marker when `edited_at` is set.
 - The text renders as text, never as HTML.
 - A state line says "Loading the discussion.", "No comments yet.", "N comments." or "N of M comments are shown.".
@@ -89,6 +91,22 @@ Out of scope / non-goals:
 - Pending shows "Saving.". The saved message shows only after the server answers.
 - After an add, the box empties and gets focus. After an edit, focus returns to the Edit button of the comment.
 - Cancel closes the edit with no request, and focus returns to Edit.
+
+### Focus after each action (AT-31)
+
+| Action | Focus after an ok answer | Focus after a refusal |
+|---|---|---|
+| Add | The add box | The add box |
+| Edit (open) | The edit box | Not used |
+| Save an edit | Edit of the comment, after the refetched list | The edit box. After `comment_hidden`: the message |
+| Cancel | Edit of the comment | Not used |
+| Hide | Unhide, after the refetched list | Hide |
+| Unhide | Hide, after the refetched list | Unhide |
+| Load more | The first comment of the added page | Load more, or the message when the list failed |
+| A refetch closes an edit | The message | Not used |
+
+- A focus target waits until it is in the page and enabled. A write waits for its refetched list before it moves focus.
+- When the control is gone, focus goes to the comment, or to the message after a refusal.
 - An edit sends the comment `revision` in `If-Match`.
 
 ### Hide and unhide
@@ -119,11 +137,17 @@ Out of scope / non-goals:
 - The text of the add box and of an open edit stays during a refetch (RT-03). Both forms stay mounted, so a live change does not move focus or interrupt input (AT-31).
 - A focused control of the list gets focus back after the refetch.
 - An open edit closes, and its text goes, when the refetched comment is hidden, or when a complete list no longer holds it. A purge also drops the current text of a conflict.
-- A page purge (AC-29 rule 3), the end of the session (sign-out, account switch, expiry) and a change of the task unmount the section. Every draft goes with it.
+- These events remove the add draft and an open edit:
+  - a page purge, that is a loss of access (AC-29 rule 3)
+  - sign-out, an account switch and a session expiry
+  - a change of the task.
+- An open edit also goes when its comment becomes hidden or gone. The add draft stays.
+- These events keep both drafts: a `comments` change, a `view.refetch`, a purge message of another tab, a reconnect and a new `subscribed`.
 
 ## Acceptance criteria
 
-- AC1: The task page shows "Discussion" after the description and before the activity. The list is oldest first and pages with "Show more comments". Each comment shows the author, the time and the "Edited" marker.
+- AC1: The task page shows:
+  - "Discussion" after the description and before the activity. The list is oldest first and pages with "Load more comments". Each comment shows the author, the time and the "Edited" marker.
 - AC2: A Contributor or administrator adds a comment on a task that is not archived. The counter counts characters as the server does. A blank body or a body over 10,000 characters sends nothing, and the text is never cut. The saved state shows only after the server answers.
 - AC3: Only the author sees Edit, on a comment that is not hidden, on a task that is not archived. The edit sends `If-Match`. A stale edit keeps the text and shows the current text. An edit of a hidden comment closes and discards its text.
 - AC4: Only an administrator sees Hide and Unhide. The administrator sees the retained body, "Hidden" and the moderation actor and time. An ordinary reader sees the placeholder and never a body. A Portfolio viewer sees no control.
@@ -157,14 +181,55 @@ Out of scope / non-goals:
 
 ## Test guidance
 
-- AC1 -> `web/src/TaskDiscussion.test.tsx`: "KX-07: the Discussion section sits between the description and the activity", "DEC-52.4: oldest first, and Show more comments adds the next page".
+- AC1 -> `web/src/TaskDiscussion.test.tsx`:
+  - "KX-07: the Discussion section sits between the description and the activity"
+  - "DEC-52.4: oldest first, and Load more adds the next page"
+  - "the counts use the singular for one"
+  - "one shown of many uses the singular verb".
 - AC2 -> "AT-08: a Contributor adds a comment, and focus returns to the box", "DEC-52.13: the counter, the limit and no silent truncation".
-- AC3 -> "AT-08: the author edits their own comment, and only their own", "AT-28: a stale edit keeps the text and saves against the current revision", "an edit of a comment that an administrator hid closes with its text".
-- AC4 -> "AT-08 and AT-29: an administrator hides and unhides, and the record stays", "AT-29: an ordinary reader sees the placeholder of a hidden comment", "CO-01: a Portfolio viewer gets no comment controls", "LIF-03: an archived task offers no add and no edit, and hide stays".
-- AC5 -> "an add refused with %i keeps the draft" (403, 404, 428, 500), "an add refused with 422 shows the server message at the box", "an edit refused with 403 keeps the text", "a hide refused with 403 names the rule", "a comment list 404 does not purge the task page".
-- AC6 -> "AT-87: the discussion loads only after subscribed, and a close holds it", "AT-87: a comments frame refetches and keeps the draft and focus", "AT-87: a late list answer from before a purge shows no hidden body", "AT-87: a purge message of another tab drops the bodies", "an open edit survives a refetch and closes when its comment is hidden", "AC-29: a page purge removes the discussion and every draft", "a task switch drops the discussion and its draft".
-- AC7 -> "AT-31: Cancel closes the edit and returns focus to Edit", "AT-31: focus on Hide returns after a refetch", and the focus checks of the AC2 to AC4 tests.
-- AC8 -> `e2e/tests/comments.spec.ts`: "AT-08, AT-09, AT-29, AT-31: the comment journey of each role" and "AT-31: the comment journey on a narrow screen". `tests/test_e2e_runner.py`: `test_env_file` and `test_e2e_compose_model`.
+- AC3 -> these tests:
+  - "AT-08: the author edits their own comment, and only their own"
+  - "AT-28: a stale edit keeps the text and saves against the current revision"
+  - "an edit of a comment that an administrator hid closes with its text".
+- AC4 -> these tests:
+  - "AT-08 and AT-29: an administrator hides and unhides, and the record stays"
+  - "AT-29: an ordinary reader sees the placeholder of a hidden comment"
+  - "CO-01: a Portfolio viewer gets no comment controls"
+  - "LIF-03: an archived task offers no add and no edit, and hide stays".
+- AC6 session tests -> `web/src/DiscussionSession.test.tsx`:
+  - "AC-29: sign-out removes the discussion and every comment draft"
+  - "AC-29: an account switch removes the drafts of user A, and they do not return"
+  - "AC-29: a session expiry removes the discussion and every comment draft".
+- AC5 -> these tests:
+  - "an add refused with %i keeps the draft" (403, 404, 428, 500)
+  - "an add refused with 422 shows the server message at the box"
+  - "an edit refused with 403 keeps the text"
+  - "a hide refused with 403 names the rule"
+  - "a comment list 404 does not purge the task page".
+- AC6 -> these tests:
+  - "AT-87: the discussion loads only after subscribed, and a close holds it"
+  - "AT-87: a comments frame refetches and keeps the draft and focus"
+  - "AT-87: a late list answer from before a purge shows no hidden body"
+  - "AT-87: a purge message of another tab drops the bodies"
+  - "an open edit survives a refetch and closes when its comment is hidden"
+  - "AC-29: a page purge removes the discussion and every draft"
+  - "a task switch drops the discussion and its draft"
+  - "Load more does not stay off after a write ends during its request"
+  - "an ordinary reader sees no hidden conflict text and no moderator".
+- AC7 -> these tests:
+  - "AT-31: Cancel closes the edit and returns focus to Edit"
+  - "AT-31: focus on Hide returns after a refetch"
+  - "AT-31: after Hide, focus waits for the late list and lands on Unhide"
+  - "AT-31: a refused add returns focus to the box"
+  - "AT-31: a refused edit returns focus to the edit box"
+  - "AT-31: an edit closed by comment_hidden moves focus to the message"
+  - "AT-31: a refused %s returns focus to the pressed control" (Hide and Unhide)
+  - "AT-31: Load more moves focus to the first added comment"
+  - the focus checks of the AC2 to AC4 tests.
+- AC8 -> `e2e/tests/comments.spec.ts`:
+  - "AT-08, AT-09, AT-29, AT-31: the comment journey of each role"
+  - "AT-31: the comment journey on a narrow screen".
+- AC8 -> `tests/test_e2e_runner.py`: `test_env_file` and `test_e2e_compose_model`.
 
 ## Decision log
 
@@ -172,3 +237,7 @@ Out of scope / non-goals:
 - 2026-12-22: A `404` of a comment request does not purge the page. The comment routes answer `404` in deploy step 1 while the task stays readable. The task reload decides the access loss.
 - 2026-12-22: The open edit keeps the ID, revision, author and times of its comment, never the body. During a refetch, the list then shows only the edit, so the text box stays mounted and keeps focus.
 - 2026-12-22: The e2e stack runs deploy step 2. The comment journey needs the comment routes. The setting is for the throwaway stack only.
+- 2026-12-22 (round 2): the button is:
+  - "Load more comments". DEC-52.4 says "Load more". The activity list names its button "Show more activity", so the label adds the noun in the same form.
+- 2026-12-22 (round 2): a write waits for its refetched list before it moves focus. A focus target waits until it is enabled. A refusal returns focus to the box or the pressed control.
+- 2026-12-22 (round 2): the conflict text and the moderation actor follow the rule of a hidden body. Only an administrator sees them.
