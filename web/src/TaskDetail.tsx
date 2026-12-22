@@ -1,6 +1,6 @@
 // Packet 019: the task detail page at /tasks/<task_id> (KX-07). The items come in the KX-07 order:
 // title and ID, status, project or Operational, responsible team, assignees, description and
-// activity. There are no custom fields and no comments yet, so those sections are absent.
+// activity. There are no custom fields yet, so that section is absent.
 //
 // Packet 043: the project-link control comes after the facts. It shows only for an actor who can
 // perform the operation (KX-07). The server checks every request. The screens only hide what a
@@ -9,6 +9,9 @@
 // Packet 030 (RT-01, RT-03, AC-29): the page is live (useLiveTask). An open editor keeps its draft
 // and shows "Changed by <name>" (TaskEditForm). When the user can no longer read the task, the
 // page purges it, and an open editor closes with a notice that names no task.
+//
+// Packet 082 (KX-07, spec 065 section b): the Discussion section comes after the description and
+// before the activity (TaskDiscussion). A purge unmounts it with every unsaved comment draft.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -34,11 +37,12 @@ import {
 } from "./route";
 import { TaskActivity } from "./TaskActivity";
 import { TaskAssignees } from "./TaskAssignees";
+import { TaskDiscussion } from "./TaskDiscussion";
 import type { TaskDetail as Task } from "./taskApi";
 import { TaskEditForm } from "./TaskEditForm";
 import { TaskProjectLink } from "./TaskProjectLink";
 import { useLiveTask } from "./useLiveTask";
-import { useTaskPage } from "./useTaskPage";
+import { type TaskPage, useTaskPage } from "./useTaskPage";
 
 // Packet 030 (RT-03 exceptions, AC-29 rule 3): the notices name no task, because the user can
 // possibly no longer read it.
@@ -226,39 +230,15 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
                 report={report}
               />
             </div>
-            <div className="panel task-main">
-              <section aria-labelledby="description-heading">
-                <h3 id="description-heading">Description</h3>
-                <p className="task-description">{task.description ?? "No description."}</p>
-              </section>
-              {writer && !editing && (
-                <Button
-                  variant="outline"
-                  type="button"
-                  disabled={page.busy}
-                  onClick={() => {
-                    report("", "");
-                    setEditing(true);
-                  }}
-                >
-                  Edit
-                </Button>
-              )}
-              {writer && editing && (
-                <TaskEditForm
-                  task={task}
-                  busy={page.busy}
-                  csrfToken={csrfToken}
-                  request={page.request}
-                  write={page.write}
-                  onDone={(message) => {
-                    setEditing(false);
-                    report(message, "");
-                  }}
-                  onCancel={() => setEditing(false)}
-                />
-              )}
-            </div>
+            <TaskMain
+              task={task}
+              me={me}
+              page={page}
+              csrfToken={csrfToken}
+              editing={editing}
+              setEditing={setEditing}
+              report={report}
+            />
           </div>
         </>
       )}
@@ -271,5 +251,68 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
         <TaskActivity activity={page.activity} onMore={() => void page.loadMoreActivity()} />
       )}
     </section>
+  );
+}
+
+interface TaskMainProps {
+  task: Task;
+  me: Me;
+  page: TaskPage;
+  csrfToken: () => string;
+  editing: boolean;
+  setEditing: (editing: boolean) => void;
+  report: (notice: string, alert: string) => void;
+}
+
+// The main panel in the KX-07 order: the description, its editor, then the discussion (packet
+// 082, moved out of TaskDetail in round 2 with no change of behaviour).
+function TaskMain({ task, me, page, csrfToken, editing, setEditing, report }: TaskMainProps) {
+  const writer = canWrite(me.role);
+  const { reload } = page;
+  const reloadPage = useCallback(() => void reload("background"), [reload]);
+  return (
+    <div className="panel task-main">
+      <section aria-labelledby="description-heading">
+        <h3 id="description-heading">Description</h3>
+        <p className="task-description">{task.description ?? "No description."}</p>
+      </section>
+      {writer && !editing && (
+        <Button
+          variant="outline"
+          type="button"
+          disabled={page.busy}
+          onClick={() => {
+            report("", "");
+            setEditing(true);
+          }}
+        >
+          Edit
+        </Button>
+      )}
+      {writer && editing && (
+        <TaskEditForm
+          task={task}
+          busy={page.busy}
+          csrfToken={csrfToken}
+          request={page.request}
+          write={page.write}
+          onDone={(message) => {
+            setEditing(false);
+            report(message, "");
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      )}
+      <TaskDiscussion
+        key={task.id}
+        task={task}
+        me={me}
+        busy={page.busy}
+        csrfToken={csrfToken}
+        request={page.request}
+        write={page.write}
+        reloadPage={reloadPage}
+      />
+    </div>
   );
 }

@@ -260,6 +260,8 @@ def env_values(run: Run, passwords: Mapping[str, str], network_prefix: str) -> d
         "PM_E2E_POSTGRES_IMAGE": postgres_image(),
         "PM_E2E_POSTGRES_PASSWORD": passwords["owner"],
         "PM_SESSION_IDLE_SECONDS": str(SESSION_IDLE_SECONDS),
+        # Packet 082: deploy step 2 of packet 077, so the comment journey runs on the stack.
+        "PM_COMMENTS_ENABLED": "true",
     }
 
 

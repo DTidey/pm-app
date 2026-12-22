@@ -171,8 +171,21 @@ test("the purge reaches the open inbox of B live, and a hidden row sends B no fr
     for (const id of ids) {
       await write(a, "POST", `/api/v1/tasks/${id}/assignees`, { user_id: userId });
     }
-    const detail = await openJson<{ detail_revision: number }>(a, `/api/v1/tasks/${ids[1]}`);
-    await write(a, "POST", `/api/v1/tasks/${ids[1]}/project-link`, { project_id: restricted }, detail.detail_revision);
+    // Packet 082: the e2e stack runs comment deploy step 2, so the move sends the preview token
+    // of the destination and the revision of the options snapshot (packet 077).
+    const options = await openJson<{
+      detail_revision: number;
+      destinations: { project: { id: string }; preview_token: string }[];
+    }>(a, `/api/v1/tasks/${ids[1]}/project-link-options`);
+    const token = options.destinations.find((item) => item.project.id === restricted)?.preview_token;
+    expect(token, "the preview token of the restricted project").toBeDefined();
+    await write(
+      a,
+      "POST",
+      `/api/v1/tasks/${ids[1]}/project-link`,
+      { project_id: restricted, preview_token: token },
+      options.detail_revision,
+    );
     return ids[1];
   });
 

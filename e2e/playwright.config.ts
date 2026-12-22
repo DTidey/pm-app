@@ -42,6 +42,8 @@ export default defineConfig({
     { name: "live-board", testMatch: "live-board.spec.ts", dependencies: ["sign-in"] },
     // Packet 030: two users on one task. A change of one reaches the open editor of the other.
     { name: "live-task", testMatch: "live-task.spec.ts", dependencies: ["sign-in"] },
+    // Packet 082: the comment journey of each role, with a second reader live (AT-08, AT-29, AT-31).
+    { name: "comments", testMatch: "comments.spec.ts", dependencies: ["sign-in"] },
     // Packet 076: the team board screen. Open, create, filter, sort, Move to and the phone layout.
     { name: "team-board", testMatch: "team-board.spec.ts", dependencies: ["sign-in"] },
     // Packet 079: drag, the reorder controls and the sorted drop on the team board, and the KX-07

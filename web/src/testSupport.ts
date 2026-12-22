@@ -99,10 +99,21 @@ export function takeUnexpectedRequests(): string[] {
 // does not name the count route gets zero unread.
 export const UNREAD_COUNT = "GET /api/v1/me/notifications/unread-count";
 
+// Packet 082: the task page reads the first comment page after each confirmed subscription. A
+// test that does not name the comment route gets an empty discussion.
+const COMMENT_LIST = /^GET \/api\/v1\/tasks\/[^/?]+\/comments\?limit=\d+$/;
+
+function defaultHandler(key: string): Handler | undefined {
+  if (key === UNREAD_COUNT) {
+    return () => json({ unread: 0 });
+  }
+  return COMMENT_LIST.test(key) ? () => json({ items: [], total: 0, next_cursor: null }) : undefined;
+}
+
 export function stubApi(handlers: Record<string, Handler>) {
   const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
     const key = `${init?.method ?? "GET"} ${String(input)}`;
-    const handler = handlers[key] ?? (key === UNREAD_COUNT ? () => json({ unread: 0 }) : undefined);
+    const handler = handlers[key] ?? defaultHandler(key);
     if (handler === undefined) {
       unexpected.push(key);
       throw new Error(`unexpected request: ${key}`);
