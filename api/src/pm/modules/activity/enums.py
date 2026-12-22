@@ -8,7 +8,8 @@ from enum import StrEnum
 class ActivityAction(StrEnum):
     """ACT-01: the task actions that the demo slice records (packet 012), and the edit, team and
     assignee events of packet 019, the project-link event of packet 043 and the comment event of
-    packet 077. The comment event holds the comment ID only, never text (NT-02)."""
+    packet 077. The comment event holds the comment ID only, never text (NT-02). Packet 087: the
+    bulk assignee replacement (spec 065 section e, migration 0013)."""
 
     TASK_CREATED = "task.created"
     TASK_WORKFLOW_CHANGED = "task.workflow_changed"
@@ -21,6 +22,7 @@ class ActivityAction(StrEnum):
     # Packet 086 (spec 065 section d, CF-12, CF-17): migration 0012 allows them (packet 084).
     TASK_CUSTOM_VALUES_CHANGED = "task.custom_values_changed"
     TASK_CUSTOM_VALUES_REMOVED = "task.custom_values_removed"
+    TASK_ASSIGNEE_REPLACED = "task.assignee_replaced"  # packet 087, migration 0013
 
 
 class Audience(StrEnum):

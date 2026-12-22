@@ -24,8 +24,9 @@ from pm.common.problems import (
     WRITE_RESPONSES,
     conflict_response,
 )
-from pm.modules.teams import service
+from pm.modules.teams import outstanding, service
 from pm.modules.teams.schemas import (
+    OutstandingTaskPage,
     TeamCreate,
     TeamPage,
     TeamUpdate,
@@ -50,6 +51,28 @@ async def list_teams(
 ) -> TeamPage | TeamViewerPage:
     """Contributors and administrators get `TeamView` items, Portfolio viewers `TeamViewerView`."""
     return await service.list_teams(request.app.state.engine, actor, limit, cursor)
+
+
+@router.get(
+    "/teams/{team_id}/outstanding-tasks",
+    responses={
+        **UNAUTHENTICATED_RESPONSE,
+        **FORBIDDEN_RESPONSE,
+        **NOT_FOUND_RESPONSE,
+        **INVALID_CURSOR_RESPONSE,
+    },
+)
+async def outstanding_tasks(
+    request: Request,
+    actor: InteractiveActor,
+    team_id: uuid.UUID,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
+    cursor: str | None = None,
+) -> OutstandingTaskPage:
+    """Packet 087 (DEC-41.1): the tasks of the team that are not Done and not archived, for the
+    retirement checklist. Administrators only."""
+    engine = request.app.state.engine
+    return await outstanding.outstanding_tasks(engine, actor, team_id, limit, cursor)
 
 
 @router.get("/teams/{team_id}", responses={**UNAUTHENTICATED_RESPONSE, **NOT_FOUND_RESPONSE})

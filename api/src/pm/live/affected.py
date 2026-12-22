@@ -8,6 +8,7 @@ Round 2, finding 2: both states use the same policy inputs and the same SQL filt
 after is the current state of the examination snapshot. The state before undoes every change of
 the examination together, newest first, from the `access.changed` payload keys (spec 026):
 - `task_id`, `from_team_id`, `to_team_id`: the task had its old scope (the earliest one wins)
+- `tasks` (packet 087, a bulk team change): the same, for each scope record of the list
 - `user_id`, `from_role`, `to_role`: the user's own role was `from_role`. `null`: no profile
 - `user_id`, `team_id`: the user's own membership changes direction: a member now joined, a
   non-member left. The undo runs on the evolving state, so two changes of one team stay right
@@ -57,8 +58,10 @@ class _Before:
     def undo(self, actor: Actor, change: Change) -> None:
         keys = set(change) - {"kind"}
         if SCOPE_KEYS <= keys:
-            scope = Scope(_uuid(change.get("project_id")), uuid.UUID(change["from_team_id"]))
-            self.scopes[uuid.UUID(change["task_id"])] = scope
+            self._old_scope(change)
+        elif keys == {"tasks"}:
+            for record in change["tasks"]:
+                self._old_scope(record)
         elif keys == {"team_id"}:
             self.retired.discard(uuid.UUID(change["team_id"]))
         elif _uuid(change.get("user_id")) == actor.user_id:
@@ -67,6 +70,10 @@ class _Before:
                 self.role = Role(old) if old is not None else None
             elif "team_id" in keys:
                 self.members ^= {uuid.UUID(change["team_id"])}
+
+    def _old_scope(self, change: Change) -> None:
+        scope = Scope(_uuid(change.get("project_id")), uuid.UUID(change["from_team_id"]))
+        self.scopes[uuid.UUID(change["task_id"])] = scope
 
     def actor(self, actor: Actor, retired_now: set[uuid.UUID]) -> Actor | None:
         if self.role is None:

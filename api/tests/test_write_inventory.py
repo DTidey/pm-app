@@ -21,6 +21,7 @@ import pm.modules
 from access_support import World
 from admin_support import DATA, PLATFORM, send
 from asgi_client import Result
+from bulk_support import BULK, PREVIEW, bulk, team_body
 from comment_support import add_comment, edit_comment, enable_comments, moderate
 from detail_support import assign, patch_task, unassign
 from field_support import act, card_fields, create_field, edit_field, promote
@@ -161,12 +162,16 @@ REQUESTS: dict[tuple[str, str], Call] = {
     # Packet 031: Mark read and Mark all read.
     ("POST", "/api/v1/me/notifications/{notification_id}/read"): _mark_read,
     ("POST", "/api/v1/me/notifications/read-all"): lambda b, w, m: mark_all_read(b),
+    # Packet 087: the bulk preview is a read in a snapshot, the bulk write uses the helper.
+    ("POST", PREVIEW): lambda b, w, m: post(b, PREVIEW, team_body([m["card"]["id"]], PLATFORM)),
+    ("POST", BULK): lambda b, w, m: bulk(b, team_body([m["card"]["id"]], PLATFORM)),
 }
 
 
 # Packet 043: a link change runs the helper twice, the shared attempt and the restart as an
-# access change (packet 036, DEC-29.4: no lock upgrade). Every other valid request runs it once.
-HELPER_CALLS = {("POST", "/api/v1/tasks/{task_id}/project-link"): 2}
+# access change (packet 036, DEC-29.4: no lock upgrade). Packet 087: the bulk preview changes
+# nothing and runs it 0 times. Every other valid request runs it once.
+HELPER_CALLS = {("POST", "/api/v1/tasks/{task_id}/project-link"): 2, ("POST", PREVIEW): 0}
 
 
 def _unsafe_routes(app: FastAPI) -> set[tuple[str, str]]:

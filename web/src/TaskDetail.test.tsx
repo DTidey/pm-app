@@ -379,6 +379,8 @@ test("HTML in a title is text", async () => {
 // AC16 (ACT-01): every entry kind, a hidden team and Show more
 test("activity entries and Show more", async () => {
   const entries: ActivityEntry[] = [
+    // Packet 087: the bulk assignee replacement
+    { id: "a6", occurred_at: "2026-12-07T10:01:00Z", actor: ADA, action: "task.assignee_replaced", removed_assignee: BEA, added_assignee: ADA },
     { id: "a5", occurred_at: "2026-12-07T10:00:00Z", actor: { id: "x", name: "" }, action: "task.assignee_removed", assignee: BEA },
     { id: "a4", occurred_at: "2026-12-07T09:59:00Z", actor: ADA, action: "task.assignee_added", assignee: BEA },
     { id: "a3", occurred_at: "2026-12-07T09:58:00Z", actor: ADA, action: "task.team_changed", from_team: { id: null, name: null }, to_team: { id: DATA.id, name: "Data" } },
@@ -391,6 +393,7 @@ test("activity entries and Show more", async () => {
   });
   renderTask();
   expect(await screen.findByText(/Unnamed user: Removed Bea Builder as an assignee\./)).toBeTruthy();
+  expect(screen.getByText(/Replaced Bea Builder with Ada \S+ as an assignee\./)).toBeTruthy();
   expect(screen.getByText(/Added Bea Builder as an assignee\./)).toBeTruthy();
   expect(screen.getByText(/Changed the responsible team from a team you cannot see to Data\./)).toBeTruthy();
   expect(screen.getByText(/Changed the title and the description\./)).toBeTruthy();

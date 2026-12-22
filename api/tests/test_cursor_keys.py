@@ -44,6 +44,7 @@ from pm.modules.projects.service import cursor_context
 from pm.modules.search import service as search_service
 from pm.modules.tasks import assignees as assignees_service
 from pm.modules.tasks import link_options
+from pm.modules.teams import outstanding as outstanding_tasks
 from pm.modules.teams import service as teams_service
 from pm.modules.teams.models import TEAM_NAME_MAX
 from pm.modules.users import service as users_service
@@ -170,6 +171,8 @@ def _worst_cases() -> list[tuple[str, list[Any]]]:
     # Packet 019: the candidate list and the activity list hold only a row ID.
     cases.append((assignees_service.candidates_context(uuid.UUID(largest)), [largest]))
     cases.append((activity_reading.cursor_context(uuid.UUID(largest)), [largest]))
+    # Packet 087: the outstanding tasks of a team hold only a task ID.
+    cases.append((outstanding_tasks.cursor_context(uuid.UUID(largest)), [largest]))
     # Packet 077: the discussion holds only a comment ID.
     cases.append((comments_reading.cursor_context(uuid.UUID(largest)), [largest]))
     # Packet 077 round 2: the preview comments hold a comment ID and two revisions.
@@ -224,6 +227,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         "modules/search/service.py",  # packet 037
         "modules/tasks/assignees.py",  # packet 019
         "modules/tasks/link_options.py",  # packet 077 round 2
+        "modules/teams/outstanding.py",  # packet 087
         "modules/teams/service.py",
         # Packet 018: the user list and the member list (through `read_user_page()`).
         "modules/users/service.py",
@@ -243,6 +247,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         my_tasks_service.cursor_context(_largest_filter()),
         search_service.cursor_context("x" * 200),
         audit_reading.cursor_context("field_id", largest),
+        outstanding_tasks.cursor_context(largest),
     } | {inbox_service.cursor_context(state) for state in InboxState}
 
 

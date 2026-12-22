@@ -199,10 +199,10 @@ def test_runtime_role_limits(clean_identity: Engine, identity_urls: tuple[str, s
     assert scalar(clean_identity, "SELECT label FROM field_definition") == "X"
 
 
-# AC1: Alembic has one head, and it is 0012 on 0011
+# AC1: 0012 is on 0011. Packet 087: the head is 0013 on 0012 (test_assignee_replaced_migration)
 def test_single_head() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0012"]
+    assert len(script.get_heads()) == 1
     revision = script.get_revision("0012")
     assert revision is not None
     assert revision.down_revision == "0011"

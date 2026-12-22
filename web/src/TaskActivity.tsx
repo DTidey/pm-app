@@ -61,6 +61,8 @@ export function describe(entry: ActivityEntry): string {
       return `Added ${personName(entry.assignee)} as an assignee.`;
     case "task.assignee_removed":
       return `Removed ${personName(entry.assignee)} as an assignee.`;
+    case "task.assignee_replaced":
+      return `Replaced ${personName(entry.removed_assignee)} with ${personName(entry.added_assignee)} as an assignee.`;
     case "task.comment_added":
       return "Added a comment.";
     case "task.custom_values_changed":

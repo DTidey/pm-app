@@ -13,13 +13,14 @@ the commit (ARCHITECTURE.md 6.2, DEC-37.10).
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -36,6 +37,28 @@ from pm.policy.selectors import visible_projects
 # ARCHITECTURE.md 4.5: retry a deadlock or a lock timeout up to 3 times, then a retryable 503.
 MAX_RETRIES = 3
 RETRYABLE_SQLSTATES = frozenset({"40P01", "55P03"})  # deadlock_detected, lock_not_available
+
+
+# A PostgreSQL duration literal of the settings below: digits and a unit, nothing else.
+_DURATION = re.compile(r"[0-9]{1,6}(ms|s)")
+
+
+@dataclass(frozen=True)
+class Timeouts:
+    """Spec 065 sections e and g (packet 087): `SET LOCAL` settings of a long protected write.
+    `run_protected_write()` runs them before its first lock, so the `disclosure_revision` wait is
+    bounded too. A lock timeout is retryable (55P03), so the last attempt answers 503."""
+
+    lock: str
+    statement: str
+
+    def statements(self) -> list[str]:
+        if not (_DURATION.fullmatch(self.lock) and _DURATION.fullmatch(self.statement)):
+            raise ValueError("a timeout is not a duration literal")
+        return [
+            f"SET LOCAL lock_timeout = '{self.lock}'",
+            f"SET LOCAL statement_timeout = '{self.statement}'",
+        ]
 
 
 class LockMode(StrEnum):
@@ -141,16 +164,20 @@ async def run_protected_write[T](
     work: Callable[[AsyncConnection, WriteAuthority], Awaitable[T]],
     *,
     access_change: bool = False,
+    timeouts: Timeouts | None = None,
 ) -> T:
     """Run `work` in one transaction after protected_write(), then write its live events to the
     outbox just before the commit. Retry deadlocks and lock timeouts, also of the outbox lock.
 
     Each attempt has its own authority and so its own events. A rejected or rolled-back attempt
-    writes no outbox row.
+    writes no outbox row. Packet 087: `timeouts` run first in each attempt.
     """
+    settings = timeouts.statements() if timeouts is not None else []
     for _attempt in range(1 + MAX_RETRIES):
         try:
             async with engine.begin() as connection:
+                for setting in settings:
+                    await connection.execute(text(setting))
                 authority = await protected_write(
                     connection, user_id, projects, access_change=access_change
                 )

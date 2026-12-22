@@ -72,7 +72,9 @@ def _ids(rows: list[Any], keys: tuple[str, ...]) -> set[uuid.UUID]:
 
 async def _labels(connection: AsyncConnection, actor: Actor, rows: list[Any]) -> Labels:
     labels = Labels()
-    people = {row.actor_id for row in rows} | _ids(rows, ("user_id",))
+    people = {row.actor_id for row in rows} | _ids(
+        rows, ("user_id", "removed_user_id", "added_user_id")
+    )
     names = select(user.c.id, user.c.name).where(user.c.id.in_(people))
     for person in (await connection.execute(names)).all():
         labels.users[str(person.id)] = UserRef(id=person.id, name=person.name)
@@ -125,6 +127,11 @@ def _entry(row: Any, labels: Labels) -> dict[str, Any]:
         entry.update(changes=value_items(details, labels.fields))
     elif action is ActivityAction.TASK_CUSTOM_VALUES_REMOVED:  # CF-17: no key, no value
         entry.update(project=labels.project(details["project_id"]))
+    elif action is ActivityAction.TASK_ASSIGNEE_REPLACED:  # packet 087: "replaced X with Y"
+        entry.update(
+            removed_assignee=labels.user(details["removed_user_id"]),
+            added_assignee=labels.user(details["added_user_id"]),
+        )
     elif action is not ActivityAction.TASK_COMMENT_ADDED:  # packet 077: no text, no comment ID
         entry.update(assignee=labels.user(details["user_id"]))
     return entry

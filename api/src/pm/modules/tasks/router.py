@@ -16,6 +16,7 @@ from fastapi import APIRouter, Header, Query, Request, Response, status
 
 from pm.common.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from pm.common.problems import (
+    BULK_RESPONSES,
     FORBIDDEN_RESPONSE,
     INVALID_CURSOR_RESPONSE,
     INVALID_REFERENCE_RESPONSE,
@@ -29,7 +30,8 @@ from pm.common.problems import (
     WRITE_RESPONSES,
     conflict_response,
 )
-from pm.modules.tasks import assignees, detail, edit, link_options, reorder, service
+from pm.modules.tasks import assignees, bulk, detail, edit, link_options, reorder, service
+from pm.modules.tasks.bulk_schemas import BulkPreviewRequest, BulkRequest, BulkResult
 from pm.modules.tasks.errors import PreconditionRequiredError
 from pm.modules.tasks.preview_schemas import PreviewCommentPage, ProjectLinkPreview
 from pm.modules.tasks.schemas import (
@@ -92,6 +94,22 @@ def expected_revision(if_match: str | None) -> int:
 )
 async def create_task(request: Request, actor: InteractiveActor, body: TaskCreate) -> TaskView:
     return await service.create_task(request.app.state.engine, actor, body)
+
+
+@router.post("/tasks/bulk/preview", responses={**WRITE_RESPONSES, **BULK_RESPONSES})
+async def bulk_preview(
+    request: Request, actor: InteractiveActor, body: BulkPreviewRequest
+) -> BulkResult:
+    """Packet 087 (BK-01): the action, the count, the resulting team or assignees and the
+    `change_revision` of each selected task. The same refusal as the write. Nothing changes."""
+    return await bulk.preview(request.app.state.engine, actor, body)
+
+
+@router.post("/tasks/bulk", responses={**WRITE_RESPONSES, **BULK_RESPONSES})
+async def bulk_change(request: Request, actor: InteractiveActor, body: BulkRequest) -> BulkResult:
+    """Packet 087 (BK-02): the batch in one transaction, with the revisions of the preview.
+    One stale, denied or invalid item changes nothing."""
+    return await bulk.run_bulk(request.app.state.engine, actor, body)
 
 
 @router.post(
