@@ -12,6 +12,7 @@ import {
   retryDelay,
 } from "./live";
 import { FakeServer } from "./liveTestSupport";
+import { freezeSession, onSessionFreeze, sessionFrozen, thawSession } from "./sessionFreeze";
 
 const TOPIC = "project-board:0190a000-0000-7000-8000-000000000001";
 const URL = "wss://pm.localhost:8443/api/v1/live";
@@ -403,7 +404,7 @@ test.each([
   expect(server.sockets).toHaveLength(3);
 });
 
-test("a 4001 close drops the queued work first, then reports the session end, and never reconnects", () => {
+test("a 4001 close reports the session end first, then drops the queued work, and never reconnects", () => {
   start(() => 0);
   const board = handlers();
   const order: string[] = [];
@@ -412,12 +413,34 @@ test("a 4001 close drops the queued work first, then reports the session end, an
   client.subscribe(TOPIC, board);
   server.accept();
   server.last.serverClose(4001);
-  expect(order).toEqual(["reset true", "ended"]);
+  expect(order).toEqual(["ended", "reset true"]);
   expect(client.state).toBe("stopped");
   expect(options.onCheckSession).not.toHaveBeenCalled();
   vi.advanceTimersByTime(10 * 60_000);
   window.dispatchEvent(new Event("online"));
   expect(server.sockets).toHaveLength(1);
+});
+
+// Packet 085 (AC-29 rule 7, AT-108.37): the app freezes the old screens when it learns of the
+// session end, and its freeze hook halts the client (liveContext.ts). So on a 4001 close, every
+// subscription reset runs inside the freeze, once.
+test("a 4001 close resets each subscription once, inside the freeze of the app", () => {
+  const frozenAtReset: boolean[] = [];
+  let off: () => void = () => undefined;
+  start(() => 0, { onSessionEnded: () => freezeSession() });
+  off = onSessionFreeze(() => client.halt());
+  const board = handlers();
+  board.reset.mockImplementation(() => frozenAtReset.push(sessionFrozen()));
+  client.subscribe(TOPIC, board);
+  server.accept();
+  try {
+    server.last.serverClose(4001);
+    expect(frozenAtReset).toEqual([true]);
+    expect(client.state).toBe("stopped");
+  } finally {
+    off();
+    thawSession();
+  }
 });
 
 test("pagehide closes the socket and stops the client", () => {
