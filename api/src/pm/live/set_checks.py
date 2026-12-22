@@ -27,7 +27,17 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql import visitors
 from sqlalchemy.sql.elements import BindParameter
 
-from pm.live.checks import ID_BATCH, SCOPE_BATCH, Check, Scope, _passes, batches
+from pm.live.checks import (
+    ID_BATCH,
+    SCOPE_BATCH,
+    Check,
+    Scope,
+    _passes,
+    batches,
+    task_teams,
+    team_boards_readable,
+    team_records,
+)
 from pm.modules.projects.models import project
 from pm.modules.tasks.models import task
 from pm.policy.actions import Action, ProjectRecord, authorize
@@ -215,6 +225,8 @@ async def permitted_many(
     keys: dict[Actor, int] = {}
     tasks: dict[int, tuple[Actor | None, set[uuid.UUID]]] = {}
     boards: dict[int, tuple[Actor | None, set[uuid.UUID]]] = {}
+    team_ids: set[uuid.UUID] = set()  # packet 081: the team boards of the checks
+    departures: set[uuid.UUID] = set()  # packet 081: the tasks of `off_team` checks
     for actor, check in pairs:
         await pacer.step()
         if check is None or actor is None or not actor.enabled:
@@ -224,8 +236,15 @@ async def permitted_many(
             tasks.setdefault(n, (actor, set()))[1].add(check.task)
         if check.board is not None:
             boards.setdefault(n, (actor, set()))[1].add(check.board)
+        if check.team_board is not None:
+            team_ids.add(check.team_board)
+        if check.off_team is not None and check.task is not None:
+            departures.add(check.task)
     readable = await readable_tasks(connection, tasks)
     viewable = await _readable_boards(connection, boards)
+    teams = await team_records(connection, team_ids) if team_ids else {}
+    team_boards = {actor: team_boards_readable(actor, teams) for actor in keys} if teams else {}
+    placed = await task_teams(connection, departures) if departures else {}
     scoped = await _readable_old_scopes(connection, pairs, keys, readable, pacer)
     results: list[bool] = []
     for actor, check in pairs:
@@ -241,6 +260,8 @@ async def permitted_many(
                     readable.get(keys[actor], set()),
                     viewable.get(keys[actor], set()),
                     scoped.get(keys[actor], set()),
+                    team_boards.get(actor, set()),
+                    placed,
                 )
             )
         )

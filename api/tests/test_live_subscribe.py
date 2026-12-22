@@ -16,7 +16,7 @@ import pytest
 from fastapi import FastAPI
 
 from access_support import World, run
-from admin_support import PLATFORM, send
+from admin_support import LEGACY, PLATFORM, send
 from detail_support import new_task, patch_task
 from live_support import close_of, live_client
 from pm.live.protocol import MAX_SUBSCRIPTIONS
@@ -91,7 +91,10 @@ async def test_unsubscribe_stops_frames(app: FastAPI, world: World, url: str) ->
         ("contributor", lambda ids: user_topic(ids["owner"])),  # another user's inbox
         ("contributor", lambda ids: board(uuid.uuid7())),  # missing
         ("contributor", lambda ids: task_topic(uuid.uuid7())),
-        ("contributor", lambda ids: f"team-board:{PLATFORM}"),  # Increment 3
+        # Packet 081 (AT-41, AC-18): a viewer member, and a team that is not the user's own
+        ("viewer", lambda ids: f"team-board:{PLATFORM}"),
+        ("contributor", lambda ids: f"team-board:{LEGACY}"),
+        ("contributor", lambda ids: f"team-board:{uuid.uuid7()}"),
         ("contributor", lambda ids: f"project:{INTRANET}"),  # Increment 4
         ("contributor", lambda ids: f"project-board:{str(INTRANET).upper()}"),
         ("contributor", lambda ids: "project-board:not-a-uuid"),

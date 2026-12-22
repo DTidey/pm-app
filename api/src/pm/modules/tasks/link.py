@@ -94,10 +94,14 @@ async def record_link(
         project_id=link.project_id,
         details=project_details(locked.project_id, link.project_id),
     )
+    # ARCHITECTURE.md 6.3: the task left the source project board. Packet 081 (AC-27 rule 12):
+    # it also leaves the team board of a watcher who could read it only in its old scope, also
+    # an operational task that moves into a project (spec 065 section a)
+    left = [Board.TEAM.value]
     if locked.project_id is not None:
-        # ARCHITECTURE.md 6.3: the task left the source project board.
-        source = {"task_id": locked.id, "project_id": locked.project_id, "team_id": locked.team_id}
-        events.add(EventType.TASK_LEFT_BOARD, {**source, "boards": [Board.PROJECT.value]})
+        left.insert(0, Board.PROJECT.value)
+    source = {"task_id": locked.id, "project_id": locked.project_id, "team_id": locked.team_id}
+    events.add(EventType.TASK_LEFT_BOARD, {**source, "boards": left})
     moved = _Linked(locked.id, link.project_id, locked.team_id)
     column_changed(events, moved, locked.workflow_state, Change.SCOPE)
     task_changed(events, moved, Change.SCOPE, ["project_id"])

@@ -35,7 +35,7 @@ from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.common.problems import LINK_WITH_DETAIL_CHANGE, ConflictError
-from pm.live.enums import Change
+from pm.live.enums import Change, EventType
 from pm.live.outbox import OutboxEvents, column_changed, task_changed
 from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import edited_details, record_task_activity, team_details
@@ -171,6 +171,9 @@ def _live_events(
         column_changed(events, locked, column, Change.DETAIL)
         task_changed(events, locked, Change.DETAIL, fields)
     if new_team is not None:
+        # Packet 081 (AC-27 rule 12): the task left the old team board
+        source = {"task_id": locked.id, "project_id": locked.project_id, "team_id": locked.team_id}
+        events.add(EventType.TASK_LEFT_BOARD, {**source, "boards": [Board.TEAM.value]})
         moved = _Scope(locked.id, locked.project_id, new_team)
         column_changed(events, moved, column, Change.SCOPE, old_team_id=locked.team_id)
         task_changed(events, moved, Change.SCOPE, ["team_id"], old_team_id=locked.team_id)

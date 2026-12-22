@@ -46,6 +46,9 @@ class _StalledScreen:
     def sent(self, index: int) -> None:
         return None
 
+    def text(self, index: int, frame: str) -> str:  # packet 081: the Screen protocol
+        return frame
+
 
 # Finding 6 (AC5): a stalled access query ends within the send budget, the transaction rolls back
 # and releases both locks, and no frame reaches the socket

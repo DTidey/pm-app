@@ -184,13 +184,15 @@ class LiveConnection:
         subscription: Subscription | None = None,
         binding: Binding | None = None,
         deadline: float | None = None,
+        revision: int | None = None,
     ) -> bool:
         """Queue one frame for the writer. Return True when queued.
 
         An event frame names its check and its subscription (packet 028): the hand-off checks it
         before the send. A control frame of a subscription names the subscription and its
         binding (round 2, finding 3). Only ready items count toward a slow-client closure
-        (rule R2, refer to `pm.live.outqueue`)."""
+        (rule R2, refer to `pm.live.outqueue`). Packet 081: a team board frame that the hub
+        screened gives the `revision` of its screen and queues as screened."""
         if self._close_reason is not None:
             return False
         if binding is None:
@@ -198,6 +200,8 @@ class LiveConnection:
         checks = [check] if check is not None else []
         item = Queued(text, len(text.encode("utf-8")), binding, subscription, checks)
         item.deadline = deadline
+        if revision is not None:
+            item.screened, item.revision = True, revision
         if not self._queue.push(item):
             self.request_close(CloseReason.SLOW_CLIENT)
             return False
@@ -415,6 +419,7 @@ class LiveConnection:
                 self.wanted,
                 self._count_dropped,
                 self._denied,
+                self._decide_slow_client,
             )
         )
         closing = asyncio.create_task(self._close_requested.wait())
@@ -430,8 +435,12 @@ class LiveConnection:
             return
         if not screening.done() or screening.cancelled() or screening.exception() is not None:
             self.request_close(CloseReason.UNAVAILABLE)
-            return
-        if self._queue.ready_over_limit():
+
+    def _decide_slow_client(self) -> None:
+        """The decision of the screen: close as a slow client when the ready items are still
+        over the limit (rule R2). Packet 081: under the row lock when a team board frame is
+        queued. A screen that ended after its bound decides nothing."""
+        if self._close_reason is None and self._queue.ready_over_limit():
             self.request_close(CloseReason.SLOW_CLIENT)
 
     async def _unless_closed(self, running: asyncio.Task[Result]) -> Result | None:

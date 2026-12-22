@@ -443,7 +443,9 @@ async def test_at87_live_events(app: FastAPI, world: World) -> None:
     rendered = [
         item.render("s") for row in rows for item in event_frames(row["event_type"], row["payload"])
     ]
-    assert rendered[:2] == [
+    # Packet 081: the column frame goes to the project board and to the team board
+    assert rendered[:3] == [
+        frame("column.changed", sub="s", column="todo", change="comments"),
         frame("column.changed", sub="s", column="todo", change="comments"),
         frame("task.changed", sub="s", task_id=created["id"], change="comments"),
     ]

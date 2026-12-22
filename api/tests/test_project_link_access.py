@@ -139,7 +139,12 @@ async def test_link_events(app: FastAPI, world: World) -> None:
     assert [(row["event_type"], row["payload"]) for row in rows] == [
         (
             "task.left_board",
-            {"task_id": task, "project_id": str(PRIVATE), "team_id": team, "boards": ["project"]},
+            {
+                "task_id": task,
+                "project_id": str(PRIVATE),
+                "team_id": team,
+                "boards": ["project", "team"],  # packet 081: the team board too
+            },
         ),
         (
             "column.changed",
@@ -175,8 +180,8 @@ async def test_link_events(app: FastAPI, world: World) -> None:
     assert "Secret" not in str(rows)
 
 
-# AC13: a detachment of an operational task names only the team board, and an attachment has
-# no task.left_board
+# AC13: a detachment of an operational task names only the team board. Packet 081: an attachment
+# has a task.left_board on the team board, with the old operational scope (AC-27 rule 12)
 async def test_link_events_operational(app: FastAPI, world: World) -> None:
     owner = await world.browser(app, "owner")
     created = await new_task(owner)
@@ -194,6 +199,7 @@ async def test_link_events_operational(app: FastAPI, world: World) -> None:
     assert (await link(owner, created["id"], INTRANET, if_match=2)).status == 200
     attached = await outbox_after(world.engine, middle)
     assert [row["event_type"] for row in attached] == [
+        "task.left_board",
         "column.changed",
         "task.changed",
         "access.changed",

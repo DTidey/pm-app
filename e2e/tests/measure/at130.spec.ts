@@ -25,6 +25,7 @@ const TOKEN_B = process.env.PM_E2E_TOKEN_B ?? "";
 const BOARD = process.env.PM_E2E_BOARD ?? "";
 const RESERVED = new Set((process.env.PM_E2E_RESERVED ?? "").split(",").filter(Boolean));
 const SCALE = Number(process.env.PM_E2E_CHANGES ?? "100") / 100;
+const TEAM_SUB = "pm-measure-team"; // packet 081: the added team board subscription of B
 const SESSION_COOKIE = "__Host-session";
 const MISS_MS = 10_000; // no paint within 10 seconds: a miss over one second (AT-130.4)
 const DELAY_MS = 750; // the delayed request (AT-130.10) and the delayed response (AT-130.5)
@@ -220,6 +221,11 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
   // the last drop. A reconnect change reads the time of its own board or task topic only.
   const subscribed = new Set<string>();
   const resubscribed = new Map<string, number>();
+  // Packet 081 (I3-05): the test adds one subscription of B to the team board of the reserved
+  // cards on each connection, so the hub screens every board event for a team board watcher. Its
+  // frames never reach the page. The measured frames and paints stay those of the project board.
+  let teamTopic = "";
+  const teamFrames: number[] = [];
   await contextB.routeWebSocket(/\/api\/v1\/live$/, (route) => {
     const upstream = route.connectToServer();
     const topics = new Map<string, string>();
@@ -231,6 +237,14 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
     upstream.onMessage((message) => {
       const frame = JSON.parse(String(message)) as { type?: string; sub?: string };
       const type = frame.type ?? "";
+      if (frame.sub === TEAM_SUB) {
+        if (type === "subscribed" || type === "error") console.log(`pm-measure-team-board ${type}`);
+        else teamFrames.push(Date.now());
+        return;
+      }
+      if (type === "subscribed" && teamTopic && topics.get(String(frame.sub)) === `project-board:${BOARD}`) {
+        upstream.send(JSON.stringify({ type: "subscribe", sub: TEAM_SUB, topic: teamTopic }));
+      }
       if (["column.changed", "task.changed", "task.left_board", "view.refetch"].includes(type)) frames.push(Date.now());
       if (type === "subscribed") {
         const topic = topics.get(String(frame.sub)) ?? "";
@@ -343,6 +357,9 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
   const todo = () => b.evaluate(() => (window as unknown as { pmTodo: () => string[] }).pmTodo());
 
   await test.step("B views the largest board", async () => {
+    // Packet 081: the team of the reserved cards, before the board subscribes
+    const first = await read<{ team: { id: string } }>(a, `/api/v1/tasks/${[...RESERVED][0]}`);
+    teamTopic = `team-board:${first.team.id}`;
     await b.goto(`/projects/${BOARD}`);
     await live(`project-board:${BOARD}`);
     await expect.poll(async () => (await todo()).filter((id) => RESERVED.has(id)).length, { timeout: 60_000 }).toBeGreaterThan(10);
@@ -405,6 +422,7 @@ test("AT-130: live delivery from the saved acknowledgement in A to the paint in 
     }
   });
 
+  console.log(`pm-measure-team-board frames ${teamFrames.length}`); // packet 081
   await contextA.close();
   await contextB.close();
 });

@@ -3,8 +3,11 @@
 // reorder controls, each with `board: team`. AT-139 (team board): no reorder controls while
 // sorted, a sorted drop sends no position, and clearing the sort shows the manual order.
 // KX-07 usable position: Back to board brings back the loaded pages and the scroll position.
+// Packet 081: the team board is live. Each own write comes back as a frame, and 300 ms later the
+// board reloads in the background. The test settles after each write before the next drag.
 import { type Locator, type Page, type Request, expect, test } from "@playwright/test";
 
+import { type Settle, recordBoardReads, settleAfterWrite, watchBoardFrames } from "./manual-support";
 import { TEAM_BOARDS, USERS, card, column, signIn } from "./support";
 
 interface Created {
@@ -85,6 +88,9 @@ function posted(page: Page, task: Created, action: "move" | "reorder"): Promise<
 test("AT-95, AT-139: drag, drop position and the keyboard reorder controls on the team board", async ({ page }) => {
   const stamp = `Ord ${Date.now()}`;
   let tasks: Created[] = [];
+  const lastFrame = await watchBoardFrames(page.context());
+  const reads = recordBoardReads(page);
+  const settle: Settle = (since) => settleAfterWrite(page, lastFrame, reads, since);
 
   await test.step("sign in as contributor and create three Platform tasks", async () => {
     await signIn(page, USERS.contributor);
@@ -96,6 +102,7 @@ test("AT-95, AT-139: drag, drop position and the keyboard reorder controls on th
 
   await test.step("KX-10: Move to top by keyboard sends board team and the whole-column edge", async () => {
     await waitIdle(page);
+    const since = Date.now();
     const request = posted(page, c, "reorder");
     const button = page.getByRole("button", { name: `Move ${c.display_id} to top` });
     await button.focus();
@@ -103,20 +110,25 @@ test("AT-95, AT-139: drag, drop position and the keyboard reorder controls on th
     expect((await request).postDataJSON()).toEqual({ board: "team", column: "todo", to: "top" });
     await expect(page.getByRole("status").filter({ hasText: `${c.display_id} moved to the top.` })).toBeVisible();
     await expect(titlesIn(page, "To Do")).toHaveText([c.title, a.title, b.title]);
+    await settle(since);
   });
 
   await test.step("AT-95: a drag within To Do reorders the team board", async () => {
+    const since = Date.now();
     const request = posted(page, c, "reorder");
     await dragCard(page, card(column(page, "To Do"), c.title), card(column(page, "To Do"), b.title));
     expect((await request).postDataJSON()).toEqual({ board: "team", column: "todo", before_id: b.id });
     await expect(titlesIn(page, "To Do")).toHaveText([a.title, b.title, c.title]);
+    await settle(since);
   });
 
   await test.step("AT-95: a drag to a card of In Progress places the card at the drop position", async () => {
+    const moved = Date.now();
     const first = posted(page, b, "move");
     await dragCard(page, card(column(page, "To Do"), b.title), column(page, "In Progress"));
     expect((await first).postDataJSON()).toMatchObject({ status: "in_progress" });
     await expect(titlesIn(page, "In Progress")).toHaveText([b.title]);
+    await settle(moved);
     const second = posted(page, a, "move");
     await dragCard(page, card(column(page, "To Do"), a.title), card(column(page, "In Progress"), b.title));
     expect((await second).postDataJSON()).toMatchObject({

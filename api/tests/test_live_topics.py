@@ -44,14 +44,15 @@ def test_client_message_refused(text: str) -> None:
     assert client_message(text) is None
 
 
-# AC2: only the three Increment 2 kinds with a canonical UUID parse
+# AC2: only the three Increment 2 kinds and the team board (packet 081) with a canonical UUID
+# parse
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
         (f"project-board:{ID}", Topic(TopicKind.PROJECT_BOARD, ID)),
         (f"task:{ID}", Topic(TopicKind.TASK, ID)),
         (f"user:{ID}", Topic(TopicKind.USER, ID)),
-        (f"team-board:{ID}", None),
+        (f"team-board:{ID}", Topic(TopicKind.TEAM_BOARD, ID)),  # packet 081
         (f"project:{ID}", None),
         (f"task:{str(ID).upper()}", None),
         (f"task:{ID.hex}", None),
@@ -88,7 +89,7 @@ def test_topic_index() -> None:
 
 
 # AC4 (AC-27 rule 14): access.changed never becomes a frame, and an operational task has no
-# project-board frame
+# project-board frame. Packet 081: it has a team-board frame only
 def test_event_frames_without_topic() -> None:
     access = {"kind": "team.retired", "team_id": str(ID)}
     assert event_frames("access.changed", access) == []
@@ -100,4 +101,5 @@ def test_event_frames_without_topic() -> None:
         "column": "todo",
         "change": "created",
     }
-    assert event_frames("column.changed", operational) == []
+    frames = event_frames("column.changed", operational)
+    assert [item.topic for item in frames] == [Topic(TopicKind.TEAM_BOARD, ID)]

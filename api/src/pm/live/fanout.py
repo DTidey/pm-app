@@ -1,8 +1,9 @@
 """The client frames of one hub event (DEC-45.6, spec 025 section b, packet 028).
 
-Board topics carry `column.changed` and `task.left_board`. Only the task topic carries
-`task.changed`. `notifications.changed` goes to the recipient's own `user` topic only (AC-27
-rule 13). `access.changed` never becomes a frame (AC-27 rule 14).
+Board topics carry `column.changed` and `task.left_board`. Packet 081: an event goes to each
+board of its `boards` list, the project board and the team board (spec 065 section a). Only the
+task topic carries `task.changed`. `notifications.changed` goes to the recipient's own `user`
+topic only (AC-27 rule 13). `access.changed` never becomes a frame (AC-27 rule 14).
 
 Each frame holds `type`, `sub` and the identifiers of the table in spec 028. No title, value,
 count, rank, `pos` or revision (AC-27 rules 6 and 14). Each frame has its check before send: the
@@ -26,6 +27,7 @@ from pm.live.topics import Topic, TopicKind
 logger = logging.getLogger(__name__)
 
 PROJECT_BOARD = "project"  # the `boards` value of the project board (spec 026)
+TEAM_BOARD = "team"  # packet 081: the `boards` value of the team board
 
 
 @dataclass(frozen=True)
@@ -47,24 +49,60 @@ def _old_scope(payload: Mapping[str, Any]) -> Scope | None:
     return Scope(_id(payload.get("project_id")), old_team) if old_team is not None else None
 
 
-def _board(event_type: str, payload: Mapping[str, Any]) -> list[Outgoing]:
+def _left_scope(payload: Mapping[str, Any]) -> Scope:
+    """Packet 081 (AC-27 rule 12): a `task.left_board` payload names the place that the task
+    left, so its project link and its team are the old scope of the frame."""
+    return Scope(_id(payload.get("project_id")), uuid.UUID(payload["team_id"]))
+
+
+def _board_topics(payload: Mapping[str, Any]) -> list[Topic]:
+    """The board topics of the event's `boards` list. Packet 081: the team board too."""
+    topics: list[Topic] = []
+    boards = payload.get("boards", [])
     project_id = _id(payload.get("project_id"))
-    if project_id is None or PROJECT_BOARD not in payload.get("boards", []):
-        return []  # an operational task, or a team board only: Increment 3
+    if PROJECT_BOARD in boards and project_id is not None:
+        topics.append(Topic(TopicKind.PROJECT_BOARD, project_id))
+    if TEAM_BOARD in boards:
+        topics.append(Topic(TopicKind.TEAM_BOARD, uuid.UUID(payload["team_id"])))
+    return topics
+
+
+def _board_check(
+    topic: Topic, task_id: uuid.UUID, old_scope: Scope | None, *, left: bool = False
+) -> Check:
+    """A project-board frame checks the project board, a team-board frame the team board
+    (spec 065 section a). Both check the task now or in its old scope. A departure from a team
+    board also needs that the task is not on that board for the recipient now: after a
+    project-link move, a reader of the new project keeps the card, and `column.changed`
+    reloads it."""
+    if topic.kind is TopicKind.TEAM_BOARD:
+        off_team = topic.id if left else None
+        return Check(team_board=topic.id, task=task_id, old_scope=old_scope, off_team=off_team)
+    return Check(board=topic.id, task=task_id, old_scope=old_scope)
+
+
+def _board(event_type: str, payload: Mapping[str, Any]) -> list[Outgoing]:
     task_id = uuid.UUID(payload["task_id"])
-    check = Check(board=project_id, task=task_id, old_scope=_old_scope(payload))
     if event_type == EventType.COLUMN_CHANGED:
         column, change = payload["column"], payload["change"]
+        old_scope = _old_scope(payload)
 
         def column_frame(sub: str) -> str:
             return frame(EventType.COLUMN_CHANGED, sub=sub, column=column, change=change)
 
-        return [Outgoing(Topic(TopicKind.PROJECT_BOARD, project_id), column_frame, check)]
+        return [
+            Outgoing(topic, column_frame, _board_check(topic, task_id, old_scope))
+            for topic in _board_topics(payload)
+        ]
 
     def left_frame(sub: str) -> str:
         return frame(EventType.TASK_LEFT_BOARD, sub=sub, task_id=str(task_id))
 
-    return [Outgoing(Topic(TopicKind.PROJECT_BOARD, project_id), left_frame, check)]
+    left_scope = _left_scope(payload)
+    return [
+        Outgoing(topic, left_frame, _board_check(topic, task_id, left_scope, left=True))
+        for topic in _board_topics(payload)
+    ]
 
 
 def _task(payload: Mapping[str, Any]) -> list[Outgoing]:

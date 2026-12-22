@@ -328,13 +328,14 @@ export interface BoardReads {
   last: () => number;
 }
 
-// Record every board read of a page: the full board and the column reads.
+// Record every board read of a page: the full board and the column reads. Packet 081: the team
+// board reads too, because the team board is live.
 export function recordBoardReads(page: Page): BoardReads {
   let reads = 0;
   let last = 0;
   page.on("request", (sent) => {
     const path = new URL(sent.url()).pathname;
-    if (sent.method() === "GET" && /\/api\/v1\/projects\/[^/]+\/board(\/columns\/[a-z_]+)?$/.test(path)) {
+    if (sent.method() === "GET" && /\/api\/v1\/(projects|teams)\/[^/]+\/board(\/columns\/[a-z_]+)?$/.test(path)) {
       reads += 1;
       last = Date.now();
     }
