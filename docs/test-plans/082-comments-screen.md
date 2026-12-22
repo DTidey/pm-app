@@ -121,6 +121,14 @@ Path: `docs/test-plans/082-comments-screen.md`
   - `revision_conflict`: "AT-28: after a conflict, Cancel and Edit save against the current revision" (second list read).
 - AC7: "AT-31: a focus target that is gone after a reload ends at the heading".
 
+## Round 7 coverage
+
+- AC5 and AC6, a failed save after a purge closed the edit during the save:
+  - "a %s answer after a purge keeps the purged edit closed" (403, 422, 500 and a network failure). The edit stays closed, the purged body does not return, and focus goes to the message.
+  - "a failed save after a purge keeps the changed text and no old body" (500 on an edit with changed text).
+- AC2, the limit of DEC-52.13: "DEC-52.13: a body of %i characters sends %i POST". 10,000 characters send one `POST` with that body. 10,001 characters send nothing.
+- AC5, an edit refused with `428`: "a %s refused with %i shows its message".
+
 ## Adversarial cases
 
 - A comment body with HTML markup renders as text. No element comes from it ("a comment body with markup is text").

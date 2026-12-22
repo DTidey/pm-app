@@ -67,3 +67,19 @@
 - Finding 3: the add `404` row checks the task read. It passes on `2efc900` too, because the page write guard reloads the task after a `404`.
 - The ESLint-config test timed out in both full Vitest runs (5.7 and 5.1 seconds). At the same load, the lint took 4.4 to 4.8 seconds on the branch base and 4.6 to 5.0 seconds on the branch. The test lints all of `src`, so the code of this packet adds 0.2 to 0.4 seconds. The PR description records this for David.
 
+
+## 2026-12-22: review round 7 (Claude review of `a4d2da0`)
+
+- Finding 2: `submitEdit` kept the edit from the submit. A purge during the save closed an unchanged edit. A failed answer then ran `setEditing({ ...editing, errors })` and opened the edit again with the purged body.
+- Fix: every `setEditing` of a save answer is a functional update through `update()`. It changes only an open edit of the same comment, so a closed edit stays closed.
+- The alert and the focus need to know whether the edit is still open. A state updater must not have side effects, and React can run it later. So a ref `shown` holds the edit on screen, set in an effect after each render. The answer reads it.
+- An edit that a purge closed shows the refusal message of the answer, and focus goes to the message. A `comment_hidden` keeps `EDIT_HIDDEN`. A `revision_conflict` shows `SAVE_FAILED`, because `EDIT_CONFLICT` says that the edit is still on screen.
+- A `revision_conflict` on an open edit keeps the text on screen now. The local length check uses the same update.
+- Generalising check, write answers that set state from a captured value:
+  - add: the answer sets `draft` to "" (ok) and `addErrors` from the answer. Neither comes from a captured value. The add box is off while the write runs, and a purge keeps the draft.
+  - hide and unhide: the answer sets only the notice, the alert and the focus key. The focus key uses the captured comment ID. When the comment is gone, the round 6 focus fallback applies.
+  - edit: the ok answer, the `comment_hidden` answer, the conflict answer, the refusal and the local check now all use `update()`.
+  - `runner.run`: it sets only `pending`, after the mounted check.
+- Finding 4: the 10,000 and 10,001 cases are one `test.each`. Edit `428` is a row of the refusal table.
+- Findings 1 and 3: no change, as the brief asked.
+- Checks: the full `make test` passed, with the ESLint-config test, at load average 2.9 to 7.7. A first run stopped at the time limit of the background job, while pytest of packet 085 ran. `make e2e-dev` passed (116 passed, 11 skipped).

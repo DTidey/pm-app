@@ -32,7 +32,7 @@
 
 ## Tests
 
-- New: `web/src/TaskDiscussion.test.tsx` (63 test cases: 45 tests and 5 `test.each` blocks with 18 cases), `web/src/DiscussionSession.test.tsx` (3 tests) and `e2e/tests/comments.spec.ts` (2 cases).
+- New: `web/src/TaskDiscussion.test.tsx` (71 test cases: 46 tests and 7 `test.each` blocks with 25 cases), `web/src/DiscussionSession.test.tsx` (3 tests) and `e2e/tests/comments.spec.ts` (2 cases).
 - AT cases by name:
   - Vitest:
     - "AT-08: a Contributor adds a comment, and focus returns to the box"
@@ -157,6 +157,18 @@
   - `422`, `428` and other failures: no refetch. The server state did not change.
 - Five of the six new assertions fail on `2efc900`. The add `404` check passes on it too, because the page write guard already read the task again.
 
+## Round 7 (Claude review of `a4d2da0`)
+
+- Finding 2: a save answer now updates the edit on the screen when the answer arrives. It used the edit from the submit before. A purge during the save can close an unchanged edit. A failed answer then kept it closed, with no purged body. Tests:
+  - "a %s answer after a purge keeps the purged edit closed" (403, 422, 500 and a network failure)
+  - "a failed save after a purge keeps the changed text and no old body".
+- Every state update after a save answer is a functional update. It changes only an open edit of the same comment.
+- Add, hide and unhide set no state from a value captured before the write. Refer to the packet log.
+- Finding 4: "DEC-52.13: a body of %i characters sends %i POST" (10,000 and 10,001 characters). "a %s refused with %i shows its message" now also covers edit `428`.
+- The four cases of finding 2 fail on `a4d2da0`. The other new cases check behaviour that `a4d2da0` already had.
+- Finding 1 (drafts across a purge, RT-03): unchanged. Refer to "Items for the approver".
+- Finding 3 (the ESLint-config test): unchanged. Refer to "Checks".
+
 ## Not in this PR (Follow-ups)
 
 - An API field such as `can_comment`, or the project lifecycle state on the task read. The screen can then hide add and edit in every case that the server refuses.
@@ -171,20 +183,18 @@
 
 ## Checks
 
-Round 6, on the head of this branch. The tests ran on this branch only. The branch was not merged with `origin/main`.
+Round 7, on the head of this branch. The tests ran on this branch only. The branch was not merged with `origin/main`.
 
 - `make lint`: passed.
-- `make test`:
+- `make test`: passed. The run started at load average 2.9 and ended at 7.7.
   - pytest: passed (4,577 tests).
-  - Vitest, full run 1: 1,241 passed and 1 failed. The ESLint-config test took 5.7 seconds against its 5-second limit. The load average was 9.2 at the end of the run.
-  - Vitest, full run 2, started at load average 4.0: 1,241 passed and 1 failed. The same test took 5.1 seconds. The load average was 7.8 at the end, because the run itself loads the 4 CPUs.
+  - Vitest: 1,250 passed and 5 expected failures. The ESLint-config test passed.
   - `npm --prefix web run build` and `check:no-eval`: passed.
-- The ESLint-config test lints all of `src` and `scripts`. At load average 6.7 to 7.2, the lint took 4.4 to 4.8 seconds on the branch base and 4.6 to 5.0 seconds on this branch.
-  - So the base is already near the limit under load. This packet adds about 2,500 lines to `web/src` and 0.2 to 0.4 seconds to the lint.
-  - This packet does not change the test or its limit. In round 4 the full Vitest run passed it at load average 3 to 5.
+- A first `make test` run stopped at 50 percent of pytest. The limit of the background job ended it, not a test failure. pytest of another packet ran at the same time.
+- The ESLint-config test: this packet does not change the test or its limit. In round 6 it timed out at load average 7 to 9.
 - `make security`: passed (Bandit clean, no known vulnerabilities).
 - `make changelog-check`: passed.
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: passed. 116 passed, 11 skipped, 0 failed. `walk-through` and the comment journeys passed. No AT-108 test failed.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: passed. 116 passed, 11 skipped, 0 failed. The cleanup left nothing.
 - `.github/scripts/validate_pr.py` (base `origin/main`, head `HEAD`): passed.
 
 ### The `walk-through` step "Add assignee"

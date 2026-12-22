@@ -152,6 +152,7 @@ Out of scope / non-goals:
 - An open edit closes, and its text goes, when the refetched comment is hidden, or when a complete list no longer holds it. A purge also drops the current text of a conflict.
 - A purge closes an open edit whose text still equals the body that opened it. This applies also when the refetch fails, answers `404` or waits. So the box never shows a body that a hide made unreadable. The section says "The discussion changed, so the edit with no changes closed.".
 - An open edit with changed text stays as unsaved input after a purge. The body that opened it leaves memory.
+- A save answer applies to the edit on the screen when the answer arrives, not to the edit at submit. An edit that a purge closed during the save stays closed. A refusal then shows its message, and focus goes to the message.
 - An open edit whose comment is not in the loaded pages shows after them. A refetch loads at most 200 comments, so this case is possible. The form never disappears while the edit is open.
 - These events remove the add draft and an open edit:
   - a page purge, that is a loss of access (AC-29 rule 3)
@@ -264,3 +265,4 @@ Out of scope / non-goals:
 - 2026-12-22 (round 3): an open edit outside the refetched 200 comments shows after them. A `revision_conflict` refetches the list.
 - 2026-12-22 (round 4): a failed refetch keeps a list with no purge since its load, as `useTaskPage.ts` keeps the task. A purge always drops the list. "Try again" gives a way back after every failed load.
 - 2026-12-22 (round 6): every answer that says the server state changed refetches the list: ok, `revision_conflict`, `comment_hidden` and `404`. A focus request with a missing target ends at the heading.
+- 2026-12-22 (round 7): a failed save after a purge keeps the purged edit closed. Each write answer updates the current state, so a purged body never returns.

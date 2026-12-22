@@ -177,29 +177,37 @@ function useAdd(context: WriteContext, runner: Runner) {
 function useEdit(context: WriteContext, runner: Runner) {
   const { csrfToken, focus, reveal } = context;
   const [editing, setEditing] = useState<EditState | null>(null);
+  // Round 7, finding 2: the edit on screen now. A purge can close or change the edit while a save
+  // waits, so an answer reads this, never the edit captured at submit.
+  const shown = useRef(editing);
+  useEffect(() => {
+    shown.current = editing;
+  }, [editing]);
   const submitEdit = async () => {
     if (editing === null) {
       return;
     }
+    const { id, revision } = editing.comment;
+    const update = (change: EditChange) => setEditing((open) => (open?.comment.id === id ? change(open) : open));
     const local = localError(editing.text);
     if (local !== null) {
-      setEditing({ ...editing, errors: [local] });
+      update((open) => ({ ...open, errors: [local] }));
       focus("edit", "alert");
       return;
     }
     runner.report("", "");
-    const { id, revision } = editing.comment;
     const result = await runner.run("edit", () => editComment(id, revision, editing.text, csrfToken()));
     if (result === null) {
       return;
     }
     if (result.kind === "ok") {
-      setEditing(null);
+      update(() => null);
       runner.report("Comment saved.", "");
       focus(`${id}:edit`);
       return;
     }
-    const closed = applyEditFailure(result, editing, reveal, setEditing, runner.setAlert);
+    const open = shown.current?.comment.id === id ? shown.current : null;
+    const closed = applyEditFailure(result, open, reveal, update, runner.setAlert);
     focus(closed ? "alert" : "edit", "alert");
   };
   const startEdit = (comment: TaskComment) => {
@@ -248,28 +256,36 @@ export function useDiscussionWrites(context: WriteContext) {
   };
 }
 
-// Returns true when the edit closed.
+type EditChange = (open: EditState) => EditState | null;
+
+// Returns true when the edit is closed. `open` is the edit of the saved comment on screen now, or
+// null when a purge closed it during the save. Then it stays closed (round 7, finding 2).
 function applyEditFailure(
   result: ApiResult<TaskComment>,
-  editing: EditState,
+  open: EditState | null,
   reveal: boolean,
-  setEditing: (next: EditState | null) => void,
+  update: (change: EditChange) => void,
   setAlert: (alert: string) => void,
 ): boolean {
   if (result.kind === "conflict" && result.problem === "comment_hidden") {
-    setEditing(null);
+    update(() => null);
     setAlert(EDIT_HIDDEN);
     return true;
   }
-  if (result.kind === "conflict" && isComment(result.current, editing.comment.id)) {
-    const fresh = editOf(result.current, editing.text);
+  if (open === null) {
+    setAlert(refusal(result, "edit") ?? "");
+    return true;
+  }
+  if (result.kind === "conflict" && isComment(result.current, open.comment.id)) {
+    const fresh = result.current;
     // Round 2 hardening: a hidden body shows only to an administrator (AC-09).
-    const current = result.current.hidden && !reveal ? null : result.current.body;
-    setEditing({ ...fresh, current });
+    const current = fresh.hidden && !reveal ? null : fresh.body;
+    update((now) => ({ ...editOf(fresh, now.text), current }));
     setAlert(EDIT_CONFLICT);
     return false;
   }
-  setEditing({ ...editing, errors: bodyErrors(result) });
+  const errors = bodyErrors(result);
+  update((now) => ({ ...now, errors }));
   setAlert(refusal(result, "edit") ?? "");
   return false;
 }

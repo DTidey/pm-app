@@ -324,13 +324,31 @@ test("DEC-52.13: the counter, the limit and no silent truncation", async () => {
   fireEvent.click(within(section).getByRole("button", { name: "Add comment" }));
   expect(await within(section).findByText("The comment is too long. Remove 1 character.")).toBeTruthy();
   expect(addBox().value).toBe(long);
-  type(addBox(), "x".repeat(10_000));
-  expect(addBox().getAttribute("aria-invalid")).toBe("false");
   type(addBox(), " \n\t ");
   fireEvent.click(within(section).getByRole("button", { name: "Add comment" }));
   expect(await within(section).findByText(BLANK_MESSAGE)).toBeTruthy();
   expect(callsTo(fetchMock, ADD)).toHaveLength(0);
   expect(addBox().hasAttribute("maxlength")).toBe(false);
+});
+
+// Round 7, finding 4 (DEC-52.13): exactly 10,000 characters send one POST with that body. 10,001
+// characters send nothing
+test.each([
+  [10_000, 1],
+  [10_001, 0],
+])("DEC-52.13: a body of %i characters sends %i POST", async (length, posts) => {
+  const fetchMock = stub({ [LIST]: () => list([]), [ADD]: () => json(comment("c1", { body: "x".repeat(length) }), 201) });
+  renderTask();
+  const section = await loaded();
+  type(addBox(), "x".repeat(length));
+  expect(addBox().getAttribute("aria-invalid")).toBe(posts === 1 ? "false" : "true");
+  fireEvent.click(within(section).getByRole("button", { name: "Add comment" }));
+  expect(await within(section).findByText(posts === 1 ? "Comment added." : "The comment is too long. Remove 1 character.")).toBeTruthy();
+  const calls = callsTo(fetchMock, ADD);
+  expect(calls).toHaveLength(posts);
+  if (posts === 1) {
+    expect(bodyOf(calls[0])).toEqual({ body: "x".repeat(10_000) });
+  }
 });
 
 // The refusals of the add route. Each one keeps the draft (KX-07). A 404 does not purge the page:
@@ -1036,6 +1054,8 @@ test("a failed Load more keeps the shown pages", async () => {
 test.each([
   ["edit", 404, { type: "not_found" }, "This comment is not available."],
   ["edit", 422, { detail: [{ loc: ["body", "body"], msg: "Value error, must not be blank" }] }, "The comment was not saved. Check the text."],
+  // Round 7, finding 4: a save without If-Match (428)
+  ["edit", 428, { type: "if_match_required" }, SAVE_FAILED],
   ["edit", 500, {}, SAVE_FAILED],
   ["hide", 404, { type: "not_found" }, "This comment is not available."],
   ["hide", 500, {}, SAVE_FAILED],
@@ -1094,4 +1114,62 @@ test("AT-31: a focus target that is gone after a reload ends at the heading", as
   expect(await within(section).findByRole("button", { name: LOAD_MORE })).toBeTruthy();
   await settle();
   expect(document.activeElement).toBe(addBox());
+});
+
+// ---- Round 7 ----
+
+// Finding 2: a purge closes an unchanged edit while its save waits. Each failed answer keeps the
+// edit closed, and the purged body never returns. Focus goes to the message
+test.each([
+  ["403", () => json({ type: "forbidden" }, 403), "You cannot edit this comment. The task is possibly closed, or your access changed."],
+  ["422", () => json({ detail: [{ loc: ["body", "body"], msg: "Value error, must not be blank" }] }, 422), "The comment was not saved. Check the text."],
+  ["500", () => json({}, 500), SAVE_FAILED],
+  ["network", null, SAVE_FAILED],
+])("a %s answer after a purge keeps the purged edit closed", async (_name, answer, message) => {
+  const held = deferred();
+  const fetchMock = stub({
+    [LIST]: answers(() => list([comment("c1", { body: SECRET })]), () => new Promise<Response>(() => undefined)),
+    [edit("c1")]: () => held.promise,
+  });
+  const { purges } = renderTask();
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: /^Edit/ }));
+  fireEvent.click(within(section).getByRole("button", { name: "Save comment" }));
+  await waitFor(() => expect(callsTo(fetchMock, edit("c1"))).toHaveLength(1));
+  act(() => purges.purge(TASK_ID));
+  await settle();
+  expect(within(section).queryByLabelText("Edit comment")).toBeNull();
+  await settle();
+  if (answer === null) {
+    await act(async () => held.reject(new TypeError("Failed to fetch")));
+    await settle();
+  } else {
+    await later(held, answer());
+  }
+  expect(await within(section).findByText(message)).toBeTruthy();
+  expect(within(section).queryByLabelText("Edit comment")).toBeNull();
+  expect(screen.queryByDisplayValue(SECRET)).toBeNull();
+  expect(document.body.textContent).not.toContain(SECRET);
+  await waitFor(() => expect(document.activeElement?.textContent).toBe(message));
+});
+
+// Finding 2 (generalising): a purge keeps a changed edit. A failed save then shows its message on
+// that edit and keeps the typed text. No old body shows
+test("a failed save after a purge keeps the changed text and no old body", async () => {
+  const held = deferred();
+  const fetchMock = stub({
+    [LIST]: answers(() => list([comment("c1", { body: SECRET })]), () => new Promise<Response>(() => undefined)),
+    [edit("c1")]: () => held.promise,
+  });
+  const { purges } = renderTask();
+  const section = await loaded();
+  fireEvent.click(within(section).getByRole("button", { name: /^Edit/ }));
+  type(within(section).getByLabelText("Edit comment"), "My new words");
+  fireEvent.click(within(section).getByRole("button", { name: "Save comment" }));
+  await waitFor(() => expect(callsTo(fetchMock, edit("c1"))).toHaveLength(1));
+  act(() => purges.purge(TASK_ID));
+  await later(held, json({}, 500));
+  expect(await within(section).findByText(SAVE_FAILED)).toBeTruthy();
+  expect((within(section).getByLabelText("Edit comment") as HTMLTextAreaElement).value).toBe("My new words");
+  expect(document.body.textContent).not.toContain(SECRET);
 });
