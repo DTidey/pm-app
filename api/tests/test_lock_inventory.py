@@ -21,6 +21,7 @@ from pathlib import Path
 import pm
 import test_lock_order_assignees
 import test_lock_order_board
+import test_lock_order_comments
 import test_lock_order_concurrency
 import test_operator_access
 from pm.db.tables import metadata
@@ -28,7 +29,8 @@ from pm.db.tables import metadata
 SOURCE = Path(pm.__file__).parent
 HELPERS = {"lock_columns", "lock_task_rows", "_lock_task"}
 WRITES = {"update", "insert", "delete"}
-# The tables whose insert checks a foreign key to `task`: activity, notification, task_assignment.
+# The tables whose insert checks a foreign key to `task`: activity, notification, task_assignment,
+# and task_comment (packet 077).
 TASK_CHILDREN = frozenset(
     table.name
     for table in metadata.tables.values()
@@ -75,6 +77,10 @@ PATHS: dict[str, list[str]] = {
         "test_dev_seed_seed_lock_modes",
         "test_dev_seed_restore_lock_modes",
     ],
+    # Packet 077: the comment writes. No column lock: a comment changes no rank (KX-04).
+    "comment add": ["test_comment_add"],
+    "comment edit": ["test_comment_edit"],
+    "comment hide and unhide": ["test_comment_hide"],
     # Not a column or task lock. The tests of the packet that added each one cover it.
     "other table": [],
 }
@@ -89,6 +95,7 @@ TASK_PATHS = [
     "assignee add",
     "assignee remove",
 ]
+COMMENT_PATHS = ["comment add", "comment edit", "comment hide and unhide"]
 
 SITES: dict[Site, list[str]] = {
     # Step 3: the board column locks, and their callers
@@ -123,7 +130,9 @@ SITES: dict[Site, list[str]] = {
         "project link",
         "assignee add",
         "assignee remove",
+        *COMMENT_PATHS,
     ],
+    ("pm.modules.comments.service", "_locked_task", "_lock_task"): COMMENT_PATHS,
     ("pm.modules.tasks.service", "move_task.work", "_lock_task"): [
         "move",
         "move with a drop position",
@@ -161,6 +170,8 @@ SITES: dict[Site, list[str]] = {
         "project link",
     ],
     ("pm.modules.tasks.assignees", "_touch", "task.update"): ["assignee add", "assignee remove"],
+    # Packet 077: the revisions of a comment change, after the task row lock
+    ("pm.modules.comments.service", "_changed", "task.update"): COMMENT_PATHS,
     # Packet 044 round 2: every rank write of a placement, each row once
     ("pm.modules.tasks.ranks", "write_ranks", "task.update"): [
         "reorder",
@@ -172,7 +183,14 @@ SITES: dict[Site, list[str]] = {
     # Inserts that take FOR KEY SHARE on a task row (foreign key checks)
     ("pm.modules.activity.service", "record_task_activity", "insert activity"): [
         *TASK_PATHS,
+        "comment add",
         "dev-seed",
+    ],
+    ("pm.modules.comments.service", "add_comment.work", "insert task_comment"): ["comment add"],
+    # Packet 077, step 5 after the task row: the comment row of an edit, a hide or an unhide
+    ("pm.modules.comments.service", "_lock_comment", "for"): [
+        "comment edit",
+        "comment hide and unhide",
     ],
     ("pm.modules.tasks.assignees", "_insert", "insert task_assignment"): ["assignee add"],
     ("pm.modules.tasks.service", "_insert_assignees", "insert task_assignment"): ["create"],
@@ -187,7 +205,12 @@ SITES: dict[Site, list[str]] = {
     # Step 5 after the task row: the team row FOR SHARE of a move out of Done (packet 023)
     ("pm.modules.tasks.service", "_refuse_retired_reopen", "for"): ["move out of Done"],
     # Step 6: the outbox lock, the last lock of every path with an event
-    ("pm.live.outbox", "publish", "advisory"): [*TASK_PATHS, "reorder", "dev-seed"],
+    ("pm.live.outbox", "publish", "advisory"): [
+        *TASK_PATHS,
+        *COMMENT_PATHS,
+        "reorder",
+        "dev-seed",
+    ],
     # FOR clauses on other tables: no column or task row
     ("pm.policy.write", "lock_disclosure_revision", "for"): ["other table"],
     ("pm.policy.write", "lock_projects", "for"): ["other table"],
@@ -270,7 +293,7 @@ def _all_sites() -> set[Site]:
 
 # AC7: every lock site in api/src/pm is in the list, and the list has no stale entry
 def test_every_lock_site_is_listed() -> None:
-    assert TASK_CHILDREN == {"activity", "notification", "task_assignment"}
+    assert TASK_CHILDREN == {"activity", "notification", "task_assignment", "task_comment"}
     found = _all_sites()
     assert found - set(SITES) == set(), "new lock site: add it to spec 035 and to SITES"
     assert set(SITES) - found == set(), "stale entry in SITES"
@@ -282,6 +305,7 @@ def test_every_path_has_tests() -> None:
         test_lock_order_board,
         test_lock_order_concurrency,
         test_lock_order_assignees,
+        test_lock_order_comments,
         test_operator_access,
     )
     for paths in SITES.values():

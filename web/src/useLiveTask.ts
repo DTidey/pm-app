@@ -4,8 +4,22 @@
 // and its activity once. The window starts at the first frame and does not restart. After each
 // `subscribed`, the page reloads too: the server sends events only after its subscribe snapshot,
 // so nothing is missed (RT-07). Frames carry identifiers only (DEC-29.1).
+//
+// Packet 077 (spec 065 section b, AC-29), round 4: the discussion of the task follows one rule
+// (`DiscussionPurges.canShowDiscussion`). The page shows discussion data only while a `subscribed`
+// of this task confirms its subscription on an open socket. A new page starts held.
+// - `subscribed` (first, after a reconnect, after a renew): confirm. It purges in every tab first,
+//   because a change before the subscribe snapshot sends no frame.
+// - every event that ends or doubts the subscription revokes: a close of any code (an error, a
+//   refused handshake, 1006, 1011, 4001, 4003, a client close), so also the wait for focus or for
+//   a retry after it, every `subscription.closed` and every `error` frame (`not_found`, `limit`
+//   and any other code), and the end of the page or a change of its task (unsubscribe).
+// - `task.changed {comments}` and `view.refetch`: purge in every tab. The subscription stays.
+// - a purge message of another tab: purge here. It never confirms.
+// A `task.changed` frame of another change type does not purge: it names no comment change.
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
+import { useDiscussionPurges } from "./discussionPurge";
 import type { LiveClient, LiveFrame, LiveSubscription } from "./live";
 import { REFETCH_DEBOUNCE_MS } from "./useLiveBoard";
 
@@ -23,6 +37,7 @@ export function useLiveTask(
   actions: LiveTaskActions,
   loaded: boolean,
 ): () => void {
+  const purges = useDiscussionPurges();
   const latest = useRef(actions);
   useLayoutEffect(() => {
     latest.current = actions;
@@ -38,6 +53,8 @@ export function useLiveTask(
       return undefined;
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // The channel to the other tabs stays open while the page is mounted.
+    const stopPurges = purges.subscribe(() => undefined);
     const clear = () => {
       if (timer !== null) {
         clearTimeout(timer);
@@ -50,17 +67,24 @@ export function useLiveTask(
     };
     const onFrame = (frame: LiveFrame) => {
       if (frame.type === "task.changed" && frame.task_id === taskId) {
+        if (frame.change === "comments") {
+          purges.purge(taskId);
+        }
         timer ??= setTimeout(flush, REFETCH_DEBOUNCE_MS);
       }
     };
     const page = client.subscribe(`task:${taskId}`, {
       frame: onFrame,
-      subscribed: () => latest.current.reload(),
+      subscribed: () => {
+        purges.confirm(taskId);
+        latest.current.reload();
+      },
       closed: (kind, code) => {
         clear();
         // AC-27 rules 4 and 19, AC-29: `subscription.closed {access}` and the denial of a
         // subscribe (`error {code: not_found}`, the same answer as for a missing task) purge at
         // once. The reload then gets the normal answer. Round 2: a failed reload keeps nothing.
+        purges.revoke(taskId);
         if (kind === "access" || code === "not_found") {
           renewAfterLoad.current = true;
           latest.current.purge();
@@ -72,21 +96,27 @@ export function useLiveTask(
       // older reloads in flight (the newest load wins).
       refetch: () => {
         clear();
+        purges.purge(taskId);
         latest.current.reload();
       },
       // Every close drops the window of the old connection. A 4001 also unmounts the page
       // (packet 051 session-end path), so no reload goes out.
-      reset: () => clear(),
+      reset: () => {
+        clear();
+        purges.revoke(taskId);
+      },
     });
     subscription.current = page;
     dropWindow.current = clear;
     return () => {
       clear();
+      purges.revoke(taskId); // the end of the page or a change of its task
+      stopPurges();
       page.close();
       subscription.current = null;
       dropWindow.current = () => undefined;
     };
-  }, [client, taskId]);
+  }, [client, taskId, purges]);
 
   useEffect(() => {
     if (loaded && renewAfterLoad.current) {

@@ -146,6 +146,7 @@ def test_runtime_settings_has_no_migration_field() -> None:
         "environment",
         "database_tls_disabled_for_tests",
         "database_url",
+        "comments_enabled",  # packet 077: the comments deploy step, not a database field
     }
 
 

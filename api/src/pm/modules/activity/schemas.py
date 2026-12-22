@@ -78,13 +78,20 @@ class AssigneeEntry(_Entry):
     assignee: UserRef
 
 
+class CommentAddedEntry(_Entry):
+    """Packet 077: a new comment. No text and no comment ID (NT-02, AC-27 rule 10)."""
+
+    action: Literal["task.comment_added"]
+
+
 ActivityEntry = Annotated[
     CreatedEntry
     | WorkflowEntry
     | EditedEntry
     | TeamChangedEntry
     | ProjectChangedEntry
-    | AssigneeEntry,
+    | AssigneeEntry
+    | CommentAddedEntry,
     Field(discriminator="action"),
 ]
 

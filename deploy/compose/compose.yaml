@@ -93,6 +93,8 @@ services:
       # Session limits (DEC-09 defaults). Shorter values in the env file apply.
       PM_SESSION_IDLE_SECONDS: ${PM_SESSION_IDLE_SECONDS:-1800}
       PM_SESSION_ABSOLUTE_SECONDS: ${PM_SESSION_ABSOLUTE_SECONDS:-28800}
+      # Packet 077: the comments deploy step (spec 065 section b). false is step 1.
+      PM_COMMENTS_ENABLED: ${PM_COMMENTS_ENABLED:-false}
     # One replica (DEC-28.6). The entry point starts one Uvicorn worker process.
     deploy:
       replicas: 1
@@ -191,6 +193,7 @@ services:
       PM_OIDC_CA_FILE: /etc/pm-app/dev-ca.pem
       PM_SESSION_IDLE_SECONDS: ${PM_SESSION_IDLE_SECONDS:-1800}
       PM_SESSION_ABSOLUTE_SECONDS: ${PM_SESSION_ABSOLUTE_SECONDS:-28800}
+      PM_COMMENTS_ENABLED: ${PM_COMMENTS_ENABLED:-false}
     volumes:
       # Hot reload: the source replaces the copy in the image, read-only.
       - ../../api/src:/app/api/src:ro

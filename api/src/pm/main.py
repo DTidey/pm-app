@@ -57,6 +57,7 @@ from pm.live.stats import LiveStats
 from pm.modules.activity import router as activity_router
 from pm.modules.boards import router as boards_router
 from pm.modules.boards.errors import ColumnChangedError
+from pm.modules.comments import router as comments_router
 from pm.modules.memberships import router as memberships_router
 from pm.modules.my_tasks import router as my_tasks_router
 from pm.modules.notifications import router as notifications_router
@@ -200,6 +201,8 @@ def create_app(
     app.state.cursor_sealer = CursorSealer.random()
     app.state.oidc = OidcClient(identity)
     app.state.session_limits = session_limits
+    # Packet 077: the deploy step of the comments (spec 065 section b, `PM_COMMENTS_ENABLED`).
+    app.state.comments_enabled = settings.comments_enabled
     app.add_exception_handler(UnauthenticatedError, _unauthenticated)
     app.add_exception_handler(SessionChangedError, _session_changed)
     for error in _POLICY_PROBLEMS:
@@ -220,6 +223,7 @@ def create_app(
     app.include_router(tasks_router.router)
     app.include_router(boards_router.router)
     app.include_router(activity_router.router)
+    app.include_router(comments_router.router)
     app.include_router(my_tasks_router.router)
     app.include_router(search_router.router)
     app.include_router(notifications_router.router)

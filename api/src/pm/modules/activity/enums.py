@@ -7,7 +7,8 @@ from enum import StrEnum
 
 class ActivityAction(StrEnum):
     """ACT-01: the task actions that the demo slice records (packet 012), and the edit, team and
-    assignee events of packet 019, and the project-link event of packet 043."""
+    assignee events of packet 019, the project-link event of packet 043 and the comment event of
+    packet 077. The comment event holds the comment ID only, never text (NT-02)."""
 
     TASK_CREATED = "task.created"
     TASK_WORKFLOW_CHANGED = "task.workflow_changed"
@@ -16,6 +17,7 @@ class ActivityAction(StrEnum):
     TASK_ASSIGNEE_ADDED = "task.assignee_added"
     TASK_ASSIGNEE_REMOVED = "task.assignee_removed"
     TASK_PROJECT_CHANGED = "task.project_changed"
+    TASK_COMMENT_ADDED = "task.comment_added"
 
 
 class Audience(StrEnum):

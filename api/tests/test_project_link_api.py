@@ -146,23 +146,26 @@ async def test_general_update_same_answers(
         assert linked.json() == patched.json()
 
 
-# AC3: a text edit with a project link is one atomic update. Ordinary edit permission is not
-# enough: the denied link also refuses the text change.
+# AC3, packet 077 (spec 065 section b, round 3): a body that changes the project link cannot also
+# change the text. The body alone decides it, so a denied actor and the owner get the same 422
+# `link_with_detail_change`, and nothing changes.
 async def test_text_and_link_in_one_update(app: FastAPI, world: World) -> None:
     owner = await world.browser(app, "owner")
     contributor = await world.browser(app, "contributor")
     created = await new_task(owner, title="Before")
-    denied = await patch_task(
-        contributor, created["id"], {"title": "Denied", "project_id": None}, if_match=1
-    )
-    assert is_not_found(denied)
-    assert (await task_row(world.engine, created["id"]))["title"] == "Before"
-    body = {"title": "After", "project_id": str(PRIVATE)}
-    result = await patch_task(owner, created["id"], body, if_match=1)
-    assert result.status == 200, result.body
-    assert (result.json()["title"], _project_of(result)) == ("After", str(PRIVATE))
+    cases: list[tuple[Any, dict[str, Any]]] = [
+        (contributor, {"title": "Denied", "project_id": None}),
+        (owner, {"title": "After", "project_id": str(PRIVATE)}),
+        (owner, {"description": "After", "project_id": str(PRIVATE)}),
+    ]
+    for browser, body in cases:
+        result = await patch_task(browser, created["id"], body, if_match=1)
+        assert result.status == 422, result.body
+        assert result.json()["type"] == "link_with_detail_change"
+    row = await task_row(world.engine, created["id"])
+    assert (row["title"], row["project_id"]) == ("Before", str(INTRANET))
     actions = [row["action"] for row in await events(world.engine, created["id"])]
-    assert actions == ["task.created", "task.edited", "task.project_changed"]
+    assert actions == ["task.created"]
 
 
 # AC3: body rules of the link endpoint and of the general update
@@ -186,7 +189,9 @@ async def test_link_with_team_change_refused(app: FastAPI, world: World) -> None
     owner = await world.browser(app, "owner")
     created = await new_task(owner)
     body = {"project_id": None, "team_id": str(DATA)}
-    assert (await patch_task(owner, created["id"], body, if_match=1)).status == 422
+    refused = await patch_task(owner, created["id"], body, if_match=1)
+    assert refused.status == 422
+    assert refused.json()["type"] == "link_with_detail_change"  # packet 077 (spec 065, round 6)
     row = await task_row(world.engine, created["id"])
     assert (row["project_id"], row["team_id"]) == (str(INTRANET), str(PLATFORM))
 

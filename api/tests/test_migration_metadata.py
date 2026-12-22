@@ -42,6 +42,8 @@ EXPECTED_TABLES = {
     "notification",
     # Packet 026: the live outbox (revision 0007).
     "outbox",
+    # Packet 077: the task comments (revision 0011).
+    "task_comment",
 }
 
 # Alembic runs env.py offline (`upgrade --sql`), so no database is needed. A spy records the

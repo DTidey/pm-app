@@ -45,8 +45,10 @@ CHECKED_READS = {
     "/api/v1/users",
     "/api/v1/tasks/{task_id}",
     "/api/v1/tasks/{task_id}/activity",
+    "/api/v1/tasks/{task_id}/comments",  # packet 077
     "/api/v1/tasks/{task_id}/assignee-candidates",
     "/api/v1/tasks/{task_id}/project-link-options",
+    "/api/v1/tasks/{task_id}/project-link-comments",  # packet 077 round 2
     "/api/v1/my-tasks",
     "/api/v1/my-tasks/filter-options",
     "/api/v1/search",

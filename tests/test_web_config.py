@@ -63,6 +63,8 @@ ENV_NAMES = [
     # Packet 066 (DEC-51): development only, empty by default.
     "PM_DEV_PUBLIC_ORIGIN",
     "PM_OPERATOR_ACCOUNT",
+    # Packet 077: the comments deploy step, false by default.
+    "PM_COMMENTS_ENABLED",
 ]
 
 
@@ -254,6 +256,7 @@ def test_env_example_has_placeholders_only() -> None:
     assert values["PM_OIDC_CLIENT_SECRET"] == "<client-secret>"
     assert values["PM_IDENTITY_MODE"] == "okta"
     assert values["PM_DEV_PUBLIC_ORIGIN"] == ""
+    assert values["PM_COMMENTS_ENABLED"] == "false"
     assert (values["PM_SESSION_IDLE_SECONDS"], values["PM_SESSION_ABSOLUTE_SECONDS"]) == (
         "1800",
         "28800",

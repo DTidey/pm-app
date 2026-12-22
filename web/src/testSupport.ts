@@ -3,6 +3,7 @@ import { act } from "@testing-library/react";
 import { vi } from "vitest";
 
 import type { Me } from "./api";
+import { DiscussionPurges } from "./discussionPurge";
 import type { ProjectBoard, TaskCard } from "./boardApi";
 import type { WorkflowState } from "./labels";
 
@@ -232,4 +233,12 @@ export function pressEnter(control: HTMLElement): void {
   act(() => {
     control.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }));
   });
+}
+
+// Packet 077 round 4: the purges of a tab whose task subscription is confirmed, for the tests of
+// a page without a live client. A page shows discussion data only after a confirmation.
+export function confirmedDiscussion(taskId: string): DiscussionPurges {
+  const purges = new DiscussionPurges();
+  purges.confirm(taskId);
+  return purges;
 }

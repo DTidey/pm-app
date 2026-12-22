@@ -60,10 +60,11 @@ def test_runtime_grants_unchanged(clean_identity: Engine, identity_urls: tuple[s
     assert scalar(clean_identity, "SELECT change_revision FROM task WHERE id = :id", id=task) == 2
 
 
-# AC1: Alembic has one head, and it is 0010 on 0009
+# AC1: Alembic has one line, and 0010 follows 0009. Packet 077 moved the head to 0011, which
+# test_comment_migration.py checks.
 def test_single_head() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0010"]
+    assert len(script.get_heads()) == 1
     revision = script.get_revision("0010")
     assert revision is not None
     assert revision.down_revision == "0009"

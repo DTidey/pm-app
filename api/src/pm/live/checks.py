@@ -61,7 +61,7 @@ ID_BATCH = 500  # round 4 (finding 3): the IDs of one access query
 SCOPE_BATCH = 100  # round 4: the scope conditions of one access query
 
 
-def _batches[T](items: list[T], size: int) -> list[list[T]]:
+def batches[T](items: list[T], size: int) -> list[list[T]]:
     return [items[start : start + size] for start in range(0, len(items), size)]
 
 
@@ -69,7 +69,7 @@ async def _readable_tasks(
     connection: AsyncConnection, actor: Actor, ids: set[uuid.UUID]
 ) -> set[uuid.UUID]:
     readable: set[uuid.UUID] = set()
-    for part in _batches(sorted(ids), ID_BATCH):
+    for part in batches(sorted(ids), ID_BATCH):
         statement = visible_tasks(actor).with_only_columns(task.c.id).where(task.c.id.in_(part))
         readable |= set((await connection.execute(statement)).scalars())
     return readable
@@ -79,7 +79,7 @@ async def _readable_boards(
     connection: AsyncConnection, actor: Actor, ids: set[uuid.UUID]
 ) -> set[uuid.UUID]:
     readable: set[uuid.UUID] = set()
-    for part in _batches(sorted(ids), ID_BATCH):
+    for part in batches(sorted(ids), ID_BATCH):
         rows = await connection.execute(visible_projects(actor).where(project.c.id.in_(part)))
         readable |= {
             row.id
@@ -94,7 +94,7 @@ async def _readable_scopes(
 ) -> set[Scope]:
     ordered = sorted(scopes, key=lambda scope: (str(scope.project_id), str(scope.team_id)))
     readable: set[Scope] = set()
-    for part in _batches(ordered, SCOPE_BATCH):
+    for part in batches(ordered, SCOPE_BATCH):
         conditions = [
             scope_visible(actor, scope.project_id, scope.team_id).label(f"s{index}")
             for index, scope in enumerate(part)

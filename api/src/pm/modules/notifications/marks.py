@@ -9,6 +9,9 @@ The runtime role may change `read_at` only (migration 0008). A change that marks
 adds `notifications.changed` for the actor through the event collector (spec 025, section f), so
 other tabs of the same user can reload the count when packet 032 delivers it. A mark that changes
 nothing publishes nothing.
+
+Packet 077 (spec 065 section c): both marks use `own_supported()`, so a row of an action that this
+image cannot show is never marked read.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ from sqlalchemy import Select, func, update
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.live.enums import EventType
-from pm.modules.notifications.inbox import authorize_inbox, own_visible
+from pm.modules.notifications.inbox import authorize_inbox, own_supported
 from pm.modules.notifications.models import notification
 from pm.policy.actor import Actor
 from pm.policy.errors import NotFoundError
@@ -49,7 +52,7 @@ async def mark_read(engine: AsyncEngine, actor: Actor, notification_id: uuid.UUI
 
     async def work(connection: AsyncConnection, authority: WriteAuthority) -> None:
         authorize_inbox(authority.actor)
-        mine = own_visible(authority.actor).where(notification.c.id == notification_id)
+        mine = own_supported(authority.actor).where(notification.c.id == notification_id)
         if await connection.scalar(mine) is None:
             raise NotFoundError()
         await _mark(connection, authority, mine)
@@ -64,6 +67,6 @@ async def mark_all_read(engine: AsyncEngine, actor: Actor) -> None:
 
     async def work(connection: AsyncConnection, authority: WriteAuthority) -> None:
         authorize_inbox(authority.actor)
-        await _mark(connection, authority, own_visible(authority.actor))
+        await _mark(connection, authority, own_supported(authority.actor))
 
     await run_protected_write(engine, actor.user_id, {}, work)

@@ -212,6 +212,7 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
                   csrfToken={csrfToken}
                   request={page.request}
                   write={page.write}
+                  lose={page.lose}
                   report={report}
                 />
               )}

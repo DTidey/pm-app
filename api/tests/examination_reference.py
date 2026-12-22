@@ -3,6 +3,10 @@
 The equivalence test runs this copy and `AccessWatcher._examine()` on the same data and compares
 the results. The code is the code of `pm.live.access` and `pm.live.affected` at `8c734e0`:
 one `actor_snapshot()` for each user, `permitted()` for one actor and `inbox_affected()`.
+
+Packet 077 adds one rule to both: after a downgrade of an administrator, an open task page whose
+task has a hidden comment gets `view.refetch`. The copy decides it per user, one task at a time.
+The watcher records the task pages after every inbox, so the copy does the same.
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.dependencies import UnauthenticatedError
+from pm.auth.models import Role
 from pm.live.access import (
     DRAIN_ROWS,
     FRAME_EVENTS,
@@ -31,6 +36,7 @@ from pm.live.checks import Scope, permitted, topic_check
 from pm.live.enums import EventType
 from pm.live.models import outbox
 from pm.live.topics import Subscription, TopicKind
+from pm.modules.comments.models import task_comment
 from pm.modules.notifications.models import notification
 from pm.modules.tasks.models import task
 from pm.modules.teams.models import team, team_membership
@@ -121,6 +127,7 @@ async def examine_per_user(
     for entry in entries:
         by_user[entry[0].user_id].append(entry)
     result = Examination(revision)
+    pages = Examination(revision)  # packet 077: the task page decisions, added after the inboxes
     seen: list[int] = []
     for user_id, user_entries in by_user.items():
         try:
@@ -134,9 +141,12 @@ async def examine_per_user(
                 cursor = position()  # the hub gave every event up to it
                 decision = _UserDecision(connection, actor, highest, cursor)
                 await decision.examine(user_entries, result)
+                await decision.task_pages(user_entries, pages)
         except UnauthenticatedError:  # missing or suspended in the snapshot
             result.ended_users.add(user_id)
     result.revision = min(seen, default=revision)
+    result.seen.extend(pages.seen)
+    result.refetches.extend(pages.refetches)
     return result
 
 
@@ -168,6 +178,39 @@ class _UserDecision:
                 result.drains[id(entry[1])] = await self._frame_rows(entry[1])
         if inboxes:
             await self._refetches(inboxes, result)
+
+    async def task_pages(self, entries: list[Entry], result: Examination) -> None:
+        """Packet 077: a readable task page of a user who is not an administrator now, after a
+        change from the administrator role, gets `view.refetch` when its task has a hidden
+        comment."""
+        if self.actor.is_administrator:
+            return
+        topics = [entry[1].topic for entry in entries]
+        allowed = await permitted(self.connection, self.actor, [topic_check(t) for t in topics])
+        pages = [
+            entry
+            for entry, readable in zip(entries, allowed, strict=True)
+            if readable and entry[1].topic.kind is TopicKind.TASK
+        ]
+        if not pages:
+            return
+        changes = await self._changes_after(min(entry[1].examined_up_to for entry in pages))
+        administrator = Role.SERVICE_ADMINISTRATOR.value
+        for entry in pages:
+            result.seen.append((entry[1], self.highest))
+            demoted = any(
+                pos > entry[1].examined_up_to
+                and payload.get("user_id") == str(self.actor.user_id)
+                and payload.get("from_role") == administrator
+                and "to_role" in payload
+                and payload.get("to_role") != administrator
+                for pos, payload in changes
+            )
+            hidden = select(task_comment.c.id).where(
+                task_comment.c.task_id == entry[1].topic.id, task_comment.c.hidden.is_(True)
+            )
+            if demoted and await self.connection.scalar(hidden.limit(1)) is not None:
+                result.refetches.append(entry)
 
     async def _refetches(self, inboxes: list[Entry], result: Examination) -> None:
         low = min(entry[1].examined_up_to for entry in inboxes)

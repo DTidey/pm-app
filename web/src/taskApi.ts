@@ -1,5 +1,7 @@
 // Packet 019: the task detail, the general update, the assignees and the activity (KX-07).
 // Packet 043: the project-link change and its options (AC-15).
+// Packet 077 (spec 065 section b, AT-105): the options hold the preview and a token for each
+// choice. The move sends the token of the confirmed preview.
 import { type ApiResult, type Interaction, currentSession, requestJson } from "./api";
 import type { Person } from "./boardApi";
 import type { Visibility, WorkflowState } from "./labels";
@@ -58,7 +60,23 @@ export type ActivityEntry = EntryBase &
     | { action: "task.team_changed"; from_team: TeamLabel; to_team: TeamLabel }
     | { action: "task.project_changed"; from_project: ProjectLabel | null; to_project: ProjectLabel | null }
     | { action: "task.assignee_added" | "task.assignee_removed"; assignee: Person }
+    // Packet 077: a new comment. The entry holds no text (NT-02).
+    | { action: "task.comment_added" }
   );
+
+// Packet 077 (AC-09, AT-29): one comment as the reader may see it. A hidden comment has a null
+// body for every reader of a preview. `edited_at` is the "Edited" marker (CO-01).
+export interface TaskComment {
+  id: string;
+  task_id: string;
+  author: Person;
+  created_at: string;
+  edited_at: string | null;
+  hidden: boolean;
+  body: string | null;
+  revision: number;
+  moderation: { hidden_at: string; hidden_by: Person } | null;
+}
 
 // Packet 043: a project that the actor can move the task into, and who reads the task there.
 export interface LinkDestination {
@@ -68,6 +86,8 @@ export interface LinkDestination {
   owner: Person | null;
   people: Person[];
   teams: { id: string; name: string }[];
+  // Packet 077: the token of the preview with this destination.
+  preview_token: string;
 }
 
 // Packet 043 (KX-07): the choices of the actor. `team` is the team whose Contributor members read
@@ -77,6 +97,22 @@ export interface ProjectLinkOptions {
   detach: boolean;
   destinations: LinkDestination[];
   total: number;
+  // Packet 077 (AT-105): the token of the move to operational work, the preview text of the task
+  // and the comments that become visible (oldest first, at most 200 of `comment_total`).
+  detach_preview_token: string | null;
+  detail_revision: number;
+  description: string | null;
+  comments: TaskComment[];
+  comment_total: number;
+  // Round 2: null when `comments` holds every comment. Otherwise the cursor of the next page.
+  comments_next_cursor: string | null;
+}
+
+// Packet 077 round 2: a next page of the preview comments.
+export interface PreviewCommentPage {
+  items: TaskComment[];
+  total: number;
+  next_cursor: string | null;
 }
 
 export interface Page<T> {
@@ -136,12 +172,25 @@ export function getProjectLinkOptions(
   return path === null ? failed() : requestJson<ProjectLinkOptions>(path, { interaction });
 }
 
+// Packet 077 round 2 (AT-105): the next page of the preview comments. `409 link_preview_changed`
+// when the task text or the discussion changed since the preview.
+export function getPreviewComments(
+  taskId: string,
+  cursor: string,
+  interaction: Interaction,
+): Promise<ApiResult<PreviewCommentPage>> {
+  const path = taskPath(taskId, `/project-link-comments?limit=200&cursor=${encodeURIComponent(cursor)}`);
+  return path === null ? failed() : requestJson<PreviewCommentPage>(path, { interaction });
+}
+
 // Packet 043 (AC-15, CON-01): null moves the task to operational work. `revision` is the detail
-// revision that the user saw, sent in `If-Match`.
+// revision that the user saw, sent in `If-Match`. Packet 077: `previewToken` is the token of the
+// preview that the user confirmed (409 `link_preview_changed` when it no longer matches).
 export function linkProject(
   taskId: string,
   revision: number,
   projectId: string | null,
+  previewToken: string,
   csrfToken: string,
 ): Promise<ApiResult<TaskDetail>> {
   const path = taskPath(taskId, "/project-link");
@@ -153,7 +202,7 @@ export function linkProject(
     method: "POST",
     csrfToken,
     ifMatch: revision,
-    body: { project_id: projectId },
+    body: { project_id: projectId, preview_token: previewToken },
   });
 }
 

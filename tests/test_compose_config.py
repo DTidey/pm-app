@@ -252,6 +252,7 @@ def test_api_environment(models: dict[str, dict], profile: str) -> None:
             "PM_OIDC_REDIRECT_URI",
             "PM_SESSION_IDLE_SECONDS",
             "PM_SESSION_ABSOLUTE_SECONDS",
+            "PM_COMMENTS_ENABLED",  # packet 077: the comments deploy step
         }
         assert models[profile]["services"]["api"]["environment"]["PM_ENVIRONMENT"] == "production"
         assert models[profile]["services"]["api"]["command"] == ["api"]

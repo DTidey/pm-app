@@ -146,7 +146,19 @@ async def _seed(world: World, task_id: uuid.UUID) -> None:
         t=task_id,
         n=ROWS,
     )
+    # Packet 077: the page filters the activity action (`own_supported()`). Other task activity
+    # outnumbers the notified rows, as in production, and both tables have statistics.
+    await run(
+        world.engine,
+        "INSERT INTO activity (id, actor_id, action, audience, task_id, details)"
+        " SELECT gen_random_uuid(), :o, 'task.workflow_changed', 'task_readers', :t, '{}'"
+        " FROM generate_series(1, :n)",
+        o=world.users["owner"],
+        t=task_id,
+        n=5 * ROWS,
+    )
     await run(world.engine, "ANALYZE notification")
+    await run(world.engine, "ANALYZE activity")
 
 
 async def _plan(engine: AsyncEngine, statement: Select[Any]) -> str:

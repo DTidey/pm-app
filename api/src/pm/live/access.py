@@ -19,6 +19,11 @@ Round 2, finding 7: the closures of an examination wait until the hub has read t
 the position that the examination saw (at most 2 seconds, and never past the deadline). The
 frames of the change then queue before `subscription.closed`, and each passes its own check.
 
+Packet 077 (spec 065 section f): a role change that ends the administrator role ends the read
+of hidden comment bodies. An open task subscription of that user that stays readable gets
+`view.refetch {sub}` only when its task has a hidden comment (AC-29 rule 2). The client then
+purges the discussion of the task.
+
 Fail closed (AC-27 rule 18, P 5 seconds, round 2 finding 5): the deadline is absolute, 4 seconds
 after the start of the last confirmed tick. Every read and examination is bounded by it. When it
 passes unconfirmed, every connection closes with `unavailable`. With the 1-second close frame, a
@@ -42,8 +47,9 @@ from sqlalchemy import Integer, Select, func, literal, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from pm.auth.models import Role
 from pm.live.affected import inboxes_affected
-from pm.live.checks import Check, topic_check
+from pm.live.checks import ID_BATCH, Check, batches, topic_check
 from pm.live.connection import LiveConnection
 from pm.live.enums import Channel, EventType
 from pm.live.fanout import safe_event_frames
@@ -53,6 +59,7 @@ from pm.live.protocol import CloseReason
 from pm.live.registry import LiveRegistry
 from pm.live.set_checks import Pacer, permitted_many, union_stream
 from pm.live.topics import Subscription, TopicKind
+from pm.modules.comments.models import task_comment
 from pm.policy.actor import Actor
 from pm.policy.models import disclosure_revision
 from pm.policy.snapshot import actors_snapshot
@@ -287,6 +294,17 @@ class AccessWatcher:
         self._confirmed_at = asyncio.get_running_loop().time()
 
 
+def _demotion(payload: Mapping[str, Any]) -> bool:
+    """Packet 077: a role change from the administrator role to another role or no profile."""
+    administrator = Role.SERVICE_ADMINISTRATOR.value
+    return (
+        payload.get("user_id") is not None
+        and payload.get("from_role") == administrator
+        and payload.get("to_role") != administrator
+        and "to_role" in payload
+    )
+
+
 @dataclass
 class _Decision:
     """The decision for every user, in the one examination snapshot (rule R1, packet 056)."""
@@ -315,6 +333,7 @@ class _Decision:
         closing: list[Entry] = []
         drained: list[Subscription] = []  # round 2: the drain input, built in this paced loop
         inboxes: list[tuple[Entry, Actor]] = []
+        pages: list[tuple[Entry, Actor]] = []  # packet 077: task pages of users who are not admins
         for (entry, actor), readable in zip(checked, allowed, strict=True):
             await pacer.step()
             if not readable:
@@ -322,10 +341,55 @@ class _Decision:
                 drained.append(entry[1])
             elif entry[1].topic.kind is TopicKind.USER:
                 inboxes.append((entry, actor))
+            elif entry[1].topic.kind is TopicKind.TASK and not actor.is_administrator:
+                pages.append((entry, actor))
         result.closures.extend(closing)
         result.drains.update(await self._frame_rows(drained, pacer))
         if inboxes:
             await self._refetches(inboxes, result, pacer)
+        if pages:
+            await self._comment_refetches(pages, result, pacer)
+
+    async def _comment_refetches(
+        self, pages: list[tuple[Entry, Actor]], result: Examination, pacer: Pacer
+    ) -> None:
+        """Packet 077: the task pages whose user lost the administrator role after the position
+        up to which the page was examined, and whose task has a hidden comment (AC-29 rule 2).
+        The changes come from this snapshot, as for the inboxes (round 4, finding 1)."""
+        low = pages[0][0][1].examined_up_to
+        for entry, _actor in pages:
+            await pacer.step()
+            low = min(low, entry[1].examined_up_to)
+        demoted: dict[uuid.UUID, int] = {}  # the user and the position of the latest demotion
+        for pos, payload in await self._changes_after(low):
+            await pacer.step()
+            if _demotion(payload):
+                demoted[uuid.UUID(str(payload["user_id"]))] = pos
+        candidates: list[Entry] = []
+        for entry, actor in pages:
+            await pacer.step()
+            result.seen.append((entry[1], self.highest))
+            if demoted.get(actor.user_id, 0) > entry[1].examined_up_to:
+                candidates.append(entry)
+        if not candidates:
+            return
+        hidden = await self._hidden_comment_tasks(sorted({e[1].topic.id for e in candidates}))
+        for entry in candidates:
+            await pacer.step()
+            if entry[1].topic.id in hidden:
+                result.refetches.append(entry)
+
+    async def _hidden_comment_tasks(self, task_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+        """Packet 077: the tasks among `task_ids` with at least one hidden comment."""
+        found: set[uuid.UUID] = set()
+        for part in batches(task_ids, ID_BATCH):
+            statement = (
+                select(task_comment.c.task_id)
+                .where(task_comment.c.task_id.in_(part), task_comment.c.hidden.is_(True))
+                .distinct()
+            )
+            found |= set((await self.connection.execute(statement)).scalars())
+        return found
 
     async def _refetches(
         self, inboxes: list[tuple[Entry, Actor]], result: Examination, pacer: Pacer | None = None
