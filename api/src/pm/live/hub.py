@@ -19,7 +19,7 @@ import asyncio
 import contextlib
 import logging
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -80,6 +80,8 @@ class HubSignal:
 HubMessage = HubEvent | HubSignal
 Receiver = Callable[[HubMessage], None]
 ListenHook = Callable[[], Awaitable[None]]
+# Packet 081: called with the admissible events of one outbox read before the receivers get them
+BatchHook = Callable[[Sequence[HubEvent]], Awaitable[None]]
 
 
 class LiveHub:
@@ -90,6 +92,7 @@ class LiveHub:
         self._connect_args = dict(connect_args)
         self._receivers: list[Receiver] = []
         self._listen_hooks: list[ListenHook] = []
+        self._batch_hooks: list[BatchHook] = []
         self._cursor: int | None = None
         self._listening = False
 
@@ -115,6 +118,13 @@ class LiveHub:
         Packet 028 (spec 027, "Follow-ups"): the hook is async, and the hub awaits it before the
         catch-up read. A hook must bound its own wait and must not raise."""
         self._listen_hooks.append(hook)
+
+    def add_batch_hook(self, hook: BatchHook) -> None:
+        """Packet 081 (spec 065 section a): await `hook` with the admissible events of each outbox
+        read, before the receivers get them. The team board screen runs here: one set query for
+        each read. A database error of the hook takes the reconnect path, and the read after the
+        reconnect gives the same events again, because the cursor did not move."""
+        self._batch_hooks.append(hook)
 
     async def lag_seconds(self) -> float | None:
         """Packet 027, the summary line: the age in seconds of the oldest outbox row after the
@@ -203,6 +213,14 @@ class LiveHub:
             )
             async with self._engine.connect() as connection:
                 rows = (await connection.execute(statement)).all()
+            if self._batch_hooks:
+                events = [
+                    HubEvent(row.id, row.event_type, row.payload)
+                    for row in rows
+                    if admissible(row.event_type, row.payload)
+                ]
+                for hook in self._batch_hooks:
+                    await hook(events)
             for row in rows:
                 # Packet 028 round 2: the cursor names the event while the receivers run, so the
                 # fan-out can skip a subscription whose cutoff is at or after it. `pos` stays in

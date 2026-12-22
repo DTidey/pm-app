@@ -152,18 +152,25 @@ async def test_operational_team_change(app: FastAPI, world: World) -> None:
     ).status == 200
     rows = await outbox_after(world.engine, start)
     assert [row["event_type"] for row in rows] == [
+        "task.left_board",  # packet 081: the old team board
         "column.changed",
         "task.changed",
         "access.changed",
     ]
-    assert rows[2]["payload"] == {
+    assert rows[0]["payload"] == {
+        "task_id": created["id"],
+        "project_id": None,
+        "team_id": str(PLATFORM),
+        "boards": ["team"],
+    }
+    assert rows[3]["payload"] == {
         "kind": "task.team_changed",
         "task_id": created["id"],
         "project_id": None,
         "from_team_id": str(PLATFORM),
         "to_team_id": str(DATA),
     }
-    assert rows[0]["payload"]["boards"] == ["team"]
+    assert rows[1]["payload"]["boards"] == ["team"]
     assert await revision(world.engine) == before + 1
 
 
@@ -186,6 +193,7 @@ async def test_old_team_write_waits_then_denied(
     assert (late.status, late.json()) == (404, NOT_FOUND)
     rows = await outbox_after(world.engine, start)
     assert [row["event_type"] for row in rows] == [
+        "task.left_board",  # packet 081: the old team board
         "column.changed",
         "task.changed",
         "access.changed",

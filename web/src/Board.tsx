@@ -21,12 +21,15 @@
 //
 // Packet 076: the team board (KB-02, KX-01-KX-06, KX-09, KX-11) reuses this screen with a board
 // target. It has the project and origin filters, the project or Operational label on each card and
-// Move to. It has no live subscription yet (I3-05). Create task preselects the team and asks for a
-// project or Operational (KX-06).
+// Move to. Create task preselects the team and asks for a project or Operational (KX-06).
 //
 // Packet 079 (I3-03): drag, the drop position and the reorder controls on the team board, through
 // the same API paths with `board: team` (KX-04, KX-10, KX-11). I3-04: Back to board restores the
 // loaded pages and the scroll position on both boards (KX-07 usable position, DEC-47.17).
+//
+// Packet 081 (I3-05): the team board subscribes to `team-board:{team_id}` with the same live rules
+// as the project board: the 300 ms column window, the reload after each `subscribed`, the purge
+// on `view.refetch` and background reloads that never refresh the idle clock (RT-05, AT-65, AT-66).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -113,6 +116,11 @@ export function TeamBoard({ teamId, ...props }: TeamBoardProps) {
 
 // Packet 076: the key of a board in the text memory and in the column choice. A project board
 // keeps its project ID as the key.
+// Packet 081: the live topic of the board (DEC-45.14).
+function liveTopic(target: BoardTarget): string {
+  return target.kind === "project" ? `project-board:${target.id}` : `team-board:${target.id}`;
+}
+
 function boardKey(target: BoardTarget): string {
   return target.kind === "project" ? target.id : `team:${target.id}`;
 }
@@ -234,10 +242,7 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
   const options = filterOptions.options;
   const { result, busy, working } = board;
   const shown = result?.kind === "ok" ? result.data : null;
-  // Packet 076: the team board has no live topic yet (I3-05). It loads on open and after the
-  // user's own actions.
-  const liveClient = useLiveClient();
-  const client = target.kind === "project" ? liveClient : null;
+  const client = useLiveClient();
   // Packet 029 round 2 (finding 3, AC-29 rule 3): the purge also closes the create form, with the
   // project notes that it read, and drops the loaded filter options.
   const liveActions = {
@@ -249,7 +254,7 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
       board.purge();
     },
   };
-  const live = useLiveBoard(client, target.id, liveActions, shown !== null);
+  const live = useLiveBoard(client, liveTopic(target), liveActions, shown !== null);
   const dragState = useLostDragNotice(result, board.dragState, setNotice);
   const writer = canWrite(me.role);
   const changeOrder = (next: BoardOrder) => {

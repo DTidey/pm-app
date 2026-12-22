@@ -16,6 +16,14 @@ changes the order of the frames that leave, and never counts toward a slow-clien
   of that subscription, with the checks of every folded item. A frame retains at most 64
   checks. At that bound, the refetch keeps only the check of its topic. The memory stays bounded
   and the refetch leaves only when its check passes.
+- packet 081 (spec 065 section a, rounds 6 and 7, AC-27 rule 14): a team board frame queues
+  already screened, with the `disclosure_revision` value of its screen. It is a fold candidate:
+  it counts toward the pending weight, never toward a slow-client closure. At the ceiling, a
+  further team board frame folds into a team fold: one `view.refetch {sub}` that keeps the
+  folded changes (check and frame), at most 64. It never collapses to a topic check. The fold is
+  not final: at hand-off, under the row lock, `BatchScreen` recomputes it from the changes that
+  are still authorised. None: nothing leaves. One: its own `column.changed` leaves. Two or more:
+  the `view.refetch` leaves.
 """
 
 from __future__ import annotations
@@ -63,6 +71,11 @@ class Queued:
     screened: bool = False  # a check passed in a screen. The hand-off still checks it again
     deadline: float | None = None  # round 4: the delivery deadline of `subscription.closed`
     collapsed: bool = False  # round 4: the checks are the topic check only, after the bound
+    # Packet 081: the disclosure revision of the screen of a team board frame. Server-internal
+    revision: int | None = None
+    # Packet 081: a team fold. The folded changes (check, frame), at most MAX_CHECKS_PER_FRAME
+    entries: list[tuple[Check, str]] | None = None
+    overflow: bool = False  # packet 081: the team fold took more changes than it keeps
 
     @property
     def pending(self) -> bool:
@@ -70,16 +83,38 @@ class Queued:
         return bool(self.checks) and not self.screened
 
     @property
+    def foldable(self) -> bool:
+        """Packet 081: a fold candidate. A pending item, or a screened team board frame."""
+        return self.pending or self.revision is not None
+
+    @property
     def key(self) -> tuple[int, str]:
         return id(self.subscription), self.frame
 
     @property
     def weight(self) -> int:
-        return max(1, len(self.checks))
+        """A team fold weighs one frame: its entries are bounded and count in `cost`."""
+        return 1 if self.entries is not None else max(1, len(self.checks))
 
     @property
     def cost(self) -> int:
         return self.size + CHECK_BYTES * len(self.checks)
+
+    def fold_in(self, entries: list[tuple[Check, str]], revision: int) -> None:
+        """Packet 081: add the changes of a team board frame to this team fold. Past the bound,
+        the fold keeps the changes that it holds: each passed the screen."""
+        if self.entries is None:
+            raise TypeError("fold_in() needs a team fold")
+        self.revision = min(self.revision, revision) if self.revision is not None else revision
+        for entry in entries:
+            if entry in self.entries:
+                continue
+            if len(self.entries) >= MAX_CHECKS_PER_FRAME:
+                self.overflow = True
+                continue
+            self.entries.append(entry)
+            if entry[0] not in self.checks:
+                self.checks.append(entry[0])
 
     def merge(self, checks: list[Check]) -> None:
         """Add checks. At the bound, the frame keeps only the check of its topic (round 4), and
@@ -104,6 +139,8 @@ class OutQueue:
         self.pending_bytes = 0  # the pending cost: sizes and retained checks
         self.pending_size = 0  # the pending sizes only
         self.in_flight = 0  # the leading items that the running hand-off took
+        self.revisioned = 0  # packet 081: the queued items with a screen revision
+        self.unscreened = 0  # packet 081: the pending items, which a writer screen can decide
 
     def __len__(self) -> int:
         return len(self._items)
@@ -118,7 +155,7 @@ class OutQueue:
         """Queue `item`. Return False when the connection must close as a slow client."""
         if item.checks and self._merge(item, subset=True):
             return True
-        if item.checks and self._pending_full(item):
+        if item.foldable and self._pending_full(item):
             return self._fold(item)
         self._append(item)
         return not self.ready_over_limit()
@@ -148,24 +185,37 @@ class OutQueue:
         return self.pending_count <= HARD_FRAMES and self.pending_bytes <= HARD_BYTES
 
     def _fold(self, item: Queued) -> bool:
-        """Fold a pending item into the `view.refetch` of its subscription (R2, bounded memory)."""
+        """Fold a pending item into the `view.refetch` of its subscription (R2, bounded memory).
+        Packet 081: a team board frame folds into a team fold, never into a refetch of checks."""
         subscription = item.subscription
         if subscription is None:
             return False
         text = frame("view.refetch", sub=subscription.sub)
+        team = item.revision is not None
         # PM-88 C (finding 2): the refetch keeps the checks of its events, so a burst of hidden
         # events gives no frame. When a fold takes the queue over the ceiling, the refetch keeps
         # the topic check only. The reserve holds one such refetch for each subscription.
         target = self._index.get((id(subscription), text))
-        if target is not None and self._items.index(target) >= self.in_flight:
+        if (
+            target is not None
+            and self._items.index(target) >= self.in_flight
+            and (target.entries is not None) == team
+        ):
             self._uncount(target)
-            target.merge(item.checks)
+            if team:
+                target.fold_in(_entries(item), item.revision or 0)
+            else:
+                target.merge(item.checks)
             self._count(target)
         else:
             target = Queued(
                 text, len(text.encode()), Binding.SUBSCRIPTION, subscription, list(item.checks)
             )
-            target.merge([])  # applies the bound
+            if team:
+                target.screened, target.entries, target.checks = True, [], []
+                target.fold_in(_entries(item), item.revision or 0)
+            else:
+                target.merge([])  # applies the bound
             self._append(target)
         self._collapse_refetches()
         return self.within_ceiling()  # False: a slow client, the connection closes (fail closed)
@@ -181,6 +231,7 @@ class OutQueue:
             for queued in list(self._items)[self.in_flight :]
             if queued.binding is Binding.SUBSCRIPTION
             and queued.pending
+            and queued.entries is None  # packet 081: a team fold never collapses
             and not queued.collapsed
             and queued.subscription is not None
         ]
@@ -197,7 +248,11 @@ class OutQueue:
 
     def _count(self, item: Queued) -> None:
         self.bytes += item.size
+        if item.revision is not None:
+            self.revisioned += 1
         if item.pending:
+            self.unscreened += 1
+        if item.foldable:
             self.pending_items += 1
             self.pending_count += item.weight
             self.pending_bytes += item.cost
@@ -205,7 +260,11 @@ class OutQueue:
 
     def _uncount(self, item: Queued) -> None:
         self.bytes -= item.size
+        if item.revision is not None:
+            self.revisioned -= 1
         if item.pending:
+            self.unscreened -= 1
+        if item.foldable:
             self.pending_items -= 1
             self.pending_count -= item.weight
             self.pending_bytes -= item.cost
@@ -222,8 +281,12 @@ class OutQueue:
         return ready > frames or self.bytes - self.pending_size > size
 
     def over_limit(self) -> bool:
-        """The whole queue is over the P limit: the writer screens before the next hand-off."""
-        return len(self._items) > QUEUE_FRAMES or self.bytes > QUEUE_BYTES
+        """The whole queue is over the P limit: the writer screens before the next hand-off.
+        Packet 081: only when a screen can decide something, a pending item or a team board
+        frame (stale screens run again under the row lock). Team board frames alone are bounded
+        by the fold ceiling, so a screen that changes nothing does not run again and again."""
+        over = len(self._items) > QUEUE_FRAMES or self.bytes > QUEUE_BYTES
+        return over and self.unscreened > 0
 
     def ready_over_limit(self) -> bool:
         """The ready items alone are over the P limit: a real slow client (R2)."""
@@ -259,7 +322,8 @@ class OutQueue:
         count = len(self._items)
         self._items.clear()
         self._index.clear()
-        self.bytes = self.pending_items = self.pending_count = 0
+        self.bytes = self.pending_items = self.pending_count = self.revisioned = 0
+        self.unscreened = 0
         self.pending_bytes = self.pending_size = 0
         return count
 
@@ -267,3 +331,10 @@ class OutQueue:
         self._uncount(item)
         if self._index.get(item.key) is item:
             del self._index[item.key]
+
+
+def _entries(item: Queued) -> list[tuple[Check, str]]:
+    """Packet 081: the changes of a team board frame, or of a team fold, for a team fold."""
+    if item.entries is not None:
+        return list(item.entries)
+    return [(check, item.frame) for check in item.checks]

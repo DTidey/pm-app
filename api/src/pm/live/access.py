@@ -24,6 +24,12 @@ of hidden comment bodies. An open task subscription of that user that stays read
 `view.refetch {sub}` only when its task has a hidden comment (AC-29 rule 2). The client then
 purges the discussion of the task.
 
+Packet 081 (spec 065 section a): a team board subscription closes when the user no longer passes
+`team.board.read`, for example after a membership removal or a team retirement. An administrator
+keeps it (AC-27 rules 18 and 20). A team board that stays readable gets `view.refetch {sub}` only
+when the change altered which of the team's tasks the user reads (AC-29 rule 2,
+`pm.live.team_affected`).
+
 Fail closed (AC-27 rule 18, P 5 seconds, round 2 finding 5): the deadline is absolute, 4 seconds
 after the start of the last confirmed tick. Every read and examination is bounded by it. When it
 passes unconfirmed, every connection closes with `unavailable`. With the 1-second close frame, a
@@ -58,6 +64,7 @@ from pm.live.models import outbox
 from pm.live.protocol import CloseReason
 from pm.live.registry import LiveRegistry
 from pm.live.set_checks import Pacer, permitted_many, union_stream
+from pm.live.team_affected import team_boards_affected
 from pm.live.topics import Subscription, TopicKind
 from pm.modules.comments.models import task_comment
 from pm.policy.actor import Actor
@@ -334,6 +341,7 @@ class _Decision:
         drained: list[Subscription] = []  # round 2: the drain input, built in this paced loop
         inboxes: list[tuple[Entry, Actor]] = []
         pages: list[tuple[Entry, Actor]] = []  # packet 077: task pages of users who are not admins
+        teams: list[tuple[Entry, Actor]] = []  # packet 081: team boards that stay readable
         for (entry, actor), readable in zip(checked, allowed, strict=True):
             await pacer.step()
             if not readable:
@@ -343,12 +351,46 @@ class _Decision:
                 inboxes.append((entry, actor))
             elif entry[1].topic.kind is TopicKind.TASK and not actor.is_administrator:
                 pages.append((entry, actor))
+            elif entry[1].topic.kind is TopicKind.TEAM_BOARD:
+                teams.append((entry, actor))
         result.closures.extend(closing)
         result.drains.update(await self._frame_rows(drained, pacer))
         if inboxes:
             await self._refetches(inboxes, result, pacer)
         if pages:
             await self._comment_refetches(pages, result, pacer)
+        if teams:
+            await self._team_refetches(teams, result, pacer)
+
+    async def _team_refetches(
+        self, teams: list[tuple[Entry, Actor]], result: Examination, pacer: Pacer
+    ) -> None:
+        """Packet 081 (AC-29 rule 2): the team boards whose readable tasks changed with the
+        access changes after the position up to which each board was examined. The changes come
+        from this snapshot, as for the inboxes (round 4, finding 1)."""
+        low = teams[0][0][1].examined_up_to
+        for entry, _actor in teams:
+            await pacer.step()
+            low = min(low, entry[1].examined_up_to)
+        changes = await self._changes_after(low)
+        positions = [pos for pos, _payload in changes]
+        cases: list[tuple[Actor, int, uuid.UUID]] = []
+        pending: list[tuple[Entry, int]] = []
+        for entry, actor in teams:
+            await pacer.step()
+            result.seen.append((entry[1], self.highest))
+            start = bisect.bisect_right(positions, entry[1].examined_up_to)
+            if start < len(changes):
+                pending.append((entry, len(cases)))
+                cases.append((actor, start, entry[1].topic.id))
+        if not cases:
+            return
+        payloads = [payload for _pos, payload in changes]
+        affected = await team_boards_affected(self.connection, payloads, cases)
+        for entry, n in pending:
+            await pacer.step()
+            if affected[n]:
+                result.refetches.append(entry)
 
     async def _comment_refetches(
         self, pages: list[tuple[Entry, Actor]], result: Examination, pacer: Pacer
@@ -470,7 +512,9 @@ class _Decision:
 
     def _frame_statement(self, n: int, subscription: Subscription) -> Select[Any]:
         topic = subscription.topic
-        field_name = "task_id" if topic.kind is TopicKind.TASK else "project_id"
+        field_name = {TopicKind.TASK: "task_id", TopicKind.TEAM_BOARD: "team_id"}.get(
+            topic.kind, "project_id"
+        )
         low = max(self.cursor or 0, subscription.cutoff)
         return (
             select(

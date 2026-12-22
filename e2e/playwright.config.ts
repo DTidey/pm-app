@@ -47,6 +47,8 @@ export default defineConfig({
     // Packet 079: drag, the reorder controls and the sorted drop on the team board, and the KX-07
     // usable position on Back to board.
     { name: "team-board-order", testMatch: "team-board-order.spec.ts", dependencies: ["sign-in"] },
+    // Packet 081: the live team board. A change of one user reaches the team board of another.
+    { name: "live-team-board", testMatch: "live-team-board.spec.ts", dependencies: ["sign-in"] },
     // Packet 032: live notifications, and the polling fallback with a blocked socket.
     { name: "live-notifications", testMatch: "live-notifications.spec.ts", dependencies: ["sign-in"] },
     // Packet 070: the 90-day purge on a connected inbox (AT-64.8, AT-64.10). The host runs each

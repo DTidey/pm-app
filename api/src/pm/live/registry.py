@@ -10,6 +10,8 @@ connection limits of ARCHITECTURE.md 6.8 and closes connections at session end (
 Packet 028: the registry holds the topic index and gives each hub event to the subscriptions of
 its topic, as frames with their check before send. After a `LISTEN` reconnect, the hub awaits
 `listening()`, so the session query and the close requests come before the backlog read.
+Packet 081: a team board frame queues only after the hub screen (`pm.live.team_screen`) passed
+it, as a screened frame.
 """
 
 from __future__ import annotations
@@ -26,11 +28,12 @@ from pm.auth.sessions import SessionLimits, valid_session_ids
 from pm.live.cleanup import Cleanup
 from pm.live.connection import LiveConnection
 from pm.live.enums import Channel
-from pm.live.fanout import safe_event_frames
+from pm.live.fanout import Outgoing, safe_event_frames
 from pm.live.hub import HubEvent, HubMessage
 from pm.live.protocol import CloseReason
 from pm.live.stats import LiveStats
-from pm.live.topics import TopicIndex
+from pm.live.team_screen import TeamBoardScreen
+from pm.live.topics import Subscription, TopicIndex, TopicKind
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +69,8 @@ class LiveRegistry:
         self._reconcile_now = asyncio.Event()
         self.cleanup = Cleanup()  # cancelled database work of the connections and the check
         self.topics = TopicIndex()  # packet 028: the open subscriptions by topic
+        # Packet 081: the screen of team board frames. The hub awaits `prepare()` for each read
+        self.team_screen = TeamBoardScreen(self.check_engine, self.topics)
         # Packet 028 round 2: the outbox position of the event that the hub gives now. The app
         # sets it to the hub cursor. None: no cutoff applies.
         self.position: Callable[[], int | None] = lambda: None
@@ -126,7 +131,29 @@ class LiveRegistry:
                 # state that the client refetches. No replay (RT-07).
                 if position is not None and position <= subscription.cutoff:
                     continue
+                if item.topic.kind is TopicKind.TEAM_BOARD:
+                    self._team_frame(event, item, connection, subscription)
+                    continue
                 connection.enqueue(item.render(subscription.sub), item.check, subscription)
+
+    def _team_frame(
+        self,
+        event: HubEvent,
+        item: Outgoing,
+        connection: LiveConnection,
+        subscription: Subscription,
+    ) -> None:
+        """Packet 081 (AC-27 rule 14): a frame that failed the screen never queues. A frame that
+        passed queues as screened. A subscription that opened after the last screen round gets
+        the frame with its task check, as a project board frame (`SCREEN_ROUNDS`)."""
+        screened = self.team_screen.result(event.event_id, subscription)
+        text = item.render(subscription.sub)
+        if screened is None:
+            connection.enqueue(text, item.check, subscription)
+        elif screened.passed:
+            connection.enqueue(text, item.check, subscription, revision=screened.revision)
+        else:
+            self.stats.frames_dropped += 1
 
     async def listening(self) -> None:
         """The hub listen hook: a `NOTIFY` can be lost while `LISTEN` was down (DEC-45.8).

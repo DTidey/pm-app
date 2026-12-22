@@ -250,9 +250,9 @@ test("a narrow viewport shows the column selector and stores the choice for this
   expect(window.sessionStorage.getItem(`pm.board-column.${TEAM_ID}`)).toBeNull();
 });
 
-// I3-05 owns the live team board. The team board subscribes to no topic. The project board, as a
-// control, still subscribes to its own topic.
-test("the team board subscribes to no live topic, and the project board still does", async () => {
+// Packet 081 (I3-05, AT-83): the team board subscribes to its own team-board topic. The project
+// board, as a control, still subscribes to its own topic.
+test("the team board subscribes to its team-board topic, and the project board to its own", async () => {
   const subscribe = vi.fn(() => ({ confirmed: false, close: vi.fn(), renew: vi.fn() }));
   const client = { subscribe, onChange: () => () => undefined, state: "open" } as unknown as LiveClient;
   stubApi({
@@ -265,7 +265,8 @@ test("the team board subscribes to no live topic, and the project board still do
     </LiveContext.Provider>,
   );
   await screen.findByText("T-3");
-  expect(subscribe).not.toHaveBeenCalled();
+  expect(subscribe).toHaveBeenCalledWith(`team-board:${TEAM_ID}`, expect.anything());
+  expect(subscribe).toHaveBeenCalledTimes(1);
   unmount();
   render(
     <LiveContext.Provider value={client}>

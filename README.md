@@ -685,6 +685,7 @@ The certificate of step 4 still works for `pm.localhost`. Run `make dev-certs` w
 - The live board (packet 029). User A moves and reorders cards on a new project. The board of user B shows each change with no reload, and shows Live.
 - The team board (packet 076). `contributor` opens the Platform team board, creates an operational task and a project task, filters, sorts and moves a card. A team change moves a card to the Data team board, which `admin` opens. A member of a retired team and `viewer` get the not-found message.
 - The team board order and the board position (packet 079, Playwright project `team-board-order`). `contributor` drags cards and uses the keyboard reorder controls on the Platform team board, with and without Sort by. Then "Back to board" and the browser Back button bring back 60 loaded cards and the scroll position.
+- The live team board (packet 081, Playwright project `live-team-board`). `owner` creates, edits and moves a task of a new project. The Platform team board of `contributor` shows each change with no reload. Changes of a restricted project leave no sign, and a link to that project removes the card.
 - The browser state cases of AT-108 (packet 034). Each case checks every tab, the browser storage, the history state and the addresses for the data of the old session. Since packet 029, the live channel clears a background tab at once, with no focus:
   - two tabs, with a sign-out in one tab
   - Back and Forward after sign-out, and for the next user in the same tab
@@ -764,6 +765,7 @@ make measure-live MEASURE_ARGS="--database-url <runtime role URL>"   # a prepare
 
 - Both targets need Docker. `make test`, `make e2e-dev` and the workflows do not run them.
 - `make measure-at130` uses the isolation rules of `make e2e-dev`. It loads FIX-02 with `fixture-scale` instead of `dev-seed`, and gives the 30 workload accounts sessions in the database. Its result stays in `e2e/test-results/<run id>/at130-result.json`. Run `make e2e-clean` after an interrupted run.
+- Packet 081: browser B also subscribes to the team board of the reserved cards. Its frames do not reach the page. The run therefore measures the project board with the team board screen of the hub. The run log has the lines `pm-measure-team-board subscribed` and `pm-measure-team-board frames <n>`.
 - Both tools exit with status 1 when a check fails or the sample is incomplete. The result names each problem.
 - `make measure-live` starts a PostgreSQL 17.12 test container with TLS and loads FIX-02. With `--database-url`, it uses a throwaway database at the Alembic head that `fixture-scale` loaded. It refuses `pm_app_dev`. It prints the numbers and the path of its JSON result.
 

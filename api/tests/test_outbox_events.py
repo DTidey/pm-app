@@ -154,6 +154,16 @@ async def test_edit_with_team_change(app: FastAPI, world: World) -> None:
     assert await _events(world, start) == [
         ("column.changed", _column(created, "todo", "detail")),
         ("task.changed", _task(created, "detail", ["title"])),
+        # Packet 081: the task left the old team board
+        (
+            "task.left_board",
+            {
+                "task_id": created["id"],
+                "project_id": str(INTRANET),
+                "team_id": old,
+                "boards": ["team"],
+            },
+        ),
         ("column.changed", _column(moved, "todo", "scope", old_team_id=old)),
         ("task.changed", _task(moved, "scope", ["team_id"], old_team_id=old)),
         ("access.changed", access),

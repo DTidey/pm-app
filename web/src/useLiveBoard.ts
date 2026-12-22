@@ -1,5 +1,6 @@
 // Packet 029 (RT-02, RT-07, spec 025 section b): the live project board. The board subscribes to
-// `project-board:{project_id}` while it is mounted. A `column.changed` frame opens a 300 ms window
+// `project-board:{project_id}` while it is mounted. Packet 081: the team board uses the same rules
+// with `team-board:{team_id}`, so the caller names the topic. A `column.changed` frame opens a 300 ms window
 // (C, DEC-31.4). When it ends, each named column gets one reload unit in the useBoard() queue. The
 // window starts at the first frame and does not restart, so a stream of frames cannot hold the
 // reloads past about 1 second (RT-01). After each `subscribed`, the board loads again: the server
@@ -28,7 +29,7 @@ function isColumn(value: unknown): value is WorkflowState {
 // board subscription (the connection indicator, RT-02).
 export function useLiveBoard(
   client: LiveClient | null,
-  projectId: string,
+  topic: string,
   actions: LiveBoardActions,
   loaded: boolean,
 ): boolean {
@@ -74,7 +75,7 @@ export function useLiveBoard(
       }
       timer ??= setTimeout(flush, REFETCH_DEBOUNCE_MS);
     };
-    const board = client.subscribe(`project-board:${projectId}`, {
+    const board = client.subscribe(topic, {
       frame: onFrame,
       // Round 3 (finding 5): the load carries the connection and access generations.
       subscribed: () => {
@@ -109,7 +110,7 @@ export function useLiveBoard(
       subscription.current = null;
       setLive(false);
     };
-  }, [client, projectId]);
+  }, [client, topic]);
 
   useEffect(() => {
     if (loaded && renewAfterLoad.current) {

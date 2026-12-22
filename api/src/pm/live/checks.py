@@ -4,11 +4,13 @@ One check serves the subscribe request, the check before send in the hand-off tr
 re-check after an access change. It uses the policy functions of the REST reads (POL-01):
 - a project board: `visible_projects()` and `authorize(project.board.read)`, as
   `GET /api/v1/projects/{project_id}/board`
+- a team board (packet 081): `authorize(team.board.read)` on the team row, as
+  `GET /api/v1/teams/{team_id}/board` (AC-18, AC-27 rule 2)
 - a task: `visible_tasks()`, as `GET /api/v1/tasks/{task_id}`, or `scope_visible()` for the old
   scope of a moved task (AC-27 rule 12)
 - an inbox: the actor's own ID and `authorize(inbox.use)` (AC-21).
 
-`permitted()` checks a whole batch with at most three queries (ARCHITECTURE.md 6.3, batch mode).
+`permitted()` checks a whole batch with at most four queries (ARCHITECTURE.md 6.3, batch mode).
 """
 
 from __future__ import annotations
@@ -24,7 +26,8 @@ from pm.live.models import outbox
 from pm.live.topics import Topic, TopicKind
 from pm.modules.projects.models import project
 from pm.modules.tasks.models import task
-from pm.policy.actions import Action, ProjectRecord, authorize
+from pm.modules.teams.models import team
+from pm.policy.actions import Action, ProjectRecord, TeamRecord, authorize
 from pm.policy.actor import Actor, load_actor
 from pm.policy.selectors import scope_visible, visible_projects, visible_tasks
 from pm.policy.snapshot import actor_snapshot
@@ -46,6 +49,10 @@ class Check:
     task: uuid.UUID | None = None  # this task now, or in `old_scope`
     old_scope: Scope | None = None
     inbox: uuid.UUID | None = None  # this user's own inbox
+    team_board: uuid.UUID | None = None  # packet 081: this team board
+    # Packet 081: a departure from this team board. The recipient must not read `task` on it
+    # now. A reader of the task after a project-link move keeps the card on the team board
+    off_team: uuid.UUID | None = None
 
 
 def topic_check(topic: Topic) -> Check:
@@ -54,6 +61,8 @@ def topic_check(topic: Topic) -> Check:
         return Check(board=topic.id)
     if topic.kind is TopicKind.TASK:
         return Check(task=topic.id)
+    if topic.kind is TopicKind.TEAM_BOARD:
+        return Check(team_board=topic.id)
     return Check(inbox=topic.id)
 
 
@@ -89,6 +98,41 @@ async def _readable_boards(
     return readable
 
 
+async def team_records(
+    connection: AsyncConnection, ids: set[uuid.UUID]
+) -> dict[uuid.UUID, TeamRecord]:
+    """Packet 081: the policy record of each existing team among `ids`."""
+    found: dict[uuid.UUID, TeamRecord] = {}
+    for part in batches(sorted(ids), ID_BATCH):
+        rows = await connection.execute(
+            select(team.c.id, team.c.retired).where(team.c.id.in_(part))
+        )
+        found.update({row.id: TeamRecord.from_row(row) for row in rows})
+    return found
+
+
+def team_boards_readable(actor: Actor, teams: dict[uuid.UUID, TeamRecord]) -> set[uuid.UUID]:
+    """Packet 081: the team boards that the actor opens (AC-18, `_team_board()`)."""
+    return {
+        team_id
+        for team_id, record in teams.items()
+        if authorize(actor, Action.TEAM_BOARD_READ, record)
+    }
+
+
+async def task_teams(
+    connection: AsyncConnection, ids: set[uuid.UUID]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """Packet 081: the responsible team of each existing task among `ids`, for `off_team`."""
+    found: dict[uuid.UUID, uuid.UUID] = {}
+    for part in batches(sorted(ids), ID_BATCH):
+        rows = await connection.execute(
+            select(task.c.id, task.c.team_id).where(task.c.id.in_(part))
+        )
+        found.update({row.id: row.team_id for row in rows})
+    return found
+
+
 async def _readable_scopes(
     connection: AsyncConnection, actor: Actor, scopes: set[Scope]
 ) -> set[Scope]:
@@ -116,12 +160,19 @@ async def permitted(
     present = [check for check in checks if check is not None]
     tasks = await _readable_tasks(connection, actor, {c.task for c in present if c.task})
     boards = await _readable_boards(connection, actor, {c.board for c in present if c.board})
+    teams = team_boards_readable(
+        actor, await team_records(connection, {c.team_board for c in present if c.team_board})
+    )
+    placed = await task_teams(connection, {c.task for c in present if c.off_team and c.task})
     scopes = await _readable_scopes(
         connection,
         actor,
         {c.old_scope for c in present if c.old_scope and c.task not in tasks},
     )
-    return [check is None or _passes(check, actor, tasks, boards, scopes) for check in checks]
+    return [
+        check is None or _passes(check, actor, tasks, boards, scopes, teams, placed)
+        for check in checks
+    ]
 
 
 def _passes(
@@ -130,11 +181,18 @@ def _passes(
     tasks: set[uuid.UUID],
     boards: set[uuid.UUID],
     scopes: set[Scope],
+    teams: set[uuid.UUID],
+    placed: dict[uuid.UUID, uuid.UUID],
 ) -> bool:
     if check.board is not None and check.board not in boards:
         return False
+    if check.team_board is not None and check.team_board not in teams:
+        return False
     if check.task is not None and check.task not in tasks and check.old_scope not in scopes:
         return False
+    if check.off_team is not None and check.task in tasks:
+        if placed.get(check.task) == check.off_team:  # still on this team board for the reader
+            return False
     if check.inbox is not None:
         return check.inbox == actor.user_id and authorize(actor, Action.INBOX_USE)
     return True

@@ -93,6 +93,10 @@ class Screen(Protocol):
         """Round 4: the frame went to the socket."""
         ...
 
+    def text(self, index: int, frame: str) -> str:
+        """Packet 081: the text that leaves for the frame, after the access step."""
+        ...
+
 
 class _AllowAll:
     def checks_needed(self, count: int) -> bool:
@@ -109,6 +113,9 @@ class _AllowAll:
 
     def sent(self, index: int) -> None:
         return None
+
+    def text(self, index: int, frame: str) -> str:
+        return frame
 
 
 async def hand_off(
@@ -252,7 +259,7 @@ class _Sender:
                         return Result(passed, sent)
                     if self._drop(index):
                         continue
-                    await self.send(frame)
+                    await self.send(self.screen.text(index, frame))
                     self.screen.sent(index)
             except TimeoutError:
                 # The wait on the socket used up the budget: a slow client, unless the session
