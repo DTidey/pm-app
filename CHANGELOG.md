@@ -8,6 +8,7 @@ Release policy:
 - A new release section is created only when a release is explicitly requested.
 - From packet 067, a packet does not edit this file. New entries go only in fragments, one for each packet or branch: `docs/changelog/unreleased/<packet file stem>.md`.
 - `docs/changelog/unreleased/README.md` states the format and the rules that CI checks.
+- CI refuses a PR that adds or changes a non-blank line in the `## Unreleased` section. A release PR from `make changelog-release` passes.
 - The `## Unreleased` section below holds the entries from before packet 067. Nobody adds to it.
 - `make changelog-preview` prints the next release section.
 - On a release request, `make changelog-release VERSION=x.y.z` moves the existing `## Unreleased` content and all fragments into the version section. Then it deletes the fragments that it used.
