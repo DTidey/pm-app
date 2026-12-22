@@ -27,13 +27,13 @@
 | AC | Tests |
 |---|---|
 | AC1 | `test_at55_value_at_limit_stored`, `test_at37_value_refused_without_truncation`, `test_cf03_select_values`, `test_person_values_not_available` |
-| AC2 | `test_d05_value_edit_raises_revisions`, `test_named_keys_only_and_null_clears`, `test_at75_key_of_another_project`, `test_ac25_unknown_retired_and_other_project_keys`, `test_ac25_one_invalid_value_rejects_all`, `test_at73_value_edit_authority`, `test_at99_value_change_notifies_nobody` |
+| AC2 | `test_equal_value_writes_nothing`, `test_set_and_clear_in_one_patch`, `test_value_edit_live_events`, `test_d05_value_edit_raises_revisions`, `test_named_keys_only_and_null_clears`, `test_at75_key_of_another_project`, `test_ac25_unknown_retired_and_other_project_keys`, `test_ac25_one_invalid_value_rejects_all`, `test_at73_value_edit_authority`, `test_at99_value_change_notifies_nobody` |
 | AC3 | `test_at56_create_with_kx06_inputs_only`, `test_dec52_11_create_with_values`, `test_at56_detail_fields_in_order`, `test_ac25_every_task_reader_reads_values` |
-| AC4 | `test_at79_value_activity`, `test_at60_retired_field_entry_without_values`, `test_value_entry_records_key_scope` |
-| AC5 | `test_value_edit`, `test_value_create`, `test_every_lock_site_is_listed`, `test_every_path_has_tests` |
-| AC6 | `test_at123_move_removes_source_values`, `test_at123_removal_activity_without_values`, `test_cf17_move_to_operational_removes`, `test_cf17_preview_names_removed_fields`, `test_move_log_lines_hold_no_removed_value`, `test_definition_audit_log_without_labels` |
+| AC4 | `test_activity_option_labels_and_removed_option`, `test_at79_value_activity`, `test_at60_retired_field_entry_without_values`, `test_value_entry_records_key_scope` |
+| AC5 | `test_value_edit`, `test_value_create`, `test_combined_link_locks_no_definition`, `test_every_lock_site_is_listed`, `test_every_path_has_tests` |
+| AC6 | `test_cf17_move_removes_retired_field_value`, `test_at123_move_removes_source_values`, `test_at123_removal_activity_without_values`, `test_cf17_move_to_operational_removes`, `test_cf17_preview_names_removed_fields`, `test_move_log_lines_hold_no_removed_value`, `test_definition_audit_log_without_labels` |
 | AC7 | `test_at123_combined_patch_refused`, `test_at82_move_promote_move_back`, `test_ac25_move_back_hides_cleared_value_entries` |
-| AC8 | `web/src/FieldPurge.test.tsx`: the move in two tabs, a late answer, a reconnect, foreign messages, the helpers |
+| AC8 | `web/src/FieldPurge.test.tsx`: the move in two tabs, a late answer, a reconnect, foreign messages, the helpers, and a write answer after a purge |
 
 ## Adversarial cases (beyond the spec edge cases)
 
@@ -57,3 +57,31 @@ make lint
 make test
 make security
 ```
+
+## Value rules by type (round 2)
+
+| Type | Accepted form | Refusals | Tests |
+|---|---|---|---|
+| text | string of 1 to 500 characters | 501 characters, empty, a number | `test_at55_value_at_limit_stored`, `test_at37_value_refused_without_truncation` |
+| long text | string of 1 to 10,000 characters | 10,001 characters | the same two tests |
+| URL | `http` or `https`, a host name, at most 2,000 characters | 2,001 characters, `ftp`, `javascript:`, `https://`, `https://@`, a space, a tab, DEL, U+0085 | the same two tests |
+| number | within plus or minus 10^15, at most 6 decimal places | 10^15 + 1, 7 decimal places, a string, a boolean | the same two tests |
+| date | exactly `YYYY-MM-DD` | 30 February, `27-02-01`, a time, `2027-W05-1`, `20270105`, `2027-1-05` | the same two tests |
+| single-select | one option ID of the field | an unknown ID, a list | `test_at37_value_refused_without_truncation`, `test_cf03_select_values` |
+| multi-select | distinct option IDs of the field | an empty list, a string, a duplicate, an option of another field | the same two tests |
+| checkbox | `true` or `false` | `"true"`, `1` | `test_at37_value_refused_without_truncation` |
+| person | none until I3-13 | every value | `test_person_values_not_available` |
+
+## Activity display and actions (round 2)
+
+| Branch | Test |
+|---|---|
+| A select value shows the option label | `test_at79_value_activity` |
+| A multi-select value shows a list of labels | `test_activity_option_labels_and_removed_option` |
+| An option that left the settings shows "(removed option)" | `test_activity_option_labels_and_removed_option` |
+| Another type shows the stored value | `test_set_and_clear_in_one_patch` |
+| An empty side shows null | `test_set_and_clear_in_one_patch` |
+| Long text shows no values | `test_at79_value_activity` |
+| A retired field shows no values | `test_at60_retired_field_entry_without_values` |
+| `task.custom_values_changed`, one entry for each scope | `test_value_entry_records_key_scope`, `test_dec52_11_create_with_values` |
+| `task.custom_values_removed` | `test_at123_removal_activity_without_values` |

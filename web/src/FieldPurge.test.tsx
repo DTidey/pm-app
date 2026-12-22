@@ -2,7 +2,8 @@
 // section f, CF-17, AC-29, AC-25 rule 23). Each tab has a real LiveClient on a fake socket, its own
 // DiscussionPurges and its own FieldPurges. A fake BroadcastChannel bus joins the tabs. The task
 // page shows the values through their activity entries until I3-15 adds the field section.
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { DiscussionPurgeContext, DiscussionPurges } from "./discussionPurge";
@@ -20,6 +21,7 @@ import { LiveContext } from "./liveContext";
 import { FakeServer, type FakeSocket } from "./liveTestSupport";
 import type { ActivityEntry, TaskDetail as Task } from "./taskApi";
 import { TaskDetail } from "./TaskDetail";
+import { useTaskPage } from "./useTaskPage";
 import { CONTRIBUTOR, type Handler, PLATFORM, PROJECT_ID, callsTo, deferred, json, stubApi } from "./testSupport";
 
 const TASK_ID = "0190c000-0000-7000-8000-000000000086";
@@ -276,4 +278,45 @@ test("the purge helpers clear values and value entries only", () => {
   const cleared = withoutValueEntries(activityPage([VALUE_ENTRY, other]));
   expect(cleared.items.map((entry) => entry.action)).toEqual(["task.comment_added"]);
   expect(cleared.total).toBe(1);
+});
+
+// AC8 (round 2, useTaskPage `write`): a write that starts before a purge and answers after it
+// shows no task from its answer. The pre-move value does not come back, also while the reload
+// after the write is still in flight.
+test("a write answer after a purge does not bring the value back", async () => {
+  const reloadHeld = deferred();
+  let reads = 0;
+  stubApi({
+    [TASK]: () => (++reads === 1 ? json(task(SECRET)) : reloadHeld.promise),
+    [ACTIVITY]: () => json(activityPage([])),
+  });
+  const fields = new FieldPurges();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <FieldPurgeContext.Provider value={fields}>{children}</FieldPurgeContext.Provider>
+  );
+  const { result } = renderHook(() => useTaskPage(TASK_ID, vi.fn()), { wrapper });
+  await waitFor(() => expect(result.current.task?.kind).toBe("ok"));
+  const answer = deferred();
+  let written: unknown = "pending";
+  let writing: Promise<void> = Promise.resolve();
+  act(() => {
+    writing = result.current
+      .write(() => answer.promise.then(() => ({ kind: "ok" as const, data: task(SECRET) })))
+      .then((value) => {
+        written = value;
+      });
+  });
+  act(() => fields.purge(TASK_ID, false));
+  const shownValue = () => {
+    const shown = result.current.task;
+    return shown?.kind === "ok" ? shown.data.custom_fields?.[0].value : "none";
+  };
+  expect(shownValue()).toBeNull();
+  await act(async () => answer.resolve(json({})));
+  await waitFor(() => expect(reads).toBe(2)); // the reload after the write is in flight
+  expect(shownValue()).toBeNull();
+  await act(async () => reloadHeld.resolve(json(task(null))));
+  await act(async () => writing);
+  expect(shownValue()).toBeNull();
+  expect(written).not.toBe("pending");
 });

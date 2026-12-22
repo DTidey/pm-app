@@ -90,7 +90,7 @@ PATHS: dict[str, list[str]] = {
     "field retire and restore": ["test_field_retire_and_restore"],
     "field promote": ["test_field_promote"],
     # Packet 086: the custom field value writes (spec 065 section f)
-    "value edit": ["test_value_edit"],
+    "value edit": ["test_value_edit", "test_combined_link_locks_no_definition"],
     "value create": ["test_value_create"],
     # Not a column or task lock. The tests of the packet that added each one cover it.
     "other table": [],

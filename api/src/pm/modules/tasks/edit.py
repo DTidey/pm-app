@@ -236,6 +236,24 @@ def _check(actor: Actor, locked: Any, projects: Any, changes: _Changes, link_req
         check_link(actor, record, projects, changes.link)
 
 
+async def _final_changes(
+    connection: AsyncConnection,
+    body: TaskUpdate,
+    locked: Any,
+    changes: _Changes,
+    definitions: dict[str, Any],
+) -> _Changes:
+    """The changes against the locked row: the text fields, the value plan (packet 086) and, for a
+    project move, the source project's values that CF-17 removes."""
+    requested = body.custom_values or {}
+    plan = plan_values(definitions, locked.project_id, requested, locked.custom_values)
+    removed: dict[str, Any] = {}
+    if changes.link is not None:
+        fields = await source_fields(connection, locked)
+        removed = {row.key: locked.custom_values[row.key] for row in fields}
+    return _Changes(_changed_fields(body, locked), changes.new_team, changes.link, plan, removed)
+
+
 async def _update(
     connection: AsyncConnection,
     actor: Actor,
@@ -259,26 +277,24 @@ async def _update(
         raise _AccessChangeNeeded()
     projects = await lock_link_projects(connection, actor, seen, changes.link)
     requested = body.custom_values or {}
-    definitions = await lock_definitions(connection, list(requested))  # after the projects
+    # After the projects. A body with `project_id` ends in `link_with_detail_change` below, so it
+    # locks no definition (round 2).
+    linking = "project_id" in body.model_fields_set
+    definitions = {} if linking else await lock_definitions(connection, list(requested))
     if changes.new_team is not None:
         await _new_team_columns(connection, actor, changes.new_team)
     locked = await _lock_task(connection, actor, task_id)
     if (locked.project_id, locked.team_id) != (seen.project_id, seen.team_id):
         raise RevisionConflictError(await read_detail(connection, actor, task_id))
-    _check(actor, locked, projects, changes, "project_id" in body.model_fields_set)
-    if "project_id" in body.model_fields_set and requested:
+    _check(actor, locked, projects, changes, linking)
+    if linking and requested:
         raise ConflictError(LINK_WITH_DETAIL_CHANGE)  # spec 065 round 7: after the authority
     if locked.detail_revision != expected:
         raise RevisionConflictError(await read_detail(connection, actor, task_id))
     if changes.link is not None:
         link = changes.link.project_id
         await check_preview(connection, locked, link, body.preview_token, required=require_token)
-    plan = plan_values(definitions, locked.project_id, requested, locked.custom_values)
-    removed: dict[str, Any] = {}
-    if changes.link is not None:
-        fields = await source_fields(connection, locked)
-        removed = {row.key: locked.custom_values[row.key] for row in fields}
-    changes = _Changes(_changed_fields(body, locked), changes.new_team, changes.link, plan, removed)
+    changes = await _final_changes(connection, body, locked, changes, definitions)
     await _apply(connection, actor, locked, body, changes, events)
     if changes.new_team is not None:
         # AC-25 rule 20: old-team access ends

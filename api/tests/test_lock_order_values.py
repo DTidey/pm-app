@@ -8,12 +8,14 @@ never stores an option that a committed edit removed. No lock is upgraded.
 
 from __future__ import annotations
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 import test_lock_order_board as board
 from access_support import World
-from detail_support import INTRANET, PLATFORM
-from lock_support import DEFINITION_SHARE_STEP, LockRecorder
+from detail_support import INTRANET, PLATFORM, RESEARCH
+from lock_support import DEFINITION_SHARE_STEP, LockRecorder, assert_dec_29_4
+from pm.common.problems import ConflictError
 from pm.modules.fields.enums import FieldType, RecordType
 from pm.modules.fields.schemas import FieldCreate, FieldView
 from pm.modules.fields.service import create_field
@@ -108,3 +110,24 @@ async def test_value_create(world: World, runtime: AsyncEngine, recorder: LockRe
         *OUTBOX,
     ]
     _check(_only_write(recorder), expected)
+
+
+# AC5 (round 2): a PATCH with `project_id` and `custom_values` ends in `link_with_detail_change`.
+# It locks no definition, so it never takes a definition lock after the destination columns.
+async def test_combined_link_locks_no_definition(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder
+) -> None:
+    fields = await _fields(runtime, world)
+    owner = await world.actor("owner")
+    created = await create_task(
+        runtime, owner, TaskCreate(title="Linked", team_id=PLATFORM, project_id=INTRANET)
+    )
+    recorder.clear()
+    body = TaskUpdate(project_id=RESEARCH, custom_values=_values(fields))
+    with pytest.raises(ConflictError):
+        await update_task(runtime, owner, created.id, 1, body)
+    writes = recorder.writes()
+    assert writes and all(write.end == "rollback" for write in writes)
+    for write in writes:
+        assert_dec_29_4(write)
+        assert all(table != "field_definition" for _step, table, _key, _mode in write.records())

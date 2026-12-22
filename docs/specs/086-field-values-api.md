@@ -67,15 +67,16 @@ Out of scope:
 |---|---|---|
 | text | string, 1 to 500 characters | longer, empty, not a string |
 | long text | string, 1 to 10,000 characters | longer, empty |
-| URL | string, at most 2,000 characters, `http` or `https` with a host | other schemes, no host, longer |
+| URL | string, at most 2,000 characters, `http` or `https` with a host name | other schemes, no host name (`https://@`), whitespace or a control character, longer |
 | number | JSON number within plus or minus 10^15, at most 6 decimal places | larger, more decimals, a string, a boolean |
-| date | `YYYY-MM-DD` | an invalid day, another form |
+| date | exactly `YYYY-MM-DD` with ASCII digits | an invalid day, another ISO form (`2027-W05-1`, `20270105`), a time |
 | single-select | one option ID of the field | an unknown ID, an ID of another field |
 | multi-select | a list of distinct option IDs of the field, in request order | an empty list, a duplicate |
 | checkbox | `true` or `false` | any other value |
 | person | refused until I3-13 | every value |
 
 - A JSON `null` clears the key. An absent key means empty.
+- An equal value writes nothing. A boolean never equals a number. `1` equals a stored `1.0`. A multi-select with the same options in another order is equal.
 - Nothing is truncated or rounded. The answer is `422 field_value_not_valid` with the key and the label.
 - Text cannot hold the NUL character or an unpaired surrogate.
 
@@ -114,6 +115,7 @@ Out of scope:
 ### Lock order (DEC-29.4, ARCHITECTURE.md 4.5)
 
 - A value write locks the named `field_definition` rows `FOR SHARE` in ID order after the project rows and before the board columns and the task row.
+- A body with `project_id` locks no definition. It always ends in `link_with_detail_change`, so it never locks a definition after the destination columns.
 - A move reads the source definitions without a lock. It holds `disclosure_revision` exclusively, and a promotion needs it exclusively too.
 
 ### Client purge (AC-29, AC-25 rule 23)
@@ -145,7 +147,7 @@ Out of scope:
 
 ## Edge cases
 
-- A value equal to the stored value: no write, no revision, no entry.
+- A value equal to the stored value: no write, no revision, no entry. This includes `1` over `1.0` and the same multi-select options in another order.
 - A select option ID of another field: refused.
 - A number `1` and `1.0`: both valid. The stored JSON keeps the sent form.
 - A move to operational work: the removal applies.
@@ -166,3 +168,4 @@ Out of scope:
 - 2026-12-22: The activity reader hides project scope entries from before the latest move, not only from before the latest removal of each key. The reason is in `log/086-field-values-api.md`.
 - 2026-12-22: The number setting `decimal_places` is display data. The value limit is the C limit of 6 decimal places (CF-11).
 - 2026-12-22: Spec 065 says that the move preview already states the removal (`TaskProjectLink.tsx`, packet 043). Main does not. This packet adds `removed_fields` and the sentence in the form.
+- 2026-12-22 (round 2): the review asked for exact date and URL forms, a boolean-aware equality, no definition lock for a link body and more tests. The spec states each rule above.

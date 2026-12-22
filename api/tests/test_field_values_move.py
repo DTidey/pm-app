@@ -17,7 +17,7 @@ from fastapi import FastAPI
 from access_support import World
 from admin_support import audit_rows
 from detail_support import INTRANET, RESEARCH, new_task, patch_task, read_task
-from field_support import audit, promote
+from field_support import act, audit, promote
 from link_support import link, options
 from task_support import NOT_FOUND
 from value_support import (
@@ -208,3 +208,23 @@ async def test_ac25_move_back_hides_cleared_value_entries(app: FastAPI, world: W
     assert (await link(owner, task["id"], INTRANET, if_match=4)).status == 200
     assert await value_entries(owner, task["id"]) == []
     assert await value_entries(admin, task["id"]) == []
+
+
+# AC6 (CF-17, round 2): a move also removes the value of a RETIRED source project field. The audit
+# row keeps it, and neither the activity nor the log lines hold it.
+async def test_cf17_move_removes_retired_field_value(
+    app: FastAPI, world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    owner = await world.browser(app, "owner")
+    task, org, project = await _moved_task(app, world)
+    assert (await act(owner, project["id"], "retire")).status == 200
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG):
+        assert (await link(owner, task["id"], RESEARCH, if_match=2)).status == 200
+    assert await stored(world.engine, task["id"]) == {org["key"]: "Stays"}
+    rows = [
+        r for r in await audit_rows(world.engine) if r["action"] == "task.custom_values_removed"
+    ]
+    assert rows[0]["details"]["values"] == {project["key"]: SECRET}
+    assert all(SECRET not in record.getMessage() for record in caplog.records)
+    assert SECRET not in json.dumps(await value_entries(owner, task["id"]))

@@ -95,6 +95,17 @@ def _normalised(row: Any, raw: Any) -> Any:
         raise ConflictError(field_value_not_valid(row.key, row.label)) from None
 
 
+def same_value(new: Any, old: Any) -> bool:
+    """Packet 086 round 2: an equal value writes nothing. A boolean never equals a number, `1`
+    equals a stored `1.0`, and a multi-select with the same options in another order is the same
+    set of options."""
+    if isinstance(new, bool) or isinstance(old, bool):
+        return isinstance(new, bool) and isinstance(old, bool) and new == old
+    if isinstance(new, list) and isinstance(old, list):
+        return len(new) == len(old) and set(map(str, new)) == set(map(str, old))
+    return bool(new == old)
+
+
 def plan_values(
     definitions: dict[str, Any],
     project_id: uuid.UUID | None,
@@ -112,7 +123,7 @@ def plan_values(
         row = definitions[key]
         after = None if requested[key] is None else _normalised(row, requested[key])
         before = stored.get(key)
-        if after == before and type(after) is type(before):
+        if same_value(after, before):
             continue
         if after is None:
             plan.cleared.append(key)

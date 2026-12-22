@@ -19,3 +19,12 @@
 - Playwright: the task page shows no field value before I3-15, so no browser case is possible here. I3-15 adds it.
 - `custom_fields` and `removed_fields` are optional in the TypeScript types, so the fixtures of earlier packets stay valid. The server always sends them.
 - Purge channel: the field purges use their own BroadcastChannel `pm-purge-fields`. On the shared `pm-purge` channel, the packet 077 tests found the field channel first. Spec 065 asks only for a channel other than `SESSION_CHANNEL`.
+
+## 2026-12-22: round 2, the review of 0fbc64b
+
+- Equality: `type(after) is type(before)` made `1` over a stored `1.0` a change. `same_value()` now compares numbers by value, never a boolean with a number, and multi-select lists as sets of option IDs. The option order of a multi-select has no meaning: the settings fix the display order. The stored value keeps its old form.
+- Date: `date.fromisoformat()` accepts other ISO 8601 forms, for example `2027-W05-1`. An ASCII regular expression checks the exact form first.
+- URL: `netloc` is not empty for `https://@`, so the check uses `hostname`. Whitespace and C0 and C1 control characters are refused anywhere in the value.
+- Function length: the value plan and the CF-17 removal moved to `_final_changes()` in `edit.py`. `_update()` has 49 lines.
+- Link body: a body with `project_id` now locks no definition. The request always ends in `422 link_with_detail_change`. Before, it locked the definitions after the projects but the refusal came later, which was harmless but needless. `test_combined_link_locks_no_definition` shows that no attempt takes a definition lock.
+- Client write after a purge: the test drives `useTaskPage` directly, because the task page shows no field before I3-15.

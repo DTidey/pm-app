@@ -27,6 +27,7 @@ from detail_support import (
     read_task,
 )
 from field_support import act, key_not_available
+from outbox_support import highest_pos, outbox_after
 from task_support import FORBIDDEN, NOT_FOUND, create_task, post
 from value_support import (
     VALUE_KEYS,
@@ -99,6 +100,14 @@ async def test_at55_value_at_limit_stored(
         ("date", "2027-02-30"),
         ("date", "27-02-01"),
         ("date", "2027-02-01T00:00:00"),
+        ("date", "2027-W05-1"),
+        ("date", "20270105"),
+        ("date", "2027-1-05"),
+        ("url", "https://@"),
+        ("url", "https://exa mple.org"),
+        ("url", "https://example.org/\tpath"),
+        ("url", "https://example.org/\x7f"),
+        ("url", "https://example.org/\u0085"),
         ("checkbox", "true"),
         ("checkbox", 1),
         ("single_select", "opt_zzzzzz"),
@@ -431,7 +440,7 @@ async def run_details(world: World, task_id: str) -> list[Any]:
 
 
 # AC4 (Decision 10 A, DEC-52.10, AC-25 rule 22, AT-60): after a retirement the entry shows the
-# label and "changed" without values. A removed option shows "(removed option)".
+# label and "changed" without values.
 async def test_at60_retired_field_entry_without_values(app: FastAPI, world: World) -> None:
     owner = await world.browser(app, "owner")
     admin = await world.browser(app, "admin")
@@ -467,3 +476,84 @@ async def test_value_entry_records_key_scope(app: FastAPI, world: World) -> None
         if "changes" in detail
     )
     assert scopes == sorted([str(INTRANET), "None"])
+
+
+# ---- Round 2 ----
+
+
+# AC2 (spec 065 section f, edge case "an equal value writes nothing"): `1` over a stored `1.0`,
+# the same multi-select options in another order and `true` over `true` change nothing. A boolean
+# never equals a number.
+async def test_equal_value_writes_nothing(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    admin = await world.browser(app, "admin")
+    number, multi = await field(admin, "number"), await field(admin, "multi_select")
+    check = await field(admin, "checkbox")
+    high, low = option(multi, "High"), option(multi, "Low")
+    task = await new_task(owner)
+    first = {number["key"]: 1.0, multi["key"]: [high, low], check["key"]: True}
+    assert (await set_values(owner, task["id"], first)).status == 200
+    same = {number["key"]: 1, multi["key"]: [low, high], check["key"]: True}
+    assert (await set_values(owner, task["id"], same, 2)).status == 200
+    assert await revisions(world.engine, task["id"]) == (2, 2)
+    assert len(await value_entries(owner, task["id"])) == 1
+    assert await stored(world.engine, task["id"]) == first
+
+
+# AC2 (spec 065 section f): one PATCH sets one key and clears another. One entry holds both.
+async def test_set_and_clear_in_one_patch(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    admin = await world.browser(app, "admin")
+    kept, cleared = (
+        await field(admin, "text", label="Kept"),
+        await field(admin, "text", label="Gone"),
+    )
+    task = await new_task(owner)
+    assert (await set_values(owner, task["id"], {cleared["key"]: "Old"})).status == 200
+    both = {kept["key"]: "New", cleared["key"]: None}
+    assert (await set_values(owner, task["id"], both, 2)).status == 200
+    assert await stored(world.engine, task["id"]) == {kept["key"]: "New"}
+    newest = (await value_entries(owner, task["id"]))[0]
+    assert sorted((i["label"], i["before"], i["after"]) for i in newest["changes"]) == [
+        ("Gone", "Old", None),
+        ("Kept", None, "New"),
+    ]
+
+
+# AC2 (spec 025 section c, spec 065 section f): a value edit writes `column.changed` and
+# `task.changed` with the change `detail` and the field name `custom_values` only, never a value
+async def test_value_edit_live_events(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    admin = await world.browser(app, "admin")
+    text_field = await field(admin, "text")
+    task = await new_task(owner)
+    pos = await highest_pos(world.engine)
+    assert (await set_values(owner, task["id"], {text_field["key"]: "Hidden 9911"})).status == 200
+    rows = await outbox_after(world.engine, pos)
+    assert [row["event_type"] for row in rows] == ["column.changed", "task.changed"]
+    column, changed = rows[0]["payload"], rows[1]["payload"]
+    assert (column["change"], column["column"]) == ("detail", "todo")
+    assert (changed["change"], changed["fields"]) == ("detail", ["custom_values"])
+    assert "Hidden 9911" not in json.dumps(rows)
+
+
+# AC4 (spec 065 section d): a multi-select entry shows the option labels as a list. An option
+# that left the settings shows "(removed option)". The settings change directly, because the
+# removal with a mapping is I3-19.
+async def test_activity_option_labels_and_removed_option(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    admin = await world.browser(app, "admin")
+    multi = await field(admin, "multi_select", label="Tags")
+    high, low = option(multi, "High"), option(multi, "Low")
+    task = await new_task(owner)
+    assert (await set_values(owner, task["id"], {multi["key"]: [high, low]})).status == 200
+    (entry,) = await value_entries(owner, task["id"])
+    assert (entry["changes"][0]["before"], entry["changes"][0]["after"]) == (None, ["High", "Low"])
+    await run(
+        world.engine,
+        "UPDATE field_definition SET settings = jsonb_set(settings, '{options}',"
+        " (settings->'options') - 0) WHERE id = :id",
+        id=uuid.UUID(multi["id"]),
+    )
+    (entry,) = await value_entries(owner, task["id"])
+    assert entry["changes"][0]["after"] == ["(removed option)", "Low"]

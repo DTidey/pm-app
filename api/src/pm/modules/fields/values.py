@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime
 import math
+import re
 import urllib.parse
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
@@ -32,6 +33,7 @@ URL_MAX = 2_000
 NUMBER_LIMIT = Decimal(10) ** 15
 NUMBER_DECIMALS_MAX = 6
 URL_SCHEMES = frozenset({"http", "https"})
+DATE_FORM = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)  # round 2: only YYYY-MM-DD
 
 
 class ValueNotValid(ValueError):
@@ -66,7 +68,10 @@ def _url(raw: Any) -> str:
         parts = urllib.parse.urlsplit(value)
     except ValueError:
         raise ValueNotValid() from None
-    if parts.scheme.lower() not in URL_SCHEMES or not parts.netloc or value != value.strip():
+    if parts.scheme.lower() not in URL_SCHEMES or not parts.hostname:
+        raise ValueNotValid()
+    # Round 2: no whitespace and no control character anywhere (a URL has none of them).
+    if any(char.isspace() or ord(char) < 0x20 or 0x7F <= ord(char) < 0xA0 for char in value):
         raise ValueNotValid()
     return value
 
@@ -89,7 +94,7 @@ def _number(raw: Any) -> int | float:
 
 
 def _date(raw: Any) -> str:
-    if not isinstance(raw, str) or len(raw) != 10:
+    if not isinstance(raw, str) or DATE_FORM.fullmatch(raw) is None:
         raise ValueNotValid()
     try:
         return datetime.date.fromisoformat(raw).isoformat()

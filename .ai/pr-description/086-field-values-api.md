@@ -37,6 +37,14 @@
 - [x] AC7: A `PATCH` with `project_id` and `custom_values` gets `422 link_with_detail_change`. After a move from P1 to P2, a promotion of the P1 field and a move back to P1, no ordinary reader sees a pre-move value.
 - [x] AC8: The task page clears the values and their activity entries on a move event, in every tab, on a reconnect and for late answers.
 
+## Round 2 (review of 0fbc64b)
+
+- `_update()` in `edit.py` is 49 lines. The value plan and the removal moved to `_final_changes()`.
+- A body with `project_id` locks no definition (`test_combined_link_locks_no_definition`).
+- An equal value writes nothing: `1` over `1.0`, and the same multi-select options in another order (`test_equal_value_writes_nothing`).
+- Dates must be exactly `YYYY-MM-DD`. URLs need a host name and hold no whitespace or control character.
+- New tests: the live events of a value edit, one PATCH that sets and clears, the option labels and "(removed option)", the removal of a retired field value, and a write answer after a purge.
+
 ## Items for the approver
 
 - Rollback floor (spec 065 section i): once a custom field value exists, the floor is this packet. An older image moves a task without the CF-17 removal, and a later promotion can show a retained value. A downgrade below this packet deletes values. The runbook allows image rollbacks only above the floor.
@@ -54,17 +62,23 @@
 - I3-20: the `admin_audit` expression index for `details->>'task_id'` and `details->>'field_id'` (needs a migration).
 - Spec 065, section f: the sentence "the preview already states the removal (`TaskProjectLink.tsx`, packet 043)" is not true on main. A docs packet can correct it.
 - ARCHITECTURE.md 5.1: the two new activity actions as built, and the scope rule of the reader.
+- I3-15: a purge from another tab clears the values but reloads that tab only at the next frame or focus. Call `reload` after a channel purge when the page shows values.
+- The "before the latest move" activity rule compares `occurred_at`, the transaction start. A comparison by activity ID order closes a small race window.
+- A concurrency test of a value write against a field edit (the `FOR SHARE` against `FOR NO KEY UPDATE` lock).
 
 ## Checks
 
+The checks ran on the branch only. The branch does not merge `origin/main`.
+
 - `make lint`: passed.
+- `make test` (full, round 2 commit): pytest 4780 passed. Vitest 1230 passed and 4 expected fail, in 56 files. The web build and the no-eval check passed.
 - `make security`: passed.
 - `make changelog-check`: passed.
 - `.github/scripts/validate_pr.py` with a fake event (base `origin/main`, head `HEAD`): passed.
-- New and affected pytest files (values, move, lock order, lock inventory, fields, task create, detail, edit, activity, link, inventories): passed.
-- Repository tests (`tests/`): passed.
-- Full `api/tests` run: stopped at the background time limit at about 32 percent. One failure in that part, `test_live_close_first.py`. That file passes alone, so host load is the probable cause. The rest of the full run did not run.
-- Vitest (full): 1226 passed. Two `DiscussionPurge.test.tsx` tests failed, because they took the first `pm-purge` channel. The field purges now use their own channel, and the 6 affected files pass (122 tests). `scripts/eslint-config.test.mjs` timed out under load and passed alone.
-- `make e2e-dev`: not run, because the job reached its time cap. The task page shows no value before I3-15.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 107 passed and 4 failed. All 4 failures are in the AT-108 project. These 4 fail on main too, and packet 085 fixes them:
+  - `at108-account-switch.spec.ts:54`
+  - `at108-first-frame.spec.ts:139`
+  - `at108-first-frame.spec.ts:210`
+  - `at108-two-tabs.spec.ts:46`
 
 Generated with [Claude Code](https://claude.com/claude-code)
