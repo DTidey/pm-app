@@ -1,7 +1,8 @@
 // Packet 082 (AT-31, DEC-47.7): focus in the Discussion section. Each action names a target by its
 // `data-focus` key, and a fallback for a target that is gone:
 // - "item": the comment of the key, for example after a hide that removes the Hide button
-// - "alert": the message of the section, for example after a refusal that closed the edit.
+// - "alert": the message of the section, for example after a refusal that closed the edit
+// - "heading": the heading of the section, after Try again loaded the list (round 4).
 // The request waits until the target is in the page and enabled, so an answer that arrives after
 // React rendered still moves focus to a defined control.
 //
@@ -11,7 +12,7 @@ import { type RefObject, useCallback, useEffect, useState } from "react";
 
 import { useDiscussionPurges } from "./discussionPurge";
 
-export type FocusFallback = "item" | "alert";
+export type FocusFallback = "item" | "alert" | "heading";
 
 interface FocusRequest {
   key: string;
@@ -26,8 +27,8 @@ function targetOf(scope: HTMLElement, request: FocusRequest, listShown: boolean)
   if (exact !== null || !listShown) {
     return exact;
   }
-  if (request.fallback === "alert") {
-    return scope.querySelector<HTMLElement>('[data-focus="alert"]');
+  if (request.fallback === "alert" || request.fallback === "heading") {
+    return scope.querySelector<HTMLElement>(`[data-focus="${request.fallback}"]`);
   }
   const id = request.key.split(":")[0];
   return scope.querySelector<HTMLElement>(`[data-focus="${id}:item"]`);

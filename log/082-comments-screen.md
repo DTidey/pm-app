@@ -38,3 +38,18 @@
   - Load more stays off while its request runs, and its answer and the end of `loadingMore` render together.
 - Generalising check, open edit states: a purge with no changes closes the edit. A purge with changed text keeps only the typed text. A failed or held list shows the open edit alone. A complete list without the comment, or a list with the comment hidden, closes it. An edit outside the loaded pages shows after them.
 
+## 2026-12-22: review round 4 (Claude review of `e8d81f2`)
+
+- Finding 3: a refetch after an own write replaced the list with a failure and gave no way back. A ref now records whether an ok list is on screen. A purge, a hold and a replaced list clear it. A failed refetch or Load more keeps such a list and sets `stale`. "Try again" calls `refresh()`.
+- Finding 4: one `test.each` covers edit 404, 422 and 500 and hide 404 and 500.
+- Generalising check, failed answers:
+  - first load fails: the failure message and "Try again". The user presses "Try again"
+  - refetch fails after an own write: the old list stays, with the stale message and "Try again"
+  - load after a purge fails: no list, the failure message and "Try again"
+  - list `404`: "The discussion is not available.", and the page reloads the task. The task read decides
+  - Load more fails: the shown pages stay, with the stale message and "Try again". A `404` acts as above
+  - a write fails: the text stays, and the message shows. The user presses the button again. After `comment_hidden` the edit closes with its message.
+- The scratch copy in `/dev/shm/p082-dev` held the round 4 edits while an e2e run used this worktree. The e2e stack mounts `web/src`, so the worktree changed only between runs.
+- Finding 1, `walk-through` "Add assignee": five runs alone on the branch base `02c519b` (exported to `/dev/shm/p082-main`) passed. Five runs alone on the branch passed. The full run passed. The trace of the round 3 failure shows a click on Add that the live task reload had just turned off. `TaskAssignees.tsx` turns Add off until the candidates of each new task load arrive. This packet changes neither that file nor `useLiveTask.ts`. No comment request ran in that window. So no fix in this packet, and the follow-up stays.
+- Finding 2: the full `make test` passed at a load average of 3 to 5, the ESLint-config test included.
+

@@ -32,7 +32,7 @@
 
 ## Tests
 
-- New: `web/src/TaskDiscussion.test.tsx` (41 tests, with two `test.each` blocks), `web/src/DiscussionSession.test.tsx` (3 tests) and `e2e/tests/comments.spec.ts` (2 cases).
+- New: `web/src/TaskDiscussion.test.tsx` (60 test cases: 44 tests and 5 `test.each` blocks with 16 cases), `web/src/DiscussionSession.test.tsx` (3 tests) and `e2e/tests/comments.spec.ts` (2 cases).
 - AT cases by name:
   - Vitest:
     - "AT-08: a Contributor adds a comment, and focus returns to the box"
@@ -77,6 +77,13 @@
 
 - Drafts and purges: the brief says that a draft comment never survives a purge or a loss of access. The screen keeps the drafts during a discussion refetch. RT-03 (C) says "Never discard unsaved text", and a `comments` change is mostly a comment of another user. The spec, section "Purge rules", lists the events that drop and keep the drafts. A loss of access (page purge), sign-out, an account switch, an expiry and a task change remove every draft. An open edit of a comment that becomes hidden closes with its text (RT-03 exception). If David wants every discussion purge to clear the drafts, that is a change of RT-03 and needs a DEC.
 - A `404` of a comment request does not purge the page, because the comment routes answer `404` in deploy step 1. The page reloads the task, and the task read decides.
+- A changed edit stays after a purge as unsaved input (RT-03). When the refetch fails, answers `404` or waits, the author still sees their own changed text. The edit closes once a list shows the comment hidden or gone. A stricter rule needs a DEC.
+- The screen mirrors only `!task.archived` for the Open state (LIF-03). The server also refuses add and edit in three more cases:
+  - a task in a Closed project
+  - a task in an archived project
+  - an operational task, for a Contributor outside its team (`api/src/pm/policy/actions.py`, `_task_move`).
+- The task read has no field for these cases, so the user learns it from the `403` message. A later API packet can give `can_comment` or the lifecycle state.
+- In deploy step 1 the add box still shows, while the list says "The discussion is not available.". An add then gets the `404` message.
 - The e2e stack now runs deploy step 2 (`PM_COMMENTS_ENABLED=true`). The default in `compose.yaml` stays `false`.
 - Section h of spec 065 covers the position on Back to board only. This packet keeps no discussion position on Back to task.
 - Security review: done in the spec. No server change. The screen renders text only, shows no hidden body to an ordinary reader and drops bodies and drafts on every purge of the access rules. No secrets, dependency, file or network change.
@@ -117,8 +124,21 @@
 - A round 2 test now also checks that Hide stays off until the list arrives. The test is "AT-31: after Hide, focus waits for the late list and lands on Unhide".
 - Drafts across a `comments` refetch, a reconnect or a `subscribed`: unchanged. Refer to "Items for the approver".
 
+## Round 4 (Claude review of `e8d81f2`)
+
+- Finding 1, the `walk-through` step "Add assignee": refer to "Checks" for the runs on the branch base and on this branch.
+- Finding 3: a failed refetch keeps the list that it showed, if no purge came since. A message says that the comments shown can be out of date. "Try again" loads the list again. After a purge, the old list goes, and "Try again" shows with the failure message. A failed Load more keeps the shown pages too. Tests:
+  - "a failed refetch after an own write keeps the list, and Try again reloads it"
+  - "a failed list after a purge shows no old list, and Try again loads it"
+  - "a Try again that fails again keeps focus on Try again"
+  - "a failed Load more keeps the shown pages".
+- Finding 4: "a %s refused with %i shows its message" (edit 404, 422 and 500, hide 404 and 500).
+- Finding 5: the test count above is the count of the new file.
+- Items 6 and 7: refer to "Items for the approver" and "Not in this PR".
+
 ## Not in this PR (Follow-ups)
 
+- An API field such as `can_comment`, or the project lifecycle state on the task read. The screen can then hide add and edit in every case that the server refuses.
 - I3-08: the notification kinds `STATUS` and `COMMENT`, and the AT-84 comment case.
 - An axe scan of the task page with a discussion, with the AT-31 verdict in Increment 7 (DEC-47.7, DEC-50.14).
 - The packet 077 follow-ups stay open:
@@ -130,18 +150,25 @@
 
 ## Checks
 
-Round 3, on the head of this branch. The tests ran on this branch only. The branch was not merged with `origin/main`.
+Round 4, on the head of this branch. The tests ran on this branch only. The branch was not merged with `origin/main`.
 
 - `make lint`: passed.
-- `make test`, each stage on its own:
-  - pytest: passed (4,577 tests).
-  - Vitest: 1,229 passed and 1 failed. The ESLint-config test took 5.1 seconds against its 5-second limit (load average 10 to 13 on 4 CPUs).
-  - Alone, `web/scripts/eslint-config.test.mjs` failed twice at the 5-second limit (5.1 and 5.5 seconds). With a 30-second limit, all 6 tests pass. In round 2 the same suite passed alone at the normal limit.
-  - `npm --prefix web run build` and `check:no-eval`: passed.
+- `make test`: passed. Pytest passed 4,577 tests. Vitest passed 1,239 tests, the ESLint-config test included (load average 3 to 5). The build and `check:no-eval` passed.
 - `make security`: passed (Bandit clean, no known vulnerabilities).
 - `make changelog-check`: passed.
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 115 passed, 11 skipped, 1 failed. The comment journeys and AT-96.1 passed.
-  - The failure is `walk-through`, step "Add assignee". The Add press had no effect.
-  - Alone, three runs of `walk-through` gave 1 failure at the same step and 2 passes.
-  - Rounds 1 and 2 passed this step in three full runs.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: passed. 116 passed, 11 skipped, 0 failed. `walk-through`, the comment journeys and AT-96.1 passed.
 - `.github/scripts/validate_pr.py` (base `origin/main`, head `HEAD`): passed.
+
+### The `walk-through` step "Add assignee"
+
+- Round 3 had 2 failures at this step: 1 in the full run and 1 in 3 runs alone. The load average was 10 to 13 on 4 CPUs.
+- Round 4, five runs alone on the branch base `02c519b`: 5 passed (load average 7 to 9).
+- Round 4, five runs alone on this branch: 5 passed (load average 6 to 7).
+- Round 4, full run on this branch: passed.
+- The trace of the round 3 failure shows the order of events:
+  - Playwright found Add enabled, then waited for a stable layout.
+  - The live task reload of the title save (300 ms debounce) answered 73 ms before the click.
+  - `TaskAssignees.tsx` turned Add off until the candidate list of the new task load arrived, 32 ms after the click.
+  - The click hit the disabled button. No `POST` went out.
+- `useLiveTask.ts` (packet 030) and `TaskAssignees.tsx` (packet 043) make this window. This packet changes neither file. No comment request ran in the window.
+- The base did not fail in 5 runs at moderate load, so the runs do not show the race on the base. The trace shows a mechanism that the base has too. The follow-up stays.

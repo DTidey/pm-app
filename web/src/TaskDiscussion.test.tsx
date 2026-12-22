@@ -15,7 +15,7 @@ import { LiveContext } from "./liveContext";
 import { FakeServer } from "./liveTestSupport";
 import type { TaskComment, TaskDetail as Task } from "./taskApi";
 import { TaskDetail } from "./TaskDetail";
-import { EDIT_CLOSED_UNCHANGED, EDIT_CONFLICT, EDIT_HIDDEN, LOAD_MORE, SAVE_FAILED } from "./TaskDiscussion";
+import { EDIT_CLOSED_UNCHANGED, EDIT_CONFLICT, EDIT_HIDDEN, LOAD_FAILED, LOAD_MORE, RELOAD_FAILED, SAVE_FAILED } from "./TaskDiscussion";
 import {
   ADMIN,
   CONTRIBUTOR,
@@ -962,4 +962,93 @@ test("AT-28: after a conflict, Cancel and Edit save against the current revision
   fireEvent.click(within(section).getByRole("button", { name: "Save comment" }));
   expect(await within(section).findByText("Comment saved.")).toBeTruthy();
   expect(headersOf(callsTo(fetchMock, edit("c1"))[1])["If-Match"]).toBe('"4"');
+});
+
+// ---- Round 4 ----
+
+// Finding 3: after an own write with no purge, a failed refetch keeps the shown list. Try again
+// loads it, and focus goes to the heading of the section
+test("a failed refetch after an own write keeps the list, and Try again reloads it", async () => {
+  stub({
+    [LIST]: answers(() => list([comment("c1")]), () => json({}, 500), () => list([comment("c1"), comment("c2", { body: "Second" })])),
+    [ADD]: () => json(comment("c2", { body: "Second" }), 201),
+  });
+  renderTask();
+  const section = await loaded();
+  type(addBox(), "Second");
+  fireEvent.click(within(section).getByRole("button", { name: "Add comment" }));
+  expect(await within(section).findByText(RELOAD_FAILED)).toBeTruthy();
+  expect(within(section).getByText("Body of c1")).toBeTruthy();
+  pressEnter(within(section).getByRole("button", { name: "Try again" }));
+  expect(await within(section).findByText("Second")).toBeTruthy();
+  expect(within(section).queryByText(RELOAD_FAILED)).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(within(section).getByRole("heading", { name: "Discussion" })));
+});
+
+// Finding 3: after a purge, a failed list shows no old comment. Try again loads the list
+test("a failed list after a purge shows no old list, and Try again loads it", async () => {
+  stub({ [LIST]: answers(() => list([comment("c1", { body: SECRET })]), () => json({}, 500), () => list([comment("c1", { hidden: true, body: null })])) });
+  const { purges } = renderTask();
+  const section = await loaded();
+  act(() => purges.purge(TASK_ID));
+  expect(await within(section).findByText(LOAD_FAILED)).toBeTruthy();
+  expect(document.body.textContent).not.toContain(SECRET);
+  const retry = within(section).getByRole("button", { name: "Try again" });
+  pressEnter(retry);
+  expect(await within(section).findByText(HIDDEN_PLACEHOLDER)).toBeTruthy();
+  expect(within(section).queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+// Finding 3: a failed Try again keeps focus on Try again
+test("a Try again that fails again keeps focus on Try again", async () => {
+  const third = deferred();
+  stub({ [LIST]: answers(() => json({}, 500), () => third.promise) });
+  renderTask();
+  const section = await screen.findByRole("region", { name: "Discussion" });
+  pressEnter(await within(section).findByRole("button", { name: "Try again" }));
+  await later(third, json({}, 500));
+  await waitFor(() => expect(focusKey()).toBe("retry"));
+});
+
+// Finding 3 (generalising): a failed Load more keeps the shown pages, with Try again
+test("a failed Load more keeps the shown pages", async () => {
+  stub({
+    [LIST]: () => list([comment("c1")], "next-1", 2),
+    [`GET /api/v1/tasks/${TASK_ID}/comments?limit=50&cursor=next-1`]: () => json({}, 500),
+  });
+  renderTask();
+  const section = await loaded();
+  pressEnter(within(section).getByRole("button", { name: LOAD_MORE }));
+  expect(await within(section).findByText(RELOAD_FAILED)).toBeTruthy();
+  expect(within(section).getByText("Body of c1")).toBeTruthy();
+  await waitFor(() => expect(focusKey()).toBe("more"));
+});
+
+// Finding 4: the refusals of edit and hide that had no test, with the messages of `refusal()`
+test.each([
+  ["edit", 404, { type: "not_found" }, "This comment is not available."],
+  ["edit", 422, { detail: [{ loc: ["body", "body"], msg: "Value error, must not be blank" }] }, "The comment was not saved. Check the text."],
+  ["edit", 500, {}, SAVE_FAILED],
+  ["hide", 404, { type: "not_found" }, "This comment is not available."],
+  ["hide", 500, {}, SAVE_FAILED],
+])("a %s refused with %i shows its message", async (kind, status, body, message) => {
+  const author = kind === "edit" ? ME : BEA;
+  stub({
+    [LIST]: () => list([comment("c1", { author })]),
+    [kind === "edit" ? edit("c1") : hide("c1")]: () => json(body, status),
+  });
+  renderTask(kind === "edit" ? CONTRIBUTOR : ADMIN);
+  const section = await loaded();
+  if (kind === "edit") {
+    fireEvent.click(within(section).getByRole("button", { name: /^Edit/ }));
+    type(within(section).getByLabelText("Edit comment"), "Kept edit");
+    fireEvent.click(within(section).getByRole("button", { name: "Save comment" }));
+  } else {
+    fireEvent.click(within(section).getByRole("button", { name: /^Hide/ }));
+  }
+  expect(await within(section).findByText(message)).toBeTruthy();
+  if (kind === "edit") {
+    expect((within(section).getByLabelText("Edit comment") as HTMLTextAreaElement).value).toBe("Kept edit");
+  }
+  expect(screen.getByRole("heading", { level: 2, name: "Discussed task (T-82)" })).toBeTruthy();
 });

@@ -49,10 +49,18 @@ export function TaskDiscussion(props: TaskDiscussionProps) {
     const first = await discussion.loadMore();
     focus(first === null ? "more" : `${first}:item`, "alert");
   };
+  // Round 4: Try again loads the list again. Focus stays on Try again while the load fails, and
+  // goes to the heading of the section after a load that works.
+  const retry = async () => {
+    await discussion.refresh();
+    focus("retry", "heading");
+  };
   return (
     <section ref={section} className="discussion" aria-labelledby="discussion-heading">
-      <h3 id="discussion-heading">Discussion</h3>
-      <DiscussionState comments={discussion.comments} />
+      <h3 id="discussion-heading" data-focus="heading" tabIndex={-1}>
+        Discussion
+      </h3>
+      <DiscussionState comments={discussion.comments} stale={discussion.stale} onRetry={() => void retry()} />
       <CommentList task={task} me={me} busy={busy} comments={discussion.comments} writes={writes} />
       {discussion.comments?.kind === "ok" && discussion.comments.data.next_cursor !== null && (
         <Button variant="outline" type="button" data-focus="more" disabled={discussion.loadingMore} onClick={() => void loadMore()}>
@@ -158,24 +166,54 @@ function countText(shown: number, total: number): string {
   return total === 1 ? "1 comment." : `${total} comments.`;
 }
 
+export const LOAD_FAILED = "The discussion could not be loaded.";
+export const RELOAD_FAILED = "The discussion did not reload. The comments shown can be out of date.";
+
+// Round 4: a failed load or reload gives a message and Try again.
+function Failure({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return (
+    <div className="actions">
+      <p role="alert" data-focus="alert" tabIndex={-1}>
+        {text}
+      </p>
+      <Button variant="outline" type="button" data-focus="retry" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
+}
+
+interface StateProps {
+  comments: Discussion["comments"];
+  stale: boolean;
+  onRetry: () => void;
+}
+
 // The state line of the list: held or loading, failed, empty, or the comment count.
-function DiscussionState({ comments }: { comments: Discussion["comments"] }) {
+function DiscussionState({ comments, stale, onRetry }: StateProps) {
   if (comments === null) {
     return <p role="status">Loading the discussion.</p>;
   }
   if (comments.kind === "signed-out") {
     return null;
   }
-  if (comments.kind !== "ok") {
-    const text = comments.kind === "not-found" ? "The discussion is not available." : "The discussion could not be loaded.";
+  if (comments.kind === "not-found") {
     return (
       <p role="alert" data-focus="alert" tabIndex={-1}>
-        {text}
+        The discussion is not available.
       </p>
     );
   }
+  if (comments.kind !== "ok") {
+    return <Failure text={LOAD_FAILED} onRetry={onRetry} />;
+  }
   const { items, total } = comments.data;
-  return <p>{total === 0 ? "No comments yet." : countText(items.length, total)}</p>;
+  return (
+    <>
+      <p>{total === 0 ? "No comments yet." : countText(items.length, total)}</p>
+      {stale && <Failure text={RELOAD_FAILED} onRetry={onRetry} />}
+    </>
+  );
 }
 
 export const EDIT_CLOSED_UNCHANGED = "The discussion changed, so the edit with no changes closed.";

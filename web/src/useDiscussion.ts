@@ -23,6 +23,9 @@ export interface Discussion {
   // Null while held or loading. A failed first load keeps its failure kind.
   comments: ApiResult<Page<TaskComment>> | null;
   loadingMore: boolean;
+  // Round 4: true when a refetch failed and the section keeps the list that it showed. Only a list
+  // with no purge since its load stays. A purge always drops the list.
+  stale: boolean;
   // The ID of the first comment of the added page, or null when no page was added.
   loadMore: () => Promise<string | null>;
   // Load the first pages again (after an own write). Ends when the answer is shown or dropped.
@@ -37,6 +40,7 @@ export function useDiscussion(taskId: string, request: Guarded, reloadPage: () =
   const purges = useDiscussionPurges();
   const [comments, setComments] = useState<ApiResult<Page<TaskComment>> | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [stale, setStale] = useState(false);
   const loads = useRef(0);
   // Round 2: every Show more request adds 1. A load or a purge also adds 1, so a stale answer of
   // an earlier request never leaves `loadingMore` set.
@@ -44,6 +48,8 @@ export function useDiscussion(taskId: string, request: Guarded, reloadPage: () =
   // The number of comments shown before the last purge, and the session of the shown pages.
   const shown = useRef(0);
   const session = useRef<SessionHandle | null>(null);
+  // Round 4: true while an ok list is on screen. A purge, a hold and a replaced list end it.
+  const listed = useRef(false);
 
   // True while an answer of load `load`, sent at purge generation `generation`, can still apply.
   const current = useCallback(
@@ -63,7 +69,9 @@ export function useDiscussion(taskId: string, request: Guarded, reloadPage: () =
     endMore();
     const generation = purges.generation(taskId);
     if (!purges.canShowDiscussion(taskId)) {
+      listed.current = false;
       setComments(null);
+      setStale(false);
       return;
     }
     const start = currentSession();
@@ -81,7 +89,14 @@ export function useDiscussion(taskId: string, request: Guarded, reloadPage: () =
       shown.current = result.data.items.length;
       session.current = start;
     }
-    setComments(result);
+    // Round 4, finding 3: a failed refetch keeps a shown list, as `useTaskPage` keeps the task. A
+    // `404` or a sign-out replaces it. After a purge no list is shown, so nothing stays.
+    const keep = listed.current && result.kind !== "ok" && result.kind !== "not-found" && result.kind !== "signed-out";
+    listed.current = keep || result.kind === "ok";
+    setStale(keep);
+    if (!keep) {
+      setComments(result);
+    }
   }, [current, endMore, purges, reloadPage, request, taskId]);
 
   // AC-29 rules 3 and 4: a purge drops the pages at once. Then a new load, only while confirmed.
@@ -90,7 +105,9 @@ export function useDiscussion(taskId: string, request: Guarded, reloadPage: () =
       purges.subscribe((purged) => {
         if (purged === taskId) {
           loads.current += 1;
+          listed.current = false;
           setComments(null);
+          setStale(false);
           void load();
         }
       }),
@@ -127,8 +144,13 @@ export function useDiscussion(taskId: string, request: Guarded, reloadPage: () =
     if (next.kind === "not-found") {
       reloadPage();
     }
-    if (next.kind !== "ok") {
+    if (next.kind === "not-found" || next.kind === "signed-out") {
+      listed.current = false;
       setComments(next);
+      return null;
+    }
+    if (next.kind !== "ok") {
+      setStale(true); // round 4: the shown pages stay, with Try again
       return null;
     }
     const items = [...page.items, ...next.data.items];
@@ -139,5 +161,5 @@ export function useDiscussion(taskId: string, request: Guarded, reloadPage: () =
 
   const refresh = useCallback(() => load(), [load]);
 
-  return { comments, loadingMore, loadMore, refresh };
+  return { comments, stale, loadingMore, loadMore, refresh };
 }

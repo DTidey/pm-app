@@ -87,6 +87,31 @@ Path: `docs/test-plans/082-comments-screen.md`
   - "a purge keeps a changed edit, which closes when the list shows the comment hidden"
   - "an open edit beyond the 200 refetched comments stays on screen".
 
+## Round 4 coverage
+
+- AC5, refusals of edit and hide: "a %s refused with %i shows its message" (edit 404, 422 and 500, hide 404 and 500).
+- AC6 and AC7, failed loads:
+  - "a failed refetch after an own write keeps the list, and Try again reloads it"
+  - "a failed list after a purge shows no old list, and Try again loads it"
+  - "a Try again that fails again keeps focus on Try again"
+  - "a failed Load more keeps the shown pages".
+
+## Refusal coverage
+
+| Action | Refusal | Test |
+|---|---|---|
+| Add | 403, 404, 428, 500 | "an add refused with %i keeps the draft" |
+| Add | 422 | "an add refused with 422 shows the server message at the box" |
+| Add | blank, too long | "DEC-52.13: the counter, the limit and no silent truncation" |
+| Edit | 403 | "an edit refused with 403 keeps the text" |
+| Edit | 404, 422, 500 | "a %s refused with %i shows its message" |
+| Edit | 409 `revision_conflict` | "AT-28: a stale edit keeps the text and saves against the current revision" |
+| Edit | 409 `comment_hidden` | "an edit of a comment that an administrator hid closes with its text" |
+| Hide | 403 | "a hide refused with 403 names the rule" |
+| Hide | 404, 500 | "a %s refused with %i shows its message" |
+| Hide, Unhide | 403 with focus | "AT-31: a refused %s returns focus to the pressed control" |
+| Unhide | 404, 500 | The same `refusal()` branch as Hide. No separate test |
+
 ## Adversarial cases
 
 - A comment body with HTML markup renders as text. No element comes from it ("a comment body with markup is text").

@@ -130,6 +130,15 @@ Out of scope / non-goals:
 - Every write goes through the page write guard of packet 019. One write runs at a time. The page reloads the task and the activity after the answer.
 - A comment write never purges the page on `404`. The reload of the task decides.
 
+### Failed loads
+
+- A failed first load shows "The discussion could not be loaded." and a "Try again" button.
+- A failed refetch keeps the list that the section showed, if no purge came since. The section adds "The discussion did not reload. The comments shown can be out of date." and "Try again".
+- A failed Load more keeps the shown pages, with the same message and "Try again".
+- After a purge, no old list shows. A failed load then shows the failure message and "Try again".
+- A `404` replaces the list with "The discussion is not available." and reloads the task.
+- "Try again" loads the list again. Focus goes to the heading "Discussion" after a load that works. Focus stays on "Try again" while the load fails.
+
 ### Purge rules (packet 077, AC-29)
 
 - The section loads and shows comments only while `canShowDiscussion(taskId)` is true. That is only after a `subscribed` of the task.
@@ -251,3 +260,4 @@ Out of scope / non-goals:
 - 2026-12-22 (round 3): a write stays pending until its refetched list arrives. A second press before that sends nothing, so no duplicate comment and no false conflict appear.
 - 2026-12-22 (round 3): a purge closes an open edit with no changes. The refetch can fail or wait, and the box must never keep a body that a hide made unreadable.
 - 2026-12-22 (round 3): an open edit outside the refetched 200 comments shows after them. A `revision_conflict` refetches the list.
+- 2026-12-22 (round 4): a failed refetch keeps a list with no purge since its load, as `useTaskPage.ts` keeps the task. A purge always drops the list. "Try again" gives a way back after every failed load.
