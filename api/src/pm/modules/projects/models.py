@@ -23,7 +23,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 
 from pm.auth.models import metadata
 from pm.modules.projects.enums import PROJECT_NAME_MAX, LifecycleStatus, Priority, Visibility
@@ -62,6 +62,8 @@ project = Table(
     Column("start_date", Date, nullable=True),
     Column("target_date", Date, nullable=True),
     Column("priority", Text, nullable=False, server_default=Priority.MEDIUM.value),
+    # Packet 084 (CF-06, spec 065 section f): the project custom fields on the project board cards.
+    Column("card_field_keys", ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
     CheckConstraint(
         f"btrim(name) <> '' AND char_length(name) <= {PROJECT_NAME_MAX}", name="ck_project_name"
     ),

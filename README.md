@@ -135,15 +135,16 @@ GRANT SELECT, INSERT, UPDATE ON task TO <runtime-user>;
 GRANT USAGE ON project_display_number_seq TO <runtime-user>;
 GRANT USAGE ON task_display_number_seq TO <runtime-user>;
 GRANT SELECT, INSERT ON activity TO <runtime-user>;
-GRANT INSERT ON admin_audit TO <runtime-user>;
+GRANT SELECT, INSERT ON admin_audit TO <runtime-user>;
 GRANT SELECT, INSERT, DELETE ON task_assignment TO <runtime-user>;
 GRANT SELECT, INSERT, DELETE, UPDATE (read_at) ON notification TO <runtime-user>;
 GRANT SELECT, INSERT, DELETE ON outbox TO <runtime-user>;
 GRANT USAGE ON outbox_pos TO <runtime-user>;
 GRANT SELECT, INSERT, UPDATE ON task_comment TO <runtime-user>;
+GRANT SELECT, INSERT, UPDATE ON field_definition TO <runtime-user>;
 ```
 
-The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either. Packet 018 adds the administration writes. Removing a team membership deletes its row, so the runtime role gets `DELETE` on `team_membership`. The `admin_audit` table is append-only, so the runtime role gets `INSERT` only. Packet 019 adds task assignees and notification records. Removing an assignee deletes its row, so the runtime role gets `DELETE` on `task_assignment`. Packet 031 adds the inbox. Mark read changes `read_at` only, so the runtime role gets `UPDATE` on that one column. The 90-day notification purge deletes old rows, so the runtime role gets `DELETE` on `notification`. Packet 077 adds task comments. Comments are hidden, not deleted, so the runtime role gets no `DELETE` on `task_comment`.
+The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either. Packet 018 adds the administration writes. Removing a team membership deletes its row, so the runtime role gets `DELETE` on `team_membership`. The `admin_audit` table is append-only, so the runtime role gets no `UPDATE` or `DELETE` on it. Packet 019 adds task assignees and notification records. Removing an assignee deletes its row, so the runtime role gets `DELETE` on `task_assignment`. Packet 031 adds the inbox. Mark read changes `read_at` only, so the runtime role gets `UPDATE` on that one column. The 90-day notification purge deletes old rows, so the runtime role gets `DELETE` on `notification`. Packet 077 adds task comments. Comments are hidden, not deleted, so the runtime role gets no `DELETE` on `task_comment`. Packet 084 adds field definitions. Definitions are retired, not deleted, so the runtime role gets no `DELETE` on `field_definition`. The administrator audit route reads `admin_audit`, so the runtime role gets `SELECT` on it.
 
 ## Local stack
 

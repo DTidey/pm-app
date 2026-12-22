@@ -23,6 +23,7 @@ import test_lock_order_assignees
 import test_lock_order_board
 import test_lock_order_comments
 import test_lock_order_concurrency
+import test_lock_order_fields
 import test_operator_access
 from pm.db.tables import metadata
 
@@ -81,6 +82,12 @@ PATHS: dict[str, list[str]] = {
     "comment add": ["test_comment_add"],
     "comment edit": ["test_comment_edit"],
     "comment hide and unhide": ["test_comment_hide"],
+    # Packet 084: the field definition writes. No column or task row: the definition set lock is
+    # an advisory lock after the projects, and the definition row is a step 5 row.
+    "field create": ["test_field_create_organisation", "test_field_create_project"],
+    "field edit": ["test_field_edit"],
+    "field retire and restore": ["test_field_retire_and_restore"],
+    "field promote": ["test_field_promote"],
     # Not a column or task lock. The tests of the packet that added each one cover it.
     "other table": [],
 }
@@ -211,6 +218,17 @@ SITES: dict[Site, list[str]] = {
         "reorder",
         "dev-seed",
     ],
+    # Packet 084 (spec 065 section f): the definition set lock and the definition row lock
+    ("pm.modules.fields.service", "lock_set", "advisory"): [
+        "field create",
+        "field retire and restore",
+        "field promote",
+    ],
+    ("pm.modules.fields.service", "_locked_field", "for"): [
+        "field edit",
+        "field retire and restore",
+        "field promote",
+    ],
     # FOR clauses on other tables: no column or task row
     ("pm.policy.write", "lock_disclosure_revision", "for"): ["other table"],
     ("pm.policy.write", "lock_projects", "for"): ["other table"],
@@ -306,6 +324,7 @@ def test_every_path_has_tests() -> None:
         test_lock_order_concurrency,
         test_lock_order_assignees,
         test_lock_order_comments,
+        test_lock_order_fields,
         test_operator_access,
     )
     for paths in SITES.values():

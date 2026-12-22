@@ -14,6 +14,7 @@ from __future__ import annotations
 import pm.live.models
 import pm.modules.activity.models
 import pm.modules.comments.models
+import pm.modules.fields.models
 import pm.modules.notifications.models
 import pm.modules.projects.models
 import pm.modules.tasks.models
@@ -27,6 +28,7 @@ TABLE_MODULES = (
     pm.live.models.__name__,
     pm.modules.activity.models.__name__,
     pm.modules.comments.models.__name__,
+    pm.modules.fields.models.__name__,
     pm.modules.notifications.models.__name__,
     pm.modules.projects.models.__name__,
     pm.modules.tasks.models.__name__,

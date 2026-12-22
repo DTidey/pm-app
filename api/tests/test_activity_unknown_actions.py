@@ -20,9 +20,11 @@ import pm.modules.activity.reading as reading
 from access_support import World, run
 from detail_support import INTRANET, PRIVATE, activity, new_task
 from link_support import link
-from pm.modules.activity.enums import ActivityAction
+from pm.modules.activity.enums import RESERVED_ACTIONS, ActivityAction
 
-KNOWN = "action IN (" + ", ".join(f"'{action.value}'" for action in ActivityAction) + ")"
+# Packet 084: the head check also allows the reserved actions of migration 0012.
+HEAD_ACTIONS = [*(action.value for action in ActivityAction), *RESERVED_ACTIONS]
+KNOWN = "action IN (" + ", ".join(f"'{action}'" for action in HEAD_ACTIONS) + ")"
 OLD = (
     "action IN ("
     + ", ".join(
@@ -41,7 +43,7 @@ async def restore_check(world: World) -> AsyncIterator[None]:
     await run(
         world.engine,
         "DELETE FROM activity WHERE action <> ALL(CAST(:known AS text[]))",
-        known=[a.value for a in ActivityAction],
+        known=HEAD_ACTIONS,
     )
     await run(world.engine, "ALTER TABLE activity DROP CONSTRAINT IF EXISTS ck_activity_action")
     await run(

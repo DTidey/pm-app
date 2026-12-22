@@ -262,3 +262,75 @@ LINK_RESPONSES: dict[int | str, dict[str, Any]] = {
         },
     },
 }
+
+
+# Packet 084 (spec 065 section f): the field definition outcomes.
+RECORD_TYPE_NOT_AVAILABLE: dict[str, Any] = {
+    "type": "record_type_not_available",
+    "title": "Custom fields on this record type are not available yet.",
+    "status": 422,
+}
+FIELD_SETTINGS_NOT_VALID: dict[str, Any] = {
+    "type": "field_settings_not_valid",
+    "title": "The settings or flags are not valid for this field.",
+    "status": 422,
+}
+OPTION_REMOVAL_NOT_ALLOWED: dict[str, Any] = {
+    "type": "option_removal_not_allowed",
+    "title": "Remove an option with the remove option action.",
+    "status": 422,
+}
+FIELD_LIMIT_REACHED: dict[str, Any] = {
+    "type": "field_limit_reached",
+    "title": "The limit of active fields is reached.",
+    "status": 409,
+}
+FIELD_NOT_PROMOTABLE: dict[str, Any] = {
+    "type": "field_not_promotable",
+    "title": "Only an active project custom field can be promoted.",
+    "status": 409,
+}
+AUDIT_FILTER_REQUIRED: dict[str, Any] = {
+    "type": "audit_filter_required",
+    "title": "Send exactly one of task_id and field_id.",
+    "status": 422,
+}
+
+
+def field_key_not_available(key: str) -> dict[str, Any]:
+    """AC-25 rule 17 (C): an unknown key, a retired key and a key of another project get the same
+    answer. It names the key that the request sent and discloses nothing more."""
+    return {
+        "type": "field_key_not_available",
+        "title": "A field key is not available.",
+        "status": 422,
+        "key": key,
+    }
+
+
+FIELD_WRITE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    409: {
+        **conflict_response(REVISION_CONFLICT, FIELD_LIMIT_REACHED, FIELD_NOT_PROMOTABLE)[409],
+        "description": "The expected revision is stale (`current` holds the field), the active"
+        " field limit is reached, or the field cannot be promoted.",
+    },
+    422: {
+        "description": "The body is not valid for the field.",
+        "content": {
+            MEDIA_TYPE: {
+                "examples": {
+                    body["type"]: {"value": body}
+                    for body in (
+                        RECORD_TYPE_NOT_AVAILABLE,
+                        FIELD_SETTINGS_NOT_VALID,
+                        OPTION_REMOVAL_NOT_ALLOWED,
+                        field_key_not_available("f_0000aa"),
+                    )
+                }
+            }
+        },
+    },
+}
+AUDIT_FILTER_RESPONSE: dict[int | str, dict[str, Any]] = {
+    422: _response("Send exactly one of task_id and field_id.", AUDIT_FILTER_REQUIRED)
+}

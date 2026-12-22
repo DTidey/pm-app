@@ -60,6 +60,11 @@ CHECKED_READS = {
     "/api/v1/teams/{team_id}/board/people",
     "/api/v1/teams/{team_id}/board/projects",
     "/api/v1/team-boards",
+    # Packet 084: the field definitions and the administrator audit.
+    "/api/v1/fields",
+    "/api/v1/fields/{field_id}",
+    "/api/v1/fields/{field_id}/promotion",
+    "/api/v1/admin/audit",
 }
 # The GET routes outside /api/v1. They are not protected API routes (spec 051, "Route inventory").
 OUTSIDE_API = {"/auth/login", "/auth/callback", "/auth/signed-out", "/healthz", "/readyz"}

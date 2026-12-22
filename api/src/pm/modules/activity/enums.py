@@ -20,6 +20,11 @@ class ActivityAction(StrEnum):
     TASK_COMMENT_ADDED = "task.comment_added"
 
 
+# Packet 084 (spec 065 sections d and i): migration 0012 allows these actions. Their writers come
+# with packet I3-12, so they are not ActivityAction members yet.
+RESERVED_ACTIONS = ("task.custom_values_changed", "task.custom_values_removed")
+
+
 class Audience(StrEnum):
     """ARCHITECTURE.md 5.1, `activity`: who can read an entry, evaluated at read time."""
 

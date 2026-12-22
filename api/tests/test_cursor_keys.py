@@ -30,6 +30,7 @@ from pm.common.pagination import (
 )
 from pm.common.problems import INVALID_CURSOR
 from pm.modules.activity import reading as activity_reading
+from pm.modules.audit import reading as audit_reading
 from pm.modules.boards import service as boards_service
 from pm.modules.boards import team_board
 from pm.modules.comments import reading as comments_reading
@@ -183,6 +184,8 @@ def _worst_cases() -> list[tuple[str, list[Any]]]:
     # Packet 037: search holds (group, record type, display number) under a context with a
     # fixed-length term digest.
     cases.append((search_service.cursor_context("x" * 200), [2, 1, BIGINT_MAX]))
+    # Packet 084: the administrator audit holds only an audit row ID.
+    cases.append((audit_reading.cursor_context("field_id", uuid.UUID(largest)), [largest]))
     # Packet 031: the inbox holds only a notification ID, under a context for each filter.
     for state in InboxState:
         cases.append((inbox_service.cursor_context(state), [largest]))
@@ -213,6 +216,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
     )
     assert callers == [
         "modules/activity/reading.py",  # packet 019
+        "modules/audit/reading.py",  # packet 084
         "modules/comments/reading.py",  # packet 077
         "modules/my_tasks/service.py",  # packet 024
         "modules/notifications/inbox.py",  # packet 031
@@ -238,6 +242,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         team_board.team_people_context(largest),
         my_tasks_service.cursor_context(_largest_filter()),
         search_service.cursor_context("x" * 200),
+        audit_reading.cursor_context("field_id", largest),
     } | {inbox_service.cursor_context(state) for state in InboxState}
 
 

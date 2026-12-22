@@ -23,6 +23,7 @@ from admin_support import DATA, PLATFORM, send
 from asgi_client import Result
 from comment_support import add_comment, edit_comment, enable_comments, moderate
 from detail_support import assign, patch_task, unassign
+from field_support import act, card_fields, create_field, edit_field, promote
 from identity_support import Browser
 from inbox_support import mark_all_read, mark_read, notify
 from link_support import link
@@ -81,6 +82,17 @@ async def _edit_comment(browser: Browser, world: World, made: dict[str, Any]) ->
     return await edit_comment(browser, made["comment"]["id"], "Inventory 2", if_match=1)
 
 
+async def _create_field(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    """Packet 084: a project custom field of Intranet refresh."""
+    result = await create_field(browser, "Inventory", project=project_id("Intranet refresh"))
+    made["field"] = result.json()
+    return result
+
+
+async def _card_fields(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    return await card_fields(browser, project_id("Intranet refresh"), [made["field"]["key"]])
+
+
 async def _mark_read(browser: Browser, world: World, made: dict[str, Any]) -> Result:
     """Packet 031: Mark read of a notification of the administrator."""
     notification_id, _ = await notify(world, "admin", "Inventory notification")
@@ -110,6 +122,20 @@ REQUESTS: dict[tuple[str, str], Call] = {
     ("POST", "/api/v1/comments/{comment_id}/unhide"): lambda b, w, m: moderate(
         b, m["comment"]["id"], "unhide"
     ),
+    # Packet 084: the field definition writes. The edit, the retirement and the restoration
+    # raise the revision to 4 before the promotion.
+    ("POST", "/api/v1/fields"): _create_field,
+    ("PATCH", "/api/v1/fields/{field_id}"): lambda b, w, m: edit_field(
+        b, m["field"]["id"], {"label": "Inventory 2"}
+    ),
+    ("PUT", "/api/v1/projects/{project_id}/card-fields"): _card_fields,
+    ("POST", "/api/v1/fields/{field_id}/retire"): lambda b, w, m: act(
+        b, m["field"]["id"], "retire"
+    ),
+    ("POST", "/api/v1/fields/{field_id}/restore"): lambda b, w, m: act(
+        b, m["field"]["id"], "restore"
+    ),
+    ("POST", "/api/v1/fields/{field_id}/promote"): lambda b, w, m: promote(b, m["field"]["id"], 4),
     ("PATCH", "/api/v1/users/{user_id}"): lambda b, w, m: send(
         b, "PATCH", f"/api/v1/users/{w.users['viewer']}", {"role": "contributor"}
     ),

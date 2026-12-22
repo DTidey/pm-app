@@ -202,6 +202,7 @@ def test_adversarial_static_checks_detect() -> None:
 
 Paths = Callable[[World, uuid.UUID], str]
 PREVIEW_COMMENT = uuid.UUID("019ae4c0-0000-7000-8000-0000000c0077")
+INVENTORY_FIELD = uuid.UUID("019ae4c0-0000-7000-8000-0000000f0084")  # packet 084
 
 # Each GET route and a valid request for an administrator.
 REQUESTS: dict[str, Paths] = {
@@ -250,6 +251,13 @@ REQUESTS: dict[str, Paths] = {
         f"/api/v1/teams/{PLATFORM}/board/projects"
     ),
     "/api/v1/team-boards": lambda w, t: "/api/v1/team-boards",
+    # Packet 084: the field definitions, the promotion preview and the administrator audit.
+    "/api/v1/fields": lambda w, t: f"/api/v1/fields?record_type=task&project_id={RESEARCH}",
+    "/api/v1/fields/{field_id}": lambda w, t: f"/api/v1/fields/{INVENTORY_FIELD}",
+    "/api/v1/fields/{field_id}/promotion": lambda w, t: (
+        f"/api/v1/fields/{INVENTORY_FIELD}/promotion"
+    ),
+    "/api/v1/admin/audit": lambda w, t: f"/api/v1/admin/audit?task_id={t}",
 }
 
 
@@ -301,6 +309,15 @@ async def _unguarded(
         " VALUES (:id, :t, 'Anchor', :u, :u)",
         id=PREVIEW_COMMENT,
         t=task_id,
+        u=world.users["admin"],
+    )
+    await run(  # packet 084: a project custom field of Research pipeline, for the field reads
+        world.engine,
+        "INSERT INTO field_definition (id, key, tier, record_type, project_id, label, type,"
+        " display_order, created_by, updated_by)"
+        " VALUES (:id, 'f_000084', 'project', 'task', :p, 'Inventory', 'text', 0, :u, :u)",
+        id=INVENTORY_FIELD,
+        p=RESEARCH,
         u=world.users["admin"],
     )
     guarded, raw = _spy(monkeypatch, "actor_snapshot"), _spy(monkeypatch, "read_snapshot")

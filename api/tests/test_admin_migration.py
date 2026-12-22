@@ -39,16 +39,16 @@ def test_distinct_team_names(clean_identity: Engine) -> None:
 
 
 # AC1 adversarial: the runtime role can write teams, memberships and audit rows, but cannot
-# read the audit, delete a team or change an audit row
+# delete a team or change an audit row. Packet 084 (spec 065 section d): revision 0012 grants
+# SELECT on the audit for the administrator audit route, so the read case moved there.
 @pytest.mark.parametrize(
     "statement",
     [
-        "SELECT count(*) FROM admin_audit",
         "UPDATE admin_audit SET action = 'x'",
         "DELETE FROM admin_audit",
         "DELETE FROM team",
     ],
-    ids=["read-audit", "update-audit", "delete-audit", "delete-team"],
+    ids=["update-audit", "delete-audit", "delete-team"],
 )
 def test_adversarial_runtime_role_limits(identity_urls: tuple[str, str], statement: str) -> None:
     engine = create_engine(identity_urls[1])
@@ -75,7 +75,7 @@ def test_downgrade_removes_admin_writes(owner_url: str, monkeypatch: pytest.Monk
     engine = create_engine(url)
     try:
         assert scalar(engine, INDEX_COUNT) == 1
-        assert _granted(engine, "admin_audit") == {"INSERT"}
+        assert _granted(engine, "admin_audit") == {"INSERT", "SELECT"}  # packet 084: 0012
         command.downgrade(config, "0004")
         assert scalar(engine, INDEX_COUNT) == 0
         assert _granted(engine, "team") == {"SELECT"}
