@@ -53,3 +53,10 @@
 - Finding 1, `walk-through` "Add assignee": five runs alone on the branch base `02c519b` (exported to `/dev/shm/p082-main`) passed. Five runs alone on the branch passed. The full run passed. The trace of the round 3 failure shows a click on Add that the live task reload had just turned off. `TaskAssignees.tsx` turns Add off until the candidates of each new task load arrive. This packet changes neither that file nor `useLiveTask.ts`. No comment request ran in that window. So no fix in this packet, and the follow-up stays.
 - Finding 2: the full `make test` passed at a load average of 3 to 5, the ESLint-config test included.
 
+## 2026-12-22: review round 5 (Claude review of `9d4f871`)
+
+- Finding 1: `useDiscussion` split into `useLoad`, `useLoadMore` and `usePurgeReload`. The refs and the setters are in one `Pager` object from `useMemo` with no dependencies. So `load` keeps its identity, and the effect that runs the first load does not run again on each render.
+- `TaskDiscussion` lost the Load more button and the add form to `LoadMore` and `AddForm`.
+- Function lengths of this packet after the split: the longest new functions have 38 lines (`useLoad` and `useLoadMore`). `TaskDetail` has 135 lines, down from 159 on the branch base. It is older than this packet.
+- Finding 2: the refusal `test.each` covers unhide 404 and 500.
+

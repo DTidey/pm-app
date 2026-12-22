@@ -62,31 +62,44 @@ export function TaskDiscussion(props: TaskDiscussionProps) {
       </h3>
       <DiscussionState comments={discussion.comments} stale={discussion.stale} onRetry={() => void retry()} />
       <CommentList task={task} me={me} busy={busy} comments={discussion.comments} writes={writes} />
-      {discussion.comments?.kind === "ok" && discussion.comments.data.next_cursor !== null && (
-        <Button variant="outline" type="button" data-focus="more" disabled={discussion.loadingMore} onClick={() => void loadMore()}>
-          {LOAD_MORE}
-        </Button>
-      )}
+      <LoadMore discussion={discussion} onPress={() => void loadMore()} />
       <p role="status">{writes.notice}</p>
       {writes.alert !== "" && (
         <p role="alert" data-focus="alert" tabIndex={-1}>
           {writes.alert}
         </p>
       )}
-      {canWrite(me.role) && !task.archived && (
-        <CommentForm
-          label="Add a comment"
-          submitLabel="Add comment"
-          text={writes.draft}
-          onText={writes.typeDraft}
-          onSubmit={() => void writes.submitAdd()}
-          pending={writes.pending === "add"}
-          busy={busy}
-          errors={writes.addErrors}
-          focusKey="add"
-        />
-      )}
+      {canWrite(me.role) && !task.archived && <AddForm writes={writes} busy={busy} />}
     </section>
+  );
+}
+
+// Round 5: split from TaskDiscussion with no change of behaviour.
+function LoadMore({ discussion, onPress }: { discussion: Discussion; onPress: () => void }) {
+  const { comments } = discussion;
+  if (comments?.kind !== "ok" || comments.data.next_cursor === null) {
+    return null;
+  }
+  return (
+    <Button variant="outline" type="button" data-focus="more" disabled={discussion.loadingMore} onClick={onPress}>
+      {LOAD_MORE}
+    </Button>
+  );
+}
+
+function AddForm({ writes, busy }: { writes: Writes; busy: boolean }) {
+  return (
+    <CommentForm
+      label="Add a comment"
+      submitLabel="Add comment"
+      text={writes.draft}
+      onText={writes.typeDraft}
+      onSubmit={() => void writes.submitAdd()}
+      pending={writes.pending === "add"}
+      busy={busy}
+      errors={writes.addErrors}
+      focusKey="add"
+    />
   );
 }
 

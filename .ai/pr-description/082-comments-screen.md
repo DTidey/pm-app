@@ -32,7 +32,7 @@
 
 ## Tests
 
-- New: `web/src/TaskDiscussion.test.tsx` (60 test cases: 44 tests and 5 `test.each` blocks with 16 cases), `web/src/DiscussionSession.test.tsx` (3 tests) and `e2e/tests/comments.spec.ts` (2 cases).
+- New: `web/src/TaskDiscussion.test.tsx` (62 test cases: 44 tests and 5 `test.each` blocks with 18 cases), `web/src/DiscussionSession.test.tsx` (3 tests) and `e2e/tests/comments.spec.ts` (2 cases).
 - AT cases by name:
   - Vitest:
     - "AT-08: a Contributor adds a comment, and focus returns to the box"
@@ -136,8 +136,15 @@
 - Finding 5: the test count above is the count of the new file.
 - Items 6 and 7: refer to "Items for the approver" and "Not in this PR".
 
+## Round 5 (Claude review of `9d4f871`)
+
+- Finding 1: `useDiscussion` had 127 lines. It now composes `useLoad`, `useLoadMore` and `usePurgeReload`, with one stable `Pager` object for the refs and setters. `TaskDiscussion` had 52 lines. `LoadMore` and `AddForm` now hold the button and the add form. No behaviour change. No assertion of an existing test changed.
+- Every function that this packet added is now 50 lines or fewer. `TaskDetail` (packet 019) has 135 lines. It had 159 lines on the branch base, and this packet only moved its main panel into `TaskMain`.
+- Finding 2: "a %s refused with %i shows its message" now also covers unhide 404 and unhide 500, on a hidden comment.
+
 ## Not in this PR (Follow-ups)
 
+- A pending focus request can pull focus back if the user moves focus first.
 - An API field such as `can_comment`, or the project lifecycle state on the task read. The screen can then hide add and edit in every case that the server refuses.
 - I3-08: the notification kinds `STATUS` and `COMMENT`, and the AT-84 comment case.
 - An axe scan of the task page with a discussion, with the AT-31 verdict in Increment 7 (DEC-47.7, DEC-50.14).
@@ -150,13 +157,17 @@
 
 ## Checks
 
-Round 4, on the head of this branch. The tests ran on this branch only. The branch was not merged with `origin/main`.
+Round 5, on the head of this branch. The tests ran on this branch only. The branch was not merged with `origin/main`.
 
 - `make lint`: passed.
-- `make test`: passed. Pytest passed 4,577 tests. Vitest passed 1,239 tests, the ESLint-config test included (load average 3 to 5). The build and `check:no-eval` passed.
+- `make test`:
+  - pytest: passed (4,577 tests).
+  - Vitest: 1,240 passed and 1 failed. The ESLint-config test took 5.9 seconds against its 5-second limit (load average 6 to 7 on 4 CPUs). This test is outside this packet.
+  - Alone, `web/scripts/eslint-config.test.mjs` passed 3 times out of 3 (6 tests each, load average 6.6 to 7.1). In round 4 the full Vitest run passed it.
+  - `npm --prefix web run build` and `check:no-eval`: passed.
 - `make security`: passed (Bandit clean, no known vulnerabilities).
 - `make changelog-check`: passed.
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: passed. 116 passed, 11 skipped, 0 failed. `walk-through`, the comment journeys and AT-96.1 passed.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: passed. 116 passed, 11 skipped, 0 failed. `walk-through` and the comment journeys passed. No AT-108 test failed.
 - `.github/scripts/validate_pr.py` (base `origin/main`, head `HEAD`): passed.
 
 ### The `walk-through` step "Add assignee"

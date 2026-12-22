@@ -1031,11 +1031,16 @@ test.each([
   ["edit", 500, {}, SAVE_FAILED],
   ["hide", 404, { type: "not_found" }, "This comment is not available."],
   ["hide", 500, {}, SAVE_FAILED],
+  // Round 5: unhide uses the same `refusal()` branch, on a hidden comment
+  ["unhide", 404, { type: "not_found" }, "This comment is not available."],
+  ["unhide", 500, {}, SAVE_FAILED],
 ])("a %s refused with %i shows its message", async (kind, status, body, message) => {
   const author = kind === "edit" ? ME : BEA;
+  const hidden = kind === "unhide" ? { hidden: true, moderation: MODERATION } : {};
+  const route = { edit, hide, unhide }[kind as "edit" | "hide" | "unhide"]("c1");
   stub({
-    [LIST]: () => list([comment("c1", { author })]),
-    [kind === "edit" ? edit("c1") : hide("c1")]: () => json(body, status),
+    [LIST]: () => list([comment("c1", { author, ...hidden })]),
+    [route]: () => json(body, status),
   });
   renderTask(kind === "edit" ? CONTRIBUTOR : ADMIN);
   const section = await loaded();
@@ -1044,7 +1049,7 @@ test.each([
     type(within(section).getByLabelText("Edit comment"), "Kept edit");
     fireEvent.click(within(section).getByRole("button", { name: "Save comment" }));
   } else {
-    fireEvent.click(within(section).getByRole("button", { name: /^Hide/ }));
+    fireEvent.click(within(section).getByRole("button", { name: kind === "hide" ? /^Hide/ : /^Unhide/ }));
   }
   expect(await within(section).findByText(message)).toBeTruthy();
   if (kind === "edit") {

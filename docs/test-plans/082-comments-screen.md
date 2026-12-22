@@ -110,7 +110,7 @@ Path: `docs/test-plans/082-comments-screen.md`
 | Hide | 403 | "a hide refused with 403 names the rule" |
 | Hide | 404, 500 | "a %s refused with %i shows its message" |
 | Hide, Unhide | 403 with focus | "AT-31: a refused %s returns focus to the pressed control" |
-| Unhide | 404, 500 | The same `refusal()` branch as Hide. No separate test |
+| Unhide | 404, 500 | "a %s refused with %i shows its message" |
 
 ## Adversarial cases
 
