@@ -1666,6 +1666,7 @@ test("opening the inbox and Mark read refresh the count", async () => {
   const item = {
     id: "0190e000-0000-7000-8000-000000000001",
     kind: "assignment",
+    to_state: null,
     created_at: "2026-12-10T10:00:00Z",
     read: false,
     actor: { id: "0190d000-0000-7000-8000-000000000009", name: "Grace Hopper" },
@@ -1697,6 +1698,7 @@ test("a role change drops the rows of the open inbox before the new answer", asy
   const adminRow = {
     id: "0190e000-0000-7000-8000-000000000002",
     kind: "assignment",
+    to_state: null,
     created_at: "2026-12-10T10:00:00Z",
     read: false,
     actor: { id: "0190d000-0000-7000-8000-000000000009", name: "Grace Hopper" },
@@ -1731,6 +1733,7 @@ test("a 403 on Mark read keeps the denial and sends no inbox read until /me answ
   const row = {
     id: "0190e000-0000-7000-8000-000000000003",
     kind: "assignment",
+    to_state: null,
     created_at: "2026-12-10T10:00:00Z",
     read: false,
     actor: { id: "0190d000-0000-7000-8000-000000000009", name: "Grace Hopper" },
@@ -1808,6 +1811,7 @@ test("a count 403 clears the count and the open inbox rows until /me answers", a
   const row = {
     id: "0190e000-0000-7000-8000-000000000004",
     kind: "assignment",
+    to_state: null,
     created_at: "2026-12-10T10:00:00Z",
     read: false,
     actor: { id: "0190d000-0000-7000-8000-000000000009", name: "Grace Hopper" },

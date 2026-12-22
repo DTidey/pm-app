@@ -4,8 +4,8 @@ Spec 065 section c, "Rollback of the inbox reader": one selector, `own_supported
 user's readable rows whose activity action is in `KINDS`. The list, the unread count, the cursor
 anchors, Mark read and Mark all read all use it. An image that does not know a later kind shows
 nothing for its rows, counts nothing and never marks them read, so they are still unread after
-the roll forward. The test row uses `task.comment_added`: the comment event of packet 077, which
-gets its notification kind in a later packet (I3-08).
+the roll forward. Packet 077 used `task.comment_added`. Packet 088 (I3-08) gives that action its
+notification kind, so the test row now uses `task.assignee_removed`, an action with no kind.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from pm.modules.notifications.enums import InboxState
 from pm.modules.notifications.inbox import inbox_rows, own_supported
 from pm.modules.notifications.models import notification
 
-UNKNOWN = "task.comment_added"
+UNKNOWN = "task.assignee_removed"
 
 
 async def _unknown_kind(world: World, title: str) -> uuid.UUID:

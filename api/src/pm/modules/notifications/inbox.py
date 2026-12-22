@@ -47,11 +47,14 @@ from pm.policy.errors import ForbiddenError
 from pm.policy.selectors import visible_tasks
 from pm.policy.snapshot import actor_snapshot
 
-# NT-01: the activity action of each notification kind. Packet 019 writes assignments only.
+# NT-01: the activity action of each notification kind. Packet 019 writes assignments.
 # Packet 087 (spec 065 section c): a bulk replacement notifies the added person as an assignment.
+# Packet 088 (DEC-42.3): a workflow-state change and a new comment.
 KINDS = {
     ActivityAction.TASK_ASSIGNEE_ADDED.value: NotificationKind.ASSIGNMENT,
     ActivityAction.TASK_ASSIGNEE_REPLACED.value: NotificationKind.ASSIGNMENT,
+    ActivityAction.TASK_WORKFLOW_CHANGED.value: NotificationKind.STATUS,
+    ActivityAction.TASK_COMMENT_ADDED.value: NotificationKind.COMMENT,
 }
 # Packet 077 (spec 065 section c, tolerant reader): the actions that this image can show. A row of
 # another action, for example a kind of a later image after a rollback, shows nothing, counts
@@ -92,6 +95,8 @@ def inbox_rows(actor: Actor, state: InboxState) -> Select[tuple[object, ...]]:
             notification.c.created_at,
             notification.c.read_at,
             activity.c.action,
+            # Packet 088: the destination state of the event. A later move does not change it.
+            activity.c.details["to_state"].astext.label("to_state"),
             activity.c.actor_id,
             user.c.name.label("actor_name"),
             readable.c.id.label("task_id"),
@@ -116,9 +121,11 @@ def inbox_rows(actor: Actor, state: InboxState) -> Select[tuple[object, ...]]:
 
 
 def _item(row: Any) -> NotificationItem:
+    kind = KINDS[row.action]
     return NotificationItem(
         id=row.id,
-        kind=KINDS[row.action],
+        kind=kind,
+        to_state=row.to_state if kind is NotificationKind.STATUS else None,
         created_at=row.created_at,
         read=row.read_at is not None,
         actor=UserRef(id=row.actor_id, name=row.actor_name),

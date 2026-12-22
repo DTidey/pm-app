@@ -9,6 +9,7 @@ function row(n: number): InboxItem {
   return {
     id: `id-${n}`,
     kind: "assignment",
+    to_state: null,
     created_at: "2026-12-10T10:00:00Z",
     read: false,
     actor: { id: "actor", name: "Grace Hopper" },

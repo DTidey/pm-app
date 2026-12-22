@@ -9,6 +9,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
 from pm.modules.notifications.enums import NotificationKind
+from pm.modules.tasks.enums import WorkflowState
 from pm.modules.tasks.schemas import UserRef
 
 
@@ -25,10 +26,13 @@ class NotificationTask(_Strict):
 
 
 class NotificationItem(_Strict):
-    """One inbox row. `actor` is the person who made the change, with the current name."""
+    """One inbox row. `actor` is the person who made the change, with the current name.
+    Packet 088: `to_state` is the destination workflow state of a `status` row, from its event
+    (spec 065 section c). It is null for the other kinds. No row holds comment text (NT-02)."""
 
     id: uuid.UUID
     kind: NotificationKind
+    to_state: WorkflowState | None
     created_at: datetime
     read: bool
     actor: UserRef

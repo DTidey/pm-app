@@ -50,6 +50,7 @@ PAYLOAD_KEYS: dict[str, frozenset[str]] = {
             "team_id",
             "task_id",
             "project_id",
+            "from_project_id",  # packet 088: the source project of a project-link change
             "from_team_id",
             "to_team_id",
             "tasks",  # packet 087: the scope records of a bulk team change

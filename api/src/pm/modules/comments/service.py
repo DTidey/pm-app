@@ -7,6 +7,9 @@ Every write runs in `run_protected_write()` (AC-28) and takes its locks in the D
 Every change raises `change_revision` (DEC-45.9) and `discussion_revision` (AT-105) under the task
 row lock, and writes `task.changed {comments}` on the task topic and `column.changed {comments}`
 on the boards of the task (spec 065 section b). The events name only the task (AC-27 rule 10).
+
+Packet 088 (NT-01): an add notifies the current eligible assignees other than the author. An edit,
+a hide and an unhide notify nobody. A notification holds no comment text (NT-02).
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from pm.modules.comments.enums import HIDDEN_ACTION, UNHIDDEN_ACTION
 from pm.modules.comments.models import task_comment
 from pm.modules.comments.reading import read_comment
 from pm.modules.comments.schemas import CommentView
+from pm.modules.notifications.service import notify_assignees
 from pm.modules.tasks.errors import RevisionConflictError
 from pm.modules.tasks.models import task
 from pm.modules.tasks.service import _lock_task, _read_row
@@ -121,7 +125,7 @@ async def add_comment(
                 updated_by=fresh.user_id,
             )
         )
-        await record_task_activity(
+        event_id = await record_task_activity(
             connection,
             actor_id=fresh.user_id,
             action=ActivityAction.TASK_COMMENT_ADDED,
@@ -130,6 +134,10 @@ async def add_comment(
             details={"comment_id": str(comment_id)},
         )
         await _changed(connection, fresh, locked, authority.events)
+        # Packet 088 (NT-01, NT-02): the event is the activity row. No comment text is copied.
+        await notify_assignees(
+            connection, authority.events, actor_id=fresh.user_id, row=locked, activity_id=event_id
+        )
         return await read_comment(connection, fresh, comment_id)
 
     return await run_protected_write(engine, actor.user_id, {}, work)

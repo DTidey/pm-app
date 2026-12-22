@@ -14,7 +14,9 @@ class InboxState(StrEnum):
 
 
 class NotificationKind(StrEnum):
-    """NT-01: the kind of a notification. Packet 019 writes assignment notifications only
-    (DEC-42). Status and comment notifications come in Increment 3."""
+    """NT-01: the kind of a notification. Packet 019 writes assignment notifications. Packet 088
+    (DEC-42.3, spec 065 section c) adds the workflow-state change and the new comment."""
 
     ASSIGNMENT = "assignment"
+    STATUS = "status"
+    COMMENT = "comment"

@@ -53,6 +53,9 @@ export default defineConfig({
     { name: "live-team-board", testMatch: "live-team-board.spec.ts", dependencies: ["sign-in"] },
     // Packet 032: live notifications, and the polling fallback with a blocked socket.
     { name: "live-notifications", testMatch: "live-notifications.spec.ts", dependencies: ["sign-in"] },
+    // Packet 088: status and comment notifications in the inbox (AT-64 comment part) and the
+    // comment case of AT-84 on the project board and the team board.
+    { name: "comment-notifications", testMatch: "comment-notifications.spec.ts", dependencies: ["sign-in"] },
     // Packet 070: the 90-day purge on a connected inbox (AT-64.8, AT-64.10). The host runs each
     // purge through the purge channel of run_e2e.py, with a new operator container each time.
     {
