@@ -19,6 +19,7 @@ from fastapi import FastAPI
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+import pm.modules.tasks.assignees as assignees_module
 import pm.modules.tasks.bulk as bulk_module
 import pm.modules.tasks.bulk_checks as bulk_checks
 import pm.modules.tasks.service as task_service
@@ -27,13 +28,23 @@ import test_lock_order_board as board
 from access_support import World
 from admin_support import revision, send
 from bulk_support import bulk, preview, rejected, replace_body, revisions_of, stale, team_body
-from detail_support import DATA, INTRANET, PLATFORM, RESEARCH, assign, events, new_task
+from detail_support import (
+    DATA,
+    INTRANET,
+    PLATFORM,
+    RESEARCH,
+    assign,
+    assigned_names,
+    events,
+    new_task,
+)
 from lock_support import ADVISORY, EXCLUSIVE, LockRecorder, assert_dec_29_4
 from pm.modules.tasks.assignees import add_assignee
 from pm.modules.tasks.bulk import run_bulk
 from pm.modules.tasks.bulk_schemas import AssigneeReplacementWrite, TeamChangeWrite
 from pm.modules.tasks.enums import WorkflowState
 from pm.modules.tasks.ranks import Board, Column
+from pm.policy.write import Timeouts
 from task_support import FORBIDDEN, move, task_row
 from test_lock_order_board import NO_KEY_UPDATE, SHARE, UPDATE, _new, _only_write
 from test_lock_order_concurrency import _Overlap, _spy_on_retries
@@ -254,10 +265,17 @@ async def test_two_batches_opposite_order(
 # AC7 (spec 065 sections e and g): `lock_timeout` and `statement_timeout` are set before the first
 # lock. With the disclosure lock held by another transaction, each attempt stops at the lock
 # timeout, the helper retries 3 times and answers 503. Nothing changes
-async def test_timeouts_with_disclosure_lock_held(app: FastAPI, world: World) -> None:
+@pytest.mark.parametrize("action", ["change_team", "replace_assignee"])
+async def test_timeouts_with_disclosure_lock_held(app: FastAPI, world: World, action: str) -> None:
     owner = await world.browser(app, "owner")
     (card,) = [await new_task(owner, PLATFORM, INTRANET, "Waiting")]
-    body = team_body([card["id"]], DATA)
+    x = world.users["contributor"]
+    assert (await assign(owner, card["id"], x)).status == 201
+    if action == "change_team":
+        body = team_body([card["id"]], DATA)
+    else:  # FOR SHARE waits for the FOR UPDATE of the holder too
+        body = replace_body([card["id"]], x, world.users["stranger"])
+    unchanged = await task_row(world.engine, card["id"])
     revisions = await revisions_of(owner, body)
     statements: list[str] = []
 
@@ -276,4 +294,46 @@ async def test_timeouts_with_disclosure_lock_held(app: FastAPI, world: World) ->
         "SET LOCAL statement_timeout = '30s'",
     ]
     assert statements.count("SET LOCAL lock_timeout = '2s'") == 4  # 1 + MAX_RETRIES
-    assert (await task_row(world.engine, card["id"]))["team_id"] == str(PLATFORM)
+    assert await task_row(world.engine, card["id"]) == unchanged
+
+
+# Item 4 of round 2: the settings accept only digits and a unit, never other SQL text
+@pytest.mark.parametrize(
+    ("lock", "statement"), [("2s; DROP TABLE task", "30s"), ("2s", "30 minutes"), ("", "1s")]
+)
+def test_timeouts_refuse_other_text(lock: str, statement: str) -> None:
+    with pytest.raises(ValueError, match="duration literal"):
+        Timeouts(lock=lock, statement=statement).statements()
+
+
+# AC7 (DEC-29.4, BK-02): a replacement against a single assignee write of the same task. Bulk
+# first: the batch holds its task row lock, the single add waits and then adds its person to the
+# new state (X gone, Y there). Single first: the add holds the row, the batch waits and then finds
+# the revision changed: `bulk_stale`. No deadlock, no retry
+@pytest.mark.parametrize("first", ["bulk", "single"])
+async def test_replacement_and_single_assignee_add(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    owner = await world.browser(app, "owner")
+    card = await new_task(owner, PLATFORM, INTRANET, "Shared")
+    x, y, z = world.users["contributor"], world.users["stranger"], world.users["admin"]
+    assert (await assign(owner, card["id"], x)).status == 201
+    body = replace_body([card["id"]], x, y)
+    revisions = await revisions_of(owner, body)
+    retries = _spy_on_retries(monkeypatch)
+    if first == "bulk":
+        hold = _hold_after(monkeypatch, bulk_module, "plan_batch")
+        replaced, added = await _ordered(
+            world, hold, bulk(owner, body, revisions), assign(owner, card["id"], z)
+        )
+        assert (replaced.status, added.status) == (200, 201), (replaced.body, added.body)
+        assert await assigned_names(world.engine, card["id"]) == ["Admin", "Stranger"]
+    else:
+        hold = _hold_after(monkeypatch, assignees_module, "_insert")
+        added, replaced = await _ordered(
+            world, hold, assign(owner, card["id"], z), bulk(owner, body, revisions)
+        )
+        assert added.status == 201, added.body
+        assert (replaced.status, replaced.json()) == (409, stale(0))
+        assert await assigned_names(world.engine, card["id"]) == ["Admin", "Contributor"]
+    assert retries == []

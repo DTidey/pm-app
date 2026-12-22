@@ -8,6 +8,8 @@ Spec 065 section i, the `0012` row (I3-09). The revision number follows the merg
 
 from __future__ import annotations
 
+import importlib.util
+
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -17,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 
 from conftest import ALEMBIC_INI, RUNTIME_ROLE, with_database
 from identity_support import scalar
+from pm.modules.activity.enums import ActivityAction
 from test_access_migration import _granted
 from test_task_detail_migration import _event, _operational_task
 
@@ -76,3 +79,16 @@ def test_upgrade_and_downgrade(owner_url: str, monkeypatch: pytest.MonkeyPatch) 
         assert _granted(engine, "activity") == {"SELECT", "INSERT"}
     finally:
         engine.dispose()
+
+
+# AC9 (round 2, after the rebase on packet 086): the actions of migration 0013 are exactly the
+# `ActivityAction` values, from which the model derives `ck_activity_action`
+def test_actions_match_the_enum() -> None:
+    path = ALEMBIC_INI.parent / "src/pm/db/migrations/versions/0013_assignee_replaced.py"
+    spec = importlib.util.spec_from_file_location("migration_0013", path)
+    assert spec is not None and spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    assert sorted(migration.NEW_ACTIONS) == sorted(action.value for action in ActivityAction)
+    assert len(set(migration.NEW_ACTIONS)) == len(migration.NEW_ACTIONS)
+    assert set(migration.NEW_ACTIONS) - set(migration.OLD_ACTIONS) == {"task.assignee_replaced"}

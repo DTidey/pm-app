@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
+import pm.modules.tasks.bulk as bulk_module
 from access_support import World, run, value
 from admin_support import revision, send
 from bulk_support import (
@@ -32,6 +33,7 @@ from bulk_support import (
     team_body,
 )
 from detail_support import (
+    BOARD_PACK,
     DATA,
     INTRANET,
     LEGACY,
@@ -47,6 +49,7 @@ from detail_support import (
 )
 from inbox_support import inbox
 from outbox_support import highest_pos, outbox_after, types_after
+from pm.modules.activity.service import record_task_activity
 from task_support import FORBIDDEN, INVALID_REFERENCE, insert_task, move, post, task_row
 
 
@@ -271,6 +274,27 @@ async def _archived(world: World, owner: Any) -> str:
     return str(created)
 
 
+async def _closed(world: World, project: uuid.UUID = BOARD_PACK) -> str:
+    """A task of the project after it became Completed, not archived (LIF-03 Closed)."""
+    created = await insert_task(world.engine, PLATFORM, project, created_by=world.users["admin"])
+    sql = "UPDATE project SET lifecycle_status = 'completed' WHERE id = :id"
+    await run(world.engine, sql, id=project)
+    return str(created)
+
+
+async def _lifecycle_task(world: World, owner: Any, case: str) -> str:
+    """One task that LIF-03 (by AC-19) or AC-17 denies to the owner."""
+    if case == "archived-task":
+        return await _archived(world, owner)
+    if case == "archived-project":
+        return str(
+            await insert_task(world.engine, PLATFORM, OLD_PILOT, created_by=world.users["admin"])
+        )
+    if case == "closed-project":
+        return await _closed(world, PRIVATE)  # the owner reads Private budget
+    return str(await insert_task(world.engine, DATA, None, created_by=world.users["admin"]))
+
+
 # AC3 (AC-08, AC-17, LIF-03 by AC-19): `denied` for an archived task, a task of an archived
 # Completed project and an operational task whose new team the actor is not a member of (AC-17).
 # The positions of every failed item, and only those
@@ -287,15 +311,81 @@ async def test_bk02_denied_items(app: FastAPI, world: World) -> None:
     assert (await task_row(world.engine, fine))["team_id"] == str(PLATFORM)
 
 
-# AC3 (DEC-43, AC-17): a retired, a missing and an invisible destination team give the one
-# `422 invalid_reference` of the single team write
-@pytest.mark.parametrize("team", [LEGACY, uuid.UUID(int=7)], ids=["retired", "missing"])
-async def test_destination_team_refused(app: FastAPI, world: World, team: uuid.UUID) -> None:
+# AC3 (LIF-03 Closed, AC-19): a task of a Completed project that is not archived is `denied` for
+# a team change too
+async def test_bk02_denied_closed_project(app: FastAPI, world: World) -> None:
+    admin = await world.browser(app, "admin")
+    closed = await _closed(world)
+    before = await task_row(world.engine, closed)
+    body = team_body([closed], DATA)
+    for result in (await preview(admin, body), await bulk(admin, body, [1])):
+        assert (result.status, result.json()) == (422, rejected((0, "denied")))
+    assert await task_row(world.engine, closed) == before
+
+
+# AC3 (LIF-03 by AC-19, AC-08): the replacement `denied` branch. An archived task, a task of an
+# archived Completed project and a task of a Closed project are `denied` at position 1. AC-17: an
+# operational Data task is not readable for the owner, who is not a member. It is `not_found`, so
+# the answer does not show that the task exists. The first task does not change
+@pytest.mark.parametrize(
+    "case", ["archived-task", "archived-project", "closed-project", "non-member"]
+)
+async def test_bk02_replacement_denied(app: FastAPI, world: World, case: str) -> None:
     owner = await world.browser(app, "owner")
+    x = world.users["contributor"]
+    (fine,) = await _tasks(owner, 1)
+    assert (await assign(owner, fine, x)).status == 201
+    denied = await _lifecycle_task(world, owner, case)
+    await run(
+        world.engine,
+        "INSERT INTO task_assignment (task_id, user_id, created_by) VALUES (:t, :u, :u)",
+        t=denied,
+        u=x,
+    )
+    rows = {task_id: await task_row(world.engine, task_id) for task_id in (fine, denied)}
+    pos = await highest_pos(world.engine)
+    body = replace_body([fine, denied], x, world.users["stranger"])
+    expected = (1, "not_found") if case == "non-member" else (1, "denied")
+    for result in (await preview(owner, body), await bulk(owner, body, [2, 1])):
+        assert (result.status, result.json()) == (422, rejected(expected))
+    assert {task_id: await task_row(world.engine, task_id) for task_id in rows} == rows
+    assert await highest_pos(world.engine) == pos
+
+
+# AC3 (BK-02, AC-27 rule 4 principle): a replacement batch with a task that the actor cannot read
+# gets `not_found`, the same as a missing ID
+async def test_bk02_replacement_hidden(app: FastAPI, world: World) -> None:
+    owner, contributor = await world.browser(app, "owner"), await world.browser(app, "contributor")
+    (fine,) = await _tasks(owner, 1)
+    hidden = (await new_task(owner, PLATFORM, PRIVATE, "Hidden"))["id"]
+    x = world.users["admin"]
+    for task_id in (fine, hidden):
+        assert (await assign(owner, task_id, x)).status == 201
+    for selected in (hidden, str(uuid.uuid7())):
+        body = replace_body([fine, selected], x)
+        for result in (await preview(contributor, body), await bulk(contributor, body, [2, 2])):
+            assert (result.status, result.json()) == (422, rejected((1, "not_found")))
+    assert (await events(world.engine, fine))[-1]["action"] == "task.assignee_added"
+
+
+# AC3 (DEC-43, AC-17): a retired, a missing and a hidden destination team give the one
+# `422 invalid_reference` of the single team write. Legacy is retired. A Contributor does not see
+# a retired team at all (`visible_teams()`), so for the owner it is hidden. The administrator sees
+# it, and it is still refused because it is retired
+@pytest.mark.parametrize(
+    ("who", "team"),
+    [("admin", LEGACY), ("owner", uuid.UUID(int=7)), ("owner", LEGACY)],
+    ids=["retired", "missing", "hidden"],
+)
+async def test_destination_team_refused(
+    app: FastAPI, world: World, who: str, team: uuid.UUID
+) -> None:
+    owner = await world.browser(app, "owner")
+    browser = owner if who == "owner" else await world.browser(app, who)
     (one,) = await _tasks(owner, 1)
     for result in (
-        await preview(owner, team_body([one], team)),
-        await bulk(owner, team_body([one], team), [1]),
+        await preview(browser, team_body([one], team)),
+        await bulk(browser, team_body([one], team), [1]),
     ):
         assert (result.status, result.json()) == (422, INVALID_REFERENCE)
 
@@ -303,9 +393,9 @@ async def test_destination_team_refused(app: FastAPI, world: World, team: uuid.U
 # AC3 (AC-02): a Portfolio viewer gets 403 before any task check, also for a missing task
 async def test_viewer_forbidden(app: FastAPI, world: World) -> None:
     viewer = await world.browser(app, "viewer")
-    body = team_body(_ids(1), PLATFORM)
-    for result in (await preview(viewer, body), await bulk(viewer, body, [1])):
-        assert (result.status, result.json()) == (403, FORBIDDEN)
+    for body in (team_body(_ids(1), PLATFORM), replace_body(_ids(1), PLATFORM)):
+        for result in (await preview(viewer, body), await bulk(viewer, body, [1])):
+            assert (result.status, result.json()) == (403, FORBIDDEN)
 
 
 # ---- AC4: the assignee replacement (DEC-52.6, NT-01) ----
@@ -391,6 +481,59 @@ async def test_replacement_missing_person(app: FastAPI, world: World) -> None:
     assert (await events(world.engine, one))[-1]["action"] == "task.assignee_added"
 
 
+# AC2 (BK-02, "one failed item prevents the whole batch"): the batch fails after the first task
+# UPDATE, at the activity entry of the second task. Nothing of the batch commits: no task row, no
+# revision, no activity row, no notification, no scope record and no outbox row
+@pytest.mark.parametrize("action", ["change_team", "replace_assignee"])
+async def test_bk02_partial_failure_changes_nothing(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    owner = await world.browser(app, "owner")
+    x, y = world.users["contributor"], world.users["stranger"]
+    ids = await _tasks(owner, 2)
+    for task_id in ids:
+        assert (await assign(owner, task_id, x)).status == 201
+    body = team_body(ids, DATA) if action == "change_team" else replace_body(ids, x, y)
+    revisions = await revisions_of(owner, body)
+    rows = await _snapshot(world, ids)
+    counts = "SELECT (SELECT count(*) FROM activity) + (SELECT count(*) FROM notification)"
+    before = (await revision(world.engine), await highest_pos(world.engine))
+    activity_rows = await value(world.engine, counts)
+    original, calls = record_task_activity, []
+
+    async def fail_on_second(*args: Any, **kwargs: Any) -> Any:
+        calls.append(kwargs["task_id"])
+        if len(calls) == 2:
+            raise RuntimeError("after the first task")
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(bulk_module, "record_task_activity", fail_on_second)
+    with pytest.raises(RuntimeError, match="after the first task"):
+        await bulk(owner, body, revisions)
+    assert await _snapshot(world, ids) == rows
+    assert (await revision(world.engine), await highest_pos(world.engine)) == before
+    assert await value(world.engine, counts) == activity_rows
+
+
+# Item for the approver (spec gap, no behaviour change): a task of a Closed project of the team
+# counts as outstanding, and the administrator gets `denied` for its bulk team change too. LIF-03
+# applies to every role (`_task_move()`), so the team cannot retire while that task exists
+async def test_closed_project_task_blocks_retirement(app: FastAPI, world: World) -> None:
+    admin = await world.browser(app, "admin")
+    closed = await insert_task(world.engine, DATA, BOARD_PACK, created_by=world.users["admin"])
+    await run(
+        world.engine,
+        "UPDATE project SET lifecycle_status = 'completed' WHERE id = :id",
+        id=BOARD_PACK,
+    )
+    listed = (await outstanding(admin, DATA)).json()
+    assert [item["id"] for item in listed["items"]] == [str(closed)]
+    result = await bulk(admin, team_body([closed], PLATFORM), [1])
+    assert (result.status, result.json()) == (422, rejected((0, "denied")))
+    refused = await send(admin, "POST", f"/api/v1/teams/{DATA}/retire")
+    assert (refused.status, refused.json()["type"]) == (409, "team_has_outstanding_work")
+
+
 # ---- AC5: the outstanding tasks and the retirement checklist (DEC-41.1) ----
 
 
@@ -419,6 +562,25 @@ async def test_outstanding_tasks_paged(app: FastAPI, world: World) -> None:
         [str(found["doing"])],
         None,
     )
+
+
+# AC5: an item of a project task names its project. A Done task of the same project is not listed
+async def test_outstanding_tasks_project_item(app: FastAPI, world: World) -> None:
+    admin = await world.browser(app, "admin")
+    linked = await new_task(admin, DATA, INTRANET, "Linked outstanding")
+    by = world.users["admin"]
+    await insert_task(world.engine, DATA, INTRANET, state="done", created_by=by)
+    body = (await outstanding(admin, DATA)).json()
+    (item,) = body["items"]
+    assert item == {
+        "id": linked["id"],
+        "display_id": linked["display_id"],
+        "title": "Linked outstanding",
+        "status": "todo",
+        "project": linked["project"],
+        "change_revision": 1,
+    }
+    assert body["total"] == 1
 
 
 # AC5 (AC-16): only administrators. A missing team gets 404, a bad cursor 400
