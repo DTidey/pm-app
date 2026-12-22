@@ -73,3 +73,12 @@
 - Item 2: the preview requests now call the request wrapper with `purgeOnNotFound` false. The page purge (`lose`) runs only for a current answer. `useTaskPage` exports `lose` for this.
 - Item 3: `test_at29_hidden_comment_on_a_later_page` hides comment 203 of 205. The second page holds its placeholder, also for an administrator.
 - Checks: `web/scripts/eslint-config.test.mjs` timed out at 5 seconds in `make test` and twice alone, at a host load of 13 and 7. It then passed three times alone at load 6. ESLint over `src` and `scripts` takes 3.7 to 5.4 seconds with or without the new web files, so the host load decides the result.
+
+## 2026-12-22: round 6, Claude review of 99488ca
+
+- The review approved with nits. This round changes no behaviour.
+- Item 1: a script compares the cited test names and Vitest titles with the test files. It reads the spec, the test plan and the PR description. It checked 149 name citations and 37 title citations. It found 5 names of round 1 in the spec and 2 titles that later rounds renamed or replaced. The PR description now gives the current test counts.
+- Item 2: `TaskProjectLink.tsx` had one function of about 200 lines. The loader moves into `usePreviewLoad.ts` with two helpers, `loadPreview()` and `nextPage()`. The preview moves into `LinkPreview.tsx`. The move becomes the top-level function `move()`, and the form becomes `LinkForm`. A measure with the TypeScript compiler gives at most 44 lines for each function and a nesting of at most 2. The Vitest files of the form pass with no change.
+- Item 3: an `IN` over `own_supported()` in `inbox_rows()` changes the plan that `test_page_uses_the_recipient_index` checks. So the page keeps its filter on the joined `activity` row, a comment names the rule, and `test_inbox_rows_match_own_supported` compares the two.
+- Item 4: `batches()` in `pm.live.checks` and `expected_revision()` in the tasks router are public now. `affected.py` and `set_checks.py` also used the old private name before this packet.
+- Item 5: `test_lifecycle` unhides after the hide in each closed or archived state.

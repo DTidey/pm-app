@@ -46,13 +46,13 @@
 
 ## Tests
 
-- New: `test_comment_migration.py` (12), `test_comments_api.py`, `test_link_preview_api.py`, `test_inbox_tolerant.py` (4), `test_live_comment_purge.py` (2), `test_lock_order_comments.py` (3) and `web/src/DiscussionPurge.test.tsx` (8).
+- New, with the cases after round 6: `test_comment_migration.py` (22), `test_comments_api.py` (26), `test_link_preview_api.py` (37), `test_inbox_tolerant.py` (5), `test_live_comment_purge.py` (4), `test_live_dropped_frame.py` (10), `test_lock_order_comments.py` (3) and `web/src/DiscussionPurge.test.tsx` (32).
 - AT cases by name:
   - `test_at08_contributor_adds`, `test_at10_comments_kept_after_team_change`, `test_at15_unreadable_task_is_missing`, `test_at15_author_loses_access`, `test_at18_comments_persist_after_link`
   - `test_at28_stale_edit`, `test_at29_hidden_placeholder`, `test_at29_hide_and_unhide`, `test_at37_body_limits`, `test_at38_at41_viewer_gets_missing_task`
   - `test_at87_live_events`, `test_at87_downgrade_refetches_hidden_only`, `test_at95_revisions_and_ranks`
   - `test_at105_preview_content`, `test_at105_deploy_steps`, `test_at105_stale_preview_refused`, `test_at105_description_change_refused`
-  - Vitest: "AT-105: the preview lists the comments without a hidden body", "AT-87: a comments frame purges the preview in this tab and the other, also against a late answer".
+  - Vitest: "AT-105: the preview lists the comments without a hidden body", "AT-87: two tabs drop a hidden body, and a sibling tab stays signed in".
 - The spec 065 "New test (I3-06)" items:
   - a stale preview after a comment add, edit or unhide, a grant, a member of a granted team and a member of the detachment team, on both paths (`test_at105_stale_preview_refused`, 12 cases)
   - a link `PATCH` with a new description gets `422` and changes nothing (`test_link_patch_with_detail`)
@@ -101,7 +101,7 @@
 
 ## Round 2 (Codex review of `111efd9`)
 
-- Finding 1: every `subscribed` purges the discussion. The purge paths are listed in `useLiveTask.ts`. Tests: "AT-87: the first subscribed purges a preview loaded before it", "every live state change purges the discussion".
+- Finding 1: every `subscribed` purges the discussion. The purge paths are listed in `useLiveTask.ts`. Tests: "AT-87: a task page loads no preview before its subscribed", "every live state change purges the discussion".
 - Finding 2: one `DiscussionPurges` object for each tab (React context). Test: "AT-87: two tabs drop a hidden body, and a sibling tab stays signed in".
 - Finding 3: paged preview comments. Tests: `test_at105_every_comment_in_paged_preview`, `test_at105_comment_between_pages_restarts`, `test_preview_page_cursor_rules`, Vitest "AT-105: Move task waits until every preview comment is loaded" and "a changed discussion between pages restarts the preview".
 - Finding 4: the token is required once a comment exists. Test: `test_token_required_once_comments_exist` (both paths).
@@ -135,6 +135,15 @@
 - Item 2: the `404` purge of a preview request runs after the freshness check. Test: "a late 404 of an older preview request changes nothing". Its mutation check fails it.
 - Item 3: `test_at29_hidden_comment_on_a_later_page` (owner and administrator).
 
+## Round 6 (Claude review of `99488ca`)
+
+- Item 1: every test name and Vitest title that the spec, the test plan and this description cite exists. A script checks 154 name citations (75 distinct names) and 37 title citations. Its first run found 5 old names in the spec and 2 old titles in 4 places. The test counts above are current.
+- Item 2: `TaskProjectLink.tsx` splits into `usePreviewLoad.ts` (the options and pages loader), `LinkPreview.tsx` (the preview) and a `LinkForm` component. No function has more than 44 lines, and the deepest nesting is 2. The Vitest files of the link form are unchanged and pass.
+- Item 3: `inbox_rows()` keeps its own action filter, because an `IN` over `own_supported()` changes the page plan of `test_page_uses_the_recipient_index`. A comment names the rule. `test_inbox_rows_match_own_supported` fails when the two rules differ (mutation checked).
+- Item 4: `pm.live.checks.batches()` and `pm.modules.tasks.router.expected_revision()` are public. All callers use the new names.
+- Item 5: `test_lifecycle` also unhides in each closed or archived state.
+- No behaviour changes in this round.
+
 ## Not in this PR (Follow-ups)
 
 - I3-07: the Discussion section of the task page. Its comment pages join the purge of `discussionPurge.ts`.
@@ -145,7 +154,17 @@
 
 ## Checks
 
-Round 5 (the commit on top of `e011ae2`):
+Round 6 (the commits on top of `99488ca`):
+
+- [x] `make lint`: pass.
+- [x] `make test`: pytest pass (4479). Vitest 1045 passed and 1 expected fail, but `web/scripts/eslint-config.test.mjs` timed out at 5 seconds under host load. The packet does not change that test.
+- [x] The same suite alone: three passes in a row at a load of about 7. The build and the no-eval check pass.
+- [x] `make security`: pass. No known vulnerabilities.
+- [x] `make changelog-check`: pass.
+- [x] `flock /dev/shm/pm-e2e.lock make e2e-dev`: pass. 105 passed, 11 skipped.
+- [x] `.github/scripts/validate_pr.py`: pass, with a fake event (base `origin/main`, head `HEAD`).
+
+Round 5 (`99488ca`, on top of `e011ae2`):
 
 - [x] `make lint`: pass.
 - [x] `make test`: pytest pass (4478). Vitest 1045 passed and 1 expected fail, but `web/scripts/eslint-config.test.mjs` timed out at 5 seconds under a host load of 13. The packet does not change that test.

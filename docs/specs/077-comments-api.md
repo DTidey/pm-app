@@ -246,12 +246,12 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 ## Test guidance
 
 - AC1 -> `api/tests/test_comment_migration.py`: every test. `test_runtime_role_privileges` asserts the exact grants.
-- AC2 -> `api/tests/test_comments_api.py`: `test_routes_off_in_step_one`, `test_contributor_adds`, `test_viewer_gets_missing_task`, `test_unreadable_task_is_missing`, `test_author_loses_access`, `test_body_limits`, `test_extra_fields_refused`, `test_lifecycle`, `test_oldest_first_paging`.
+- AC2 -> `api/tests/test_comments_api.py`: `test_routes_off_in_step_one`, `test_at08_contributor_adds`, `test_at38_at41_viewer_gets_missing_task`, `test_at15_unreadable_task_is_missing`, `test_at15_author_loses_access`, `test_at37_body_limits`, `test_extra_fields_refused`, `test_lifecycle`, `test_oldest_first_paging`.
 - AC3 -> `test_author_edits`, `test_only_author_edits`, `test_at28_stale_edit`, `test_hidden_not_editable`, `api/tests/test_lock_order_comments.py`.
 - AC4 -> `test_at29_hidden_placeholder`, `test_at29_hide_and_unhide`, `test_lifecycle`.
 - AC5 -> `test_activity`, `test_at95_revisions_and_ranks`, `test_at87_live_events`, `test_at10_comments_kept_after_team_change`, `test_live_comment_purge.py::test_at87_hide_frame_and_placeholder`.
 - AC6 to AC8 -> `api/tests/test_link_preview_api.py`: every test. Also `test_project_link_api.py::test_text_and_link_in_one_update`.
-- AC9 -> `api/tests/test_inbox_tolerant.py`.
+- AC9 -> `api/tests/test_inbox_tolerant.py`, also `test_inbox_rows_match_own_supported`.
 - AC10 -> `api/tests/test_live_comment_purge.py` and `api/tests/test_live_dropped_frame.py`.
 - AC11 and AC12 -> `web/src/DiscussionPurge.test.tsx`, and the updated `web/src/TaskProjectLink.test.tsx`.
 - AC13 -> `test_at105_every_comment_in_paged_preview`, `test_at105_comment_between_pages_restarts`, `test_preview_page_cursor_rules`, and the Vitest tests "AT-105: Move task waits until every preview comment is loaded" and "a changed discussion between pages restarts the preview".

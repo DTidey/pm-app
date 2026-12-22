@@ -216,8 +216,8 @@ async def test_extra_fields_refused(app: FastAPI, world: World) -> None:
     assert await _comments_in_db(world) == []
 
 
-# AC2 (LIF-03): no add or edit on an archived task or in a Closed project. Hide is allowed in
-# every state
+# AC2 (LIF-03): no add or edit on an archived task or in a Closed project. Hide and unhide
+# (round 6) are allowed in every state
 @pytest.mark.parametrize(
     "statement",
     [
@@ -239,6 +239,9 @@ async def test_lifecycle(app: FastAPI, world: World, statement: str) -> None:
     hidden = await moderate(admin, comment["id"], "hide")
     assert hidden.status == 200, hidden.body
     assert hidden.json()["hidden"] is True
+    shown = await moderate(admin, comment["id"], "unhide")
+    assert shown.status == 200, shown.body
+    assert (shown.json()["hidden"], shown.json()["body"]) == (False, "Before")
 
 
 # AC2 (DEC-52.4): oldest first, 50 for each page, Load more at the end. The cursor of another
