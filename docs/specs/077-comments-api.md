@@ -258,8 +258,8 @@ A comment holds `id`, `task_id`, `author`, `created_at`, `edited_at`, `hidden`, 
 
 ## Decision log
 
-- 2026-12-21: One setting, `PM_COMMENTS_ENABLED`, is the deploy switch. Spec 065 does not name one. The default `false` keeps step 1. Two settings would allow a state with comments and an optional token, which spec 065 forbids.
-- 2026-12-21: The `PATCH` rule refuses `project_id` with `title`, `description` or `team_id` from the body alone. Spec 065 says "changes". A check after the task read would disclose the task state to a denied actor.
+- 2026-12-21: One setting, `PM_COMMENTS_ENABLED`, is the deploy switch. Spec 065 does not name one. The default `false` keeps step 1. Two settings allow a state with comments and an optional token, which spec 065 forbids.
+- 2026-12-21: The `PATCH` rule refuses `project_id` with `title`, `description` or `team_id` from the body alone. Spec 065 says "changes". A check after the task read discloses the task state to a denied actor.
 - 2026-12-21: `created_at` of a comment is `clock_timestamp()` after the task row lock. Two comments of one task then sort in lock order, and a late commit never sorts above a loaded page.
 - 2026-12-21: The project audience of the token includes administrators and, for an organisation project, every enabled Contributor. It is the rule of `eligible_project_people()`, so a reader that the selectors add always changes the token.
 - 2026-12-21: The client purge channel is new and serves the discussion only. Main has no channel of spec 065, section f, yet.

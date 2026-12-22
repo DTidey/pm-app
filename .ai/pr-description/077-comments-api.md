@@ -151,10 +151,21 @@
 - I3-05: the team board live topic. A comment event already names the team board.
 - I3-15: field purges can reuse the `pm-purge` channel.
 - The docs packet of spec 065 (I3-00 follow-ups): ARCHITECTURE.md 5.1 (`task_comment`), 6.1 (the `comments` change) and 12.3 (`PM_COMMENTS_ENABLED`). No requirement document change is needed.
+- Round 6 review, item 1: the Change project control waits for a live `subscribed` of the task. David decides whether this stays.
+- Round 6 review, item 2: hide and unhide set `task.updated_by` and `updated_at`, so "Changed by" shows the moderator. David decides whether this stays.
+- Round 6 review, item 3: `422 link_with_detail_change` also comes when `project_id` names the current project. A later packet can narrow it to a real link change.
+- Round 6 review, item 4: `project_audiences()` reads the audience of every shown destination. Add a timing check of the options route to I3-20.
 
 ## Checks
 
-Round 6 (the commits on top of `99488ca`):
+Round 7 (the docs commit on top of `62ba0b4`, no code change, nothing else running):
+
+- [x] `UV_NO_SYNC=1 make test`: pass. 4479 pytest, 1046 Vitest (1 expected fail), the build and the no-eval check. `web/scripts/eslint-config.test.mjs` passed in the full run.
+- [x] `make lint`: pass.
+- [x] `make changelog-check`: pass.
+- [x] `.github/scripts/validate_pr.py`: pass, with a fake event (base `origin/main`, head `HEAD`).
+
+Round 6 (`62ba0b4` and `43aa4d8`, on top of `99488ca`):
 
 - [x] `make lint`: pass.
 - [x] `make test`: pytest pass (4479). Vitest 1045 passed and 1 expected fail, but `web/scripts/eslint-config.test.mjs` timed out at 5 seconds under host load. The packet does not change that test.
