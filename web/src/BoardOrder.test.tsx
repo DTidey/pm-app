@@ -907,3 +907,25 @@ test("Move to while sorted, then a cleared sort shows the card at the bottom", a
   expect(window.location.search).toBe("");
   expect(callsTo(fetchMock, BOARD)).toHaveLength(1);
 });
+
+// Packet 078, AT-97.1 (KX-11, DEC-24): the Sort by control lists exactly the standard options,
+// in this order, with manual order selected by default. Direction offers ascending and
+// descending, and is off for manual order.
+test("AT-97.1: Sort by lists manual order (default), task ID, title, time in column and last updated", async () => {
+  stubApi({ [BOARD]: answers(board([T1, T2])) });
+  renderBoard();
+  await screen.findByText("T-1");
+  const sortBy = screen.getByRole("combobox", { name: "Sort by" }) as HTMLSelectElement;
+  const options = within(sortBy).getAllByRole("option") as HTMLOptionElement[];
+  expect(options.map((option) => [option.value, option.textContent])).toEqual([
+    ["manual", "Manual order"],
+    ["task_id", "Task ID"],
+    ["title", "Title"],
+    ["state_entered_at", "Time entered the column"],
+    ["updated_at", "Last updated"],
+  ]);
+  expect(sortBy.value).toBe("manual");
+  const direction = screen.getByRole("combobox", { name: "Direction" }) as HTMLSelectElement;
+  expect(Array.from(direction.options).map((option) => option.value)).toEqual(["asc", "desc"]);
+  expect(direction.disabled).toBe(true);
+});

@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import types
+import uuid
 from collections.abc import AsyncIterator
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -23,6 +26,11 @@ from pm.auth.tokens import session_token_hash
 from pm.live import purge as purge_module
 from pm.live.purge import run_purges
 from pm.live.stats import LiveStats
+
+OVERDUE_OUTBOX_ROW = (
+    "INSERT INTO outbox (id, pos, created_at, event_type, payload)"
+    " VALUES (:id, nextval('outbox_pos'), now() - interval '25 hours', 'task.changed', '{}')"
+)
 
 
 @pytest.fixture
@@ -126,3 +134,76 @@ async def test_failed_session_purge_keeps_timer(
     assert failed and all("connection lost" not in message for message in failed)
     assert any("Outbox purge deleted" in r.message for r in caplog.records)
     assert stats.last_runs["ended_session_purge"][1] is None
+
+
+class _Stop(Exception):
+    """Ends the purge loop after the third wait."""
+
+
+class _FakeSleep:
+    """Stands in for `asyncio.sleep` of the purge loop. It records each wait and returns at once,
+    so the test sees the period without waiting an hour. `between` runs at each wait, and the
+    third wait stops the loop."""
+
+    def __init__(self, between: Any) -> None:
+        self.waits: list[float] = []
+        self.between = between
+
+    async def sleep(self, seconds: float) -> None:
+        self.waits.append(seconds)
+        if len(self.waits) == 3:
+            raise _Stop
+        await self.between(len(self.waits))
+
+
+# Packet 078, AT-133.2 and AT-133.6 (DEC-45.10, DEC-45.17): the loop waits exactly one hour, the
+# unpatched 3600 seconds, after each run. Each hourly run repeats the outbox purge and the session
+# purge: a session that ends and an outbox row that becomes overdue during the first hour are
+# deleted by the next run.
+async def test_at133_2_6_catch_up_repeats_every_hour(
+    app: FastAPI, world: World, runtime: AsyncEngine, caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    first, later = await _session(app, world), await _session(app, world)
+    await run(world.engine, "UPDATE session SET revoked_at = now() WHERE token_hash = :h",
+              h=session_token_hash(first))  # fmt: skip
+    overdue = uuid.uuid7()
+
+    async def during_the_hour(wait: int) -> None:
+        if wait == 1:
+            await run(world.engine, "UPDATE session SET revoked_at = now() WHERE token_hash = :h",
+                      h=session_token_hash(later))  # fmt: skip
+            await run(world.engine, OVERDUE_OUTBOX_ROW, id=overdue)
+
+    fake = _FakeSleep(during_the_hour)
+    monkeypatch.setattr(purge_module, "asyncio", types.SimpleNamespace(sleep=fake.sleep))
+    caplog.set_level(logging.INFO, logger="pm.live.purge")
+    with pytest.raises(_Stop):
+        await run_purges(runtime, LIMITS, LiveStats())
+    assert purge_module.PURGE_INTERVAL_SECONDS == 3600.0
+    assert fake.waits == [3600.0, 3600.0, 3600.0]
+    runs = [r.message.split(" deleted")[0] for r in caplog.records if " deleted " in r.message]
+    assert runs == ["Outbox purge", "Notification purge", "Ended-session purge"] * 3
+    sessions = [r.message for r in caplog.records if r.message.startswith("Ended-session purge")]
+    assert sessions[:2] == ["Ended-session purge deleted 1 rows"] * 2
+    outbox_lines = [r.message for r in caplog.records if r.message.startswith("Outbox purge")]
+    assert outbox_lines[1] == "Outbox purge deleted 1 rows"
+    assert not await _exists(world, first) and not await _exists(world, later)
+    gone = await value(world.engine, "SELECT count(*) = 0 FROM outbox WHERE id = :id", id=overdue)
+    assert gone
+
+
+# Packet 078, AT-133.4 (DEC-45.10): starting the API process (the application lifespan) starts
+# the session purge timer. Its first run deletes the ended sessions and keeps the valid one.
+async def test_at133_4_start_up_runs_session_purge(
+    app: FastAPI, world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    tokens = await _sessions(app, world)
+    caplog.set_level(logging.INFO, logger="pm.live.purge")
+    assert await _exists(world, tokens["revoked"])
+    async with app.router.lifespan_context(app):
+        async with asyncio.timeout(10):
+            while not any("Ended-session purge deleted" in r.message for r in caplog.records):
+                await asyncio.sleep(0.02)
+    kept = {name for name, token in tokens.items() if await _exists(world, token)}
+    assert kept == {"valid", "near_deadline"}

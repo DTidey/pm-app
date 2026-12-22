@@ -263,3 +263,32 @@ test("the role selects are disabled while a write is pending", async () => {
     ),
   );
 });
+
+// Packet 078, AT-22.5 (AC-16): a Portfolio viewer in the user list. The administrator saves the
+// role Contributor. The screen confirms the new role, and the reloaded row shows it.
+test("AT-22.5: saving Contributor for a Portfolio viewer confirms the new role", async () => {
+  const viewer = adminUser(3, "Vera Viewer", { role: "portfolio_viewer" });
+  let saved = false;
+  const fetchMock = stubApi({
+    [LIST]: () => json(page([GRACE, saved ? { ...viewer, role: "contributor" } : viewer])),
+    [`PATCH /api/v1/users/${viewer.id}`]: () => {
+      saved = true;
+      return json({ ...viewer, role: "contributor" });
+    },
+  });
+  renderUsers();
+  const select = (await screen.findByRole("combobox", {
+    name: "Role for Vera Viewer",
+  })) as HTMLSelectElement;
+  expect(select.value).toBe("portfolio_viewer");
+  fireEvent.change(select, { target: { value: "contributor" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save role for Vera Viewer" }));
+  expect(await screen.findByText("Vera Viewer is now Contributor.")).toBeTruthy();
+  expect(bodyOf(callsTo(fetchMock, `PATCH /api/v1/users/${viewer.id}`)[0])).toEqual({
+    role: "contributor",
+  });
+  await waitFor(() => expect(callsTo(fetchMock, LIST)).toHaveLength(2));
+  const reloaded = screen.getByRole("combobox", { name: "Role for Vera Viewer" }) as HTMLSelectElement;
+  expect(reloaded.value).toBe("contributor");
+  expect(screen.getByText("Vera Viewer is now Contributor.")).toBeTruthy();
+});
