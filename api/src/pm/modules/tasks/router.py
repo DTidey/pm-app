@@ -25,6 +25,7 @@ from pm.common.problems import (
     NOT_FOUND_RESPONSE,
     REORDER_CONFLICT_RESPONSE,
     UNAUTHENTICATED_RESPONSE,
+    VALUE_INVALID_RESPONSE,
     WRITE_RESPONSES,
     conflict_response,
 )
@@ -87,7 +88,7 @@ def expected_revision(if_match: str | None) -> int:
 @router.post(
     "/tasks",
     status_code=status.HTTP_201_CREATED,
-    responses={**WRITE_RESPONSES, **INVALID_REFERENCE_RESPONSE},
+    responses={**WRITE_RESPONSES, **VALUE_INVALID_RESPONSE},
 )
 async def create_task(request: Request, actor: InteractiveActor, body: TaskCreate) -> TaskView:
     return await service.create_task(request.app.state.engine, actor, body)
@@ -136,7 +137,7 @@ async def get_task(
 
 @router.patch(
     "/tasks/{task_id}",
-    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **LINK_RESPONSES},
+    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **LINK_RESPONSES, **VALUE_INVALID_RESPONSE},
 )
 async def update_task(
     request: Request,

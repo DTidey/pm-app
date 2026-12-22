@@ -20,10 +20,10 @@ import pm.modules.activity.reading as reading
 from access_support import World, run
 from detail_support import INTRANET, PRIVATE, activity, new_task
 from link_support import link
-from pm.modules.activity.enums import RESERVED_ACTIONS, ActivityAction
+from pm.modules.activity.enums import ActivityAction
 
-# Packet 084: the head check also allows the reserved actions of migration 0012.
-HEAD_ACTIONS = [*(action.value for action in ActivityAction), *RESERVED_ACTIONS]
+# Packet 086: the actions of migration 0012 are ActivityAction members now.
+HEAD_ACTIONS = [action.value for action in ActivityAction]
 KNOWN = "action IN (" + ", ".join(f"'{action}'" for action in HEAD_ACTIONS) + ")"
 OLD = (
     "action IN ("

@@ -17,9 +17,14 @@
 // - `task.changed {comments}` and `view.refetch`: purge in every tab. The subscription stays.
 // - a purge message of another tab: purge here. It never confirms.
 // A `task.changed` frame of another change type does not purge: it names no comment change.
+//
+// Packet 086 (CF-17, AC-29): the custom field values follow `fieldPurge.ts`. A `task.changed
+// {scope}` frame (a project move) and a `view.refetch` purge the values in every tab. A later
+// `subscribed` (a reconnect) purges them in this tab. Then the page reloads.
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
 import { useDiscussionPurges } from "./discussionPurge";
+import { useFieldPurges } from "./fieldPurge";
 import type { LiveClient, LiveFrame, LiveSubscription } from "./live";
 import { REFETCH_DEBOUNCE_MS } from "./useLiveBoard";
 
@@ -38,6 +43,7 @@ export function useLiveTask(
   loaded: boolean,
 ): () => void {
   const purges = useDiscussionPurges();
+  const fieldPurges = useFieldPurges();
   const latest = useRef(actions);
   useLayoutEffect(() => {
     latest.current = actions;
@@ -53,6 +59,7 @@ export function useLiveTask(
       return undefined;
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let subscribedBefore = false;
     // The channel to the other tabs stays open while the page is mounted.
     const stopPurges = purges.subscribe(() => undefined);
     const clear = () => {
@@ -70,6 +77,9 @@ export function useLiveTask(
         if (frame.change === "comments") {
           purges.purge(taskId);
         }
+        if (frame.change === "scope") {
+          fieldPurges.purge(taskId);
+        }
         timer ??= setTimeout(flush, REFETCH_DEBOUNCE_MS);
       }
     };
@@ -77,6 +87,10 @@ export function useLiveTask(
       frame: onFrame,
       subscribed: () => {
         purges.confirm(taskId);
+        if (subscribedBefore) {
+          fieldPurges.purge(taskId, false);
+        }
+        subscribedBefore = true;
         latest.current.reload();
       },
       closed: (kind, code) => {
@@ -97,6 +111,7 @@ export function useLiveTask(
       refetch: () => {
         clear();
         purges.purge(taskId);
+        fieldPurges.purge(taskId);
         latest.current.reload();
       },
       // Every close drops the window of the old connection. A 4001 also unmounts the page
@@ -116,7 +131,7 @@ export function useLiveTask(
       subscription.current = null;
       dropWindow.current = () => undefined;
     };
-  }, [client, taskId, purges]);
+  }, [client, taskId, purges, fieldPurges]);
 
   useEffect(() => {
     if (loaded && renewAfterLoad.current) {

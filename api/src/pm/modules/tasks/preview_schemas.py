@@ -11,6 +11,15 @@ from pm.modules.comments.schemas import CommentView
 from pm.modules.tasks.schemas import ProjectLinkOptions
 
 
+class RemovedField(BaseModel):
+    """Packet 086: a field whose value a move removes, by key and label. No value."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    key: str
+    label: str
+
+
 class ProjectLinkPreview(ProjectLinkOptions):
     """The options with the comments that become visible to the destination readers, oldest
     first, the first page of at most 200. A hidden comment has no body, also for an
@@ -24,6 +33,9 @@ class ProjectLinkPreview(ProjectLinkOptions):
     comments: list[CommentView]
     comment_total: int
     comments_next_cursor: str | None
+    # Packet 086 (CF-17, C): the custom fields of the current project that hold a value on the
+    # task. Every move to another project or to operational work removes these values.
+    removed_fields: list[RemovedField]
 
 
 class PreviewCommentPage(BaseModel):

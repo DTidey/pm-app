@@ -28,6 +28,7 @@ import {
   getTask,
   isTaskDetail,
 } from "./taskApi";
+import { useFieldPurges, withoutValueEntries, withoutValues } from "./fieldPurge";
 import { MountInteraction } from "./useApiData";
 
 // Packet 030 round 2: a not-found answer of a page request means that the user can no longer
@@ -91,6 +92,21 @@ export function useTaskPage(
   useEffect(() => {
     onPurgeRef.current = onPurge;
   }, [onPurge]);
+  // Packet 086 (CF-17, AC-29): a value purge clears the values and their activity entries at once.
+  // Reloads in flight change nothing, and a write that started before it shows no task.
+  const fieldPurges = useFieldPurges();
+  useEffect(
+    () =>
+      fieldPurges.subscribe((purged) => {
+        if (purged !== taskId) {
+          return;
+        }
+        loads.current += 1;
+        setTask((shown) => (shown?.kind === "ok" ? { kind: "ok", data: withoutValues(shown.data) } : shown));
+        setActivity((shown) => (shown?.kind === "ok" ? { kind: "ok", data: withoutValueEntries(shown.data) } : shown));
+      }),
+    [fieldPurges, taskId],
+  );
 
   // Packet 030 (AC-29 rules 3 and 4): the task and its activity leave memory at once. Every
   // reload in flight and every write answer that arrives later changes nothing.
@@ -175,6 +191,7 @@ export function useTaskPage(
       writing.current = true;
       setBusy(true);
       const generation = access.current;
+      const fieldGeneration = fieldPurges.generation(taskId);
       const current = () => open.current && generation === access.current;
       try {
         // Packet 051 round 3: the follow-up read only in the session of the write.
@@ -188,7 +205,7 @@ export function useTaskPage(
         // record of a 409) shows at once, also when the reload below fails. So the conflict
         // message "The current values are shown" is true. Older reloads still in flight drop.
         const shown = result.kind === "ok" ? result.data : result.kind === "conflict" ? result.current : null;
-        if (isTaskDetail(shown, taskId)) {
+        if (isTaskDetail(shown, taskId) && fieldGeneration === fieldPurges.generation(taskId)) {
           loads.current += 1;
           setTask({ kind: "ok", data: shown });
         }
@@ -205,7 +222,7 @@ export function useTaskPage(
         }
       }
     },
-    [reload, request, taskId],
+    [fieldPurges, reload, request, taskId],
   );
 
   const loadMoreActivity = useCallback(async () => {

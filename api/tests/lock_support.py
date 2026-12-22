@@ -30,7 +30,7 @@ from pm.live.outbox import OUTBOX_LOCK_KEY
 
 # One lock that a statement takes: its step, its table and its key (row ID or advisory key).
 # Packet 038 used this shape first, in test_operator_access.py.
-Lock = tuple[int, str, Any]
+Lock = tuple[float, str, Any]  # packet 086: step 2.5 for value write definitions
 
 # pgrowlocks modes. An UPDATE that changes no key column holds "No Key Update" on the old row.
 STRENGTH = {
@@ -43,6 +43,18 @@ STRENGTH = {
 }
 ROW_STEPS = {"disclosure_revision": 1, "project": 2, "task": 4}
 COLUMN_STEP, OTHER_STEP, OUTBOX_STEP = 3, 5, 6
+# Packet 086 (ARCHITECTURE.md 4.5, P, DEC-52.16): a custom field value write locks the named
+# `field_definition` rows FOR SHARE between steps 2 and 3. A definition write (packet 084) locks
+# its row FOR NO KEY UPDATE as an other row (step 5), after the advisory lock of its set.
+DEFINITION_SHARE_STEP = 2.5
+
+
+def _step(table: str, mode: str) -> float:
+    if table == "field_definition" and mode == "For Share":
+        return DEFINITION_SHARE_STEP
+    return ROW_STEPS.get(table, OTHER_STEP)
+
+
 ADVISORY = "advisory"
 EXCLUSIVE = "exclusive"
 # The only form of a multi-row lock with a fixed ascending ID order: the top-level ORDER BY
@@ -65,7 +77,7 @@ def assert_lock_order(locks: list[Lock]) -> None:
 
 @dataclass(frozen=True)
 class RecordedLock:
-    step: int
+    step: float  # packet 086: 2.5 for the definition rows of a value write
     table: str
     key: Any
     mode: str
@@ -87,7 +99,7 @@ class Transaction:
     def order(self) -> list[Lock]:
         return [(lock.step, lock.table, lock.key) for lock in self.locks]
 
-    def records(self) -> list[tuple[int, str, Any, str]]:
+    def records(self) -> list[tuple[float, str, Any, str]]:
         """The locks in order with their first mode (round 3, Codex finding 4)."""
         return [(lock.step, lock.table, lock.key, lock.mode) for lock in self.locks]
 
@@ -198,7 +210,7 @@ class LockRecorder:
             if old is not None:
                 transaction.upgrades.append((table, key, old, mode))
             transaction.held[(table, key)] = mode
-            new.append(RecordedLock(ROW_STEPS.get(table, OTHER_STEP), table, key, mode))
+            new.append(RecordedLock(_step(table, mode), table, key, mode))
         transaction.locks.extend(_order_inside(transaction, sql, new))
 
     def attach(self, engine: AsyncEngine) -> None:

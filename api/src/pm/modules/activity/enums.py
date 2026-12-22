@@ -18,11 +18,9 @@ class ActivityAction(StrEnum):
     TASK_ASSIGNEE_REMOVED = "task.assignee_removed"
     TASK_PROJECT_CHANGED = "task.project_changed"
     TASK_COMMENT_ADDED = "task.comment_added"
-
-
-# Packet 084 (spec 065 sections d and i): migration 0012 allows these actions. Their writers come
-# with packet I3-12, so they are not ActivityAction members yet.
-RESERVED_ACTIONS = ("task.custom_values_changed", "task.custom_values_removed")
+    # Packet 086 (spec 065 section d, CF-12, CF-17): migration 0012 allows them (packet 084).
+    TASK_CUSTOM_VALUES_CHANGED = "task.custom_values_changed"
+    TASK_CUSTOM_VALUES_REMOVED = "task.custom_values_removed"
 
 
 class Audience(StrEnum):

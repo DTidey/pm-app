@@ -10,6 +10,7 @@ import {
   type Page,
   type ProjectLabel,
   type TeamLabel,
+  type ValueItem,
   personName,
 } from "./taskApi";
 
@@ -25,6 +26,24 @@ function projectText(project: ProjectLabel | null): string {
 }
 
 const FIELD_NAMES = { title: "the title", description: "the description" };
+
+// Packet 086 (CF-12): a value as plain text (CF-11: never HTML). Null is empty.
+function valueText(value: unknown): string {
+  if (value === null || value === undefined) {
+    return "empty";
+  }
+  if (Array.isArray(value)) {
+    return value.map(valueText).join(", ");
+  }
+  if (typeof value === "boolean") {
+    return value ? "Yes" : "No";
+  }
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+function valueChange(item: ValueItem): string {
+  return item.values_shown ? `${item.label} from ${valueText(item.before)} to ${valueText(item.after)}` : item.label;
+}
 
 export function describe(entry: ActivityEntry): string {
   switch (entry.action) {
@@ -44,6 +63,10 @@ export function describe(entry: ActivityEntry): string {
       return `Removed ${personName(entry.assignee)} as an assignee.`;
     case "task.comment_added":
       return "Added a comment.";
+    case "task.custom_values_changed":
+      return entry.changes.length === 0 ? "Changed custom fields." : `Changed ${entry.changes.map(valueChange).join("; ")}.`;
+    case "task.custom_values_removed":
+      return `Removed the values of the fields of ${projectText(entry.project)}.`;
   }
 }
 

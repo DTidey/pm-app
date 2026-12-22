@@ -41,16 +41,32 @@ class BootstrapOutcome(StrEnum):
         return self in (BootstrapOutcome.CREATED, BootstrapOutcome.PROMOTED)
 
 
+def _identifiers(details: dict[str, Any]) -> dict[str, Any]:
+    """The identifier details of an audit entry: `_id` keys with a text or null value."""
+    return {
+        key: value
+        for key, value in details.items()
+        if key.endswith("_id") and (value is None or isinstance(value, str))
+    }
+
+
 async def write_audit(
     connection: AsyncConnection,
     action: str,
     operator_account: str,
     target_user_id: uuid.UUID | None,
     details: dict[str, Any],
+    *,
+    log_details: bool = True,
 ) -> None:
     """Append one audit row in the caller's transaction, and log the same entry.
 
     A team action of packet 018 has no target user, so `target_user_id` is None.
+
+    Packet 086 (spec 065 section d, CF-17, OPS-04): `log_details=False` logs the action and the
+    identifiers only, that is the detail keys that end in `_id`. The database row keeps every
+    detail. The CF-17 removal and the field definition audit use it, so no removed value, label
+    or help text reaches the off-host log.
     """
     await connection.execute(
         admin_audit.insert().values(
@@ -65,7 +81,7 @@ async def write_audit(
         "action": action,
         "operator_account": operator_account,
         "target_user_id": None if target_user_id is None else str(target_user_id),
-        **details,
+        **(details if log_details else _identifiers(details)),
     }
     audit_logger.info("%s", json.dumps(entry, sort_keys=True))
 

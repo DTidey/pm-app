@@ -129,7 +129,9 @@ def _audit_base(row: Any) -> dict[str, Any]:
 async def _audit(
     connection: AsyncConnection, actor: Actor, action: str, details: dict[str, Any]
 ) -> None:
-    await write_audit(connection, action, api_operator_account(actor.user_id), None, details)
+    """Packet 086: the log line holds the action and the IDs only, no label or help text."""
+    account = api_operator_account(actor.user_id)
+    await write_audit(connection, action, account, None, details, log_details=False)
 
 
 async def _bump(connection: AsyncConnection, authority: WriteAuthority, kind: str) -> None:

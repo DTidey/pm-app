@@ -137,6 +137,13 @@ function LinkForm(props: LinkFormProps) {
       )}
       {!current && <p role="status">The choices are being refreshed.</p>}
       {valid && current && <Preview task={task} options={options} chosen={chosen} />}
+      {/* Packet 086 (CF-17): every move removes the values of the current project's fields. */}
+      {valid && current && (options.removed_fields ?? []).length > 0 && (
+        <p>
+          The move removes the values of these fields of the current project:{" "}
+          {(options.removed_fields ?? []).map((field) => field.label).join(", ")}.
+        </p>
+      )}
       {valid && current && !complete && <p role="status">Loading the comments of the preview.</p>}
       <div className="actions">
         <Button type="submit" disabled={pending || busy || !valid || !current || !complete}>

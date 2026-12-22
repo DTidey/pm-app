@@ -24,6 +24,7 @@ import test_lock_order_board
 import test_lock_order_comments
 import test_lock_order_concurrency
 import test_lock_order_fields
+import test_lock_order_values
 import test_operator_access
 from pm.db.tables import metadata
 
@@ -88,6 +89,9 @@ PATHS: dict[str, list[str]] = {
     "field edit": ["test_field_edit"],
     "field retire and restore": ["test_field_retire_and_restore"],
     "field promote": ["test_field_promote"],
+    # Packet 086: the custom field value writes (spec 065 section f)
+    "value edit": ["test_value_edit", "test_combined_link_locks_no_definition"],
+    "value create": ["test_value_create"],
     # Not a column or task lock. The tests of the packet that added each one cover it.
     "other table": [],
 }
@@ -224,6 +228,8 @@ SITES: dict[Site, list[str]] = {
         "field retire and restore",
         "field promote",
     ],
+    # Packet 086: the named definitions FOR SHARE between steps 2 and 3 (ARCHITECTURE.md 4.5)
+    ("pm.modules.fields.task_values", "lock_definitions", "for"): ["value edit", "value create"],
     ("pm.modules.fields.service", "_locked_field", "for"): [
         "field edit",
         "field retire and restore",
@@ -325,6 +331,7 @@ def test_every_path_has_tests() -> None:
         test_lock_order_assignees,
         test_lock_order_comments,
         test_lock_order_fields,
+        test_lock_order_values,
         test_operator_access,
     )
     for paths in SITES.values():
