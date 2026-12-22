@@ -13,10 +13,11 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from access_support import World
+from access_support import World, value
 from detail_support import PLATFORM
 from filter_support import new_card
 from identity_support import Browser
+from pm.modules.search.service import KIND_PROJECT, KIND_TASK, cursor_context
 from search_support import (
     EMPTY,
     PAGE_KEYS,
@@ -408,3 +409,51 @@ async def test_number_and_title_paging(app: FastAPI, world: World) -> None:
         if cursor is None:
             break
     assert seen == expected
+
+
+def _decoded(cursor: str) -> dict[str, Any]:
+    raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
+    data: dict[str, Any] = json.loads(raw)
+    return data
+
+
+# Packet 078, AT-137.9 (FND-01, AR-01): a result of more than one page. The content of each
+# next-page cursor is the term context and the sort key of the last shown row only: its match
+# group, its record kind and its display number, which the page already shows. It holds no
+# sequence value, no position in the result, no total and no count of issued numbers.
+async def test_at137_9_cursor_holds_no_sequence_position(app: FastAPI, world: World) -> None:
+    rows = await seed_search(world)
+    contributor = await world.browser(app, "contributor")
+    issued = {
+        await value(world.engine, "SELECT count(*) FROM task"),
+        await value(world.engine, "SELECT count(*) FROM project"),
+        await value(world.engine, "SELECT max(display_number) FROM task"),
+        await value(world.engine, "SELECT max(display_number) FROM project"),
+        await value(world.engine, "SELECT last_value FROM task_display_number_seq"),
+        await value(world.engine, "SELECT last_value FROM project_display_number_seq"),
+    }
+    hidden = {int(key.split("-")[1]) for key in rows} - {
+        int(item["display_id"].split("-")[1])
+        for item in (await search(contributor, "zephyr", "limit=200")).json()["items"]
+    }
+    cursors, shown, extra = 0, 0, "limit=2"
+    while True:
+        body = (await search(contributor, "zephyr", extra)).json()
+        shown += len(body["items"])
+        if body["next_cursor"] is None:
+            break
+        cursors += 1
+        data = _decoded(body["next_cursor"])
+        assert set(data) == {"c", "k"}
+        assert data["c"] == cursor_context("zephyr")
+        group, kind, number = data["k"]
+        last = body["items"][-1]["display_id"]
+        assert number == int(last.split("-")[1])
+        assert kind == (KIND_TASK if last.startswith("T-") else KIND_PROJECT)
+        assert 0 <= group < 10
+        # the only number is the shown one: no hidden number, and no count or total in its place
+        assert number not in hidden
+        assert number not in issued - {int(item["display_id"][2:]) for item in body["items"]}
+        assert number not in {shown, body["total"]}
+        extra = f"limit=2&cursor={body['next_cursor']}"
+    assert cursors >= 2

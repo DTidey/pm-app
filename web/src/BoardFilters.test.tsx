@@ -268,7 +268,8 @@ test("opening a task marks the board entry with the sort and the filter keys", a
   stubApi({ [MINE]: () => json(board([T1])) });
   const { navigate } = renderBoard();
   fireEvent.click(await screen.findByRole("link", { name: "Task 1" }));
-  const state = { projectId: PROJECT_ID, query: "assignment=me" };
+  // Packet 079 (KX-07 usable position): the state also holds the random key of the board visit.
+  const state = { projectId: PROJECT_ID, query: "assignment=me", position: expect.stringMatching(/^[a-z]{20}$/) };
   expect(boardReturn()).toEqual(state);
   expect(navigate).toHaveBeenCalledWith(`/tasks/${T1.id}`, state);
 });

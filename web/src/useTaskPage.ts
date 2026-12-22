@@ -43,6 +43,9 @@ export interface TaskPage {
   // Review round 1: true when the newest reload failed while a task was shown. The page keeps
   // the loaded task, so an open editor keeps its unsaved text.
   reloadFailed: boolean;
+  // Packet 076 round 6: the kind of the newest task answer, also when the page keeps an older ok
+  // task after a failed or denied reload. Null before the first answer and after a purge.
+  latestTask: ApiResult<TaskDetail>["kind"] | null;
   busy: boolean;
   // A request under the page rule. Null when the page is closed as it starts or as it answers.
   request: Guarded;
@@ -68,6 +71,7 @@ export function useTaskPage(
 ): TaskPage {
   const mountInteraction = useContext(MountInteraction);
   const [task, setTask] = useState<ApiResult<TaskDetail> | null>(null);
+  const [latestTask, setLatestTask] = useState<ApiResult<TaskDetail>["kind"] | null>(null);
   const [activity, setActivity] = useState<ApiResult<Page<ActivityEntry>> | null>(null);
   const [reloadFailed, setReloadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -93,6 +97,7 @@ export function useTaskPage(
     access.current += 1;
     loads.current += 1;
     setTask(null);
+    setLatestTask(null);
     setActivity(null);
     setReloadFailed(false);
     onPurgeRef.current();
@@ -103,6 +108,7 @@ export function useTaskPage(
   const lose = useCallback(() => {
     purge();
     setTask({ kind: "not-found" });
+    setLatestTask("not-found");
   }, [purge]);
 
   const request: Guarded = useCallback(
@@ -150,6 +156,7 @@ export function useTaskPage(
       // or a sign-out replaces it (RT-03 exception: the reader lost the task).
       const keep = (kind: string) => kind !== "ok" && kind !== "not-found" && kind !== "signed-out";
       setTask((shown) => (shown?.kind === "ok" && keep(nextTask.kind) ? shown : nextTask));
+      setLatestTask(nextTask.kind);
       setActivity((shown) => (shown?.kind === "ok" && keep(nextActivity.kind) ? shown : nextActivity));
       if (!keep(nextActivity.kind)) {
         activitySession.current = session;
@@ -242,5 +249,5 @@ export function useTaskPage(
     void reload(mountInteraction());
   }, [reload, mountInteraction]);
 
-  return { task, activity, reloadFailed, busy, request, write, reload, loadMoreActivity, purge, lose };
+  return { task, activity, reloadFailed, latestTask, busy, request, write, reload, loadMoreActivity, purge, lose };
 }

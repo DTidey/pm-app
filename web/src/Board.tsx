@@ -18,15 +18,38 @@
 //
 // Packet 029: the live board (RT-01, RT-02, RT-07). useLiveBoard subscribes to the board topic
 // and queues the column reloads in the useBoard() queue. The indicator shows Live or Reconnecting.
-import { useEffect, useRef, useState } from "react";
+//
+// Packet 076: the team board (KB-02, KX-01-KX-06, KX-09, KX-11) reuses this screen with a board
+// target. It has the project and origin filters, the project or Operational label on each card and
+// Move to. It has no live subscription yet (I3-05). Create task preselects the team and asks for a
+// project or Operational (KX-06).
+//
+// Packet 079 (I3-03): drag, the drop position and the reorder controls on the team board, through
+// the same API paths with `board: team` (KX-04, KX-10, KX-11). I3-04: Back to board restores the
+// loaded pages and the scroll position on both boards (KX-07 usable position, DEC-47.17).
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
 import { type ApiResult, type Me, type SessionHandle, canWrite, isCurrentSession } from "./api";
-import type { BoardColumn as Column, DoneScope, DoneWindow, Placement, TaskCard } from "./boardApi";
+import type {
+  BoardTarget,
+  BoardColumn as Column,
+  DoneScope,
+  DoneWindow,
+  Placement,
+  TaskCard,
+} from "./boardApi";
 import { BoardColumn } from "./BoardColumn";
 import { LOST_DRAG, useBoardDrag } from "./boardDrag";
-import { BoardFilterBar } from "./BoardFilterBar";
+import { BoardFilterBar, type FilterOptions } from "./BoardFilterBar";
+import {
+  type BoardPosition,
+  PositionMemory,
+  capturePosition,
+  newPositionKey,
+  restoreScroll,
+} from "./boardPosition";
 import { readColumn, saveColumn } from "./columnChoice";
 import { ColumnSelector } from "./ColumnSelector";
 import { type BoardFilters, isFiltered, pageQuery, parseFilters } from "./boardFilters";
@@ -36,14 +59,17 @@ import type { WorkflowState } from "./labels";
 import { Link } from "./Link";
 import { useLiveClient } from "./liveContext";
 import { LiveIndicator } from "./LiveIndicator";
+import { getProject } from "./projectsApi";
 import {
-  type BoardReturn,
   type Navigate,
   PROJECTS_PATH,
+  type ReturnState,
+  TEAM_BOARDS_PATH,
   boardReturn,
   markBoardEntry,
   replaceQuery,
   taskPath,
+  teamBoardReturn,
 } from "./route";
 import { SortControl } from "./SortControl";
 import { type CreatedTask, TaskForm } from "./TaskForm";
@@ -56,49 +82,114 @@ import { useNarrowView } from "./useNarrowView";
 // owns it for the signed-in user, so sign-out and an account switch drop it.
 export type TextMemory = Map<string, string>;
 
-interface BoardProps {
-  projectId: string;
+interface ScreenProps {
   me: Me;
   navigate: Navigate;
   onSignedOut: () => void;
   textMemory?: TextMemory;
+  // Packet 079 (KX-07): the session-bound position store. The app shell owns it with the text
+  // memory, so sign-out, an account switch and a session end drop it.
+  positionMemory?: PositionMemory;
+}
+
+interface BoardProps extends ScreenProps {
+  projectId: string;
+}
+
+interface TeamBoardProps extends ScreenProps {
+  teamId: string;
+}
+
+export function Board({ projectId, ...props }: BoardProps) {
+  const [target] = useState<BoardTarget>(() => ({ kind: "project", id: projectId }));
+  return <BoardScreen target={target} {...props} />;
+}
+
+// Packet 076: the team board at /teams/<team_id>.
+export function TeamBoard({ teamId, ...props }: TeamBoardProps) {
+  const [target] = useState<BoardTarget>(() => ({ kind: "team", id: teamId }));
+  return <BoardScreen target={target} {...props} />;
+}
+
+// Packet 076: the key of a board in the text memory and in the column choice. A project board
+// keeps its project ID as the key.
+function boardKey(target: BoardTarget): string {
+  return target.kind === "project" ? target.id : `team:${target.id}`;
+}
+
+// Packet 076: true when the current history entry is a return to this board.
+function isReturn(target: BoardTarget): boolean {
+  return target.kind === "project"
+    ? boardReturn()?.projectId === target.id
+    : teamBoardReturn()?.teamId === target.id;
+}
+
+// Packet 079 (KX-07): the position key of a return to this board, or undefined.
+function returnKey(target: BoardTarget): string | undefined {
+  const state = target.kind === "project" ? boardReturn() : teamBoardReturn();
+  return isReturn(target) ? state?.position : undefined;
+}
+
+function returnState(target: BoardTarget, query: string, position: string): ReturnState {
+  return target.kind === "project"
+    ? { projectId: target.id, query, position }
+    : { teamId: target.id, query, position };
 }
 
 // The filters of the address. The text comes back only on a return from the task page: "Back to
-// board" or the browser Back button. Both arrive on an entry with this project's board state.
-function initialFilters(projectId: string, memory: TextMemory): BoardFilters {
-  const filters = parseFilters(window.location.search);
-  const text = boardReturn()?.projectId === projectId ? (memory.get(projectId) ?? "") : "";
+// board" or the browser Back button. Both arrive on an entry with this board's state.
+function initialFilters(target: BoardTarget, memory: TextMemory): BoardFilters {
+  const key = boardKey(target);
+  const filters = parseFilters(window.location.search, target.kind);
+  const text = isReturn(target) ? (memory.get(key) ?? "") : "";
   if (text === "") {
-    memory.delete(projectId);
+    memory.delete(key);
   }
   return { ...filters, text };
 }
 
-export function Board({ projectId, me, navigate, onSignedOut, textMemory }: BoardProps) {
+function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
+  const { target, me, navigate, onSignedOut, textMemory } = props;
+  const key = boardKey(target);
+  // Packet 079 (KX-07): the position of this board visit. A return reuses its key and reads the
+  // stored position. A reload has an empty store, so the board opens at the top.
+  const [positions] = useState<PositionMemory>(() => props.positionMemory ?? new PositionMemory());
+  const [visit] = useState(() => {
+    const returned = returnKey(target);
+    const position = returned === undefined ? null : positions.read(returned);
+    return { key: returned ?? newPositionKey(), position };
+  });
+  const [restored, setRestored] = useState(0);
   const [done, setDone] = useState<DoneScope>("recent");
   // KX-11: the sort comes from the page address, so a reload keeps it.
   const [order, setOrder] = useState<BoardOrder>(() => parseOrder(window.location.search));
   const [memory] = useState<TextMemory>(() => textMemory ?? new Map());
-  const [filters, setFilters] = useState<BoardFilters>(() => initialFilters(projectId, memory));
-  // The controls open at once when the address names people or teams, so the summary has names.
+  const [filters, setFilters] = useState<BoardFilters>(() => initialFilters(target, memory));
+  // The controls open at once when the address names people, teams or projects, so the summary
+  // has names.
   const [filtersOpen, setFiltersOpen] = useState(
-    () => filters.assignment === "people" || filters.teams.length > 0,
+    () =>
+      filters.assignment === "people" ||
+      filters.teams.length > 0 ||
+      (filters.projects ?? []).length > 0,
   );
   const [notice, setNotice] = useState("");
   const [alert, setAlert] = useState("");
   // Packet 044 round 2 (KX-08): a moved card that the reloaded board does not show.
   const [hidden, setHidden] = useState<TaskCard | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  // Packet 076 round 4: each team board Refresh also reloads the lists of an open create form. A
+  // window focus reloads them through the form's own reads (useApiData).
+  const [formRefresh, setFormRefresh] = useState(0);
   // Round 3 (finding 8): a live purge closes the form without the focus restoration of Cancel.
   const purging = useRef(false);
   const { createButton, refreshButton } = useCreateFocus(formOpen, purging);
   // KX-09: the column of the narrow view. It survives a reload and every board load.
   // Round 2 (AT-108): only the account of the confirmed session reads and writes it.
-  const [column, setColumn] = useState<WorkflowState>(() => readColumn(projectId, me.id));
+  const [column, setColumn] = useState<WorkflowState>(() => readColumn(key, me.id));
   const narrow = useNarrowView();
   const chooseColumn = (status: WorkflowState) => {
-    saveColumn(projectId, me.id, status);
+    saveColumn(key, me.id, status);
     setColumn(status);
   };
   const report = (nextNotice: string, nextAlert: string) => {
@@ -121,16 +212,32 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
       filterOptions.reset();
     },
   };
-  const board = useBoard(projectId, me.csrf_token, chosen, onSignedOut, report, notes);
+  const [restore] = useState(() =>
+    visit.position === null
+      ? undefined
+      : { counts: visit.position.counts, onRestored: () => setRestored((count) => count + 1) },
+  );
+  const board = useBoard(target, me.csrf_token, chosen, onSignedOut, report, notes, restore);
+  useScrollRestore(restored, visit.position);
   // Round 2 (finding 3): the options load only for a board that the user can read: an ok answer,
   // or an unknown filter reference. After a purge, they load again only when such an answer is back.
   const readable = board.result?.kind === "ok" || board.result?.kind === "invalid-reference";
   const optionsWanted = filtersOpen && readable;
-  const filterOptions = useFilterOptions(projectId, board.guarded, optionsWanted, onSignedOut);
+  // Packet 076 round 2: a team board people or project read that answers 404 is a board denial.
+  const filterOptions = useFilterOptions(
+    target,
+    board.guarded,
+    optionsWanted,
+    onSignedOut,
+    target.kind === "team" ? board.deny : undefined,
+  );
   const options = filterOptions.options;
   const { result, busy, working } = board;
   const shown = result?.kind === "ok" ? result.data : null;
-  const client = useLiveClient();
+  // Packet 076: the team board has no live topic yet (I3-05). It loads on open and after the
+  // user's own actions.
+  const liveClient = useLiveClient();
+  const client = target.kind === "project" ? liveClient : null;
   // Packet 029 round 2 (finding 3, AC-29 rule 3): the purge also closes the create form, with the
   // project notes that it read, and drops the loaded filter options.
   const liveActions = {
@@ -142,7 +249,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
       board.purge();
     },
   };
-  const live = useLiveBoard(client, projectId, liveActions, shown !== null);
+  const live = useLiveBoard(client, target.id, liveActions, shown !== null);
   const dragState = useLostDragNotice(result, board.dragState, setNotice);
   const writer = canWrite(me.role);
   const changeOrder = (next: BoardOrder) => {
@@ -153,17 +260,38 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
   const changeFilters = (next: BoardFilters) => {
     replaceQuery(pageQuery(order, next));
     if (next.text.trim() === "") {
-      memory.delete(projectId);
+      memory.delete(key);
     } else {
-      memory.set(projectId, next.text);
+      memory.set(key, next.text);
     }
     report("", "");
     setFilters(next);
   };
   // KX-07: the task page gets the sort and the filter keys. This board entry gets them too, so
   // the browser Back button is a return.
-  const returnTo: BoardReturn = { projectId, query: pageQuery(order, filters) };
+  const returnTo = returnState(target, pageQuery(order, filters), visit.key);
+  // Packet 076 round 2: the project choices of a team board come from its readable cards. Each
+  // board refresh of the user (Refresh, a create, a move, an unknown filter reference) loads them
+  // again, and a chosen value that the new choices do not hold leaves the filter.
+  const team = target.kind === "team";
+  const refreshOptions = () => {
+    if (team) {
+      filterOptions.refresh();
+    }
+  };
+  useTeamFilterUpkeep(
+    team,
+    filters,
+    options,
+    result,
+    changeFilters,
+    filterOptions.refresh,
+    board.guarded,
+    onSignedOut,
+  );
   const openTask: Navigate = (path, state) => {
+    // Packet 079 (KX-07): the position of the visit when the user leaves for the task page.
+    positions.save(visit.key, capturePosition(shown?.board.columns ?? []));
     markBoardEntry(returnTo);
     navigate(path, state);
   };
@@ -175,14 +303,23 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
     if (isCurrentSession(session)) {
       void board.refresh("background");
     }
+    // Packet 076: a create can add a project to the team board choices. The project board keeps
+    // its options.
+    refreshOptions();
   };
 
   return (
     <section aria-labelledby="board-heading">
       <p>
-        <Link to={PROJECTS_PATH} navigate={navigate}>
-          All projects
-        </Link>
+        {target.kind === "project" ? (
+          <Link to={PROJECTS_PATH} navigate={navigate}>
+            All projects
+          </Link>
+        ) : (
+          <Link to={TEAM_BOARDS_PATH} navigate={navigate}>
+            All team boards
+          </Link>
+        )}
       </p>
       {result === null && (
         <>
@@ -190,7 +327,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
           <p>Loading.</p>
         </>
       )}
-      {result !== null && <BoardHeader result={result} />}
+      {result !== null && <BoardHeader result={result} kind={target.kind} />}
       {client !== null && shown !== null && (
         <LiveIndicator live={live} updatedAt={board.updatedAt} />
       )}
@@ -213,6 +350,10 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
               }
               report("", "");
               void board.refresh("user");
+              refreshOptions();
+              if (target.kind === "team") {
+                setFormRefresh((count) => count + 1);
+              }
             }}
           >
             Refresh
@@ -222,6 +363,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
       )}
       {result !== null && result.kind !== "signed-out" && (
         <BoardFilterBar
+          board={target.kind}
           filters={filters}
           onChange={changeFilters}
           options={options}
@@ -241,7 +383,7 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
       {/* The form stays mounted while a refresh fails, so a pending create keeps its text. */}
       {writer && formOpen && (
         <TaskForm
-          projectId={projectId}
+          {...(target.kind === "project" ? { projectId: target.id } : { teamId: target.id, refresh: formRefresh, onBoardDenied: board.deny })}
           csrfToken={me.csrf_token}
           run={board.guarded}
           onCreated={onCreated}
@@ -257,7 +399,15 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
           working={working}
           onCancel={(reason) => report(reason, "")}
           onDragState={dragState}
-          onMove={writer ? (card, status, drop) => void board.move(card, status, drop) : undefined}
+          onMove={
+            writer
+              ? (card, status, drop) => {
+                  void board.move(card, status, drop);
+                  refreshOptions();
+                }
+              : undefined
+          }
+          // Packet 079 (I3-03): drag and the reorder controls on both boards.
           onReorder={
             // KX-11: only on cards loaded in manual order, and not while a sort is chosen
             writer && !isSorted(order) && !isSorted(shown.order)
@@ -272,6 +422,142 @@ export function Board({ projectId, me, navigate, onSignedOut, textMemory }: Boar
       )}
     </section>
   );
+}
+
+// Packet 079 (KX-07): after the first load of a return applied the loaded counts, the page
+// scrolls the anchor card back to its place, or to the stored offset.
+function useScrollRestore(restored: number, position: BoardPosition | null) {
+  useLayoutEffect(() => {
+    if (restored === 1 && position !== null) {
+      restoreScroll(position);
+    }
+  }, [restored, position]);
+}
+
+// Packet 076 round 2: the team board keeps its filters inside its current choices. An unknown
+// filter reference loads the choices again. A chosen project or person that the loaded choices do
+// not hold leaves the filter, so no removed name stays in the filter or its summary.
+function useTeamFilterUpkeep(
+  team: boolean,
+  filters: BoardFilters,
+  options: FilterOptions,
+  result: ApiResult<BoardView> | null,
+  change: (next: BoardFilters) => void,
+  refresh: () => void,
+  guarded: <T>(call: () => Promise<T>) => Promise<T | null>,
+  onSignedOut: () => void,
+) {
+  // Round 6: the refusal answer itself, not a flag. Two refusals in a row are two answers, so each
+  // one reloads the choices and checks the unlisted projects again.
+  const refusal = team && result?.kind === "invalid-reference" ? result : null;
+  const unknownReference = refusal !== null;
+  useEffect(() => {
+    if (refusal !== null) {
+      refresh();
+    }
+  }, [refusal, refresh]);
+  // Round 3: the IDs that an earlier choices answer offered. A value leaves the filter only when
+  // a later answer dropped a value that it offered, or when the server refused it.
+  // Round 4: a refusal (`invalid_reference`) does not say which value it refuses. So on a refusal:
+  // - a person who is no people choice leaves. The API refuses every person outside the choices.
+  // - a project that no answer listed is checked with the project read. A `403` or `404` is a
+  //   refusal of that project and removes it. A readable project with no task here stays.
+  const offered = useRef(new Set<string>());
+  // Round 5: "failed" marks a project read that failed for another reason. It keeps the filter and
+  // waits for the next refusal, so a failing read never repeats by itself. Round 6: Refresh and a
+  // window focus reload the board, and a refusal in that answer checks again.
+  const verdicts = useRef(new Map<string, Verdict>());
+  const [checks, setChecks] = useState(0);
+  // Round 3: a window focus reloads the cards (useBoard), so it reloads the choices too.
+  useEffect(() => {
+    if (!team) {
+      return undefined;
+    }
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [team, refresh]);
+  const latest = useRef({ change, guarded, onSignedOut });
+  latest.current = { change, guarded, onSignedOut };
+  useEffect(() => {
+    if (refusal === null) {
+      return;
+    }
+    // Each refusal checks again, as access can change in between. A read in flight stays and
+    // decides for this refusal, so no project is read twice at once.
+    for (const [id, verdict] of verdicts.current) {
+      if (verdict !== "pending") {
+        verdicts.current.delete(id);
+      }
+    }
+  }, [refusal]);
+  useEffect(() => {
+    if (!team) {
+      return;
+    }
+    const verdict = (id: string) => verdicts.current.get(id);
+    const next = keptFilters(filters, options, offered.current, unknownReference, verdict);
+    for (const item of [...(options.projects ?? []), ...(options.people ?? [])]) {
+      offered.current.add(item.id);
+    }
+    if (next !== null) {
+      latest.current.change(next);
+    }
+    if (!unknownReference || options.projects === null) {
+      return;
+    }
+    const listed = new Set(options.projects.map((project) => project.id));
+    const unchecked = (filters.projects ?? []).filter(
+      (id) => !listed.has(id) && !offered.current.has(id) && verdict(id) === undefined,
+    );
+    for (const id of unchecked) {
+      verdicts.current.set(id, "pending");
+      void latest.current.guarded(() => getProject(id, "background")).then((answer) => {
+        if (answer === null) {
+          verdicts.current.delete(id); // the board closed or its access changed
+          return;
+        }
+        if (answer.kind === "signed-out") {
+          latest.current.onSignedOut();
+          return;
+        }
+        if (answer.kind === "ok") {
+          verdicts.current.set(id, "readable");
+        } else if (answer.kind === "not-found" || answer.kind === "forbidden") {
+          verdicts.current.set(id, "gone");
+        } else {
+          verdicts.current.set(id, "failed"); // says nothing about the project: the filter stays
+        }
+        setChecks((count) => count + 1);
+      });
+    }
+  }, [team, filters, options, unknownReference, refusal, checks]);
+}
+
+type Verdict = "readable" | "gone" | "pending" | "failed";
+
+// The filters without the projects and people that leave by the rule above, or null when nothing
+// leaves. A list that has not answered removes nothing.
+function keptFilters(
+  filters: BoardFilters,
+  options: FilterOptions,
+  offered: ReadonlySet<string>,
+  refused: boolean,
+  verdict: (id: string) => Verdict | undefined,
+): BoardFilters | null {
+  const listedIn = (id: string, listed: { id: string }[]) => listed.some((item) => item.id === id);
+  const projectLeaves = (id: string) =>
+    options.projects !== null &&
+    !listedIn(id, options.projects) &&
+    (offered.has(id) || verdict(id) === "gone");
+  const personLeaves = (id: string) =>
+    options.people !== null && !listedIn(id, options.people) && (offered.has(id) || refused);
+  const projects = (filters.projects ?? []).filter((id) => !projectLeaves(id));
+  const people = filters.people.filter((id) => !personLeaves(id));
+  if (projects.length === (filters.projects ?? []).length && people.length === filters.people.length) {
+    return null;
+  }
+  const assignment = filters.assignment === "people" && people.length === 0 ? "anyone" : filters.assignment;
+  return { ...filters, projects, people, assignment };
 }
 
 // The answers that remove the columns and keep their own notice rule: a denial clears the notice
@@ -377,7 +663,7 @@ interface BoardColumnsProps {
   onLoadMore: (status: WorkflowState) => void;
   onDoneScope: (scope: DoneScope) => void;
   navigate: Navigate;
-  returnTo: BoardReturn;
+  returnTo: ReturnState;
 }
 
 // KX-01: the four columns in the order of the server answer (To Do, In Progress, Blocked, Done).
@@ -428,16 +714,18 @@ function BoardColumns(props: BoardColumnsProps) {
 
 // KX-01: the page title and the scope label. KX-09: a failed load and denied access give
 // different messages.
-function BoardHeader({ result }: { result: ApiResult<BoardView> }) {
+function BoardHeader({ result, kind }: { result: ApiResult<BoardView>; kind: BoardTarget["kind"] }) {
   if (result.kind === "signed-out") {
     return null;
   }
   if (result.kind === "ok") {
-    const { project } = result.data.board;
+    const board = result.data.board;
     return (
       <>
         <h2 id="board-heading" tabIndex={-1}>
-          {project.name} ({project.display_id})
+          {"project" in board
+            ? `${board.project.name} (${board.project.display_id})`
+            : `${board.team.name} team board`}
         </h2>
         <p>Work you can access</p>
       </>
@@ -445,7 +733,9 @@ function BoardHeader({ result }: { result: ApiResult<BoardView> }) {
   }
   const messages: Partial<Record<ApiResult<BoardView>["kind"], string>> = {
     forbidden: "You do not have access to this board.",
-    "not-found": "This project was not found.",
+    // Packet 076 (AC-02, AT-41): a missing team, a nonmember and a Portfolio viewer get the same
+    // answer from the team board API, so they get the same message.
+    "not-found": kind === "project" ? "This project was not found." : "This team board was not found.",
     // Packet 024: a team or a person in the filter is not available (any more).
     "invalid-reference": "A filter is not available. Clear filters to see the board.",
   };

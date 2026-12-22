@@ -16,6 +16,30 @@ interface TaskCreateNotesProps {
   team: { name: string } | null;
 }
 
+// Packet 076 (KX-06, AC-17, AC-07): the notes of an operational task from a team board.
+export function OperationalNotes({ team }: { team: { name: string } | null }) {
+  return (
+    <section aria-labelledby="task-notes-heading">
+      <h4 id="task-notes-heading">Before you save</h4>
+      <ul>
+        <li>Origin: Operational. The task belongs to no project.</li>
+        <li>{team === null ? "Responsible team: choose a team." : `Responsible team: ${team.name}.`}</li>
+        <li>
+          {team === null
+            ? "Only Contributor members of the responsible team and service administrators can read the task."
+            : `Only Contributor members of ${team.name} and service administrators can read the task.`}{" "}
+          They must not be suspended. Membership of a retired team does not count.
+        </li>
+        <li>
+          Moving the task into a project needs a service administrator, or the owner of that project who can read
+          the task. The project must be open: Planned, Active or On Hold, and not archived.
+        </li>
+        <li>Portfolio viewers see no operational tasks.</li>
+      </ul>
+    </section>
+  );
+}
+
 export function TaskCreateNotes({ project, team }: TaskCreateNotesProps) {
   const restricted = project.visibility === "restricted";
   return (

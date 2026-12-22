@@ -9,6 +9,13 @@
 // 044 round 4: each sort and Done scope change too, so this is the view generation). A read
 // of an older generation does not start, and its answer changes nothing. The change also aborts
 // the reads in flight. Writes are never aborted.
+//
+// Packet 076: the same queue reads a team board (`BoardTarget`). The rules stay the same for both
+// boards. The project board requests do not change.
+//
+// Packet 079 (KX-07 usable position, DEC-47.17): on Back to board, every full load of the return
+// view loads each column up to the count that the user had loaded. The board applies the extended
+// answer once, so the page does not shrink and grow again. A view change ends the restore.
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
@@ -20,10 +27,11 @@ import {
   isCurrentSession,
 } from "./api";
 import {
+  type AnyBoard,
+  type BoardTarget,
   type ColumnPage,
   type DoneScope,
   type Placement,
-  type ProjectBoard,
   type TaskCard,
   getBoard,
   getColumn,
@@ -33,7 +41,7 @@ import {
 import { LOST_DRAG } from "./boardDrag";
 import { type BoardFilters, filterKey, isFiltered } from "./boardFilters";
 import type { BoardOrder } from "./boardSort";
-import { type ReloadOutcome, fetchRange, withReload } from "./columnRange";
+import { type Denial, type ReloadOutcome, fetchRange, withReload } from "./columnRange";
 import { WORKFLOW_LABELS, type WorkflowState } from "./labels";
 import { getTask } from "./taskApi";
 import { MountInteraction } from "./useApiData";
@@ -42,7 +50,7 @@ import { MountInteraction } from "./useApiData";
 // replace its columns and its Done window (KX-05). `generation` is the filter generation of the
 // request (packet 024).
 export interface BoardView {
-  board: ProjectBoard;
+  board: AnyBoard;
   order: BoardOrder;
   done: DoneScope;
   filters: BoardFilters;
@@ -122,9 +130,20 @@ const REORDER_FAILURES: Partial<Record<Kind, string>> = {
   "not-found": "This task is no longer available.",
 };
 
+// Packet 079 (KX-07): the loaded counts of a return to the board, and the call after the first
+// load that applied them. `generation` is the view of the return.
+export interface Restore {
+  counts: Partial<Record<WorkflowState, number>>;
+  onRestored: () => void;
+}
+interface ActiveRestore extends Restore {
+  generation: number;
+  done: boolean;
+}
+
 // What a unit of the queue needs. Each function reads the current state when it runs.
 interface Context {
-  projectId: string;
+  target: BoardTarget;
   // Review round 4: read when each write starts. A focus check can rotate the token.
   csrfToken: () => string;
   view: () => BoardView | null;
@@ -149,6 +168,8 @@ interface Context {
   // Round 3 (KX-08): a saved move waits here until a load of the current view decides.
   moved: { card: TaskCard; status: WorkflowState } | null;
   live: LiveReloads;
+  // Packet 079 (KX-07): the counts of the return view, or null.
+  restore: ActiveRestore | null;
   // Round 3: the access generation, the token of the running unit and the session mark of the
   // board. `fresh()` is false while a stale unit runs: its reports and links change nothing.
   access: number;
@@ -277,20 +298,75 @@ async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
   const generation = ctx.generation();
   const session = currentSession();
   const answer = await read(ctx, generation, (signal) =>
-    inSession(session, () => getBoard(ctx.projectId, done, order, interaction, filters, signal)),
+    inSession(session, () => getBoard(ctx.target, done, order, interaction, filters, signal)),
   );
   if (answer.kind === "signed-out") {
     ctx.signedOut();
   }
-  ctx.apply(
-    answer.kind === "ok"
-      ? { kind: "ok", data: { board: answer.data, order, done, filters, generation, session } }
-      : answer,
-  );
-  if (answer.kind === "ok") {
-    await decideSaved(ctx);
+  if (answer.kind !== "ok") {
+    ctx.apply(answer);
+    return answer.kind;
   }
-  return answer.kind;
+  const loaded: BoardView = { board: answer.data, order, done, filters, generation, session };
+  const restore = ctx.restore?.generation === generation ? ctx.restore : null;
+  const extended = restore === null ? { kind: "ok" as const, view: loaded } : await extend(ctx, loaded, restore);
+  if (extended.kind !== "ok") {
+    ctx.apply({ kind: extended.kind });
+    return extended.kind;
+  }
+  ctx.apply({ kind: "ok", data: extended.view });
+  if (restore !== null && !restore.done) {
+    restore.done = true;
+    restore.onRestored();
+  }
+  if (extended.alert !== undefined) {
+    ctx.report("", extended.alert);
+  }
+  await decideSaved(ctx);
+  return "ok";
+}
+
+type Extended =
+  | { kind: "ok"; view: BoardView; alert?: string }
+  | { kind: "signed-out" }
+  | { kind: Denial };
+
+// Packet 079 (KX-07, KX-04): each column of the answer that holds fewer cards than the return
+// count reads its first `count` cards again: `limit` up to 200, then the next pages (fetchRange).
+// The server decides every page. A count of 0 or a count within the first page sends no column
+// request, so no request has `limit=0`. A column that fails keeps its first page and an alert.
+async function extend(ctx: Context, view: BoardView, restore: ActiveRestore): Promise<Extended> {
+  let board = view.board;
+  let alert: string | undefined;
+  for (const column of view.board.columns) {
+    const count = restore.counts[column.status] ?? 0;
+    if (count <= column.items.length || column.next_cursor === null) {
+      continue;
+    }
+    const range = await fetchRange(
+      (request) => fetchColumn(ctx, view, column.status, request, "background"),
+      count,
+    );
+    if (range.kind === "signed-out") {
+      ctx.signedOut();
+      return range;
+    }
+    if (range.kind === "failed") {
+      if (range.denied !== undefined) {
+        return { kind: range.denied };
+      }
+      alert = range.message;
+      continue;
+    }
+    const page = range.page;
+    const columns = board.columns.map((each) =>
+      each.status === page.status
+        ? { status: page.status, items: range.items, total: page.total, next_cursor: page.next_cursor }
+        : each,
+    );
+    board = { ...board, columns, done_window: page.done_window ?? board.done_window };
+  }
+  return { kind: "ok", view: { ...view, board }, alert };
 }
 
 // KX-08 (round 3): the board answer of the current view decides the saved message of a pending
@@ -369,7 +445,7 @@ function fetchColumn(
 ) {
   const query = { done: owner.done, order: owner.order, filters: owner.filters, ...request };
   return read(ctx, owner.generation, (signal) =>
-    inSession(owner.session, () => getColumn(ctx.projectId, status, query, interaction, signal)),
+    inSession(owner.session, () => getColumn(ctx.target, status, query, interaction, signal)),
   );
 }
 
@@ -397,6 +473,10 @@ async function reloadColumn(
       // Round 9 (wider check): every column reload of the current board, also after Load more
       // and a reorder, treats a 403 or 404 as a board denial, as a live reload does (round 5).
       ctx.apply({ kind: answer.denied });
+    } else if (answer.rejected === true && ctx.target.kind === "team") {
+      // Packet 076 round 3: a refused team board filter goes to the board's invalid-filter state.
+      // The board then loads its choices again and drops the refused value (Board.tsx).
+      ctx.apply({ kind: "invalid-reference" });
     }
     return answer;
   }
@@ -418,6 +498,10 @@ async function loadMore(ctx: Context, status: WorkflowState): Promise<void> {
     setColumn(ctx, owner, outcome.data, [...column.items, ...outcome.data.items]);
   } else if (outcome.kind === "forbidden" || outcome.kind === "not-found") {
     ctx.apply({ kind: outcome.kind }); // round 9 (wider check): a board denial, as above
+  } else if (outcome.kind === "invalid-reference" && ctx.target.kind === "team") {
+    // Packet 076 round 3: Load more with a refused team board filter. No retry with the same
+    // filter: the board goes to its invalid-filter state, as a board read does.
+    ctx.apply({ kind: "invalid-reference" });
   } else {
     const reason = outcome.kind === "conflict" ? "This column changed." : "More cards did not load.";
     ctx.report("", withReload(reason, await reloadColumn(ctx, status)));
@@ -433,7 +517,7 @@ async function move(
 ): Promise<void> {
   ctx.report("", "");
   const session = currentSession();
-  const outcome = await ctx.request(() => moveTask(card, status, ctx.csrfToken(), drop));
+  const outcome = await ctx.request(() => moveTask(card, status, ctx.csrfToken(), drop, ctx.target.kind));
   if (!ctx.fresh()) {
     return; // round 3 (finding 1): an access change during the write. Nothing more of this card
   }
@@ -458,7 +542,7 @@ async function move(
 async function reorder(ctx: Context, card: TaskCard, placement: Placement, where: string) {
   ctx.report("", "");
   const session = currentSession();
-  const outcome = await ctx.request(() => reorderTask(card, placement, ctx.csrfToken()));
+  const outcome = await ctx.request(() => reorderTask(card, placement, ctx.csrfToken(), ctx.target.kind));
   if (!ctx.fresh()) {
     return; // round 3 (finding 1): no announcement of a card after an access change
   }
@@ -682,12 +766,13 @@ async function heldLoad(
 }
 
 export function useBoard(
-  projectId: string,
+  target: BoardTarget,
   csrfToken: string,
   chosen: Chosen,
   onSignedOut: () => void,
   report: Report,
   notes: BoardNotes,
+  restore?: Restore,
 ) {
   const { busy, working, run } = useSerialQueue();
   const [result, setResult] = useState<ApiResult<BoardView> | null>(null);
@@ -698,7 +783,7 @@ export function useBoard(
     latest.current = { chosen, csrfToken, onSignedOut, report, notes };
   });
   // Every member reads the current state when a unit runs, so one context serves every render.
-  // The Board remounts for another project or user, so the project stays the same.
+  // The Board remounts for another board or user, so the target stays the same.
   const [ctx] = useState((): Context => {
     const gate: DragGate = { active: false, deferred: false, deferredLive: null };
     let shown: ApiResult<BoardView> | null = null;
@@ -706,7 +791,7 @@ export function useBoard(
     let generation = 0;
     let reads = new AbortController();
     const context: Context = {
-      projectId,
+      target,
       csrfToken: () => latest.current.csrfToken,
       view: () => (shown?.kind === "ok" ? shown.data : null),
       apply: (next) => {
@@ -722,6 +807,7 @@ export function useBoard(
           gate.deferred = false;
           gate.deferredLive = null;
           context.moved = null;
+          context.restore = null; // packet 079: a denied board restores nothing more
           // Round 8 (finding 3, AC17): the denial ends the queued units, as a purge does. A queued
           // Create does not start, and a write that answers later reports nothing.
           context.access += 1;
@@ -792,6 +878,7 @@ export function useBoard(
         departed: new Map(),
         batch: new Set(),
       },
+      restore: restore === undefined ? null : { ...restore, generation: 0, done: false },
       access: 0,
       running: null,
       fresh: () => context.running === null || !stale(context, context.running),
@@ -957,8 +1044,12 @@ export function useBoard(
     },
     [run, ctx],
   );
+  // Packet 076 round 2: a team board filter read answered 404, so the board is gone (AT-41). The
+  // denial applies at once, as the denial of a board read does.
+  const deny = useCallback(() => ctx.apply({ kind: "not-found" }), [ctx]);
   return {
     result,
+    deny,
     busy,
     working,
     updatedAt,

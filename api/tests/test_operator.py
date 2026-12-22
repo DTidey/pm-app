@@ -140,6 +140,56 @@ async def test_bootstrap_recovers_after_last_admin_suspended(
     )
 
 
+_PROFILE = 'SELECT row_to_json(u) FROM "user" u WHERE okta_subject = :subject'
+
+
+# Packet 078, AT-110.5 (section 2.7): after a bootstrap, a second person signs in and has a
+# profile. A rerun of the command for the administrator changes no column of the second profile,
+# and the command creates no third profile.
+async def test_at110_5_rerun_keeps_second_profile(
+    operator_env: Engine, browser: Browser, issuer: FakeIssuer
+) -> None:
+    assert await _in_thread("admin-bootstrap", "--issuer", ISSUER, "--subject", "first-admin") == 0
+    await sign_in(browser, issuer, "second-person")
+    second = scalar(operator_env, _PROFILE, subject="second-person")
+    assert second["role"] == "portfolio_viewer"
+    assert await _in_thread("admin-bootstrap", "--issuer", ISSUER, "--subject", "first-admin") == 0
+    assert scalar(operator_env, _PROFILE, subject="second-person") == second
+    assert _roles(operator_env) == (
+        "first-admin=service_administrator:false,second-person=portfolio_viewer:false"
+    )
+    outcomes = [entry["details"]["outcome"] for entry in _audit(operator_env)]  # type: ignore[index]
+    assert outcomes == ["created", "unchanged"]
+
+
+# Packet 078, AT-111.6 (section 2.7): after the recovery run of AT-111.5, the administrator audit
+# records the command run: the action, the operator account, the time, the target profile and
+# the outcome, after the refused run for the suspended administrator.
+async def test_at111_6_audit_records_recovery_run(
+    operator_env: Engine, app: FastAPI, issuer: FakeIssuer
+) -> None:
+    assert await _in_thread("admin-bootstrap", "--issuer", ISSUER, "--subject", "last-admin") == 0
+    admin_id = scalar(operator_env, 'SELECT id FROM "user"')
+    async with app.state.engine.begin() as connection:
+        await suspend_user(connection, admin_id)
+    assert (await sign_in(Browser(app), issuer, "rescuer")).status == 303
+    assert await _in_thread("admin-bootstrap", "--issuer", ISSUER, "--subject", "last-admin") == 1
+    assert await _in_thread("admin-bootstrap", "--issuer", ISSUER, "--subject", "rescuer") == 0
+    rescuer_id = scalar(operator_env, "SELECT id FROM \"user\" WHERE okta_subject = 'rescuer'")
+    entries = _audit(operator_env)
+    assert [entry["details"]["outcome"] for entry in entries] == [  # type: ignore[index]
+        "created",
+        "refused_suspended",
+        "promoted",
+    ]
+    recovery = entries[-1]
+    assert recovery["action"] == "admin_bootstrap"
+    assert recovery["operator"] == "ops-alice"
+    assert recovery["has_time"] is True
+    assert recovery["target"] == str(rescuer_id)
+    assert recovery["details"] == {"outcome": "promoted", "issuer": ISSUER, "subject": "rescuer"}
+
+
 # AC14 (AT-110, AC-01): with no administrator at all, the first person to sign in is a viewer
 async def test_first_sign_in_without_admin_is_viewer(
     operator_env: Engine, browser: Browser, issuer: FakeIssuer

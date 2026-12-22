@@ -13,6 +13,7 @@ import {
   SIGN_OUT_FAILED,
   SIGNED_IN_PREFIX,
   type SyntheticUser,
+  TEAM_BOARDS,
   signedInText,
 } from "./support";
 
@@ -51,6 +52,7 @@ export function signedInOnlyTexts(person: SyntheticUser): string[] {
     ALL_PROJECTS,
     MY_TASKS,
     SEARCH_PROJECTS,
+    TEAM_BOARDS,
   ];
 }
 
