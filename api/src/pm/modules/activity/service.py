@@ -80,3 +80,8 @@ def project_details(before: uuid.UUID | None, after: uuid.UUID | None) -> dict[s
 
 def assignee_details(user_id: uuid.UUID) -> dict[str, Any]:
     return {"user_id": str(user_id)}
+
+
+def replaced_details(removed: uuid.UUID, added: uuid.UUID) -> dict[str, Any]:
+    """Packet 087 (spec 065 section e): both sides of one assignee replacement."""
+    return {"removed_user_id": str(removed), "added_user_id": str(added)}

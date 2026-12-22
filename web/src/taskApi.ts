@@ -87,6 +87,8 @@ export type ActivityEntry = EntryBase &
     | { action: "task.team_changed"; from_team: TeamLabel; to_team: TeamLabel }
     | { action: "task.project_changed"; from_project: ProjectLabel | null; to_project: ProjectLabel | null }
     | { action: "task.assignee_added" | "task.assignee_removed"; assignee: Person }
+    // Packet 087: a bulk assignee replacement (spec 065 section e).
+    | { action: "task.assignee_replaced"; removed_assignee: Person; added_assignee: Person }
     // Packet 077: a new comment. The entry holds no text (NT-02).
     | { action: "task.comment_added" }
     // Packet 086 (CF-12, CF-17): value changes, and the values that a project move removed.

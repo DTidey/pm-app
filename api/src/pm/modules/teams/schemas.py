@@ -9,6 +9,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 
 from pm.common.text import StorableText
 from pm.modules.tasks.enums import DESCRIPTION_MAX
+from pm.modules.tasks.schemas import ProjectRef
 from pm.modules.teams.enums import TEAM_NAME_MAX
 
 
@@ -90,3 +91,25 @@ class TeamUpdate(BaseModel):
         if "name" in self.model_fields_set and self.name is None:
             raise ValueError("name must not be null")
         return self
+
+
+class OutstandingTask(BaseModel):
+    """Packet 087 (DEC-41.1, spec 065 section e): one outstanding task of a team, for the
+    retirement checklist. `project` is null for an operational task."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: uuid.UUID
+    display_id: str
+    title: str
+    status: str
+    project: ProjectRef | None
+    change_revision: int
+
+
+class OutstandingTaskPage(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    items: list[OutstandingTask]
+    total: int
+    next_cursor: str | None

@@ -258,6 +258,10 @@ REQUESTS: dict[str, Paths] = {
         f"/api/v1/fields/{INVENTORY_FIELD}/promotion"
     ),
     "/api/v1/admin/audit": lambda w, t: f"/api/v1/admin/audit?task_id={t}",
+    # Packet 087: the outstanding tasks of the retirement checklist.
+    "/api/v1/teams/{team_id}/outstanding-tasks": lambda w, t: (
+        f"/api/v1/teams/{PLATFORM}/outstanding-tasks"
+    ),
 }
 
 

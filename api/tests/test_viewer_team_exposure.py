@@ -111,6 +111,10 @@ API_GET_ROUTES: dict[str, list[str]] = {
     "/api/v1/fields/{field_id}": [f"/api/v1/fields/{uuid.uuid7()}"],
     "/api/v1/fields/{field_id}/promotion": [f"/api/v1/fields/{uuid.uuid7()}/promotion"],
     "/api/v1/admin/audit": [f"/api/v1/admin/audit?task_id={uuid.uuid7()}"],
+    # Packet 087 (AC-16): administrators only. A viewer gets 403 or 404.
+    "/api/v1/teams/{team_id}/outstanding-tasks": [
+        f"/api/v1/teams/{team.id}/outstanding-tasks" for team in TEAMS
+    ],
 }
 # Packet 012 AC14: the API routes without a GET method. `POST /api/v1/projects` shares its path
 # with the list. Viewers get 403 or 404 on each of them (test_demo_slice.py, the move tests).
@@ -146,6 +150,9 @@ API_WRITE_ROUTES = {
     "/api/v1/fields/{field_id}/restore",
     "/api/v1/fields/{field_id}/promote",
     "/api/v1/projects/{project_id}/card-fields",
+    # Packet 087: the bulk preview and write. Viewers get 403 (test_bulk_api.py).
+    "/api/v1/tasks/bulk/preview",
+    "/api/v1/tasks/bulk",
 }
 # The routes outside /api/v1. None of them reads a team table.
 OTHER_ROUTES = {

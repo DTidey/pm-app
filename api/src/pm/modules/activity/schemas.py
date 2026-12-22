@@ -78,6 +78,14 @@ class AssigneeEntry(_Entry):
     assignee: UserRef
 
 
+class AssigneeReplacedEntry(_Entry):
+    """Packet 087 (spec 065 section e): a bulk assignee replacement, "replaced X with Y"."""
+
+    action: Literal["task.assignee_replaced"]
+    removed_assignee: UserRef
+    added_assignee: UserRef
+
+
 class CommentAddedEntry(_Entry):
     """Packet 077: a new comment. No text and no comment ID (NT-02, AC-27 rule 10)."""
 
@@ -119,6 +127,7 @@ ActivityEntry = Annotated[
     | TeamChangedEntry
     | ProjectChangedEntry
     | AssigneeEntry
+    | AssigneeReplacedEntry
     | CommentAddedEntry
     | ValuesChangedEntry
     | ValuesRemovedEntry,

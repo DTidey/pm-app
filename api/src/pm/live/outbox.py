@@ -52,10 +52,13 @@ PAYLOAD_KEYS: dict[str, frozenset[str]] = {
             "project_id",
             "from_team_id",
             "to_team_id",
+            "tasks",  # packet 087: the scope records of a bulk team change
         }
     ),
 }
 POS_KEY = "pos"  # AC-27 rule 14: never in a payload, at any level
+# Packet 087 (spec 065 section e, step 8): one scope record for each task of a bulk team change.
+TASK_SCOPE_KEYS = frozenset({"task_id", "project_id", "from_team_id", "to_team_id"})
 
 
 def admissible(event_type: str, payload: Any) -> bool:
@@ -63,7 +66,16 @@ def admissible(event_type: str, payload: Any) -> bool:
     keys = PAYLOAD_KEYS.get(event_type)
     if keys is None or not isinstance(payload, dict):
         return False
+    if "tasks" in payload and not _scope_records(payload["tasks"]):
+        return False
     return set(payload) <= keys and not _holds_pos(payload)
+
+
+def _scope_records(records: Any) -> bool:
+    """Packet 087: a list of objects with exactly the keys of one task scope."""
+    return isinstance(records, list) and all(
+        isinstance(record, dict) and set(record) == TASK_SCOPE_KEYS for record in records
+    )
 
 
 def _holds_pos(value: Any) -> bool:
@@ -75,11 +87,13 @@ def _holds_pos(value: Any) -> bool:
 
 
 def _json(value: Any) -> Any:
-    """UUIDs as strings. Every other value must already be JSON (str, int, bool, None, list)."""
+    """UUIDs as strings, also inside lists and objects. Every other value must already be JSON."""
     if isinstance(value, uuid.UUID):
         return str(value)
     if isinstance(value, list | tuple):
         return [_json(item) for item in value]
+    if isinstance(value, dict):  # packet 087: the scope records of a bulk team change
+        return {key: _json(item) for key, item in value.items()}
     return value
 
 

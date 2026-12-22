@@ -48,7 +48,11 @@ from pm.policy.selectors import visible_tasks
 from pm.policy.snapshot import actor_snapshot
 
 # NT-01: the activity action of each notification kind. Packet 019 writes assignments only.
-KINDS = {ActivityAction.TASK_ASSIGNEE_ADDED.value: NotificationKind.ASSIGNMENT}
+# Packet 087 (spec 065 section c): a bulk replacement notifies the added person as an assignment.
+KINDS = {
+    ActivityAction.TASK_ASSIGNEE_ADDED.value: NotificationKind.ASSIGNMENT,
+    ActivityAction.TASK_ASSIGNEE_REPLACED.value: NotificationKind.ASSIGNMENT,
+}
 # Packet 077 (spec 065 section c, tolerant reader): the actions that this image can show. A row of
 # another action, for example a kind of a later image after a rollback, shows nothing, counts
 # nothing and is never marked read, so it is still unread after the roll forward.

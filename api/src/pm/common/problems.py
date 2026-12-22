@@ -379,3 +379,44 @@ FIELD_WRITE_RESPONSES: dict[int | str, dict[str, Any]] = {
 AUDIT_FILTER_RESPONSE: dict[int | str, dict[str, Any]] = {
     422: _response("Send exactly one of task_id and field_id.", AUDIT_FILTER_REQUIRED)
 }
+
+
+# Packet 087 (BK-02, spec 065 section e): a bulk batch with a bad item changes nothing. The body
+# names the position of each bad item in `task_ids` (from 0) and its reason class only. A hidden
+# task and a missing task get the same class (`not_found`), so no body names a hidden record.
+BULK_REJECTED_TYPE = "bulk_rejected"
+BULK_STALE_TYPE = "bulk_stale"
+
+
+def bulk_problem(kind: str, items: list[dict[str, Any]]) -> dict[str, Any]:
+    """`bulk_rejected` (422): `not_found`, `denied` or `invalid` items. `bulk_stale` (409): items
+    whose `change_revision` differs from the preview (DEC-52.7)."""
+    if kind == BULK_STALE_TYPE:
+        title, status = "A task changed after the preview. Read the preview again.", 409
+    else:
+        title, status = "An item of the batch cannot change. Nothing changed.", 422
+    return {"type": kind, "title": title, "status": status, "items": items}
+
+
+BULK_RESPONSES: dict[int | str, dict[str, Any]] = {
+    409: _response(
+        "A task changed after the preview. `items` names each position.",
+        bulk_problem(BULK_STALE_TYPE, [{"position": 0, "reason": "stale"}]),
+    ),
+    422: {
+        "description": "The body is not valid, the team is not available, or an item of the"
+        " batch cannot change (`items` names each position and its reason class).",
+        "content": {
+            MEDIA_TYPE: {
+                "examples": {
+                    BULK_REJECTED_TYPE: {
+                        "value": bulk_problem(
+                            BULK_REJECTED_TYPE, [{"position": 99, "reason": "not_found"}]
+                        )
+                    },
+                    "invalid_reference": {"value": INVALID_REFERENCE},
+                }
+            }
+        },
+    },
+}

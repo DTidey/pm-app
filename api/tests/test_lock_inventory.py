@@ -19,6 +19,7 @@ import ast
 from pathlib import Path
 
 import pm
+import test_bulk_concurrency
 import test_lock_order_assignees
 import test_lock_order_board
 import test_lock_order_comments
@@ -72,6 +73,9 @@ PATHS: dict[str, list[str]] = {
     # Packet 041 (PM-40 A) closes the step 5 order gap of packet 035.
     "assignee add": ["test_assignee_add", "test_opposite_assignee_adds"],
     "assignee remove": ["test_assignee_remove"],
+    # Packet 087: the bulk write. Its lock order, and against a move and another batch.
+    "bulk team change": ["test_team_change_lock_order", "test_bulk_and_single_move"],
+    "bulk replacement": ["test_replacement_lock_order", "test_two_batches_opposite_order"],
     "dev-seed": [
         "test_operator_lock_order",
         "test_dev_seed_restore_lock_order",
@@ -119,6 +123,7 @@ SITES: dict[Site, list[str]] = {
         "team change",
         "project link",
         "dev-seed",
+        "bulk team change",
     ],
     ("pm.modules.tasks.service", "_insert_task", "lock_columns"): ["create"],
     ("pm.modules.tasks.service", "move_task.work", "lock_columns"): [
@@ -180,7 +185,17 @@ SITES: dict[Site, list[str]] = {
         "team change",
         "project link",
     ],
-    ("pm.modules.tasks.assignees", "_touch", "task.update"): ["assignee add", "assignee remove"],
+    ("pm.modules.tasks.assignees", "_touch", "task.update"): [
+        "assignee add",
+        "assignee remove",
+        "bulk replacement",
+    ],
+    # Packet 087: step 3, every column of the old and the new team boards in one sorted list.
+    # Step 4, the selected task rows in ID order. Then one UPDATE of each changed task row.
+    ("pm.modules.tasks.bulk", "_write", "lock_columns"): ["bulk team change"],
+    ("pm.modules.tasks.bulk_checks", "read_rows", "for"): ["bulk team change", "bulk replacement"],
+    ("pm.modules.tasks.bulk", "_apply_team", "task.update"): ["bulk team change"],
+    ("pm.modules.tasks.bulk", "_replace_one", "insert task_assignment"): ["bulk replacement"],
     # Packet 077: the revisions of a comment change, after the task row lock
     ("pm.modules.comments.service", "_changed", "task.update"): COMMENT_PATHS,
     # Packet 044 round 2: every rank write of a placement, each row once
@@ -209,10 +224,14 @@ SITES: dict[Site, list[str]] = {
         "pm.modules.notifications.service",
         "record_assignment_notification",
         "insert notification",
-    ): ["assignee add", "create"],
+    ): ["assignee add", "create", "bulk replacement"],
     # Step 5 after the task row: the actor and assignee `user` rows before the insert (packet
     # 041). Packet 045 moved the helper to `assignment.py`. The create calls it too.
-    ("pm.modules.tasks.assignment", "lock_users", "for"): ["assignee add", "create"],
+    ("pm.modules.tasks.assignment", "lock_users", "for"): [
+        "assignee add",
+        "create",
+        "bulk replacement",
+    ],
     # Step 5 after the task row: the team row FOR SHARE of a move out of Done (packet 023)
     ("pm.modules.tasks.service", "_refuse_retired_reopen", "for"): ["move out of Done"],
     # Step 6: the outbox lock, the last lock of every path with an event
@@ -326,6 +345,7 @@ def test_every_lock_site_is_listed() -> None:
 # AC7: each listed path exists in PATHS and names tests that exist
 def test_every_path_has_tests() -> None:
     modules = (
+        test_bulk_concurrency,
         test_lock_order_board,
         test_lock_order_concurrency,
         test_lock_order_assignees,
