@@ -511,8 +511,10 @@ async function signedInTaskPage(): Promise<void> {
   await waitFor(() => expect(server.sockets).toHaveLength(1));
   const socket = server.accept();
   const topic = `task:${TASK_ID}`;
+  // `sent` holds the messages of the client. `accept()` confirmed every subscribe sent by then.
+  // Under load, the page can subscribe after the open, so only then the test confirms it here.
   const sent = () => socket.sent.some((m) => m.type === "subscribe" && m.topic === topic);
-  if (!socket.sent.some((m) => m.type === "subscribed")) {
+  if (!sent()) {
     await waitFor(() => expect(sent()).toBe(true));
     socket.frame({ type: "subscribed", sub: socket.subOf(topic) });
   }

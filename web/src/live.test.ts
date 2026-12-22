@@ -421,6 +421,26 @@ test("a 4001 close reports the session end first, then drops the queued work, an
   expect(server.sockets).toHaveLength(1);
 });
 
+// Packet 085 round 2: a session end callback that throws still leaves the client stopped, with
+// each subscription reset once and no reconnect. The error reaches the close handler, as before.
+test("a 4001 close stops the client also when the session end callback throws", () => {
+  start(() => 0, {
+    onSessionEnded: () => {
+      throw new Error("the app failed");
+    },
+  });
+  const board = handlers();
+  client.subscribe(TOPIC, board);
+  server.accept();
+  expect(() => server.last.serverClose(4001)).toThrow("the app failed");
+  expect(client.state).toBe("stopped");
+  expect(board.reset).toHaveBeenCalledTimes(1);
+  expect(board.reset).toHaveBeenCalledWith(true);
+  vi.advanceTimersByTime(10 * 60_000);
+  window.dispatchEvent(new Event("online"));
+  expect(server.sockets).toHaveLength(1);
+});
+
 // Packet 085 (AC-29 rule 7, AT-108.37): the app freezes the old screens when it learns of the
 // session end, and its freeze hook halts the client (liveContext.ts). So on a 4001 close, every
 // subscription reset runs inside the freeze, once.

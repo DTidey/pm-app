@@ -372,9 +372,13 @@ export class LiveClient {
       // client.
       // Packet 085: the app learns of the end before any subscription reset. It freezes the old
       // screens, and its freeze hook halts this client, so every reset runs inside the freeze.
-      // Without a hook, halt() resets here. After the hook, it is a no-op.
-      this.options.onSessionEnded();
-      this.halt();
+      // Without a hook, halt() resets here. After the hook, it is a no-op. A throwing callback
+      // still stops the client.
+      try {
+        this.options.onSessionEnded();
+      } finally {
+        this.halt();
+      }
       return;
     }
     this.resetEntries(false);
