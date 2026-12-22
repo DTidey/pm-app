@@ -77,7 +77,7 @@ def _set_etag(response: Response, task: TaskDetail) -> TaskDetail:
     return task
 
 
-def _expected_revision(if_match: str | None) -> int:
+def expected_revision(if_match: str | None) -> int:
     match = ENTITY_TAG.fullmatch(if_match.strip()) if if_match is not None else None
     if match is None:
         raise PreconditionRequiredError()
@@ -149,7 +149,7 @@ async def update_task(
     """Packet 019: the general update of title, description and responsible team (D-05).
     Packet 043: also `project_id`, with the project-link authority (AC-15). Packet 077: a
     project change also checks `preview_token` (AT-105)."""
-    expected = _expected_revision(if_match)
+    expected = expected_revision(if_match)
     engine, required = request.app.state.engine, request.app.state.comments_enabled
     updated = await edit.update_task(engine, actor, task_id, expected, body, required)
     return _set_etag(response, updated)
@@ -170,7 +170,7 @@ async def link_project(
     """Packet 043 (AC-15): move the task to a project, or to operational work (`null`). The
     general update with this body runs the same checks. Every denial gets the missing-task 404
     (03-access-control section 2.1, DEC-37.8). Packet 077: the save checks `preview_token`."""
-    expected = _expected_revision(if_match)
+    expected = expected_revision(if_match)
     update = TaskUpdate(project_id=body.project_id, preview_token=body.preview_token)
     engine, required = request.app.state.engine, request.app.state.comments_enabled
     updated = await edit.update_task(engine, actor, task_id, expected, update, required)

@@ -100,7 +100,10 @@ def inbox_rows(actor: Actor, state: InboxState) -> Select[tuple[object, ...]]:
         .join(user, user.c.id == activity.c.actor_id)
         .where(
             notification.c.recipient_id == actor.user_id,
-            activity.c.action.in_(SUPPORTED_ACTIONS),  # the rule of own_supported()
+            # The rule of own_supported(), written on the joins of this page. An IN over
+            # own_supported() changes the plan that test_page_uses_the_recipient_index checks.
+            # test_inbox_rows_match_own_supported keeps the two rules equal.
+            activity.c.action.in_(SUPPORTED_ACTIONS),
         )
     )
     if state is InboxState.UNREAD:

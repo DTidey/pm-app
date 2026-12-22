@@ -29,7 +29,7 @@ from pm.common.problems import (
 )
 from pm.modules.comments import reading, service
 from pm.modules.comments.schemas import CommentPage, CommentView, CommentWrite
-from pm.modules.tasks.router import _expected_revision
+from pm.modules.tasks.router import expected_revision
 from pm.policy.dependencies import InteractiveActor
 from pm.policy.errors import NotFoundError
 
@@ -105,7 +105,7 @@ async def edit_comment(
     """AC-09, CO-01: the author edits, with no time limit (DEC-52.3). 409 `revision_conflict`
     with the current comment, or 409 `comment_hidden`."""
     _enabled(request)
-    expected = _expected_revision(if_match)
+    expected = expected_revision(if_match)
     engine = request.app.state.engine
     edited = await service.edit_comment(engine, actor, comment_id, expected, body.body)
     return _set_etag(response, edited)

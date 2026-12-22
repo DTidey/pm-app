@@ -13,10 +13,15 @@ from __future__ import annotations
 import uuid
 
 from fastapi import FastAPI
+from sqlalchemy import func, select
 
 from access_support import World, run
+from detail_support import PRIVATE
 from inbox_support import inbox, mark_all_read, mark_read, notify, read_at, titles, unread_value
 from pm.common.pagination import encode_cursor
+from pm.modules.notifications.enums import InboxState
+from pm.modules.notifications.inbox import inbox_rows, own_supported
+from pm.modules.notifications.models import notification
 
 UNKNOWN = "task.comment_added"
 
@@ -86,3 +91,22 @@ async def test_roll_forward_keeps_unread(app: FastAPI, world: World) -> None:
     )
     assert titles(await inbox(contributor)) == ["Later kind"]
     assert await unread_value(contributor) == 1
+
+
+# Round 6 (AC9): `inbox_rows()` writes the rule of `own_supported()` on its own joins. The two
+# give the same notification IDs for rows of a known kind, an unknown kind, another recipient and
+# a task that the reader cannot read
+async def test_inbox_rows_match_own_supported(world: World) -> None:
+    await notify(world, "contributor", "Known kind")
+    await _unknown_kind(world, "Later kind")
+    await notify(world, "owner", "Another recipient")
+    await notify(world, "contributor", "Hidden task", project=PRIVATE)
+    actor = await world.actor("contributor")
+    async with world.engine.connect() as connection:
+        listed = set((await connection.execute(inbox_rows(actor, InboxState.ALL))).scalars())
+        supported = set((await connection.execute(own_supported(actor))).scalars())
+        everything = int(
+            await connection.scalar(select(func.count()).select_from(notification)) or 0
+        )
+    assert listed == supported
+    assert (len(supported), everything) == (1, 4)

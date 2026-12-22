@@ -49,7 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.models import Role
 from pm.live.affected import inboxes_affected
-from pm.live.checks import ID_BATCH, Check, _batches, topic_check
+from pm.live.checks import ID_BATCH, Check, batches, topic_check
 from pm.live.connection import LiveConnection
 from pm.live.enums import Channel, EventType
 from pm.live.fanout import safe_event_frames
@@ -382,7 +382,7 @@ class _Decision:
     async def _hidden_comment_tasks(self, task_ids: list[uuid.UUID]) -> set[uuid.UUID]:
         """Packet 077: the tasks among `task_ids` with at least one hidden comment."""
         found: set[uuid.UUID] = set()
-        for part in _batches(task_ids, ID_BATCH):
+        for part in batches(task_ids, ID_BATCH):
             statement = (
                 select(task_comment.c.task_id)
                 .where(task_comment.c.task_id.in_(part), task_comment.c.hidden.is_(True))

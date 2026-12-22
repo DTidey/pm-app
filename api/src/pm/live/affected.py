@@ -31,7 +31,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from pm.auth.models import Role
-from pm.live.checks import ID_BATCH, Scope, _batches
+from pm.live.checks import ID_BATCH, Scope, batches
 from pm.live.set_checks import Pacer, readable_tasks, scopes_readable, streamed
 from pm.modules.notifications.models import notification
 from pm.modules.teams.models import team, team_membership
@@ -91,7 +91,7 @@ async def _notified(
     Packet 059: the rows stream in parts."""
     found: dict[uuid.UUID, set[uuid.UUID]] = {}
     pacer = Pacer()
-    for part in _batches(users, ID_BATCH):
+    for part in batches(users, ID_BATCH):
         statement = (
             select(notification.c.recipient_id, notification.c.task_id)
             .where(notification.c.recipient_id.in_(part))
@@ -113,7 +113,7 @@ async def _starts(
     users = sorted({actor.user_id for actor, _start in cases})
     members: dict[uuid.UUID, set[uuid.UUID]] = {user_id: set() for user_id in users}
     pacer = Pacer()
-    for part in _batches(users, ID_BATCH):
+    for part in batches(users, ID_BATCH):
         statement = select(team_membership.c.user_id, team_membership.c.team_id).where(
             team_membership.c.user_id.in_(part)
         )
@@ -135,7 +135,7 @@ async def _starts(
         every |= teams
     named = sorted(every)
     retired: set[uuid.UUID] = set()
-    for part in _batches(named, ID_BATCH):
+    for part in batches(named, ID_BATCH):
         statement = select(team.c.id).where(team.c.id.in_(part), team.c.retired.is_(True))
         retired |= set((await connection.execute(statement)).scalars())
     befores: list[_Before] = []

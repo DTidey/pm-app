@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql import visitors
 from sqlalchemy.sql.elements import BindParameter
 
-from pm.live.checks import ID_BATCH, SCOPE_BATCH, Check, Scope, _batches, _passes
+from pm.live.checks import ID_BATCH, SCOPE_BATCH, Check, Scope, _passes, batches
 from pm.modules.projects.models import project
 from pm.modules.tasks.models import task
 from pm.policy.actions import Action, ProjectRecord, authorize
@@ -159,7 +159,7 @@ async def readable_tasks(connection: AsyncConnection, wanted: Wanted) -> dict[in
         visible_tasks(actor).with_only_columns(_key(n), task.c.id).where(task.c.id.in_(part))
         for n, (actor, ids) in wanted.items()
         if actor is not None
-        for part in _batches(sorted(ids), ID_BATCH)
+        for part in batches(sorted(ids), ID_BATCH)
     )
     found: dict[int, set[uuid.UUID]] = {n: set() for n in wanted}
     pacer = Pacer()
@@ -179,7 +179,7 @@ async def _readable_boards(
         visible_projects(actor).with_only_columns(_key(n), *columns).where(project.c.id.in_(part))
         for n, (actor, ids) in wanted.items()
         if actor is not None
-        for part in _batches(sorted(ids), ID_BATCH)
+        for part in batches(sorted(ids), ID_BATCH)
     )
     found: dict[int, set[uuid.UUID]] = {n: set() for n in wanted}
     pacer = Pacer()
