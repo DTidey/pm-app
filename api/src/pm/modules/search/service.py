@@ -100,7 +100,9 @@ def _branches(
     name or title."""
     ident, number, label = columns
 
-    def branch(condition: ColumnElement[bool], group: ColumnElement[int]) -> Select[Any]:
+    def branch(
+        condition: ColumnElement[bool], group: ColumnElement[int]
+    ) -> Select[*tuple[Any, ...]]:
         return base.with_only_columns(
             group.label("grp"),
             literal(kind, Integer).label("kind"),
