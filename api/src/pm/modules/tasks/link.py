@@ -54,7 +54,11 @@ async def lock_link_projects(
 
     A destination that the actor cannot see raises NotFoundError, the missing-task answer.
     """
-    ids = {seen.project_id, link.project_id if link is not None else None} - {None}
+    candidates: tuple[uuid.UUID | None, ...] = (
+        seen.project_id,
+        link.project_id if link is not None else None,
+    )
+    ids = {project_id for project_id in candidates if project_id is not None}
     projects = await lock_projects(connection, actor, dict.fromkeys(ids, LockMode.SHARE))
     if link is not None and link.project_id is not None:
         columns = [Column(Board.PROJECT, link.project_id, state) for state in WorkflowState]

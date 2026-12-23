@@ -222,7 +222,7 @@ async def delete_session(connection: AsyncConnection, token_hash: bytes) -> uuid
     with the session row ID, never the token or its hash. Sign-out and a sign-in that replaces
     an earlier session both call this function.
     """
-    deleted = await connection.scalar(
+    deleted: uuid.UUID | None = await connection.scalar(
         delete(session).where(session.c.token_hash == token_hash).returning(session.c.id)
     )
     if deleted is not None:

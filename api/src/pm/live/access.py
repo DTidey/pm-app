@@ -510,7 +510,7 @@ class _Decision:
             rows.sort(key=lambda row: row[0])
         return drains
 
-    def _frame_statement(self, n: int, subscription: Subscription) -> Select[Any]:
+    def _frame_statement(self, n: int, subscription: Subscription) -> Select[*tuple[Any, ...]]:
         topic = subscription.topic
         field_name = {TopicKind.TASK: "task_id", TopicKind.TEAM_BOARD: "team_id"}.get(
             topic.kind, "project_id"
