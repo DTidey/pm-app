@@ -31,6 +31,7 @@
 // as the project board: the 300 ms column window, the reload after each `subscribed`, the purge
 // on `view.refetch` and background reloads that never refresh the idle clock (RT-05, AT-65, AT-66).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 
@@ -43,6 +44,7 @@ import type {
   Placement,
   TaskCard,
 } from "./boardApi";
+import { useCardActions } from "./boardCardActions";
 import { BoardColumn } from "./BoardColumn";
 import { LOST_DRAG, useBoardDrag } from "./boardDrag";
 import { BoardFilterBar, type FilterOptions } from "./BoardFilterBar";
@@ -237,7 +239,7 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
     board.guarded,
     optionsWanted,
     onSignedOut,
-    target.kind === "team" ? board.deny : undefined,
+    target.kind === "team" ? board.denyNow : undefined,
   );
   const options = filterOptions.options;
   const { result, busy, working } = board;
@@ -247,12 +249,15 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
   // project notes that it read, and drops the loaded filter options.
   const liveActions = {
     ...board,
-    purge: () => {
-      purging.current = formOpen;
-      setFormOpen(false);
-      filterOptions.reset();
-      board.purge();
-    },
+    // Packet 091 round 2: the purge renders at once, so the removed cards never wait behind the
+    // held render (AC-29). Only a live frame calls it, never a React effect.
+    purge: () =>
+      flushSync(() => {
+        purging.current = formOpen;
+        setFormOpen(false);
+        filterOptions.reset();
+        board.purge();
+      }),
   };
   const live = useLiveBoard(client, liveTopic(target), liveActions, shown !== null);
   const dragState = useLostDragNotice(result, board.dragState, setNotice);
@@ -683,6 +688,8 @@ function BoardColumns(props: BoardColumnsProps) {
   // Round 2: a layout change or a load that removes the dragged card ends the drag.
   const view = { visible, layout: narrow === null ? "wide" : `narrow:${narrow.chosen}` };
   const drag = useBoardDrag(columns, { onMove, onReorder, onCancel, onDragState }, working, view);
+  // Packet 091: one stable handler object, so a live reload renders only the changed cards.
+  const actions = useCardActions({ columns, drag, onMove, onReorder, navigate, returnTo });
   const filtered = isFiltered(shown.filters);
   const doneWindow: DoneWindow = shown.board.done_window;
   return (
@@ -703,8 +710,7 @@ function BoardColumns(props: BoardColumnsProps) {
             drag={drag}
             loadingMore={busy}
             onLoadMore={() => onLoadMore(column.status)}
-            navigate={navigate}
-            returnTo={returnTo}
+            actions={actions}
             footer={
               column.status === "done" && (
                 <DoneWindowNote window={doneWindow} onChange={onDoneScope} />

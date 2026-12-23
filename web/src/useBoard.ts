@@ -16,7 +16,16 @@
 // Packet 079 (KX-07 usable position, DEC-47.17): on Back to board, every full load of the return
 // view loads each column up to the count that the user had loaded. The board applies the extended
 // answer once, so the page does not shrink and grow again. A view change ends the restore.
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  startTransition,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
 
 import {
   type OnSignedOut,
@@ -150,6 +159,10 @@ interface Context {
   csrfToken: () => string;
   view: () => BoardView | null;
   apply: (next: ApiResult<BoardView>) => void;
+  // Packet 091: apply and render at once (flushSync). A column answer and every answer that
+  // removes board data use it, so neither waits behind the held render. Only a caller after an
+  // await uses it, because flushSync must not run inside a React effect.
+  paint: (next: ApiResult<BoardView>) => void;
   // Packet 029 (AC-29): remove the board answer from memory.
   clear: () => void;
   chosen: () => Chosen;
@@ -200,13 +213,22 @@ function useSerialQueue(): { busy: boolean; working: boolean; run: Run } {
   const tail = useRef<Promise<unknown>>(Promise.resolve());
   const count = useRef(0);
   const userCount = useRef(0);
-  const [pending, setPending] = useState(0);
+  // Packet 091: `working` changes only when the queue starts or ends its work. The start of
+  // background work shows it in a transition. That render touches every card (the held controls),
+  // so it must not hold back the answer of the unit or the paint of a live change. The end renders
+  // at once, as before, so the controls and the drag are back as soon as the work ends. An action
+  // before the transition renders queues after the unit, as an action in the 300 ms window does.
+  const [working, setWorking] = useState(false);
   const [userPending, setUserPending] = useState(0);
 
   const run = useCallback(<T,>(work: () => Promise<T>, background = false): Promise<T> => {
     const idle = count.current === 0;
     count.current += 1;
-    setPending(count.current);
+    if (idle && background) {
+      startTransition(() => setWorking(true));
+    } else if (idle) {
+      setWorking(true);
+    }
     if (!background) {
       userCount.current += 1;
       setUserPending(userCount.current);
@@ -221,7 +243,9 @@ function useSerialQueue(): { busy: boolean; working: boolean; run: Run } {
     tail.current = settled;
     void settled.then(() => {
       count.current -= 1;
-      setPending(count.current);
+      if (count.current === 0) {
+        setWorking(false);
+      }
       if (!background) {
         userCount.current -= 1;
         setUserPending(userCount.current);
@@ -230,7 +254,7 @@ function useSerialQueue(): { busy: boolean; working: boolean; run: Run } {
     return result;
   }, []);
 
-  return { busy: userPending > 0, working: pending > 0, run };
+  return { busy: userPending > 0, working, run };
 }
 
 class BoardClosed extends Error {}
@@ -307,14 +331,14 @@ async function load(ctx: Context, interaction: Interaction): Promise<Kind> {
     ctx.signedOut(answer.reason);
   }
   if (answer.kind !== "ok") {
-    ctx.apply(answer);
+    ctx.paint(answer);
     return answer.kind;
   }
   const loaded: BoardView = { board: answer.data, order, done, filters, generation, session };
   const restore = ctx.restore?.generation === generation ? ctx.restore : null;
   const extended = restore === null ? { kind: "ok" as const, view: loaded } : await extend(ctx, loaded, restore);
   if (extended.kind !== "ok") {
-    ctx.apply(extended.kind === "signed-out" ? extended : { kind: extended.kind });
+    ctx.paint(extended.kind === "signed-out" ? extended : { kind: extended.kind });
     return extended.kind;
   }
   ctx.apply({ kind: "ok", data: extended.view });
@@ -424,19 +448,44 @@ export const REORDER_HIDDEN = "The reorder is saved. The board does not show the
 // Round 5: the move notice before the board or the task read permits the task ID.
 export const MOVE_SAVED = "The move is saved.";
 
+// Packet 091: a card of the answer that is equal to the shown card keeps the shown object, so the
+// memoised card (BoardCard.tsx) does not render again. The answer still decides every card.
+export function keepEqual(shown: TaskCard[], items: TaskCard[]): TaskCard[] {
+  const before = new Map(shown.map((card) => [card.id, card]));
+  return items.map((card) => {
+    const old = before.get(card.id);
+    return old !== undefined && JSON.stringify(old) === JSON.stringify(card) ? old : card;
+  });
+}
+
 // A column answer replaces the column of the board answer it belongs to. The queue keeps the
-// answers in order. The identity check is the second line of defence.
-function setColumn(ctx: Context, owner: BoardView, page: ColumnPage, items: TaskCard[]) {
+// answers in order. The identity check is the second line of defence. Packet 091: `now` renders
+// the answer at once (flushSync). A default update waits behind the transition of `working`
+// (useSerialQueue), and a live change must not wait for that render. Only a caller after an
+// await sets it, so flushSync never runs inside a React effect.
+function setColumn(
+  ctx: Context,
+  owner: BoardView,
+  page: ColumnPage,
+  answer: TaskCard[],
+  now = false,
+) {
   if (ctx.view() !== owner) {
     return;
   }
+  const items = keepEqual(columnOf(owner, page.status)?.items ?? [], answer);
   const columns = owner.board.columns.map((column) =>
     column.status === page.status
       ? { status: page.status, items, total: page.total, next_cursor: page.next_cursor }
       : column,
   );
   const board = { ...owner.board, columns, done_window: page.done_window ?? owner.board.done_window };
-  ctx.apply({ kind: "ok", data: { ...owner, board } });
+  const next: ApiResult<BoardView> = { kind: "ok", data: { ...owner, board } };
+  if (now) {
+    ctx.paint(next);
+  } else {
+    ctx.apply(next);
+  }
 }
 
 function fetchColumn(
@@ -475,15 +524,15 @@ async function reloadColumn(
     if (answer.denied !== undefined) {
       // Round 9 (wider check): every column reload of the current board, also after Load more
       // and a reorder, treats a 403 or 404 as a board denial, as a live reload does (round 5).
-      ctx.apply({ kind: answer.denied });
+      ctx.paint({ kind: answer.denied });
     } else if (answer.rejected === true && ctx.target.kind === "team") {
       // Packet 076 round 3: a refused team board filter goes to the board's invalid-filter state.
       // The board then loads its choices again and drops the refused value (Board.tsx).
-      ctx.apply({ kind: "invalid-reference" });
+      ctx.paint({ kind: "invalid-reference" });
     }
     return answer;
   }
-  setColumn(ctx, owner, answer.page, answer.items);
+  setColumn(ctx, owner, answer.page, answer.items, true);
   return { kind: "ok" };
 }
 
@@ -500,11 +549,11 @@ async function loadMore(ctx: Context, status: WorkflowState): Promise<void> {
   } else if (outcome.kind === "ok") {
     setColumn(ctx, owner, outcome.data, [...column.items, ...outcome.data.items]);
   } else if (outcome.kind === "forbidden" || outcome.kind === "not-found") {
-    ctx.apply({ kind: outcome.kind }); // round 9 (wider check): a board denial, as above
+    ctx.paint({ kind: outcome.kind }); // round 9 (wider check): a board denial, as above
   } else if (outcome.kind === "invalid-reference" && ctx.target.kind === "team") {
     // Packet 076 round 3: Load more with a refused team board filter. No retry with the same
     // filter: the board goes to its invalid-filter state, as a board read does.
-    ctx.apply({ kind: "invalid-reference" });
+    ctx.paint({ kind: "invalid-reference" });
   } else {
     const reason = outcome.kind === "conflict" ? "This column changed." : "More cards did not load.";
     ctx.report("", withReload(reason, await reloadColumn(ctx, status)));
@@ -603,7 +652,7 @@ function removeLeft(ctx: Context, status: WorkflowState) {
   }
   const removed = column.items.length - items.length;
   const page = { ...column, total: Math.max(0, column.total - removed), done_window: null };
-  setColumn(ctx, owner, page, items);
+  setColumn(ctx, owner, page, items, true);
 }
 
 // Packet 029 round 3 (finding 7): a candidate that the board does not show is checked through
@@ -652,7 +701,7 @@ async function stillMatches(
     if (page.kind === "forbidden" || page.kind === "not-found") {
       // The column read checks the project access, as a live reload does (round 5). The task read
       // above keeps its meaning: a denied task left the board (PM-113 A).
-      ctx.apply({ kind: page.kind });
+      ctx.paint({ kind: page.kind });
       return "stop";
     }
     if (page.kind !== "ok") {
@@ -713,6 +762,12 @@ async function liveReload(ctx: Context, status: WorkflowState, epoch: number): P
     return;
   }
   ctx.live.queued.delete(status);
+  // Packet 091 round 2: the unit can start inside a React effect (a drag end). One microtask
+  // later, the removal of a departed card can render at once (flushSync), as an answer does.
+  await Promise.resolve();
+  if (epoch !== ctx.live.epoch || !ctx.fresh()) {
+    return;
+  }
   const measured = ctx.view();
   const range = measured === null ? 0 : (columnOf(measured, status)?.items.length ?? 0);
   removeLeft(ctx, status);
@@ -826,6 +881,7 @@ export function useBoard(
         shown = null;
         setResult(null);
       },
+      paint: (next) => flushSync(() => context.apply(next)),
       chosen: () => latest.current.chosen,
       generation: () => generation,
       signal: () => reads.signal,
@@ -1050,9 +1106,13 @@ export function useBoard(
   // Packet 076 round 2: a team board filter read answered 404, so the board is gone (AT-41). The
   // denial applies at once, as the denial of a board read does.
   const deny = useCallback(() => ctx.apply({ kind: "not-found" }), [ctx]);
+  // Packet 091 round 2: the same denial from a read after an await (the team board filter reads)
+  // renders at once. TaskForm calls `deny` inside an effect, where flushSync must not run.
+  const denyNow = useCallback(() => ctx.paint({ kind: "not-found" }), [ctx]);
   return {
     result,
     deny,
+    denyNow,
     busy,
     working,
     updatedAt,
