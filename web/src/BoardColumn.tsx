@@ -3,25 +3,16 @@
 // Packet 019: the title opens the task, and the card lists its assignees (KX-02).
 // Packet 044: the board owns the drag (boardDrag.ts), so a card can drop in another column.
 // Packet 076: a team board card names its project or "Operational" (KX-02).
+// Packet 091: each card is a memoised BoardCard with the stable handlers of the board.
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 
 import type { BoardColumn as Column, Placement, TaskCard } from "./boardApi";
+import { BoardCard } from "./BoardCard";
+import type { CardActions } from "./boardCardActions";
 import type { BoardDrag } from "./boardDrag";
-import { WORKFLOW_LABELS, WORKFLOW_STATES, type WorkflowState } from "./labels";
-import { Link } from "./Link";
-import { type ReorderAction, actionPlacement } from "./placement";
-import { ReorderControls } from "./ReorderControls";
-import { type Navigate, type ReturnState, taskPath } from "./route";
-import { personName } from "./taskApi";
-
-const ANNOUNCED: Record<ReorderAction, string> = {
-  up: "up",
-  down: "down",
-  top: "to the top",
-  bottom: "to the bottom",
-};
+import { WORKFLOW_LABELS, type WorkflowState } from "./labels";
 
 interface BoardColumnProps {
   column: Column;
@@ -40,15 +31,14 @@ interface BoardColumnProps {
   // stay focusable, so the focus stays, and each handler ignores the action until the work ends.
   held?: boolean;
   footer?: ReactNode;
-  // Packet 019: the title link opens the task page. The history state brings the user back to
-  // the board with its sort (KX-07).
-  navigate: Navigate;
-  returnTo: ReturnState;
+  // Packet 091: the card handlers of the board (boardCardActions.ts). The title link opens the
+  // task page with the return state of the board (packet 019, KX-07).
+  actions: CardActions;
 }
 
 export function BoardColumn(props: BoardColumnProps) {
   const { column, filtered, onMove, onReorder, onLoadMore, loadingMore, moving, footer } = props;
-  const { navigate, returnTo, drag } = props;
+  const { actions, drag } = props;
   const held = props.held ?? false;
   const label = WORKFLOW_LABELS[column.status];
   const headingId = `column-${column.status}`;
@@ -69,59 +59,20 @@ export function BoardColumn(props: BoardColumnProps) {
       ) : (
         <ul className="cards" role="list">
           {column.items.map((card, index) => (
-            <li
+            <BoardCard
               key={card.id}
-              // Packet 079 (KX-07): the anchor of the usable position (boardPosition.ts)
-              data-card-id={card.id}
-              className={drag.dragging === card.id ? "card dragging" : "card"}
-              {...drag.card(column, index)}
-            >
-              <p className="card-id">{card.display_id}</p>
-              <p className="card-title">
-                <Link to={taskPath(card.id)} navigate={navigate} state={returnTo}>
-                  {card.title}
-                </Link>
-              </p>
-              {card.project !== undefined && (
-                <p className="card-project">
-                  {card.project === null
-                    ? "Operational"
-                    : `Project: ${card.project.name} (${card.project.display_id})`}
-                </p>
-              )}
-              <p className="card-team">Team: {card.team.name}</p>
-              <p className="card-assignees">
-                {card.assignees.length === 0
-                  ? "Unassigned"
-                  : `Assignees: ${card.assignees.map(personName).join(", ")}`}
-              </p>
-              {(onMove !== undefined || onReorder !== undefined) && (
-                // Packet 064: shown on hover and on focus within the card on a wide screen with
-                // hover, always otherwise (index.css). Opacity only, so the buttons stay in the
-                // Tab order.
-                <div className="card-tools">
-                  {onMove !== undefined && (
-                    <MoveTo card={card} onMove={onMove} moving={moving} held={held} />
-                  )}
-                  {onReorder !== undefined && (
-                    <ReorderControls
-                      card={card}
-                      first={index === 0}
-                      last={index === column.items.length - 1}
-                      complete={complete}
-                      busy={moving}
-                      held={held}
-                      onAction={(action) => {
-                        const placement = actionPlacement(column.items, index, action);
-                        if (placement !== null) {
-                          onReorder(card, placement, ANNOUNCED[action]);
-                        }
-                      }}
-                    />
-                  )}
-                </div>
-              )}
-            </li>
+              card={card}
+              first={index === 0}
+              last={index === column.items.length - 1}
+              complete={complete}
+              canMove={onMove !== undefined}
+              canReorder={onReorder !== undefined}
+              moving={moving}
+              held={held}
+              draggable={drag.card(column, index).draggable === true}
+              dragging={drag.dragging === card.id}
+              actions={actions}
+            />
           ))}
         </ul>
       )}
@@ -144,39 +95,5 @@ export function BoardColumn(props: BoardColumnProps) {
         </Button>
       )}
     </section>
-  );
-}
-
-interface MoveToProps {
-  card: TaskCard;
-  onMove: (card: TaskCard, status: WorkflowState) => void;
-  moving: boolean;
-  held: boolean;
-}
-
-// The labelled non-drag Move to control: one button for each other state (04 section 6).
-function MoveTo({ card, onMove, moving, held }: MoveToProps) {
-  const groupLabel = `Move ${card.display_id} to`;
-  return (
-    <div className="move-to" role="group" aria-label={groupLabel}>
-      <span aria-hidden="true">Move to:</span>
-      {WORKFLOW_STATES.filter((state) => state !== card.status).map((state) => (
-        <Button
-          variant="ghost"
-          size="xs"
-          key={state}
-          type="button"
-          disabled={moving}
-          aria-disabled={held || undefined}
-          onClick={() => {
-            if (!held) {
-              onMove(card, state);
-            }
-          }}
-        >
-          {WORKFLOW_LABELS[state]}
-        </Button>
-      ))}
-    </div>
   );
 }
