@@ -265,6 +265,8 @@ REQUESTS: dict[str, Paths] = {
     "/api/v1/teams/{team_id}/outstanding-tasks": lambda w, t: (
         f"/api/v1/teams/{PLATFORM}/outstanding-tasks"
     ),
+    # Packet 096 (ON-02, DEC-52.9): the inactive-owner list.
+    "/api/v1/admin/inactive-owner-projects": lambda w, t: "/api/v1/admin/inactive-owner-projects",
 }
 
 

@@ -25,6 +25,8 @@ CARD_KEYS = {"id", "display_id", "title", "team", "status", "workflow_revision",
 # Packet 019: every card lists its assignees (KX-02). The created task (TaskView) does not.
 TASK_KEYS = CARD_KEYS | {"description", "project", "detail_revision"}
 CARD_KEYS = CARD_KEYS | {"assignees"}
+# Packet 096 (ON-03, DEC-52.9): every card has the handover flag.
+CARD_KEYS = CARD_KEYS | {"needs_active_assignee"}
 BOARD_KEYS = {"project", "columns", "done_window"}
 COLUMN_KEYS = {"status", "items", "total", "next_cursor"}  # packet 017: next_cursor
 COLUMN_PAGE_KEYS = COLUMN_KEYS | {"done_window"}

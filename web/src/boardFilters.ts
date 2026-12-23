@@ -8,7 +8,8 @@
 import { type BoardOrder, orderQuery } from "./boardSort";
 import type { WorkOrigin } from "./myTasksApi";
 
-export type AssignmentMode = "anyone" | "me" | "unassigned" | "people";
+// Packet 096 (ON-02, ON-03, DEC-52.9): `needs_active` keeps the cards with no active assignee.
+export type AssignmentMode = "anyone" | "me" | "unassigned" | "people" | "needs_active";
 
 // Packet 076: the kind of a board. It decides which filters the board offers.
 export type BoardKind = "project" | "team";
@@ -30,6 +31,7 @@ export const ASSIGNMENT_LABELS: Record<AssignmentMode, string> = {
   me: "Me",
   unassigned: "Unassigned",
   people: "Selected people",
+  needs_active: "Needs an active assignee",
 };
 
 // Packet 076 (KX-03): "A project filter excludes operational work and explains that result."
@@ -172,6 +174,8 @@ export function filterSummary(
     parts.push("assigned to me");
   } else if (filters.assignment === "unassigned") {
     parts.push("unassigned");
+  } else if (filters.assignment === "needs_active") {
+    parts.push("needs an active assignee");
   } else if (filters.assignment === "people") {
     parts.push(`assigned to ${names(filters.people, people, "person", "people")}`);
   }

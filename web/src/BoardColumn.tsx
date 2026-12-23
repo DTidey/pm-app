@@ -34,11 +34,48 @@ interface BoardColumnProps {
   // Packet 091: the card handlers of the board (boardCardActions.ts). The title link opens the
   // task page with the return state of the board (packet 019, KX-07).
   actions: CardActions;
+  // Packet 096 (BK-01): the select mode of the board, or absent.
+  select?: ColumnSelect;
+}
+
+export interface ColumnSelect {
+  ids: ReadonlySet<string>;
+  full: boolean;
+}
+
+// The memoised cards of one column (packet 091), with their select mode flags (packet 096).
+function CardList(props: BoardColumnProps & { held: boolean; complete: boolean }) {
+  const { column, onMove, onReorder, moving, held, complete, actions, drag, select } = props;
+  return (
+    <ul className="cards" role="list">
+      {column.items.map((card, index) => {
+        const selected = select?.ids.has(card.id) ?? false;
+        return (
+          <BoardCard
+            key={card.id}
+            card={card}
+            first={index === 0}
+            last={index === column.items.length - 1}
+            complete={complete}
+            canMove={onMove !== undefined}
+            canReorder={onReorder !== undefined}
+            moving={moving}
+            held={held}
+            draggable={drag.card(column, index).draggable === true}
+            dragging={drag.dragging === card.id}
+            actions={actions}
+            selecting={select !== undefined}
+            selected={selected}
+            selectDisabled={(select?.full ?? false) && !selected}
+          />
+        );
+      })}
+    </ul>
+  );
 }
 
 export function BoardColumn(props: BoardColumnProps) {
-  const { column, filtered, onMove, onReorder, onLoadMore, loadingMore, moving, footer } = props;
-  const { actions, drag } = props;
+  const { column, filtered, onLoadMore, loadingMore, footer, drag } = props;
   const held = props.held ?? false;
   const label = WORKFLOW_LABELS[column.status];
   const headingId = `column-${column.status}`;
@@ -57,24 +94,7 @@ export function BoardColumn(props: BoardColumnProps) {
       {column.items.length === 0 ? (
         <p>{filtered ? "No tasks match the filters." : "No tasks."}</p>
       ) : (
-        <ul className="cards" role="list">
-          {column.items.map((card, index) => (
-            <BoardCard
-              key={card.id}
-              card={card}
-              first={index === 0}
-              last={index === column.items.length - 1}
-              complete={complete}
-              canMove={onMove !== undefined}
-              canReorder={onReorder !== undefined}
-              moving={moving}
-              held={held}
-              draggable={drag.card(column, index).draggable === true}
-              dragging={drag.dragging === card.id}
-              actions={actions}
-            />
-          ))}
-        </ul>
+        <CardList {...props} held={held} complete={complete} />
       )}
       {!complete && (
         <Button

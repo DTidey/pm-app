@@ -56,6 +56,8 @@ export default defineConfig({
     // Packet 088: status and comment notifications in the inbox (AT-64 comment part) and the
     // comment case of AT-84 on the project board and the team board.
     { name: "comment-notifications", testMatch: "comment-notifications.spec.ts", dependencies: ["sign-in"] },
+    // Packet 096 (I3-10): select mode on both boards and the team retirement checklist.
+    { name: "bulk-selection", testMatch: "bulk-selection.spec.ts", dependencies: ["sign-in"] },
     // Packet 070: the 90-day purge on a connected inbox (AT-64.8, AT-64.10). The host runs each
     // purge through the purge channel of run_e2e.py, with a new operator container each time.
     {

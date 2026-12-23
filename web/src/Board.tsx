@@ -30,6 +30,10 @@
 // Packet 081 (I3-05): the team board subscribes to `team-board:{team_id}` with the same live rules
 // as the project board: the 300 ms column window, the reload after each `subscribed`, the purge
 // on `view.refetch` and background reloads that never refresh the idle clock (RT-05, AT-65, AT-66).
+//
+// Packet 096 (I3-10, BK-01, BK-02, DEC-52.8): select mode on both boards. A writer selects up to
+// 100 loaded cards, previews a bulk action in the Dialog and confirms it. A purge or a denial
+// clears the selection and closes the Dialog (AC-29).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -45,7 +49,9 @@ import type {
   TaskCard,
 } from "./boardApi";
 import { useCardActions } from "./boardCardActions";
-import { BoardColumn } from "./BoardColumn";
+import { BoardColumn, type ColumnSelect } from "./BoardColumn";
+import { BoardSelectMode, SelectToggle, useBoardBulk } from "./boardBulk";
+import type { Selection } from "./boardSelection";
 import { LOST_DRAG, useBoardDrag } from "./boardDrag";
 import { BoardFilterBar, type FilterOptions } from "./BoardFilterBar";
 import {
@@ -220,6 +226,7 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
       purging.current = formOpen;
       setFormOpen(false);
       filterOptions.reset();
+      bulk.clear(); // packet 096 (AC-29): no selected task and no preview stay after a denial
     },
   };
   const [restore] = useState(() =>
@@ -244,6 +251,17 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
   const options = filterOptions.options;
   const { result, busy, working } = board;
   const shown = result?.kind === "ok" ? result.data : null;
+  const bulk = useBoardBulk({
+    csrfToken: me.csrf_token,
+    onSignedOut,
+    columns: shown?.board.columns ?? null,
+    run: board.guarded,
+    onChanged: (changed) => {
+      report(changed, "");
+      void board.refresh("background");
+      refreshOptions();
+    },
+  });
   const client = useLiveClient();
   // Packet 029 round 2 (finding 3, AC-29 rule 3): the purge also closes the create form, with the
   // project notes that it read, and drops the loaded filter options.
@@ -256,6 +274,7 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
         purging.current = formOpen;
         setFormOpen(false);
         filterOptions.reset();
+        bulk.clear();
         board.purge();
       }),
   };
@@ -368,6 +387,7 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
           >
             Refresh
           </Button>
+          {writer && result.kind === "ok" && <SelectToggle bulk={bulk} />}
           {result.kind === "ok" && <SortControl order={order} onChange={changeOrder} />}
         </div>
       )}
@@ -401,9 +421,13 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
           onSignedOut={onSignedOut}
         />
       )}
+      {writer && (
+        <BoardSelectMode bulk={bulk} target={target} shown={shown !== null} run={board.guarded} onSignedOut={onSignedOut} />
+      )}
       {shown !== null && (
         <BoardColumns
           shown={shown}
+          select={writer && bulk.selection.active ? bulk.selection : undefined}
           narrow={narrow ? { chosen: column, onChoose: chooseColumn } : null}
           busy={busy}
           working={working}
@@ -674,6 +698,8 @@ interface BoardColumnsProps {
   onDoneScope: (scope: DoneScope) => void;
   navigate: Navigate;
   returnTo: ReturnState;
+  // Packet 096: the selection of select mode, or absent.
+  select?: Selection;
 }
 
 // KX-01: the four columns in the order of the server answer (To Do, In Progress, Blocked, Done).
@@ -689,7 +715,11 @@ function BoardColumns(props: BoardColumnsProps) {
   const view = { visible, layout: narrow === null ? "wide" : `narrow:${narrow.chosen}` };
   const drag = useBoardDrag(columns, { onMove, onReorder, onCancel, onDragState }, working, view);
   // Packet 091: one stable handler object, so a live reload renders only the changed cards.
-  const actions = useCardActions({ columns, drag, onMove, onReorder, navigate, returnTo });
+  const select = props.select;
+  const onSelect = select?.toggle;
+  const actions = useCardActions({ columns, drag, onMove, onReorder, navigate, returnTo, onSelect });
+  const columnSelect: ColumnSelect | undefined =
+    select === undefined ? undefined : { ids: select.ids, full: select.full };
   const filtered = isFiltered(shown.filters);
   const doneWindow: DoneWindow = shown.board.done_window;
   return (
@@ -711,6 +741,7 @@ function BoardColumns(props: BoardColumnsProps) {
             loadingMore={busy}
             onLoadMore={() => onLoadMore(column.status)}
             actions={actions}
+            select={columnSelect}
             footer={
               column.status === "done" && (
                 <DoneWindowNote window={doneWindow} onChange={onDoneScope} />

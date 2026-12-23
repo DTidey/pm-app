@@ -41,6 +41,8 @@ export function card(n: number, status: WorkflowState, revision = 1): TaskCard {
     workflow_revision: revision,
     scope_revision: 1,
     assignees: [],
+    // Packet 096: off by default, so the cards of the older tests do not show the flag.
+    needs_active_assignee: false,
   };
 }
 

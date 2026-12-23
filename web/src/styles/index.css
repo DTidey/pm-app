@@ -458,6 +458,34 @@
     color: var(--color-muted-foreground);
   }
 
+  /* Packet 096 (ON-03, DEC-52.9): the handover flag, in the Blocked chip colours (5.6:1). */
+  .card-flag {
+    width: fit-content;
+    padding: 0.0625rem 0.5rem;
+    border-radius: 9999px;
+    background-color: var(--color-blocked-soft);
+    font-size: 0.71875rem;
+    font-weight: 600;
+    color: var(--color-blocked);
+  }
+
+  /* Packet 096 (BK-01): the select mode checkbox of a card and the selection bar. */
+  .card-select {
+    align-self: flex-start;
+  }
+
+  .selection-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-block: 0.75rem;
+  }
+
+  .bulk-preview {
+    max-height: 16rem;
+    overflow-y: auto;
+  }
+
   .card-tools {
     display: flex;
     flex-direction: column;

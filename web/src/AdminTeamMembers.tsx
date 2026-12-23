@@ -1,4 +1,5 @@
 // Packet 018: the member screen of one team (AC-16). Add and remove members.
+// Packet 096 (DEC-41.1): the team retirement checklist of a team that is not retired.
 import { type FormEvent, useCallback, useState } from "react";
 
 import {
@@ -14,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 
 import { AdminNav } from "./AdminNav";
+import { RetireTeam } from "./AdminRetireTeam";
 import { firstFailure } from "./adminSession";
 import type { ApiResult, Interaction, Me } from "./api";
 import { Link } from "./Link";
@@ -92,7 +94,12 @@ export function AdminTeamMembers({
         </>
       )}
       {result?.kind === "ok" && (
-        <TeamMembers data={result.data} csrfToken={me.csrf_token} writes={writes} />
+        <TeamMembers
+          data={result.data}
+          csrfToken={me.csrf_token}
+          writes={writes}
+          onSignedOut={onSignedOut}
+        />
       )}
     </section>
   );
@@ -102,9 +109,10 @@ interface TeamMembersProps {
   data: TeamData;
   csrfToken: string;
   writes: AdminWrite;
+  onSignedOut?: OnSignedOut;
 }
 
-function TeamMembers({ data, csrfToken, writes }: TeamMembersProps) {
+function TeamMembers({ data, csrfToken, writes, onSignedOut }: TeamMembersProps) {
   const { team, members } = data;
   const remove = (user: AdminUser) =>
     writes.run(
@@ -127,44 +135,59 @@ function TeamMembers({ data, csrfToken, writes }: TeamMembersProps) {
         // The key resets the select after every reload of the member list.
         <AddMember key={members.map((m) => m.id).join()} data={data} csrfToken={csrfToken} writes={writes} />
       )}
-      {members.length === 0 ? (
-        <p>No members.</p>
-      ) : (
-        <TableScroll label="Members table">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Email</th>
-                <th scope="col">Status</th>
-                <th scope="col">Membership</th>
-              </tr>
-            </thead>
-            <tbody>
-              {members.map((user) => (
-                <tr key={user.id}>
-                  <td>{displayName(user)}</td>
-                  <td>{user.email ?? ""}</td>
-                  <td>{user.suspended ? "Suspended" : "Active"}</td>
-                  <td>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      type="button"
-                      aria-label={`Remove ${displayName(user)}`}
-                      disabled={writes.pending}
-                      onClick={() => void remove(user)}
-                    >
-                      Remove
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableScroll>
+      <MemberTable members={members} pending={writes.pending} onRemove={(user) => void remove(user)} />
+      {!team.retired && onSignedOut !== undefined && (
+        <RetireTeam team={team} csrfToken={csrfToken} writes={writes} onSignedOut={onSignedOut} />
       )}
     </>
+  );
+}
+
+interface MemberTableProps {
+  members: AdminUser[];
+  pending: boolean;
+  onRemove: (user: AdminUser) => void;
+}
+
+// Packet 096: the member table of packet 018, unchanged, in its own component (AGENTS.md size).
+function MemberTable({ members, pending, onRemove }: MemberTableProps) {
+  if (members.length === 0) {
+    return <p>No members.</p>;
+  }
+  return (
+    <TableScroll label="Members table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Email</th>
+            <th scope="col">Status</th>
+            <th scope="col">Membership</th>
+          </tr>
+        </thead>
+        <tbody>
+          {members.map((user) => (
+            <tr key={user.id}>
+              <td>{displayName(user)}</td>
+              <td>{user.email ?? ""}</td>
+              <td>{user.suspended ? "Suspended" : "Active"}</td>
+              <td>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  aria-label={`Remove ${displayName(user)}`}
+                  disabled={pending}
+                  onClick={() => onRemove(user)}
+                >
+                  Remove
+                </Button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableScroll>
   );
 }
 

@@ -5,6 +5,7 @@
 import { type DragEvent, memo } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 
 import type { TaskCard } from "./boardApi";
 import type { CardActions } from "./boardCardActions";
@@ -28,6 +29,10 @@ interface BoardCardProps {
   draggable: boolean;
   dragging: boolean;
   actions: CardActions;
+  // Packet 096 (BK-01): select mode. `selectDisabled`: 100 cards are selected, not this one.
+  selecting: boolean;
+  selected: boolean;
+  selectDisabled: boolean;
 }
 
 export const BoardCard = memo(function BoardCard(props: BoardCardProps) {
@@ -43,25 +48,14 @@ export const BoardCard = memo(function BoardCard(props: BoardCardProps) {
       onDrop={(event: DragEvent<HTMLLIElement>) => actions.drop(card.id, event)}
       onDragEnd={() => actions.dragEnd(card.id)}
     >
+      {props.selecting && <CardSelect {...props} />}
       <p className="card-id">{card.display_id}</p>
       <p className="card-title">
         <Link to={taskPath(card.id)} navigate={actions.openTask}>
           {card.title}
         </Link>
       </p>
-      {card.project !== undefined && (
-        <p className="card-project">
-          {card.project === null
-            ? "Operational"
-            : `Project: ${card.project.name} (${card.project.display_id})`}
-        </p>
-      )}
-      <p className="card-team">Team: {card.team.name}</p>
-      <p className="card-assignees">
-        {card.assignees.length === 0
-          ? "Unassigned"
-          : `Assignees: ${card.assignees.map(personName).join(", ")}`}
-      </p>
+      <CardFacts card={card} />
       {(canMove || canReorder) && (
         // Packet 064: shown on hover and on focus within the card on a wide screen with
         // hover, always otherwise (index.css). Opacity only, so the buttons stay in the
@@ -84,6 +78,44 @@ export const BoardCard = memo(function BoardCard(props: BoardCardProps) {
     </li>
   );
 });
+
+// Packet 096 (BK-01): the labelled native checkbox of select mode.
+function CardSelect({ card, selected, selectDisabled, actions }: BoardCardProps) {
+  return (
+    <Checkbox
+      className="card-select"
+      aria-label={`Select ${card.display_id}`}
+      checked={selected}
+      disabled={selectDisabled}
+      onChange={() => actions.select(card.id)}
+    />
+  );
+}
+
+// The project or "Operational" (KX-02), the team, the assignees and the handover flag.
+function CardFacts({ card }: { card: TaskCard }) {
+  return (
+    <>
+      {card.project !== undefined && (
+        <p className="card-project">
+          {card.project === null
+            ? "Operational"
+            : `Project: ${card.project.name} (${card.project.display_id})`}
+        </p>
+      )}
+      <p className="card-team">Team: {card.team.name}</p>
+      <p className="card-assignees">
+        {card.assignees.length === 0
+          ? "Unassigned"
+          : `Assignees: ${card.assignees.map(personName).join(", ")}`}
+      </p>
+      {card.needs_active_assignee && (
+        // Packet 096 (ON-03, DEC-52.9): no stored assignee is currently eligible.
+        <p className="card-flag">Needs an active assignee</p>
+      )}
+    </>
+  );
+}
 
 interface MoveToProps {
   card: TaskCard;
