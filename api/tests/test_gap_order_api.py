@@ -11,6 +11,7 @@ order when the address has no sort.
 from __future__ import annotations
 
 import datetime
+import re
 import uuid
 from typing import Any
 
@@ -233,7 +234,11 @@ async def test_at97_1_sort_options_listed(app: FastAPI, path: str) -> None:
     schema = app.openapi()
     parameters = {param["name"]: param for param in schema["paths"][path]["get"]["parameters"]}
     sort = _resolve(schema, parameters["sort"]["schema"])
-    assert sort["enum"] == SORT_OPTIONS
+    # Packet 097 (CF-15): a pattern of the standard options and `cf.<key>`, not an enum.
+    pattern = re.compile(sort["pattern"])
+    assert all(pattern.fullmatch(option) for option in SORT_OPTIONS)
+    assert pattern.fullmatch("cf.f_7k2m9q")
+    assert not any(pattern.fullmatch(other) for other in ("rank", "cf.", "manualx", "title\x00"))
     assert parameters["sort"]["schema"].get("default", sort.get("default")) == "manual"
     direction = _resolve(schema, parameters["dir"]["schema"])
     assert direction["enum"] == ["asc", "desc"]

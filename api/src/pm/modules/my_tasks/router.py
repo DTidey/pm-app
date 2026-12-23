@@ -12,6 +12,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from pm.common.field_query import refuse_field_params
 from pm.common.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from pm.common.problems import (
     FORBIDDEN_RESPONSE,
@@ -65,6 +66,7 @@ def my_task_filter(
 async def get_my_tasks(
     request: Request,
     actor: InteractiveActor,
+    _no_fields: Annotated[None, Depends(refuse_field_params)],  # packet 097 (AT-97)
     my_filter: Annotated[MyTaskFilter, Depends(my_task_filter)],
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     cursor: str | None = None,

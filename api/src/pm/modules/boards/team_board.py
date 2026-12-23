@@ -21,6 +21,7 @@ from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.common.sealing import CursorSealer
+from pm.modules.boards.field_resolve import resolve_fields
 from pm.modules.boards.filters import check_references
 from pm.modules.boards.paging import ColumnContext, open_cursor
 from pm.modules.boards.schemas import (
@@ -37,6 +38,7 @@ from pm.modules.boards.schemas import (
 from pm.modules.boards.service import (
     DONE_WINDOW,
     BoardScope,
+    applied_page,
     board_population,
     read_column_page,
     read_columns,
@@ -121,13 +123,15 @@ async def team_board(
     cutoff = datetime.datetime.now(datetime.UTC) - DONE_WINDOW
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         row = await _enter(connection, actor, team_id, board_filter)
-        scope = BoardScope(actor, Board.TEAM, team_id, board_filter)
+        # Packet 097 (KX-11, CF-06): organisation task fields only, so no project.
+        fields = await resolve_fields(connection, actor, None, board_filter, order)
+        scope = BoardScope(actor, Board.TEAM, team_id, fields.board_filter)
         columns, window = await read_columns(
             connection,
             scope,
             done=done,
             limit=limit,
-            order=order,
+            order=fields.order,
             sealer=sealer,
             cutoff=cutoff,
             build=team_cards,
@@ -136,6 +140,7 @@ async def team_board(
         team=TeamRef(id=row.id, name=row.name),
         columns=[TeamBoardColumn(**vars(column)) for column in columns],
         done_window=window,
+        field_notice=fields.notice,
     )
 
 
@@ -148,16 +153,22 @@ async def team_column_page(
     sealer: CursorSealer,
 ) -> TeamColumnPage:
     """KX-04: Load more and the column reload of one team board column. A cursor of another
-    context gives 400. A changed column gives 409 (DEC-40)."""
+    context gives 400. A changed column gives 409 (DEC-40).
+
+    Packet 097 round 2: a token that does not open gives 400 before the custom field check, as on
+    the project board column page."""
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         await _board_team(connection, actor, page.scope_id)  # 404 before any 400 or 422
+        if cursor is not None:
+            sealer.open(cursor)
+        page, notice = await applied_page(connection, actor, None, page)
         position = open_cursor(sealer, cursor, page) if cursor is not None else None
         await check_references(connection, actor, _people(page.scope_id), page.board_filter)
         scope = BoardScope(actor, Board.TEAM, page.scope_id, page.board_filter)
         column, window = await read_column_page(
             connection, scope, page, position, limit, sealer, team_cards
         )
-    return TeamColumnPage(**vars(column), done_window=window)
+    return TeamColumnPage(**vars(column), done_window=window, field_notice=notice)
 
 
 def team_people_context(team_id: uuid.UUID) -> str:

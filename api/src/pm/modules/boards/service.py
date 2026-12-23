@@ -13,6 +13,7 @@ Packet 075 generalises the scope to a board kind and a scope ID, so the team boa
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import uuid
 from collections.abc import Awaitable, Callable
@@ -24,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.common.sealing import CursorSealer
 from pm.modules.boards.errors import ColumnChangedError
+from pm.modules.boards.field_resolve import resolve_fields
 from pm.modules.boards.filters import check_references, filter_conditions
 from pm.modules.boards.paging import (
     ColumnContext,
@@ -40,6 +42,7 @@ from pm.modules.boards.schemas import (
     ColumnPage,
     DoneScope,
     DoneWindow,
+    FieldNotice,
     ProjectBoard,
 )
 from pm.modules.boards.sorting import after_anchor, column_order
@@ -232,16 +235,18 @@ async def project_board(
 ) -> ProjectBoard:
     cutoff = datetime.datetime.now(datetime.UTC) - DONE_WINDOW
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
-        scope = BoardScope(actor, Board.PROJECT, project_id, board_filter)
         row = await _board_project(connection, actor, project_id)
         people = eligible_project_people(project_id)
         await check_references(connection, actor, people, board_filter)
+        record = ProjectRecord.from_row(row)
+        fields = await resolve_fields(connection, actor, record, board_filter, order)
+        scope = BoardScope(actor, Board.PROJECT, project_id, fields.board_filter)
         columns, window = await read_columns(
             connection,
             scope,
             done=done,
             limit=limit,
-            order=order,
+            order=fields.order,
             sealer=sealer,
             cutoff=cutoff,
             build=project_cards,
@@ -253,6 +258,7 @@ async def project_board(
         project=board_project,
         columns=[BoardColumn(**vars(column)) for column in columns],
         done_window=window,
+        field_notice=fields.notice,
     )
 
 
@@ -298,6 +304,16 @@ async def read_column_page[C: TaskCard](
     return ColumnRead(page.status, cards, total, cursor), window
 
 
+async def applied_page(
+    connection: AsyncConnection, actor: Actor, project: ProjectRecord | None, page: ColumnContext
+) -> tuple[ColumnContext, FieldNotice | None]:
+    """Packet 097: the page context with the checked custom field filters and sort, and the
+    notice of the ignored fields (ARCHITECTURE.md 5.3)."""
+    fields = await resolve_fields(connection, actor, project, page.board_filter, page.order)
+    applied = dataclasses.replace(page, order=fields.order, board_filter=fields.board_filter)
+    return applied, fields.notice
+
+
 async def column_page(
     engine: AsyncEngine,
     actor: Actor,
@@ -308,17 +324,25 @@ async def column_page(
     sealer: CursorSealer,
 ) -> ColumnPage:
     """KX-04: one page of one project board column. A cursor of another context gives 400. A
-    changed column gives 409."""
+    changed column gives 409.
+
+    Packet 097: the cursor binds the filter and the sort that the board applies after the custom
+    field check, so the binding is checked after the project read. A token that does not open
+    still gives 400 first, as before (packet 039 round 2)."""
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
-        position = open_cursor(sealer, cursor, page) if cursor is not None else None
-        scope = BoardScope(actor, Board.PROJECT, project_id, page.board_filter)
-        await _board_project(connection, actor, project_id)
+        if cursor is not None:
+            sealer.open(cursor)
+        row = await _board_project(connection, actor, project_id)
         people = eligible_project_people(project_id)
         await check_references(connection, actor, people, page.board_filter)
+        record = ProjectRecord.from_row(row)
+        page, notice = await applied_page(connection, actor, record, page)
+        position = open_cursor(sealer, cursor, page) if cursor is not None else None
+        scope = BoardScope(actor, Board.PROJECT, project_id, page.board_filter)
         column, window = await read_column_page(
             connection, scope, page, position, limit, sealer, project_cards
         )
-    return ColumnPage(**vars(column), done_window=window)
+    return ColumnPage(**vars(column), done_window=window, field_notice=notice)
 
 
 def people_context(project_id: uuid.UUID) -> str:

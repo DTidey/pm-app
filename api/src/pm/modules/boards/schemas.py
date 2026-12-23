@@ -10,6 +10,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
+from pm.modules.fields.enums import FieldType
 from pm.modules.my_tasks.schemas import WorkOrigin
 from pm.modules.tasks.enums import WorkflowState
 from pm.modules.tasks.schemas import ProjectRef, TaskCard, TeamRef
@@ -17,6 +18,43 @@ from pm.modules.tasks.schemas import ProjectRef, TaskCard, TeamRef
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+# ---- Packet 097: custom field filters and Sort by (CF-13, CF-15, KX-11) ----
+
+
+@dataclass(frozen=True)
+class FieldFilter:
+    """One custom field filter (`cf.<key>`, `cf.<key>.from`, `cf.<key>.to`). The route reads the
+    request form. The board then checks the field and sets `type`, and normalises the values:
+    option IDs, user IDs or `true`/`false` in `values`, sorted and unique, or an inclusive range in
+    `low` and `high`."""
+
+    key: str
+    values: tuple[str, ...] = ()
+    low: str | None = None
+    high: str | None = None
+    type: FieldType | None = None
+
+
+@dataclass(frozen=True)
+class FieldSort:
+    """A sort by a custom field. The board checks the field and sets `type`. `options` holds the
+    option IDs of a single-select field in option order (CF-15)."""
+
+    key: str
+    type: FieldType | None = None
+    options: tuple[str, ...] = ()
+
+
+class FieldNotice(_Strict):
+    """P (ARCHITECTURE.md 5.3): the board ignored the custom fields in `keys`, because they are
+    retired, unknown or not available to the actor on this board. One answer for every cause
+    (AC-25, AT-72, AT-77). `sort_reset` is true when the sort fell back to the manual order. The
+    keys are the request keys, sorted, so the notice discloses nothing new."""
+
+    keys: list[str]
+    sort_reset: bool
 
 
 class DoneScope(StrEnum):
@@ -70,14 +108,19 @@ class BoardFilter:
     teams: tuple[uuid.UUID, ...] = ()
     projects: tuple[uuid.UUID, ...] = ()
     origins: tuple[WorkOrigin, ...] = ()
+    fields: tuple[FieldFilter, ...] = ()  # packet 097 (CF-13): sorted by key
 
 
 @dataclass(frozen=True)
 class BoardOrder:
-    """The `sort` and `dir` request parameters. The server stores nothing (KX-11)."""
+    """The `sort` and `dir` request parameters. The server stores nothing (KX-11).
+
+    Packet 097 (CF-15): `field` is set for a sort by a custom field (`sort=cf.<key>`). `sort` is
+    then not used."""
 
     sort: BoardSort = BoardSort.MANUAL
     direction: SortDirection = SortDirection.ASC
+    field: FieldSort | None = None
 
 
 class BoardProject(_Strict):
@@ -112,6 +155,8 @@ class ProjectBoard(_Strict):
     project: BoardProject
     columns: list[BoardColumn]
     done_window: DoneWindow
+    # Packet 097 (ARCHITECTURE.md 5.3): null when the board used every field of the request.
+    field_notice: FieldNotice | None = None
 
 
 class ColumnPage(_Strict):
@@ -122,6 +167,8 @@ class ColumnPage(_Strict):
     total: int
     next_cursor: str | None
     done_window: DoneWindow | None
+    # Packet 097 (ARCHITECTURE.md 5.3): null when the board used every field of the request.
+    field_notice: FieldNotice | None = None
 
 
 # ---- Packet 075: the team board (KB-02, KX-02, KX-03) ----
@@ -147,6 +194,8 @@ class TeamBoard(_Strict):
     team: TeamRef
     columns: list[TeamBoardColumn]
     done_window: DoneWindow
+    # Packet 097 (ARCHITECTURE.md 5.3): null when the board used every field of the request.
+    field_notice: FieldNotice | None = None
 
 
 class TeamColumnPage(_Strict):
@@ -157,6 +206,8 @@ class TeamColumnPage(_Strict):
     total: int
     next_cursor: str | None
     done_window: DoneWindow | None
+    # Packet 097 (ARCHITECTURE.md 5.3): null when the board used every field of the request.
+    field_notice: FieldNotice | None = None
 
 
 class TeamBoardProjects(_Strict):

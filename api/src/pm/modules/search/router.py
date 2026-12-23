@@ -11,6 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.exceptions import RequestValidationError
 
+from pm.common.field_query import refuse_field_params
 from pm.common.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from pm.common.problems import INVALID_CURSOR_RESPONSE, UNAUTHENTICATED_RESPONSE
 from pm.common.text import StorableText
@@ -41,6 +42,7 @@ def search_term(q: Annotated[StorableText, Query()]) -> str:
 async def get_search(
     request: Request,
     actor: InteractiveActor,
+    _no_fields: Annotated[None, Depends(refuse_field_params)],  # packet 097 (AT-97, CF-13)
     term: Annotated[str, Depends(search_term)],
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     cursor: str | None = None,
