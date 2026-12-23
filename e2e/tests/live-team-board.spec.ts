@@ -136,9 +136,17 @@ test("the team board of user B follows the writes of user A live (AT-62, AT-83, 
 
   await test.step("A links the task to the restricted project: it leaves B's board (AT-86)", async () => {
     const progress = await total(b, "In Progress");
-    const task = await openJson<Record<string, number>>(a, `/api/v1/tasks/${shown.id}`);
+    // Packet 090: the e2e stack runs comment deploy step 2 (packet 082), so the link sends the
+    // preview token of the destination and the detail revision of the same options read (packet
+    // 077). The token digests the detail and discussion revisions, the scope and its audience.
+    const options = await openJson<{
+      detail_revision: number;
+      destinations: { project: { id: string }; preview_token: string }[];
+    }>(a, `/api/v1/tasks/${shown.id}/project-link-options`);
+    const token = options.destinations.find((item) => item.project.id === setup.closed)?.preview_token;
+    expect(token, "the preview token of the restricted project").toBeDefined();
     const path = `/api/v1/tasks/${shown.id}/project-link`;
-    await write(a, "POST", path, { project_id: setup.closed }, task.detail_revision);
+    await write(a, "POST", path, { project_id: setup.closed, preview_token: token }, options.detail_revision);
     await expect(card(column(b, "In Progress"), RENAMED)).toHaveCount(0);
     await expect.poll(() => total(b, "In Progress"), { message: "the In Progress count of B" }).toBe(progress - 1);
     expect(await b.evaluate(() => (window as unknown as { pmE2eLive?: boolean }).pmE2eLive)).toBe(true);
