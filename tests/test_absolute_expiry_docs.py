@@ -33,10 +33,10 @@ def test_register_records_dec49() -> None:
     assert "| DEC-49 | Selected (C) | David Tidey, 2026-12-17 | David Tidey, 2026-12-17 |" in text
     assert f'SES-01 (implementation) item 7: "{OLD_RULE}"' in text
     assert "| Split set 0.6, DEC-49 · 17 Dec 2026 |" in text
-    # Packet 068 records DEC-52, so the ranges run to DEC-52 and include DEC-49.
-    assert "revised for decisions DEC-15–DEC-52" in text
-    assert "## 5 Decisions DEC-15–DEC-52" in text
-    assert "- the decisions DEC-01–DEC-52" in text
+    # Packet 093 records DEC-53, so the ranges run to DEC-53 and include DEC-49.
+    assert "revised for decisions DEC-15–DEC-53" in text
+    assert "## 5 Decisions DEC-15–DEC-53" in text
+    assert "- the decisions DEC-01–DEC-53" in text
     assert 'Superseded by DEC-49: "the decisions DEC-01–DEC-48"' in text
     assert "The approver of DEC-49 is David Tidey, on 2026-12-17." in text
     assert "PM-146" not in text and "PM-147" not in text
