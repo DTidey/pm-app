@@ -9,7 +9,9 @@ value over a limit is refused (01 section 12.1, AT-37).
 - date `YYYY-MM-DD`
 - single-select: one active option ID. Multi-select: distinct option IDs of the field
 - checkbox: true or false
-- person: I3-13. Until then every person value is refused (`PersonValuesNotAvailable`).
+- person (packet 094, CF-16): an array of distinct user IDs, exactly one for a single field and
+  at most 20 for a multiple field. The enabled-user check of a new selection needs the database,
+  so `task_values.check_people()` runs it after this normaliser (CF-08).
 
 A JSON `null` is not a value: the caller treats it as "clear the key" (an absent key is empty).
 """
@@ -20,12 +22,13 @@ import datetime
 import math
 import re
 import urllib.parse
+import uuid
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from pm.common.text import storable_text
-from pm.modules.fields.enums import FieldType
+from pm.modules.fields.enums import Cardinality, FieldType
 
 TEXT_MAX = 500
 LONG_TEXT_MAX = 10_000
@@ -34,14 +37,12 @@ NUMBER_LIMIT = Decimal(10) ** 15
 NUMBER_DECIMALS_MAX = 6
 URL_SCHEMES = frozenset({"http", "https"})
 DATE_FORM = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)  # round 2: only YYYY-MM-DD
+PEOPLE_MAX = 20  # CF-16 (C, DEC-28.3)
+USER_ID_FORM = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 
 
 class ValueNotValid(ValueError):
     """The value does not fit the type, the settings or a CF-11 limit."""
-
-
-class PersonValuesNotAvailable(ValueError):
-    """Person values come with I3-13 (picker, enabled users, CF-16)."""
 
 
 def _text(raw: Any, limit: int) -> str:
@@ -130,8 +131,24 @@ def _multi(raw: Any, settings: dict[str, Any]) -> list[str]:
     return list(raw)
 
 
-def _person(_raw: Any) -> Any:
-    raise PersonValuesNotAvailable()
+def _user_id(raw: Any) -> str:
+    """The canonical lower-case form of one hyphenated user ID."""
+    if not isinstance(raw, str) or USER_ID_FORM.fullmatch(raw) is None:
+        raise ValueNotValid()
+    return str(uuid.UUID(raw))
+
+
+def _person(raw: Any, settings: dict[str, Any]) -> list[str]:
+    """CF-16 (C): one ID for a single field, 1 to 20 distinct IDs for a multiple field."""
+    if not isinstance(raw, list) or not raw:
+        raise ValueNotValid()  # an empty list is no value: the client sends null to clear
+    single = settings.get("cardinality") == Cardinality.SINGLE.value
+    if len(raw) > (1 if single else PEOPLE_MAX):
+        raise ValueNotValid()  # never truncated (01 section 12.1)
+    people = [_user_id(item) for item in raw]
+    if len(set(people)) != len(people):
+        raise ValueNotValid()  # CF-16 (C): the same person once
+    return people
 
 
 SIMPLE: dict[FieldType, Callable[[Any], Any]] = {
@@ -141,7 +158,6 @@ SIMPLE: dict[FieldType, Callable[[Any], Any]] = {
     FieldType.NUMBER: _number,
     FieldType.DATE: _date,
     FieldType.CHECKBOX: _checkbox,
-    FieldType.PERSON: _person,
 }
 
 
@@ -151,4 +167,6 @@ def normalise(field_type: FieldType, settings: dict[str, Any], raw: Any) -> Any:
         return _single(raw, settings)
     if field_type is FieldType.MULTI_SELECT:
         return _multi(raw, settings)
+    if field_type is FieldType.PERSON:
+        return _person(raw, settings)
     return SIMPLE[field_type](raw)

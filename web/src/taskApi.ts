@@ -41,6 +41,16 @@ export interface FieldValue {
   settings: Record<string, unknown>;
   display_order: number;
   value: unknown;
+  // Packet 094 (CF-16, CF-08): the stored people of a person field, with the current name and
+  // `active: false` for a suspended user. Null for the other types. Optional for older fixtures.
+  people?: FieldPerson[] | null;
+}
+
+// Packet 094: one stored person of a person field.
+export interface FieldPerson {
+  id: string;
+  name: string;
+  active: boolean;
 }
 
 // Packet 086 (CF-12): one field of a value change. `values_shown` is false for a retired field

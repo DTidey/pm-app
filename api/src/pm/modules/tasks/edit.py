@@ -49,6 +49,7 @@ from pm.modules.activity.service import edited_details, record_task_activity, te
 from pm.modules.fields.task_values import (
     NO_CHANGE,
     ValuePlan,
+    check_people,
     lock_definitions,
     plan_values,
     record_removal,
@@ -250,6 +251,7 @@ async def _final_changes(
     project move, the source project's values that CF-17 removes."""
     requested = body.custom_values or {}
     plan = plan_values(definitions, locked.project_id, requested, locked.custom_values)
+    await check_people(connection, plan)  # packet 094 (CF-08)
     removed: dict[str, Any] = {}
     if changes.link is not None:
         fields = await source_fields(connection, locked)

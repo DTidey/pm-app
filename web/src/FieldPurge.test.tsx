@@ -274,6 +274,20 @@ test("the purge helpers clear values and value entries only", () => {
   expect(isFieldPurge({ view: FIELD_VIEW, task_id: "" })).toBe(false);
   expect(isFieldPurge(null)).toBe(false);
   expect(withoutValues(task(SECRET)).custom_fields?.[0].value).toBeNull();
+  // Packet 094: the names of a person field go with its value
+  const person = task(null);
+  const withPeople: Task = {
+    ...person,
+    custom_fields: person.custom_fields?.map((field) => ({
+      ...field,
+      type: "person",
+      value: ["0190f000-0000-7000-8000-0000000000aa"],
+      people: [{ id: "0190f000-0000-7000-8000-0000000000aa", name: SECRET, active: false }],
+    })),
+  };
+  const purged = withoutValues(withPeople).custom_fields?.[0];
+  expect([purged?.value, purged?.people]).toEqual([null, null]);
+  expect(JSON.stringify(withoutValues(withPeople))).not.toContain(SECRET);
   const other: ActivityEntry = { ...VALUE_ENTRY, id: "e2", action: "task.comment_added" } as ActivityEntry;
   const cleared = withoutValueEntries(activityPage([VALUE_ENTRY, other]));
   expect(cleared.items.map((entry) => entry.action)).toEqual(["task.comment_added"]);

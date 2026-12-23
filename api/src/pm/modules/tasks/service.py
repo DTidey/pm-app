@@ -31,6 +31,7 @@ from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import created_details, record_task_activity, workflow_details
 from pm.modules.fields.task_values import (
     ValuePlan,
+    check_people,
     lock_definitions,
     plan_values,
     record_value_activity,
@@ -283,6 +284,7 @@ async def create_task(engine: AsyncEngine, actor: Actor, body: TaskCreate) -> Ta
         await _check_assignees(connection, body)
         definitions = await lock_definitions(connection, list(requested))
         plan = plan_values(definitions, body.project_id, requested, {})
+        await check_people(connection, plan)  # packet 094 (CF-08)
         task_id = await _insert_task(connection, fresh, body, plan)
         notified = await _insert_assignees(connection, fresh, task_id, body)
         row = await _read_row(connection, fresh, task_id)

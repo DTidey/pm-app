@@ -33,7 +33,6 @@ from value_support import (
     VALUE_KEYS,
     field,
     option,
-    person_not_available,
     revisions,
     set_values,
     shown_values,
@@ -152,18 +151,6 @@ async def test_cf03_select_values(app: FastAPI, world: World) -> None:
     result = await set_values(owner, task["id"], values)
     assert result.status == 200, result.body
     assert await stored(world.engine, task["id"]) == values
-
-
-# AC1 (spec 065 section f, I3-13): every person value is refused with its own answer until the
-# person fields packet lands
-async def test_person_values_not_available(app: FastAPI, world: World) -> None:
-    owner = await world.browser(app, "owner")
-    admin = await world.browser(app, "admin")
-    person = await field(admin, "person")
-    task = await new_task(owner)
-    result = await set_values(owner, task["id"], {person["key"]: [str(world.users["owner"])]})
-    assert (result.status, result.json()) == (422, person_not_available(person["key"]))
-    assert await stored(world.engine, task["id"]) == {}
 
 
 # ---- AC2: writing values (D-05, CON-01, AC-25 rules 16 to 18, AT-73, AT-75) ----

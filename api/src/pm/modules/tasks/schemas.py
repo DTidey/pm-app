@@ -188,6 +188,15 @@ class TaskCard(_Strict):
     assignees: list[UserRef]
 
 
+class PersonRef(_Strict):
+    """Packet 094 (CF-16, CF-08): one stored person of a person field. `name` is the current
+    name. `active` is false for a suspended user, who stays stored and shows as inactive."""
+
+    id: uuid.UUID
+    name: str
+    active: bool
+
+
 class FieldValue(_Strict):
     """Packet 086 (CF-06, KX-07): one active field of the task, its display data and its value.
     `value` is the stored value (ARCHITECTURE.md 5.2), or null when the key is absent (empty).
@@ -202,6 +211,8 @@ class FieldValue(_Strict):
     settings: dict[str, Any]
     display_order: int
     value: Any
+    # Packet 094: the stored people of a person field in value order, null for the other types.
+    people: list[PersonRef] | None
 
 
 class TaskDetail(_Strict):

@@ -123,3 +123,19 @@ class CardFields(_Strict):
 class CardFieldsView(_Strict):
     project_id: uuid.UUID
     keys: list[str]
+
+
+class PersonCandidate(_Strict):
+    """Packet 094 (CF-16, AC-26 rule 9): one enabled user for a person field. The user ID, the
+    name and the names of the person's teams that are not retired, and nothing else."""
+
+    id: uuid.UUID
+    name: str
+    teams: list[str]
+
+
+class PeoplePage(_Strict):
+    """Packet 094: at most 20 people in name and ID order. No total (AC-26 rule 2: no counts)."""
+
+    items: list[PersonCandidate]
+    next_cursor: str | None

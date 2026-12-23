@@ -38,12 +38,14 @@ export function isFieldPurge(data: unknown): data is FieldPurge {
   );
 }
 
-// The task without its values: each field stays, with a null value, until the refetch.
+// The task without its values: each field stays, with a null value, until the refetch. Packet
+// 094: the people of a person field go with the value.
 export function withoutValues(task: TaskDetail): TaskDetail {
   if (task.custom_fields === undefined) {
     return task;
   }
-  return { ...task, custom_fields: task.custom_fields.map((field) => ({ ...field, value: null })) };
+  const custom_fields = task.custom_fields.map((field) => ({ ...field, value: null, people: null }));
+  return { ...task, custom_fields };
 }
 
 // The activity page without its value entries. The total counts the entries that stay.

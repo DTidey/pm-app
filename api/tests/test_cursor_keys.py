@@ -34,6 +34,7 @@ from pm.modules.audit import reading as audit_reading
 from pm.modules.boards import service as boards_service
 from pm.modules.boards import team_board
 from pm.modules.comments import reading as comments_reading
+from pm.modules.fields import people as people_service
 from pm.modules.memberships import service as memberships_service
 from pm.modules.my_tasks import service as my_tasks_service
 from pm.modules.my_tasks.schemas import MyTaskFilter, WorkOrigin
@@ -189,6 +190,9 @@ def _worst_cases() -> list[tuple[str, list[Any]]]:
     cases.append((search_service.cursor_context("x" * 200), [2, 1, BIGINT_MAX]))
     # Packet 084: the administrator audit holds only an audit row ID.
     cases.append((audit_reading.cursor_context("field_id", uuid.UUID(largest)), [largest]))
+    # Packet 094: the people search holds only a user ID, under a field and record context.
+    people = people_service.people_context(uuid.UUID(largest), uuid.UUID(largest))
+    cases.append((people, [largest]))
     # Packet 031: the inbox holds only a notification ID, under a context for each filter.
     for state in InboxState:
         cases.append((inbox_service.cursor_context(state), [largest]))
@@ -221,6 +225,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         "modules/activity/reading.py",  # packet 019
         "modules/audit/reading.py",  # packet 084
         "modules/comments/reading.py",  # packet 077
+        "modules/fields/people.py",  # packet 094
         "modules/my_tasks/service.py",  # packet 024
         "modules/notifications/inbox.py",  # packet 031
         "modules/projects/service.py",
@@ -248,6 +253,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         search_service.cursor_context("x" * 200),
         audit_reading.cursor_context("field_id", largest),
         outstanding_tasks.cursor_context(largest),
+        people_service.people_context(largest, largest),
     } | {inbox_service.cursor_context(state) for state in InboxState}
 
 
