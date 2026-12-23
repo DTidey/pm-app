@@ -22,7 +22,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "bandit",
-    "import-linter==2.17",
+    "import-linter==2.18",
     "mypy",
     "pip-audit",
     "pre-commit",
