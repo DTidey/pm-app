@@ -1356,4 +1356,21 @@ test("a late denial of a departure lookup after a reconnect keeps the reload of 
   expect(screen.getByText("T-1")).toBeTruthy();
 });
 
+// Packet 095 round 3 (AT-101, watcher 3): the project board shares `liveColumns()`. A departed
+// card on a page that the board did not load reloads the column with a next page only
+test("AT-101: task.left_board of an unloaded card reloads the project board column with a next page", async () => {
+  const one = card(1, "todo");
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one], { todo: 3 }, { todo: "next" })),
+    [column("todo")]: answers({ ...page([one], "todo", 2), next_cursor: "next" }),
+  });
+  const { server, sub } = await liveBoard(fetchMock);
+  expect(screen.getByRole("region", { name: /^To Do \(3\)$/ })).toBeTruthy();
+  server.last.frame({ type: "task.left_board", sub, task_id: "unloaded-task" });
+  await screen.findByRole("region", { name: /^To Do \(2\)$/ });
+  expect(titles(/^To Do/)).toEqual(["T-1"]);
+  expect(callsTo(fetchMock, column("todo"))).toHaveLength(1);
+  expect(callsTo(fetchMock, column("in_progress"))).toHaveLength(0);
+});
+
 export type { ProjectBoard };

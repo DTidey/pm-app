@@ -51,6 +51,9 @@ export default defineConfig({
     { name: "team-board-order", testMatch: "team-board-order.spec.ts", dependencies: ["sign-in"] },
     // Packet 081: the live team board. A change of one user reaches the team board of another.
     { name: "live-team-board", testMatch: "live-team-board.spec.ts", dependencies: ["sign-in"] },
+    // Packet 095: AT-101 as written, the project-link case. T leaves the team board of four
+    // watchers, watcher 4 reconnects with no replay, and watcher 5 sees nothing of T.
+    { name: "at101", testMatch: "at101-left-board.spec.ts", dependencies: ["sign-in"] },
     // Packet 032: live notifications, and the polling fallback with a blocked socket.
     { name: "live-notifications", testMatch: "live-notifications.spec.ts", dependencies: ["sign-in"] },
     // Packet 088: status and comment notifications in the inbox (AT-64 comment part) and the

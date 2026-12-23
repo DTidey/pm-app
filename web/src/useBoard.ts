@@ -1000,6 +1000,10 @@ export function useBoard(
         const column = view?.board.columns.find((each) => each.items.some((item) => item.id === id));
         if (column !== undefined) {
           statuses.add(column.status);
+        } else {
+          // Packet 095 (AT-101, watcher 3): the card is on a page that is not loaded. The reload of
+          // each column with a next page corrects its total.
+          view?.board.columns.filter((each) => each.next_cursor !== null).forEach((each) => statuses.add(each.status));
         }
       }
       const epoch = ctx.live.epoch;
