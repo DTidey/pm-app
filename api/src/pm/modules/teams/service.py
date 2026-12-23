@@ -16,7 +16,7 @@ import uuid
 from typing import Any
 
 from psycopg.errors import UniqueViolation
-from sqlalchemy import exists, func, select, tuple_
+from sqlalchemy import ColumnElement, exists, func, or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -29,6 +29,7 @@ from pm.common.problems import (
     ConflictError,
 )
 from pm.db.engine import read_snapshot
+from pm.modules.projects.models import project
 from pm.modules.tasks.enums import WorkflowState
 from pm.modules.tasks.models import task
 from pm.modules.teams.enums import TEAM_NAME_MAX
@@ -41,7 +42,7 @@ from pm.modules.teams.schemas import (
     TeamViewerPage,
     TeamViewerView,
 )
-from pm.policy.actions import Action, TeamRecord, authorize
+from pm.policy.actions import OPEN_LIFECYCLE, Action, TeamRecord, authorize
 from pm.policy.actor import Actor
 from pm.policy.errors import ForbiddenError, NotFoundError
 from pm.policy.selectors import visible_teams
@@ -224,20 +225,34 @@ async def update_team(
     return await run_protected_write(engine, actor.user_id, {}, work)
 
 
-def _outstanding_work(team_id: uuid.UUID) -> Any:
-    """A task of the team that is not Done and not archived (00-overview, "Outstanding task")."""
-    return exists().where(
+def blocks_retirement(team_id: uuid.UUID) -> tuple[ColumnElement[bool], ...]:
+    """A task of the team that is not Done and not archived (00-overview, "Outstanding task").
+
+    Packet 089 (decided by the approver on 2026-12-22): a task of a Closed or archived project
+    does not block. LIF-03 refuses its team move for every role, so it keeps the retired team.
+    """
+    open_ids = select(project.c.id).where(
+        project.c.archived.is_(False),
+        project.c.lifecycle_status.in_([status.value for status in OPEN_LIFECYCLE]),
+    )
+    return (
         task.c.team_id == team_id,
         task.c.archived.is_(False),
         task.c.workflow_state != WorkflowState.DONE.value,
+        or_(task.c.project_id.is_(None), task.c.project_id.in_(open_ids)),
     )
+
+
+def _outstanding_work(team_id: uuid.UUID) -> Any:
+    return exists().where(*blocks_retirement(team_id))
 
 
 async def retire_team(engine: AsyncEngine, actor: Actor, team_id: uuid.UUID) -> TeamView:
     """AC-16, DEC-32.1, DEC-33: retiring removes access through the team at the next request.
 
     01-work-management, section 5.1 (C, BK-02): reassign outstanding work before final
-    retirement. No reassignment tool exists yet, so a team with outstanding work stays active.
+    retirement. A team with outstanding work stays active. Packet 089: a task of a Closed or
+    archived project does not count (`blocks_retirement()`).
     """
     await check_team(engine, actor, team_id, Action.TEAM_MANAGE)
 

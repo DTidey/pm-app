@@ -1,7 +1,8 @@
 """`GET /api/v1/teams/{team_id}/outstanding-tasks` (packet 087, DEC-41.1, spec 065 section e).
 
 The retirement checklist lists the outstanding tasks of a team: not Done and not archived
-(00-overview, "Outstanding task"), the rule of `retire_team()`. Administrators only
+(00-overview, "Outstanding task"), the rule of `retire_team()`. Packet 089: without the tasks of
+a Closed or archived project (`blocks_retirement()`). Administrators only
 (`team.manage`, AC-16). An administrator reads every task, so the list needs no visibility
 filter beyond `visible_tasks()`. One snapshot gives the page and the total (POL-03). The order
 is the task ID (UUIDv7, creation order). The cursor holds the ID of the last task.
@@ -18,11 +19,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from pm.common.pagination import decode_cursor, encode_cursor, key_parts, uuid_key
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.projects.models import project
-from pm.modules.tasks.enums import DISPLAY_PREFIX, WorkflowState
+from pm.modules.tasks.enums import DISPLAY_PREFIX
 from pm.modules.tasks.models import task
 from pm.modules.tasks.schemas import ProjectRef
 from pm.modules.teams.schemas import OutstandingTask, OutstandingTaskPage
-from pm.modules.teams.service import team_row
+from pm.modules.teams.service import blocks_retirement, team_row
 from pm.policy.actions import Action
 from pm.policy.actor import Actor
 from pm.policy.selectors import visible_tasks
@@ -60,11 +61,7 @@ async def outstanding_tasks(
                 project.c.display_number.label("project_display_number"),
                 project.c.name.label("project_name"),
             )
-            .where(
-                task.c.team_id == team_id,
-                task.c.archived.is_(False),
-                task.c.workflow_state != WorkflowState.DONE.value,
-            )
+            .where(*blocks_retirement(team_id))
         )
         page = outstanding.order_by(task.c.id).limit(limit + 1)
         if cursor is not None:

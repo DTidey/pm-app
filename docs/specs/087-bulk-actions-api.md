@@ -141,6 +141,7 @@ Out of scope / non-goals:
 
 - `GET /api/v1/teams/{team_id}/outstanding-tasks?limit=&cursor=`. Administrators only (`team.manage`).
 - It lists the tasks of the team that are not Done and not archived, in task ID order, with `total` and `next_cursor`.
+- It does not list a task of a Closed or archived project (revised 2026-12-22, packet 089). `retire_team()` uses the same rule, so such a task does not block the retirement. It keeps the retired team.
 - Each item holds `id`, `display_id`, `title`, `status`, `project` and `change_revision`.
 - A non-administrator gets `403`. A missing team gets `404`. A bad cursor gets `400`.
 
@@ -215,5 +216,6 @@ Out of scope / non-goals:
 - 2026-12-22: The destination team is checked once for the request, with the single team write answer `422 invalid_reference`. It is the same team for every task, so a per-item class adds nothing.
 - 2026-12-22 (round 2): The branch is rebased on packet 086. The model derives `ck_activity_action` from `ActivityAction`, and the actions of migration `0013` equal that set.
 - 2026-12-22 (round 2): Spec gap, no behaviour change. The outstanding count includes a task of a Closed or archived project. The bulk team change gives `denied` for it, also to an administrator (LIF-03). Such a team cannot retire. The PR draft lists the options for a decision.
+- 2026-12-22 (packet 089): The approver decided the spec gap of round 2. The outstanding-tasks route and `retire_team()` exclude the tasks of a Closed or archived project. Such a task keeps the retired team. The bulk team change keeps LIF-03, so these tasks still give `denied`. Refer to `docs/specs/089-retire-team-closed-projects.md`.
 - 2026-12-22 (round 2): A replacement does not have the AC-17 `denied` case. An operational task of another team is not readable, so it is `not_found`.
 - 2026-12-22: The lock of the old team board columns. Spec 065 says "every affected board column, on both boards". The batch locks all columns of the old and the new team boards in one sorted list. The single team write locks only the new board. The extra locks write nothing and keep the order.

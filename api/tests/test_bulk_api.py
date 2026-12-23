@@ -515,23 +515,8 @@ async def test_bk02_partial_failure_changes_nothing(
     assert await value(world.engine, counts) == activity_rows
 
 
-# Item for the approver (spec gap, no behaviour change): a task of a Closed project of the team
-# counts as outstanding, and the administrator gets `denied` for its bulk team change too. LIF-03
-# applies to every role (`_task_move()`), so the team cannot retire while that task exists
-async def test_closed_project_task_blocks_retirement(app: FastAPI, world: World) -> None:
-    admin = await world.browser(app, "admin")
-    closed = await insert_task(world.engine, DATA, BOARD_PACK, created_by=world.users["admin"])
-    await run(
-        world.engine,
-        "UPDATE project SET lifecycle_status = 'completed' WHERE id = :id",
-        id=BOARD_PACK,
-    )
-    listed = (await outstanding(admin, DATA)).json()
-    assert [item["id"] for item in listed["items"]] == [str(closed)]
-    result = await bulk(admin, team_body([closed], PLATFORM), [1])
-    assert (result.status, result.json()) == (422, rejected((0, "denied")))
-    refused = await send(admin, "POST", f"/api/v1/teams/{DATA}/retire")
-    assert (refused.status, refused.json()["type"]) == (409, "team_has_outstanding_work")
+# Packet 089 replaces the round 2 spec gap case: a task of a Closed project no longer blocks the
+# retirement. `test_retire_closed_projects.py` holds those cases.
 
 
 # ---- AC5: the outstanding tasks and the retirement checklist (DEC-41.1) ----
