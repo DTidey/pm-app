@@ -1160,3 +1160,4 @@ Cases for the build packets (New), at least three adversarial cases beyond the e
 - 2026-12-20 (round 7, PM-194 A): the hand-off recomputes a fold, and grouped events keep the originating scope. Purge eligibility follows the deployed board features. Purges use their own channel.
 - 2026-12-20 (round 7): the link payload carries the source project. Combined link and value `PATCH` requests are refused.
 - 2026-12-20 (round 8, PM-195 A): a CF-10 frame needs both current task access and access to the originating scope at hand-off. The OR rule of `_passes()` does not apply to it.
+- 2026-12-23 (DEC-53.1): the retirement checklist of section e lists only the tasks that block retirement. A task of a Completed, Cancelled or archived project does not block it. Refer to 07-decision-register, section 5.32.
