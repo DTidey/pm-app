@@ -115,6 +115,14 @@ API_GET_ROUTES: dict[str, list[str]] = {
     "/api/v1/teams/{team_id}/outstanding-tasks": [
         f"/api/v1/teams/{team.id}/outstanding-tasks" for team in TEAMS
     ],
+    # Packet 094: the people search. A viewer edits no field, so 404 (AC-26 rule 8).
+    "/api/v1/people": [
+        f"/api/v1/people?field_id={uuid.uuid7()}&task_id={uuid.uuid7()}",
+        *(
+            f"/api/v1/people?field_id={uuid.uuid7()}&project_id={p.id}&record_type=task"
+            for p in PROJECTS
+        ),
+    ],
 }
 # Packet 012 AC14: the API routes without a GET method. `POST /api/v1/projects` shares its path
 # with the list. Viewers get 403 or 404 on each of them (test_demo_slice.py, the move tests).

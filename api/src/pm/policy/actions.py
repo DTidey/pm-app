@@ -51,6 +51,7 @@ class Action(StrEnum):
     FIELD_READ = "field.read"
     FIELD_MANAGE = "field.manage"
     FIELD_PROMOTE = "field.promote"
+    FIELD_PEOPLE_READ = "field.people.read"
     AUDIT_READ = "audit.read"
     MY_TASKS_READ = "my_tasks.read"
     INBOX_USE = "inbox.use"
@@ -144,6 +145,15 @@ class FieldRecord:
 
     project: ProjectRecord | None
     retired: bool = False
+
+
+@dataclass(frozen=True)
+class PickerRecord:
+    """Packet 094 (AC-26 rule 8): the record of a people search. `task` for an existing task, read
+    with the actor. Or no task and the visible `project` of a new task."""
+
+    task: TaskRecord | None
+    project: ProjectRecord | None
 
 
 def is_manager(actor: Actor, project: ProjectRecord) -> bool:
@@ -273,6 +283,15 @@ def _field_promote(actor: Actor, record: FieldRecord) -> bool:
     return actor.is_administrator and project is not None and not project.archived
 
 
+def _people_read(actor: Actor, record: PickerRecord) -> bool:
+    """Packet 094, AC-26 rule 8: the edit authority of the task (AC-08, AC-17, AC-25 rules 11 and
+    14, LIF-03). For a new task, the create authority in the project (AC-06, LIF-01, LIF-02)."""
+    if record.task is not None:
+        return _task_move(actor, record.task)
+    project = record.project
+    return actor.is_contributor and project is not None and project.open_for_task_work
+
+
 # One entry for each action: the record type and the rule. Anything else denies.
 _RULES: dict[str, Rule] = {
     Action.PROJECT_READ: _project(lambda actor, project: True),
@@ -313,6 +332,8 @@ _RULES: dict[str, Rule] = {
     Action.FIELD_READ: ((FieldRecord,), _field_read),
     Action.FIELD_MANAGE: ((FieldRecord,), _field_manage),
     Action.FIELD_PROMOTE: ((FieldRecord,), _field_promote),
+    # Packet 094: the people search of a person field (AC-26 rule 8).
+    Action.FIELD_PEOPLE_READ: ((PickerRecord,), _people_read),
     # Packet 084 (ACT-01, spec 065 section d): the administrator audit, administrators only.
     Action.AUDIT_READ: _no_record(lambda actor: actor.is_administrator),
     # Packet 024, AC-21 (MY-01): Contributors and administrators use My tasks.

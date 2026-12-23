@@ -320,17 +320,6 @@ def field_value_not_valid(key: str, label: str) -> dict[str, Any]:
     }
 
 
-def person_values_not_available(key: str) -> dict[str, Any]:
-    """Packet 086: person values come with I3-13 (CF-08, CF-16). Until then every person value
-    is refused, with the key that the request sent."""
-    return {
-        "type": "person_values_not_available",
-        "title": "Person field values are not available yet.",
-        "status": 422,
-        "key": key,
-    }
-
-
 # Packet 086 (spec 065 section f): the 422 answers of a task write with `custom_values`.
 VALUE_INVALID_RESPONSE: dict[int | str, dict[str, Any]] = {
     422: {
@@ -344,7 +333,6 @@ VALUE_INVALID_RESPONSE: dict[int | str, dict[str, Any]] = {
                         LINK_WITH_DETAIL_CHANGE,
                         field_key_not_available("f_0000aa"),
                         field_value_not_valid("f_0000aa", "Priority"),
-                        person_values_not_available("f_0000aa"),
                     )
                 }
             }
@@ -375,6 +363,18 @@ FIELD_WRITE_RESPONSES: dict[int | str, dict[str, Any]] = {
             }
         },
     },
+}
+# Packet 094: the 422 answers of `GET /api/v1/people`. A wrong combination of the query
+# parameters is the FastAPI `detail` list. Another record type is a problem body.
+PEOPLE_REQUEST_RESPONSE: dict[int | str, dict[str, Any]] = {
+    422: {
+        "description": "The record type is not available (problem body), or the query names"
+        " the record wrongly (`detail` list).",
+        "content": {
+            MEDIA_TYPE: {"example": RECORD_TYPE_NOT_AVAILABLE},
+            "application/json": {"schema": {"$ref": "#/components/schemas/HTTPValidationError"}},
+        },
+    }
 }
 AUDIT_FILTER_RESPONSE: dict[int | str, dict[str, Any]] = {
     422: _response("Send exactly one of task_id and field_id.", AUDIT_FILTER_REQUIRED)

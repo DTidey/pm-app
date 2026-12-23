@@ -11,6 +11,10 @@
   text records an edit without the old or new text.
 - C (CF-17, DEC-28.1): a project move removes the source project's values. The values go to the
   administrator audit only, and the log line of that audit row holds no value.
+- Packet 094 (CF-08, AC-26 rule 6): a new selection in a person field names an enabled user. A
+  stored person stays valid after a suspension. The check reads the `user` rows without a lock:
+  a suspension is an access change (`disclosure_revision` FOR UPDATE), so it never overlaps a
+  value write, which holds that row FOR SHARE.
 """
 
 from __future__ import annotations
@@ -24,19 +28,15 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from pm.auth.bootstrap import api_operator_account, write_audit
-from pm.common.problems import (
-    ConflictError,
-    field_key_not_available,
-    field_value_not_valid,
-    person_values_not_available,
-)
+from pm.auth.models import user
+from pm.common.problems import ConflictError, field_key_not_available, field_value_not_valid
 from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import record_task_activity
 from pm.modules.fields.enums import FieldState, FieldType, RecordType, Tier
 from pm.modules.fields.models import field_definition
-from pm.modules.fields.values import PersonValuesNotAvailable, ValueNotValid, normalise
+from pm.modules.fields.values import ValueNotValid, normalise
 from pm.modules.tasks.models import task
-from pm.modules.tasks.schemas import FieldValue
+from pm.modules.tasks.schemas import FieldValue, PersonRef
 from pm.policy.actor import Actor
 
 REMOVED_AUDIT_ACTION = "task.custom_values_removed"
@@ -89,8 +89,6 @@ def _available(row: Any, project_id: uuid.UUID | None) -> bool:
 def _normalised(row: Any, raw: Any) -> Any:
     try:
         return normalise(FieldType(row.type), row.settings, raw)
-    except PersonValuesNotAvailable:
-        raise ConflictError(person_values_not_available(row.key)) from None
     except ValueNotValid:
         raise ConflictError(field_value_not_valid(row.key, row.label)) from None
 
@@ -131,6 +129,29 @@ def plan_values(
             plan.set[key] = after
         plan.changes.append(ValueChange(row, before, after))
     return plan
+
+
+def _new_people(change: ValueChange) -> set[str]:
+    """The people that a person value change selects anew: not in the stored value of the key."""
+    if change.definition.type != FieldType.PERSON.value or change.after is None:
+        return set()
+    return set(change.after) - set(change.before or [])
+
+
+async def check_people(connection: AsyncConnection, plan: ValuePlan) -> None:
+    """CF-08 (C), AC-26 rule 6: every new selection names an existing enabled user. An unknown
+    and a suspended user get the same answer, which names the field only. Keys in plan order."""
+    wanted = {person for change in plan.changes for person in _new_people(change)}
+    if not wanted:
+        return
+    statement = select(user.c.id).where(
+        user.c.id.in_(sorted(uuid.UUID(person) for person in wanted)), user.c.suspended.is_(False)
+    )
+    enabled = {str(found) for found in (await connection.scalars(statement))}
+    for change in plan.changes:
+        if not _new_people(change) <= enabled:
+            row = change.definition
+            raise ConflictError(field_value_not_valid(row.key, row.label))
 
 
 def values_expression(plan: ValuePlan) -> ColumnElement[Any]:
@@ -205,7 +226,9 @@ async def task_fields(connection: AsyncConnection, task_row: Any) -> list[FieldV
             field_definition.c.id,
         )
     )
+    rows = list(await connection.execute(statement))
     values = task_row.custom_values
+    people = await _people(connection, rows, values)
     return [
         FieldValue(
             field_id=row.id,
@@ -217,9 +240,38 @@ async def task_fields(connection: AsyncConnection, task_row: Any) -> list[FieldV
             settings=row.settings,
             display_order=row.display_order,
             value=values.get(row.key),
+            people=_shown_people(row, values.get(row.key), people),
         )
-        for row in await connection.execute(statement)
+        for row in rows
     ]
+
+
+async def _people(
+    connection: AsyncConnection, rows: list[Any], values: dict[str, Any]
+) -> dict[str, PersonRef]:
+    """Packet 094 (CF-16, CF-08): the current name and state of each stored person."""
+    ids = {
+        person
+        for row in rows
+        if row.type == FieldType.PERSON.value
+        for person in values.get(row.key) or []
+    }
+    if not ids:
+        return {}
+    statement = select(user.c.id, user.c.name, user.c.suspended).where(
+        user.c.id.in_(sorted(uuid.UUID(person) for person in ids))
+    )
+    return {
+        str(found.id): PersonRef(id=found.id, name=found.name, active=not found.suspended)
+        for found in await connection.execute(statement)
+    }
+
+
+def _shown_people(row: Any, stored: Any, people: dict[str, PersonRef]) -> list[PersonRef] | None:
+    """The stored people of a person field in value order. None for the other types."""
+    if row.type != FieldType.PERSON.value:
+        return None
+    return [people[person] for person in stored or [] if person in people]
 
 
 # ---- CF-17: a project move ----

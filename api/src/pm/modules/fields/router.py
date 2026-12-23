@@ -8,6 +8,8 @@
 - `POST /api/v1/fields/{field_id}/retire` and `.../restore` (CF-09)
 - `GET /api/v1/fields/{field_id}/promotion` and `POST .../promote` with `If-Match` (CF-14)
 - `PUT /api/v1/projects/{project_id}/card-fields` (CF-06, AC-24 rule 2)
+- `GET /api/v1/people?field_id=&task_id=&q=&cursor=`, or `project_id` and `record_type=task` for
+  a new task: the people search of a person field (packet 094, AC-26 rule 8)
 
 Thin routes: the services apply the policy (POL-01, POL-02). No table import here (import-linter,
 ARCHITECTURE.md 4.5).
@@ -18,17 +20,21 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Request, Response, status
+from fastapi import APIRouter, Header, Query, Request, Response, status
+from fastapi.exceptions import RequestValidationError
 
 from pm.common.problems import (
     FIELD_WRITE_RESPONSES,
     FORBIDDEN_RESPONSE,
     IF_MATCH_REQUIRED_RESPONSE,
+    INVALID_CURSOR_RESPONSE,
     NOT_FOUND_RESPONSE,
+    PEOPLE_REQUEST_RESPONSE,
     UNAUTHENTICATED_RESPONSE,
     WRITE_RESPONSES,
 )
-from pm.modules.fields import reading, service
+from pm.common.text import StorableText
+from pm.modules.fields import people, reading, service
 from pm.modules.fields.enums import FieldState, RecordType
 from pm.modules.fields.schemas import (
     CardFields,
@@ -37,6 +43,7 @@ from pm.modules.fields.schemas import (
     FieldEdit,
     FieldList,
     FieldView,
+    PeoplePage,
     PromotionPreview,
 )
 from pm.modules.tasks.router import expected_revision
@@ -157,3 +164,47 @@ async def set_card_fields(
     """CF-06, AC-24 rule 2: the project custom fields on the project board cards, in order."""
     engine = request.app.state.engine
     return await service.set_card_fields(engine, actor, project_id, body.keys)
+
+
+PEOPLE_TEXT_MAX = 200  # as the board text filter (KX-03)
+
+
+def _people_query(
+    field_id: uuid.UUID,
+    task_id: uuid.UUID | None,
+    project_id: uuid.UUID | None,
+    record_type: RecordType | None,
+    q: str | None,
+) -> people.PeopleQuery:
+    """AC-26 rule 8: a task, or a project with `record_type` for a new task. A blank text is no
+    filter. Only tasks take custom fields in Increment 3 (`422 record_type_not_available`)."""
+    if (task_id is None) == (project_id is None) or (project_id is None) != (record_type is None):
+        error = {
+            "type": "value_error",
+            "loc": ("query", "task_id"),
+            "msg": "name task_id, or project_id with record_type",
+        }
+        raise RequestValidationError([error])
+    if record_type is not None:
+        reading.require_task(record_type)
+    text = q.strip() if q is not None else ""
+    return people.PeopleQuery(field_id, task_id, project_id, text or None)
+
+
+@router.get(
+    "/people", responses={**READ_RESPONSES, **INVALID_CURSOR_RESPONSE, **PEOPLE_REQUEST_RESPONSE}
+)
+async def search_people(
+    request: Request,
+    actor: InteractiveActor,
+    field_id: uuid.UUID,
+    task_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+    record_type: RecordType | None = None,
+    q: Annotated[StorableText | None, Query(max_length=PEOPLE_TEXT_MAX)] = None,
+    cursor: str | None = None,
+) -> PeoplePage:
+    """Packet 094 (CF-08, CF-16, AC-26 rules 1, 8 and 9): 20 enabled people for each page, each
+    with the user ID, the name and the team names only. Every denial is a 404."""
+    query = _people_query(field_id, task_id, project_id, record_type, q)
+    return await people.search_people(request.app.state.engine, actor, query, cursor)

@@ -29,6 +29,7 @@ VALUE_KEYS = {
     "settings",
     "display_order",
     "value",
+    "people",  # packet 094 (CF-16, CF-08): null for the other types
 }
 
 
@@ -39,15 +40,6 @@ def value_not_valid(key: str, label: str) -> dict[str, Any]:
         "status": 422,
         "key": key,
         "label": label,
-    }
-
-
-def person_not_available(key: str) -> dict[str, Any]:
-    return {
-        "type": "person_values_not_available",
-        "title": "Person field values are not available yet.",
-        "status": 422,
-        "key": key,
     }
 
 

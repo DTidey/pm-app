@@ -203,6 +203,7 @@ def test_adversarial_static_checks_detect() -> None:
 Paths = Callable[[World, uuid.UUID], str]
 PREVIEW_COMMENT = uuid.UUID("019ae4c0-0000-7000-8000-0000000c0077")
 INVENTORY_FIELD = uuid.UUID("019ae4c0-0000-7000-8000-0000000f0084")  # packet 084
+INVENTORY_PERSON = uuid.UUID("019ae4c0-0000-7000-8000-0000000f0094")  # packet 094
 
 # Each GET route and a valid request for an administrator.
 REQUESTS: dict[str, Paths] = {
@@ -258,6 +259,8 @@ REQUESTS: dict[str, Paths] = {
         f"/api/v1/fields/{INVENTORY_FIELD}/promotion"
     ),
     "/api/v1/admin/audit": lambda w, t: f"/api/v1/admin/audit?task_id={t}",
+    # Packet 094: the people search of a person field on the task.
+    "/api/v1/people": lambda w, t: f"/api/v1/people?field_id={INVENTORY_PERSON}&task_id={t}",
     # Packet 087: the outstanding tasks of the retirement checklist.
     "/api/v1/teams/{team_id}/outstanding-tasks": lambda w, t: (
         f"/api/v1/teams/{PLATFORM}/outstanding-tasks"
@@ -322,6 +325,15 @@ async def _unguarded(
         " VALUES (:id, 'f_000084', 'project', 'task', :p, 'Inventory', 'text', 0, :u, :u)",
         id=INVENTORY_FIELD,
         p=RESEARCH,
+        u=world.users["admin"],
+    )
+    await run(  # packet 094: an organisation person field, for the people search
+        world.engine,
+        "INSERT INTO field_definition (id, key, tier, record_type, label, type, settings,"
+        " display_order, created_by, updated_by)"
+        " VALUES (:id, 'f_000094', 'organisation', 'task', 'People', 'person',"
+        ' \'{"cardinality": "multiple"}\', 0, :u, :u)',
+        id=INVENTORY_PERSON,
         u=world.users["admin"],
     )
     guarded, raw = _spy(monkeypatch, "actor_snapshot"), _spy(monkeypatch, "read_snapshot")
