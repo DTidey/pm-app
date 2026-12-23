@@ -25,6 +25,8 @@ export interface CardActions {
   drop: (id: string, event: DragEvent<HTMLLIElement>) => void;
   dragEnd: (id: string) => void;
   openTask: Navigate;
+  // Packet 096 (BK-01): select or unselect one card in select mode.
+  select: (id: string) => void;
 }
 
 export interface CardProps {
@@ -34,6 +36,7 @@ export interface CardProps {
   onReorder?: (card: TaskCard, placement: Placement, where: string) => void;
   navigate: Navigate;
   returnTo: ReturnState;
+  onSelect?: (id: string) => void;
 }
 
 // The column and the index of a card in the last committed render.
@@ -75,6 +78,7 @@ export function useCardActions(props: CardProps): CardActions {
       drop: (id, event) => handlers(id)?.onDrop?.(event),
       dragEnd: (id) => handlers(id)?.onDragEnd?.(),
       openTask: (path) => latest.current.navigate(path, latest.current.returnTo),
+      select: (id) => latest.current.onSelect?.(id),
     };
   });
   return actions;

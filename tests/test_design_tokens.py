@@ -336,7 +336,16 @@ def test_lists_keep_markers_or_role() -> None:
     assert re.search(r'ol:not\(\[role="list"\]\) \{\s*list-style: decimal;', css)
     assert "list-style: none" not in css
     # Packet 082: "comments", the list of the Discussion section
-    unmarked = {"cards", "inbox", "my-tasks", "search-results", "activity", "comments"}
+    # Packet 096: "bulk-preview", the task list of the bulk preview Dialog
+    unmarked = {
+        "cards",
+        "inbox",
+        "my-tasks",
+        "search-results",
+        "activity",
+        "comments",
+        "bulk-preview",
+    }
     found = set()
     for path in (WEB / "src").glob("*.tsx"):
         if path.name.endswith(".test.tsx"):

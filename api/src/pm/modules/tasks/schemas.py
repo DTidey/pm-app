@@ -186,6 +186,8 @@ class TaskCard(_Strict):
     workflow_revision: int
     scope_revision: int
     assignees: list[UserRef]
+    # Packet 096 (ON-03, DEC-52.9): state not Done and no stored assignee currently eligible.
+    needs_active_assignee: bool
 
 
 class PersonRef(_Strict):

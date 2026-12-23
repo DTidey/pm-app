@@ -16,7 +16,8 @@ from sqlalchemy import ColumnElement, Select, and_, exists, false, or_, select, 
 from pm.auth.models import Role, user
 from pm.modules.projects.enums import Visibility
 from pm.modules.projects.models import project, project_access_grant
-from pm.modules.tasks.models import task
+from pm.modules.tasks.enums import WorkflowState
+from pm.modules.tasks.models import task, task_assignment
 from pm.modules.teams.models import team, team_membership
 from pm.policy.actor import Actor
 
@@ -248,6 +249,41 @@ def eligible_project_people(project_id: uuid.UUID) -> Select[tuple[object, ...]]
     return select(user.c.id, user.c.name).where(
         _writer(), or_(administrator, _reads_project(project_id))
     )
+
+
+def needs_active_assignee() -> ColumnElement[bool]:
+    """Packet 096 (ON-03, DEC-52.9): the condition that the outer task is not Done and no stored
+    assignee is currently eligible. Eligible is the rule of `eligible_assignees()` (ON-02 P
+    sentence, TK-03.P, AC-17): an enabled Contributor or administrator who can read the project
+    of a project task now, or a member of the responsible team, not retired, for an operational
+    task. A task without assignees is also true (ON-03: the conditions overlap). It correlates
+    `task` and the outer-joined `project` of `visible_tasks()`."""
+    administrator = user.c.role == Role.SERVICE_ADMINISTRATOR.value
+    member = (
+        exists()
+        .where(
+            team_membership.c.user_id == user.c.id,
+            team_membership.c.team_id == task.c.team_id,
+            team.c.id == team_membership.c.team_id,
+            team.c.retired.is_(False),
+        )
+        .correlate(user, task)
+    )
+    reads = or_(
+        and_(task.c.project_id.is_not(None), or_(administrator, _project_routes())),
+        and_(task.c.project_id.is_(None), member),
+    )
+    eligible = (
+        exists()
+        .where(
+            task_assignment.c.task_id == task.c.id,
+            user.c.id == task_assignment.c.user_id,
+            task_reader(),
+            reads,
+        )
+        .correlate(task, project)
+    )
+    return and_(task.c.workflow_state != WorkflowState.DONE.value, ~eligible)
 
 
 def project_grants(actor: Actor | None, project_id: uuid.UUID) -> Select[tuple[object, ...]]:

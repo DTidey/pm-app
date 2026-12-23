@@ -36,6 +36,8 @@ export interface TaskCard {
   // Packet 076 (KX-02): a team board card names its project, or null for operational work. A
   // project board card has no such key.
   project?: ProjectRef | null;
+  // Packet 096 (ON-03, DEC-52.9): state not Done and no stored assignee currently eligible.
+  needs_active_assignee: boolean;
 }
 
 export interface BoardColumn {

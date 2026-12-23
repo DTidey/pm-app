@@ -95,3 +95,22 @@ class ProjectPage(_Strict):
     items: list[ProjectView]
     total: int
     next_cursor: str | None
+
+
+class InactiveOwnerProject(_Strict):
+    """Packet 096 (ON-02, DEC-52.9): a project whose owner is suspended (`suspended`) or not an
+    enabled Contributor or administrator (`not_contributor`, AC-04). Read-only."""
+
+    id: uuid.UUID
+    display_id: str
+    name: str
+    lifecycle_status: LifecycleStatus
+    archived: bool
+    owner: NamedRef
+    owner_state: Literal["suspended", "not_contributor"]
+
+
+class InactiveOwnerPage(_Strict):
+    items: list[InactiveOwnerProject]
+    total: int
+    next_cursor: str | None

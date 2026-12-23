@@ -14,14 +14,16 @@ from fastapi import APIRouter, Query, Request, Response, status
 
 from pm.common.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from pm.common.problems import (
+    FORBIDDEN_RESPONSE,
     INVALID_CURSOR_RESPONSE,
     NOT_FOUND_RESPONSE,
     UNAUTHENTICATED_RESPONSE,
     WRITE_RESPONSES,
 )
-from pm.modules.projects import service
+from pm.modules.projects import inactive_owners, service
 from pm.modules.projects.enums import ArchiveScope
 from pm.modules.projects.schemas import (
+    InactiveOwnerPage,
     ProjectCreate,
     ProjectManagerView,
     ProjectPage,
@@ -62,3 +64,19 @@ async def create_project(
     created = await service.create_project(request.app.state.engine, actor, body)
     response.headers["Location"] = f"/api/v1/projects/{created.id}"
     return created
+
+
+@router.get(
+    "/admin/inactive-owner-projects",
+    responses={**UNAUTHENTICATED_RESPONSE, **FORBIDDEN_RESPONSE, **INVALID_CURSOR_RESPONSE},
+)
+async def list_inactive_owner_projects(
+    request: Request,
+    actor: InteractiveActor,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
+    cursor: str | None = None,
+) -> InactiveOwnerPage:
+    """Packet 096 (ON-02, DEC-52.9): the projects owned by suspended or role-ineligible people.
+    Read-only. Administrators only."""
+    engine = request.app.state.engine
+    return await inactive_owners.inactive_owner_projects(engine, actor, limit, cursor)

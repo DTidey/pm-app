@@ -43,12 +43,14 @@ class SortDirection(StrEnum):
 
 
 class AssignmentMode(StrEnum):
-    """KX-03 (packet 024): one assignment mode. `people` needs the selected people."""
+    """KX-03 (packet 024): one assignment mode. `people` needs the selected people. Packet 096
+    (ON-02, ON-03, DEC-52.9): `needs_active` keeps the cards with `needs_active_assignee`."""
 
     ANYONE = "anyone"
     ME = "me"
     UNASSIGNED = "unassigned"
     PEOPLE = "people"
+    NEEDS_ACTIVE = "needs_active"
 
 
 @dataclass(frozen=True)

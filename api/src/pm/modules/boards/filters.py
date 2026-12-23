@@ -26,7 +26,7 @@ from pm.modules.tasks.models import task, task_assignment
 from pm.modules.teams.models import team
 from pm.policy.actor import Actor
 from pm.policy.errors import InvalidReferenceError
-from pm.policy.selectors import visible_projects, visible_teams
+from pm.policy.selectors import needs_active_assignee, visible_projects, visible_teams
 
 # FND-01 display-ID rule: `T-104` matches display IDs only, `104` also matches title text.
 # Review round 2: any number of digits. A number longer than a BIGINT matches no display ID, and
@@ -59,6 +59,8 @@ def _assignment_condition(actor: Actor, board_filter: BoardFilter) -> ColumnElem
         return _assigned(list(board_filter.people))
     if mode is AssignmentMode.UNASSIGNED:
         return ~exists().where(task_assignment.c.task_id == task.c.id)
+    if mode is AssignmentMode.NEEDS_ACTIVE:
+        return needs_active_assignee()
     return None
 
 

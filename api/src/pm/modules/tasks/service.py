@@ -74,7 +74,12 @@ from pm.policy.actions import (
 )
 from pm.policy.actor import Actor
 from pm.policy.errors import ForbiddenError, InvalidReferenceError, NotFoundError
-from pm.policy.selectors import eligible_assignees, visible_tasks, visible_teams
+from pm.policy.selectors import (
+    eligible_assignees,
+    needs_active_assignee,
+    visible_tasks,
+    visible_teams,
+)
 from pm.policy.write import LockMode, WriteAuthority, lock_projects, run_protected_write
 
 
@@ -87,6 +92,7 @@ def card_statement(actor: Actor) -> Select[tuple[object, ...]]:
             team.c.name.label("team_name"),
             project.c.display_number.label("project_display_number"),
             project.c.name.label("project_name"),
+            needs_active_assignee().label("needs_active_assignee"),
         )
     )
 
@@ -101,6 +107,7 @@ def card_from_row(row: Any, assignees: list[UserRef]) -> TaskCard:
         workflow_revision=row.workflow_revision,
         scope_revision=row.scope_revision,
         assignees=assignees,
+        needs_active_assignee=row.needs_active_assignee,
     )
 
 

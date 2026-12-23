@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 
 import { type AdminUser, changeRole, listUsers, reactivateUser, suspendUser } from "./adminApi";
+import { InactiveOwners } from "./AdminInactiveOwners";
 import { AdminNav } from "./AdminNav";
 import { type OnSignedOut, type Me, ROLE_LABELS, type Role } from "./api";
 import type { Navigate } from "./route";
@@ -63,6 +64,8 @@ export function AdminUsers({ me, navigate, onSignedOut, onSessionChanged }: Admi
           </table>
         </TableScroll>
       )}
+      {/* Packet 096 (ON-02, DEC-52.9): read-only, for the handover of owned projects. */}
+      <InactiveOwners onSignedOut={onSignedOut} />
     </section>
   );
 }

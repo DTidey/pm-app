@@ -40,6 +40,7 @@ from pm.modules.my_tasks import service as my_tasks_service
 from pm.modules.my_tasks.schemas import MyTaskFilter, WorkOrigin
 from pm.modules.notifications import inbox as inbox_service
 from pm.modules.notifications.enums import InboxState
+from pm.modules.projects import inactive_owners
 from pm.modules.projects.enums import ArchiveScope
 from pm.modules.projects.service import cursor_context
 from pm.modules.search import service as search_service
@@ -174,6 +175,8 @@ def _worst_cases() -> list[tuple[str, list[Any]]]:
     cases.append((activity_reading.cursor_context(uuid.UUID(largest)), [largest]))
     # Packet 087: the outstanding tasks of a team hold only a task ID.
     cases.append((outstanding_tasks.cursor_context(uuid.UUID(largest)), [largest]))
+    # Packet 096: the inactive-owner list holds only a project ID.
+    cases.append((inactive_owners.CURSOR_CONTEXT, [largest]))
     # Packet 077: the discussion holds only a comment ID.
     cases.append((comments_reading.cursor_context(uuid.UUID(largest)), [largest]))
     # Packet 077 round 2: the preview comments hold a comment ID and two revisions.
@@ -228,6 +231,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         "modules/fields/people.py",  # packet 094
         "modules/my_tasks/service.py",  # packet 024
         "modules/notifications/inbox.py",  # packet 031
+        "modules/projects/inactive_owners.py",  # packet 096
         "modules/projects/service.py",
         "modules/search/service.py",  # packet 037
         "modules/tasks/assignees.py",  # packet 019
@@ -254,6 +258,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         audit_reading.cursor_context("field_id", largest),
         outstanding_tasks.cursor_context(largest),
         people_service.people_context(largest, largest),
+        inactive_owners.CURSOR_CONTEXT,
     } | {inbox_service.cursor_context(state) for state in InboxState}
 
 

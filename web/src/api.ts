@@ -223,7 +223,33 @@ export type ApiResult<T> =
   | { kind: "conflict"; problem: string | null; current?: unknown }
   | { kind: "invalid"; items: ValidationItem[] }
   | { kind: "invalid-reference" }
+  // Packet 096 (BK-02): the `bulk_rejected` (422) and `bulk_stale` (409) bodies of packet 087.
+  // Each item names a position in `task_ids` and a reason class, never a task.
+  | { kind: "bulk-refused"; problem: BulkProblem; items: BulkProblemItem[] }
   | { kind: "failed" };
+
+export type BulkProblem = "bulk_rejected" | "bulk_stale";
+export type BulkReason = "not_found" | "denied" | "invalid" | "stale";
+
+export interface BulkProblemItem {
+  position: number;
+  reason: BulkReason;
+}
+
+const BULK_REASONS: ReadonlySet<string> = new Set(["not_found", "denied", "invalid", "stale"]);
+
+// Packet 096: the items of a bulk refusal, or null for any other body.
+function bulkRefusal(body: unknown): { problem: BulkProblem; items: BulkProblemItem[] } | null {
+  const raw = body as { type?: unknown; items?: unknown } | null;
+  if ((raw?.type !== "bulk_rejected" && raw?.type !== "bulk_stale") || !Array.isArray(raw.items)) {
+    return null;
+  }
+  const items = (raw.items as { position?: unknown; reason?: unknown }[]).filter(
+    (item): item is BulkProblemItem =>
+      typeof item?.position === "number" && typeof item.reason === "string" && BULK_REASONS.has(item.reason),
+  );
+  return { problem: raw.type, items };
+}
 
 async function readBody(response: Response): Promise<unknown> {
   try {
@@ -293,6 +319,10 @@ async function otherFailureOf<T>(response: Response): Promise<ApiResult<T>> {
       return { kind: "not-found" };
     case 409: {
       const body = (await readBody(response)) as { type?: unknown; current?: unknown } | null;
+      const refusal = bulkRefusal(body);
+      if (refusal !== null) {
+        return { kind: "bulk-refused", ...refusal };
+      }
       const problem = typeof body?.type === "string" ? body.type : null;
       return { kind: "conflict", problem, current: body?.current };
     }
@@ -301,6 +331,10 @@ async function otherFailureOf<T>(response: Response): Promise<ApiResult<T>> {
       const items = validationItems(body);
       if (items !== null) {
         return { kind: "invalid", items };
+      }
+      const refusal = bulkRefusal(body);
+      if (refusal !== null) {
+        return { kind: "bulk-refused", ...refusal };
       }
       const type = (body as { type?: unknown } | null)?.type;
       return type === "invalid_reference" ? { kind: "invalid-reference" } : { kind: "failed" };
