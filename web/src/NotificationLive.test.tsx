@@ -57,6 +57,7 @@ function note(n: number): InboxItem {
   return {
     id: `0190e000-0000-7000-8000-${String(n).padStart(12, "0")}`,
     kind: "assignment",
+    to_state: null,
     created_at: `2026-12-10T10:${String(n).padStart(2, "0")}:00Z`,
     read: false,
     actor: { id: "0190d000-0000-7000-8000-000000000009", name: "Grace Hopper" },

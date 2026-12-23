@@ -17,6 +17,7 @@ function note(n: number, extra: Partial<InboxItem> = {}): InboxItem {
   return {
     id: `0190e000-0000-7000-8000-${String(n).padStart(12, "0")}`,
     kind: "assignment",
+    to_state: null,
     created_at: `2026-12-10T10:${String(n).padStart(2, "0")}:00Z`,
     read: false,
     actor: { id: "0190d000-0000-7000-8000-000000000009", name: "Grace Hopper" },
@@ -74,6 +75,41 @@ test("lists the notifications with a direct task link", async () => {
   expect(navigate).toHaveBeenCalledWith(`/tasks/${note(2).task.id}`);
   expect(headersOf(callsTo(fetchMock, ALL)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
   expect(onCountChanged).toHaveBeenCalledTimes(1);
+});
+
+// Packet 088 (NT-01, DEC-42.3, spec 065 section c): the words of the status and comment kinds. A
+// status row names the destination state of its event. Each row links to its task. No row shows
+// comment text (NT-02).
+test("labels the status and comment kinds (NT-01, AT-64)", async () => {
+  const moved = note(5, { kind: "status", to_state: "blocked" });
+  const commented = note(4, { kind: "comment" });
+  stubApi({ [ALL]: () => json(page([moved, commented, note(3)])) });
+  renderInbox();
+  await waitFor(() => expect(rows()).toEqual(["T-5", "T-4", "T-3"]));
+  const texts = [...document.querySelectorAll(".inbox li > p:nth-child(2)")].map((element) => element.textContent);
+  expect(texts).toEqual([
+    "Grace Hopper moved T-5 to Blocked: Task 5",
+    "Grace Hopper commented on T-4 Task 4",
+    "Grace Hopper assigned you to T-3 Task 3",
+  ]);
+  for (const n of [5, 4]) {
+    expect(screen.getByRole("link", { name: `Task ${n}` }).getAttribute("href")).toBe(`/tasks/${note(n).task.id}`);
+  }
+});
+
+// Packet 088 adversarial: each state has its own label. An unnamed actor keeps the fallback name.
+test.each([
+  ["todo", "To Do"],
+  ["in_progress", "In Progress"],
+  ["done", "Done"],
+] as const)("a status row to %s names %s", async (state, label) => {
+  const moved = note(6, { kind: "status", to_state: state, actor: { id: "0190d000-0000-7000-8000-000000000008", name: "" } });
+  stubApi({ [ALL]: () => json(page([moved])) });
+  renderInbox();
+  expect(await screen.findByText(`An unnamed user moved`, { exact: false })).toBeTruthy();
+  expect(document.querySelector(".inbox li > p:nth-child(2)")?.textContent).toBe(
+    `An unnamed user moved T-6 to ${label}: Task 6`,
+  );
 });
 
 // NT-03: the Unread filter, and an empty state for each filter

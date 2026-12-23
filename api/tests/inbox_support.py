@@ -24,7 +24,7 @@ INBOX = "/api/v1/me/notifications"
 COUNT = f"{INBOX}/unread-count"
 READ_ALL = f"{INBOX}/read-all"
 PAGE_KEYS = {"items", "total", "next_cursor"}
-ITEM_KEYS = {"id", "kind", "created_at", "read", "actor", "task"}
+ITEM_KEYS = {"id", "kind", "to_state", "created_at", "read", "actor", "task"}  # packet 088
 TASK_KEYS = {"id", "display_id", "title"}
 
 ACTIVITY = (

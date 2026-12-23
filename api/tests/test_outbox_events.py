@@ -234,7 +234,8 @@ async def test_payloads_hold_identifiers_only(app: FastAPI, world: World) -> Non
     await assign(owner, created["id"], world.users["contributor"])
     await move(owner, created, "done")
     events = await _events(world, start)
-    assert len(events) == 9
+    # Packet 088: the move also notifies the assignee (NT-01), so 10 events
+    assert len(events) == 10
     for event_type, payload in events:
         assert SECRET_TITLE not in json.dumps(payload)
         assert "pos" not in payload

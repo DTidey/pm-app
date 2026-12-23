@@ -117,11 +117,14 @@ class _Linked:
 
 
 def link_change(locked: Any, link: NewProject) -> dict[str, Any]:
-    """The `access.changed` payload. Its keys have no source project (spec 025, packet 028):
-    `task.left_board` carries the source."""
+    """The `access.changed` payload. `task.left_board` carries the source for the boards.
+    Packet 088 (spec 065 section f, round 7): `from_project_id` names the source project too, so
+    `undo()` in `pm.live.affected` restores the old scope and finds an inbox that lost the task.
+    The payload stays inside the server (AC-27 rule 14)."""
     return {
         "kind": ActivityAction.TASK_PROJECT_CHANGED.value,
         "task_id": locked.id,
         "project_id": link.project_id,
+        "from_project_id": locked.project_id,
         "team_id": locked.team_id,
     }

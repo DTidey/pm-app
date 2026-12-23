@@ -35,6 +35,7 @@ from pm.modules.fields.task_values import (
     plan_values,
     record_value_activity,
 )
+from pm.modules.notifications.service import notify_assignees
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.projects.models import project
 from pm.modules.tasks.assignment import lock_users, record_assignment
@@ -345,9 +346,10 @@ async def _apply_move(
     row: Any,
     state: WorkflowState,
     drop: tuple[TaskDrop, Column] | None = None,
-) -> None:
+) -> uuid.UUID:
     """Save only workflow fields (CON-01), with the ranks of `_destination_ranks()`.
-    detail_revision and scope_revision stay. Packet 030: change_revision rises (DEC-45.9)."""
+    detail_revision and scope_revision stay. Packet 030: change_revision rises (DEC-45.9).
+    Returns the ID of the `task.workflow_changed` event (packet 088: the notification event)."""
     ranks = await _destination_ranks(connection, actor, row, state, drop)
     await connection.execute(
         task.update()
@@ -363,7 +365,7 @@ async def _apply_move(
             team_board_rank=ranks[Board.TEAM],
         )
     )
-    await record_task_activity(
+    return await record_task_activity(
         connection,
         actor_id=actor.user_id,
         action=ActivityAction.TASK_WORKFLOW_CHANGED,
@@ -439,7 +441,15 @@ async def move_task(
         await _refuse_retired_reopen(connection, locked, body.status)
         drop = await _checked_drop(connection, fresh, locked, body, target)
         if body.status.value != locked.workflow_state:
-            await _apply_move(connection, fresh, locked, body.status, drop)
+            event_id = await _apply_move(connection, fresh, locked, body.status, drop)
+            # Packet 088 (NT-01, DEC-42.3): the current eligible assignees, minus the actor.
+            await notify_assignees(
+                connection,
+                authority.events,
+                actor_id=fresh.user_id,
+                row=locked,
+                activity_id=event_id,
+            )
             # Spec 025, section c: the old and the new column, then the task page.
             column_changed(authority.events, locked, locked.workflow_state, Change.WORKFLOW)
             column_changed(authority.events, locked, body.status.value, Change.WORKFLOW)

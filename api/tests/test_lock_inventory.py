@@ -220,11 +220,12 @@ SITES: dict[Site, list[str]] = {
     ],
     ("pm.modules.tasks.assignees", "_insert", "insert task_assignment"): ["assignee add"],
     ("pm.modules.tasks.service", "_insert_assignees", "insert task_assignment"): ["create"],
+    # Packet 088: the one writer of every notification. A move and a comment add notify too.
     (
         "pm.modules.notifications.service",
-        "record_assignment_notification",
+        "record_task_notifications",
         "insert notification",
-    ): ["assignee add", "create", "bulk replacement"],
+    ): ["assignee add", "create", "bulk replacement", "move", *DROP_PATHS, "comment add"],
     # Step 5 after the task row: the actor and assignee `user` rows before the insert (packet
     # 041). Packet 045 moved the helper to `assignment.py`. The create calls it too.
     ("pm.modules.tasks.assignment", "lock_users", "for"): [

@@ -173,6 +173,7 @@ async def test_link_events(app: FastAPI, world: World) -> None:
                 "kind": "task.project_changed",
                 "task_id": task,
                 "project_id": str(INTRANET),
+                "from_project_id": str(PRIVATE),  # packet 088: the source of the inbox undo
                 "team_id": team,
             },
         ),

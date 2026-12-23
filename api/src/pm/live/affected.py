@@ -9,6 +9,8 @@ after is the current state of the examination snapshot. The state before undoes 
 the examination together, newest first, from the `access.changed` payload keys (spec 026):
 - `task_id`, `from_team_id`, `to_team_id`: the task had its old scope (the earliest one wins)
 - `tasks` (packet 087, a bulk team change): the same, for each scope record of the list
+- `task_id`, `from_project_id`, `team_id` (packet 088, a project-link change): the task had the
+  source project, or no project, with the same responsible team
 - `user_id`, `from_role`, `to_role`: the user's own role was `from_role`. `null`: no profile
 - `user_id`, `team_id`: the user's own membership changes direction: a member now joined, a
   non-member left. The undo runs on the evolving state, so two changes of one team stay right
@@ -40,6 +42,7 @@ from pm.policy.actor import Actor
 
 Change = Mapping[str, Any]
 SCOPE_KEYS = frozenset({"task_id", "from_team_id", "to_team_id"})
+LINK_KEYS = frozenset({"task_id", "from_project_id", "team_id"})
 
 
 def _uuid(value: Any) -> uuid.UUID | None:
@@ -59,6 +62,9 @@ class _Before:
         keys = set(change) - {"kind"}
         if SCOPE_KEYS <= keys:
             self._old_scope(change)
+        elif LINK_KEYS <= keys:
+            scope = Scope(_uuid(change["from_project_id"]), uuid.UUID(change["team_id"]))
+            self.scopes[uuid.UUID(change["task_id"])] = scope
         elif keys == {"tasks"}:
             for record in change["tasks"]:
                 self._old_scope(record)

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 
 import type { ApiResult, Me } from "./api";
+import { WORKFLOW_LABELS } from "./labels";
 import { Link } from "./Link";
 import type { InboxItem, InboxPage, InboxState } from "./notificationsApi";
 import { type Navigate, taskPath } from "./route";
@@ -134,18 +135,43 @@ interface InboxRowProps {
   navigate: Navigate;
 }
 
-// NT-01: an assignment notification. The unread state is text, not colour only.
-function InboxRow({ item, pending, onMark, navigate }: InboxRowProps) {
+// Packet 088 (spec 065 section c): the words of each kind. A status row names the destination
+// state of its event, not the current state. No row shows comment text (NT-02).
+function InboxLabel({ item, navigate }: { item: InboxItem; navigate: Navigate }) {
   const actor = item.actor.name || "An unnamed user";
+  const id = <span className="card-id">{item.task.display_id}</span>;
+  const title = (
+    <Link to={taskPath(item.task.id)} navigate={navigate}>
+      {item.task.title}
+    </Link>
+  );
+  if (item.kind === "status" && item.to_state !== null) {
+    return (
+      <p>
+        {actor} moved {id} to {WORKFLOW_LABELS[item.to_state]}: {title}
+      </p>
+    );
+  }
+  if (item.kind === "comment") {
+    return (
+      <p>
+        {actor} commented on {id} {title}
+      </p>
+    );
+  }
+  return (
+    <p>
+      {actor} assigned you to {id} {title}
+    </p>
+  );
+}
+
+// NT-01: one notification. The unread state is text, not colour only.
+function InboxRow({ item, pending, onMark, navigate }: InboxRowProps) {
   return (
     <li className={item.read ? "card" : "card inbox-unread"}>
       <p className="inbox-state">{item.read ? "Read" : <strong>Unread</strong>}</p>
-      <p>
-        {actor} assigned you to <span className="card-id">{item.task.display_id}</span>{" "}
-        <Link to={taskPath(item.task.id)} navigate={navigate}>
-          {item.task.title}
-        </Link>
-      </p>
+      <InboxLabel item={item} navigate={navigate} />
       <p>
         <time dateTime={item.created_at}>{serverTime(item.created_at)}</time>
       </p>
