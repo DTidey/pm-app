@@ -16,6 +16,7 @@ import {
 } from "./browser-state";
 import {
   type CacheDelete,
+  type CacheNames,
   type RecorderOptions,
   type Snapshot,
   cacheEvidence,
@@ -472,11 +473,18 @@ const FIRST_FRAME_ACTIONS: Record<string, string> = {
   // Round 6: the seeded cache goes first, then the render, the clear and the navigation.
   "delete-then-render-then-navigate":
     `caches.delete(${JSON.stringify(SEED)}).then(() => { ${CLEAR} ${WRITE} location.replace("/first-frame/signed-out"); });`,
+  // Packet 101: the page lists the caches before the signal (FIRST_FRAME_BEFORE) and after it.
+  "list-before-and-after-the-signal": `caches.keys().then(() => { ${CLEAR} ${WRITE} });`,
+};
+// Packet 101: a step of the page after the seed and before the signal.
+const FIRST_FRAME_BEFORE: Record<string, string> = {
+  "list-before-and-after-the-signal":
+    ".then(() => caches.keys()).then((list) => { window.pmListedBefore = list; })",
 };
 // The page after the navigation: no seed and no script.
 const CLEAN_PAGE = "<!doctype html><body><p>signed out</p></body>";
 
-function firstFramePage(action: string): string {
+function firstFramePage(action: string, before = ""): string {
   const seed = JSON.stringify(SEED);
   return (
     "<!doctype html><body><p>page</p><script>" +
@@ -484,7 +492,7 @@ function firstFramePage(action: string): string {
     'history.replaceState({ account: "a" }, "");' +
     // Round 4: the seeded cache exists before the signal. No step of the page deletes it.
     `caches.open(${seed}).then((cache) => cache.put("/seed", new Response("A")))` +
-    `.then(() => fetch("/first-frame/signal")).then(() => { ${action} });` +
+    `${before}.then(() => fetch("/first-frame/signal")).then(() => { ${action} });` +
     "</script></body>"
   );
 }
@@ -495,7 +503,7 @@ async function routeFirstFrame(context: BrowserContext): Promise<void> {
     if (name === "signal") {
       return route.fulfill({ status: 401, body: "" });
     }
-    const body = name === "signed-out" ? CLEAN_PAGE : firstFramePage(FIRST_FRAME_ACTIONS[name]);
+    const body = name === "signed-out" ? CLEAN_PAGE : firstFramePage(FIRST_FRAME_ACTIONS[name], FIRST_FRAME_BEFORE[name]);
     return route.fulfill({ contentType: "text/html", body });
   });
 }
@@ -547,6 +555,30 @@ test("a first change that no wrapper covers gives an observer render, which fail
 }) => {
   const render = await firstRenderOf(page, context, "unwrapped-change-first");
   expect(render.source, "an unwrapped style change is found only by the observer").toBe("observer");
+});
+
+// Packet 101 (AC4): a name list of the page before its signal never counts, because it can come
+// before the seed. The page lists the caches before its signal and again after it. The recorder
+// reports only the list after the signal.
+test("only the name lists after the signal are reported", async ({ page, context }) => {
+  const frames = await recordFirstFrames(context);
+  await routeFirstFrame(context);
+  await page.goto(`${FIRST_FRAME}/list-before-and-after-the-signal`);
+  await waitForWatch(frames, page, 0, ["signal", "render"], "the list page");
+  const listedBefore = await page.evaluate(() => (window as unknown as { pmListedBefore?: string[] }).pmListedBefore);
+  expect(listedBefore, "the page listed the caches before its signal").toEqual([SEED]);
+  const signal = frames.of(page).find((item) => item.moment === "signal") as Snapshot;
+  await waitForCacheAnswers([], [], frames.names);
+  expect(frames.names, "only the list after the signal").toHaveLength(1);
+  expect(frames.names[0].start, "the list started after the signal").toBeGreaterThanOrEqual(signal.time);
+  expect(frames.names[0].names, "the answer of the list after the signal").toEqual([SEED]);
+  // Packet 101: the real list of the rendering document holds the seed, so it is no proof. With
+  // the name list of the snapshot taken out, the evidence stays missing, never clean.
+  const render = frames.of(page).find((item) => item.moment === "render") as Snapshot;
+  expect(frames.names[0].call.startsWith(`${render.document}:`), "the list of the rendering document").toBe(true);
+  const evidence = cacheEvidence({ ...render, caches: undefined }, frames.deletes, frames.names);
+  expect(evidence.defects, "no defect from the list").toEqual([]);
+  expect(evidence.missing, "the real list proves nothing").toHaveLength(1);
 });
 
 // Round 5: a tab renders with the stale state, then clears and navigates in the same task. The
@@ -619,6 +651,28 @@ test("the cache evidence sorts defects, clean evidence and missing evidence", ()
   expect(cacheEvidence(snapshotAt(10), removed(9)).missing, "a delete with no end report").toHaveLength(1);
   const notRemoving: CacheDelete[] = [{ call: "c", name: SEED, start: 11, done: 12, deleted: false }];
   expect(cacheEvidence(snapshotAt(10), notRemoving).missing, "a delete that removed nothing").toHaveLength(1);
+  // Packet 101: a tab whose own delete found no cache, or whose name list had none, while the
+  // tab that removed it reports its end later. A failed delete or a late list proves nothing.
+  // Only proof of the document of the snapshot ("d") counts. Another document ("e") does not.
+  const settled = (call: string, name = SEED): CacheDelete => ({ call, name, start: 8.5, done: 9, deleted: false });
+  const foundNone: CacheDelete[] = [...removed(8, 12), settled("d:delete:1")];
+  expect(cacheEvidence(snapshotAt(10), foundNone), "a delete that found none ended before").toEqual({ defects: [], missing: [] });
+  const list = (done?: number, names?: string[], failed?: boolean, call = "d:keys:1"): CacheNames[] => [
+    { call, start: 8.6, done, names, failed },
+  ];
+  expect(cacheEvidence(snapshotAt(10), removed(8, 12), list(9, [])), "a name list without it before").toEqual({ defects: [], missing: [] });
+  expect(cacheEvidence(snapshotAt(10), removed(8, 12), list(11, [])).defects, "a later list").toHaveLength(1);
+  expect(cacheEvidence(snapshotAt(10), removed(8, 12), list(9, [SEED])).defects, "a list with it").toHaveLength(1);
+  expect(cacheEvidence(snapshotAt(10), removed(8, 12), list()).defects, "a list with no answer").toHaveLength(1);
+  expect(cacheEvidence(snapshotAt(10), removed(8, 12), list(9, undefined, true)).defects, "a failed list").toHaveLength(1);
+  const failed: CacheDelete[] = [...removed(8, 12), { ...settled("d:delete:1"), failed: true }];
+  expect(cacheEvidence(snapshotAt(10), failed).defects, "a failed delete").toHaveLength(1);
+  const otherTab: CacheDelete[] = [...removed(8, 12), settled("e:delete:1")];
+  expect(cacheEvidence(snapshotAt(10), otherTab).defects, "a settled delete of another document").toHaveLength(1);
+  expect(cacheEvidence(snapshotAt(10), removed(8, 12), list(9, [], false, "e:keys:1")).defects, "a list of another document").toHaveLength(1);
+  const otherCache: CacheDelete[] = [...removed(8, 12), settled("d:delete:1", "another-cache")];
+  expect(cacheEvidence(snapshotAt(10), otherCache).defects, "a delete of another cache").toHaveLength(1);
+  expect(cacheEvidence(snapshotAt(10, [SEED]), foundNone).defects, "the name list still holds it").toHaveLength(1);
 });
 
 // Round 7: a name list that fails is a lookup error, not a cache name. The page keeps its seeded
