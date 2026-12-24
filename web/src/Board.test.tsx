@@ -225,7 +225,8 @@ test("nothing moves on screen before the server answers, and the buttons wait", 
   await screen.findByText("T-1");
   fireEvent.click(moveButton("T-1", "Blocked"));
   expect(screen.getByRole("heading", { name: "To Do (1)" })).toBeTruthy();
-  expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(true);
+  // Packet 105: the buttons wait as inactive controls (aria-disabled), so a focused one keeps focus
+  expect(moveButton("T-1", "Done").getAttribute("aria-disabled")).toBe("true");
   await act(async () => {
     pending.resolve(json({ type: "revision_conflict" }, 409));
   });
@@ -406,12 +407,12 @@ test("a focus refresh waits for the reload after a move", async () => {
     window.dispatchEvent(new Event("focus"));
   });
   expect(callsTo(fetchMock, BOARD)).toHaveLength(2);
-  expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(true);
+  expect(moveButton("T-1", "Done").getAttribute("aria-disabled")).toBe("true"); // packet 105
   await act(async () => {
     stalled.resolve(json(board([task])));
   });
   await screen.findByRole("heading", { name: "Blocked (1)" });
-  await waitFor(() => expect((moveButton("T-1", "Done") as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect(moveButton("T-1", "Done").getAttribute("aria-disabled")).toBeNull());
   expect(callsTo(fetchMock, BOARD)).toHaveLength(3);
 });
 

@@ -116,9 +116,9 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
     await pressAcross(b.page, "Enter", "known gap: a keyboard reorder loses the focus (manual-m4-reorder-focus.spec.ts)");
     await expect.poll(() => titlesOf(b.page, "To Do")).toEqual([narrowCard, manual, archive]);
     await expectNewAnnouncement(b.page, 0, `${manualId} moved down.`);
-    // Known loss: the manual script expects the focus on a reorder control of the card. In
-    // Chromium a keyboard reorder loses the focus (spec 063, Questions for David).
-    // manual-m4-reorder-focus.spec.ts holds that check as test.fixme.
+    // The manual script expects the focus on a reorder control of the card. In Chromium a keyboard
+    // reorder lost the focus until packet 105 (spec 063, Questions for David).
+    // manual-m4-reorder-focus.spec.ts checks it.
   });
 
   const form = b.page.getByRole("form", { name: "Edit task" });
@@ -150,9 +150,8 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
     await expect(a.page.getByRole("status").filter({ hasText: /^Saved\.$/ })).toBeVisible();
     const heading = new RegExp(`^${escapeRegExp(renamed)} \\(T-\\d+\\)$`);
     await expect(b.page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
-    // The polite region still holds the notice. Known gap: the second change of the same user
-    // leaves the same text, so the region does not change and no new announcement happens
-    // (spec 063, Questions for David). manual-m4-announce.spec.ts holds that check as test.fixme.
+    // The polite region still holds the notice. Packet 105 puts a new node in the region for each
+    // change (spec 063, Questions for David). manual-m4-announce.spec.ts checks the announcement.
     expect(since, "the announcements before the change of A").toBeGreaterThan(0);
     await expectPolite(b.page, "Changed by owner.");
     await expect(title).toHaveValue(draft);

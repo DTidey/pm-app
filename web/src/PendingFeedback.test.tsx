@@ -2,11 +2,10 @@
 // UX-01 C). Each write holds its answer, reads the screen while it is held, then reads it again
 // after the answer.
 //
-// The board shows no pending indicator for Move to, a drop or a reorder: it only disables the
-// controls (Board.tsx, BoardColumn.tsx, ReorderControls.tsx). The UX-01 checklist (C) asks every
-// write action to show its pending state. The `test.fails` tests below record this. Each has a
-// passing twin with the same setup, so the setup itself is known to work. When the board shows a
-// pending indicator, the `test.fails` tests fail, and the mark must go.
+// Packet 105: the board shows a pending indicator for Move to, a drop and a reorder: the card is
+// busy (aria-busy) and shows the Saving. chip (BoardCard.tsx). The UX-01 checklist (C) asks every
+// write action to show its pending state. Packet 080 marked the pending cases `test.fails`, and
+// packet 105 removed the marks with no change of the checks.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -159,9 +158,8 @@ test.each([
   await waitFor(() => expect(statusTexts()).toContain(write.saved));
 });
 
-// AT-136.2 (Move to), AT-136.20 (drag drop), AT-136.24 (reorder): expected to fail on the built
-// board, which shows no pending indicator (see the file comment).
-test.fails.each([
+// AT-136.2 (Move to), AT-136.20 (drag drop), AT-136.24 (reorder): a visible pending indicator.
+test.each([
   ["AT-136.2", MOVE.name, MOVE],
   ["AT-136.20", DROP.name, DROP],
   ["AT-136.24", REORDER.name, REORDER],
@@ -176,9 +174,8 @@ test.fails.each([
   }
 });
 
-// AT-136.3 (board writes): expected to fail for the same reason. The failure alert must replace
-// a pending indicator, and the board shows none before the alert.
-test.fails("AT-136.3: a failed Move to replaces the pending indicator with the failure state", async () => {
+// AT-136.3 (board writes): the failure alert replaces the pending indicator.
+test("AT-136.3: a failed Move to replaces the pending indicator with the failure state", async () => {
   const held = await startHeld(MOVE);
   const before = pendingIndicators();
   await act(async () => {

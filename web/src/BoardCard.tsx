@@ -7,6 +7,7 @@
 // the whole board, so a live reload still renders only the changed cards (packet 091).
 import { type DragEvent, memo } from "react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 
@@ -30,6 +31,8 @@ interface BoardCardProps {
   canReorder: boolean;
   moving: boolean;
   held: boolean;
+  // Packet 105 (KX-07, UX-01): a Move to, a drop or a reorder of this card waits for its answer.
+  pending: boolean;
   draggable: boolean;
   dragging: boolean;
   actions: CardActions;
@@ -47,7 +50,8 @@ export const BoardCard = memo(function BoardCard(props: BoardCardProps) {
     <li
       // Packet 079 (KX-07): the anchor of the usable position (boardPosition.ts)
       data-card-id={card.id}
-      className={props.dragging ? "card dragging" : "card"}
+      className={["card", props.dragging && "dragging", props.pending && "pending"].filter(Boolean).join(" ")}
+      aria-busy={props.pending || undefined}
       draggable={props.draggable || undefined}
       onDragStart={(event: DragEvent<HTMLLIElement>) => actions.dragStart(card.id, event)}
       onDragOver={(event: DragEvent<HTMLLIElement>) => actions.dragOver(card.id, event)}
@@ -56,6 +60,12 @@ export const BoardCard = memo(function BoardCard(props: BoardCardProps) {
     >
       {props.selecting && <CardSelect {...props} />}
       <p className="card-id">{card.display_id}</p>
+      {props.pending && (
+        // Packet 105: the visible pending state. It is not a saved confirmation (UX-01 C).
+        <Badge variant="pending" className="card-pending">
+          Saving.
+        </Badge>
+      )}
       <p className="card-title">
         <Link to={taskPath(card.id)} navigate={actions.openTask}>
           {card.title}
@@ -156,8 +166,11 @@ interface MoveToProps {
 }
 
 // The labelled non-drag Move to control: one button for each other state (04 section 6).
+// Packet 105 (spec 063 item 1): a running board request makes the buttons inactive, not disabled,
+// so the focused button keeps the focus (as packet 029 does for background work).
 function MoveTo({ card, onMove, moving, held }: MoveToProps) {
   const groupLabel = `Move ${card.display_id} to`;
+  const inactive = moving || held;
   return (
     <div className="move-to" role="group" aria-label={groupLabel}>
       <span aria-hidden="true">Move to:</span>
@@ -167,10 +180,9 @@ function MoveTo({ card, onMove, moving, held }: MoveToProps) {
           size="xs"
           key={state}
           type="button"
-          disabled={moving}
-          aria-disabled={held || undefined}
+          aria-disabled={inactive || undefined}
           onClick={() => {
-            if (!held) {
+            if (!inactive) {
               onMove(card, state);
             }
           }}

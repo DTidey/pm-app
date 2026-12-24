@@ -161,7 +161,8 @@ test("a second submit while one is pending sends nothing", async () => {
   type("Name", "Launch");
   submit();
   fireEvent.submit(screen.getByRole("form", { name: "Create project" }));
-  expect((screen.getByRole("button", { name: "Create" }) as HTMLButtonElement).disabled).toBe(true);
+  // Packet 105: inactive (aria-disabled), not disabled, so the focused button keeps the focus
+  expect(screen.getByRole("button", { name: "Create" }).getAttribute("aria-disabled")).toBe("true");
   pending.resolve(json(CREATED, 201));
   await screen.findByText("Project P-9 created: Launch");
   await waitFor(() => expect(callsTo(fetchMock, CREATE)).toHaveLength(1));

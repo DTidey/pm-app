@@ -4,14 +4,14 @@
 // title of A in the editor form, next to the draft of B. In the packet 063 runs the page heading
 // showed the title of A, but the form showed no current value: after the 409 the form takes the
 // current task as its base, and the page reloads the task, so its "Current values" list is empty.
-// The fix needs application code, which packet 063 does not change (spec 063, Questions for
-// David). The case stays test.fixme until a packet fixes it. Remove the fixme to run the check.
+// Packet 105 keeps the list of current values after the 409 and removed the test.fixme (spec 063,
+// Questions for David, item 5).
 import { expect, test } from "@playwright/test";
 
 import { WIDE, renameTask, seedProject, signedInPage, stamp } from "./manual-support";
 import { USERS } from "./support";
 
-test.fixme("after a Save conflict, the editor form shows the current title of A next to the draft of B", async ({ browser }) => {
+test("after a Save conflict, the editor form shows the current title of A next to the draft of B", async ({ browser }) => {
   const word = stamp();
   const title = `Values task ${word}`;
   const a = await signedInPage(browser, USERS.owner);

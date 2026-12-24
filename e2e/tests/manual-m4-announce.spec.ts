@@ -3,15 +3,15 @@
 // The manual script expects the "Changed by" notice to be announced politely after each change.
 // In the packet 063 runs the second change of the same user left the text "Changed by owner."
 // unchanged, so the status region did not change and a screen reader gets no new announcement.
-// The fix needs application code, which packet 063 does not change (spec 063, Questions for
-// David). The case stays test.fixme until a packet fixes it. Remove the fixme to run the check.
+// Packet 105 puts a new node in the status region for each change and removed the test.fixme
+// (spec 063, Questions for David, item 4).
 import { expect, test } from "@playwright/test";
 
 import { announcements, expectNewAnnouncement, recordAnnouncements } from "./manual-announce";
 import { moveTask, renameTask, seedProject, signedInPage, stamp } from "./manual-support";
 import { USERS, escapeRegExp } from "./support";
 
-test.fixme("a second change of the same user is announced again in the editor of B (AT-31.7 step 6)", async ({ browser }) => {
+test("a second change of the same user is announced again in the editor of B (AT-31.7 step 6)", async ({ browser }) => {
   const word = stamp();
   const title = `Announce task ${word}`;
   const a = await signedInPage(browser, USERS.owner);

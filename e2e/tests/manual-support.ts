@@ -173,13 +173,17 @@ export interface Controls {
   disabled: boolean;
 }
 
-// The buttons of a card: their number, and whether all are visible and all are disabled. An empty
-// list gives false for both, so a card that lost its controls never counts as pending.
+// The buttons of a card: their number, and whether all are visible and all are off. An empty list
+// gives false for both, so a card that lost its controls never counts as pending. Packet 105: a
+// running write makes the card buttons inactive (aria-disabled) and not disabled, so the focused
+// button keeps the focus (spec 063, item 1). Both count as off.
 export function controlsOf(locator: Locator): Promise<Controls> {
   return locator.getByRole("button").evaluateAll((buttons) => ({
     count: buttons.length,
     visible: buttons.length > 0 && buttons.every((button) => (button as HTMLElement).checkVisibility()),
-    disabled: buttons.length > 0 && buttons.every((button) => (button as HTMLButtonElement).disabled),
+    disabled:
+      buttons.length > 0 &&
+      buttons.every((button) => (button as HTMLButtonElement).disabled || button.getAttribute("aria-disabled") === "true"),
   }));
 }
 
