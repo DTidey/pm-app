@@ -41,9 +41,10 @@ TLS_COMMAND = (
     " -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem"
     " -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key"
 )
-# Packet 108: test-only, throwaway data, so no durability. One session's container wrote 3-4 GB
-# on the dev server (713 GB in 22 h in total). PGDATA (the image default) stays in memory, and
-# these options cut the rest. No test uses replication or logical decoding, so wal_level=minimal.
+# Packet 108: test-only, throwaway data, so no durability. The dev server wrote 713 GB in 22 h,
+# much of it from test containers. One make test session wrote 2.27 GB here before (an earlier
+# estimate said 3-4 GB) and 6.9 MB after: PGDATA (the image default) stays in memory, and these
+# options cut the rest. No test uses replication or logical decoding, so wal_level=minimal.
 NON_DURABLE_OPTIONS = (
     " -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
     " -c wal_level=minimal -c max_wal_senders=0"

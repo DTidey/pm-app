@@ -8,7 +8,7 @@
 
 ## Problem statement
 - A disk review of the dev server pvectaidev measured about 713 GB of writes in 22 hours.
-- A large share comes from short-lived test containers. Each API test session starts one PostgreSQL 17 testcontainer (`api/tests/conftest.py`, fixture `postgres`). One such container wrote 3-4 GB.
+- A large share comes from short-lived test containers. Each API test session starts one PostgreSQL 17 testcontainer (`api/tests/conftest.py`, fixture `postgres`). The disk review estimated 3-4 GB for one such container. This packet measured 2.27 GB for one `make test` session on `ba7d231`.
 - The test data is throwaway. The tests do not need durability.
 - Three idle test PostgreSQL containers (label `org.testcontainers=true`) also stayed behind after earlier runs, although the Ryuk image is set.
 - Goal: the test PostgreSQL writes as little as possible to disk. What the tests check does not change.
@@ -60,8 +60,8 @@ Out of scope / non-goals:
 - AC1: the `postgres` fixture mounts a tmpfs with a size limit on the PGDATA of the pinned image. The data directory of the server is that path.
 - AC2: the test server runs with `fsync=off`, `synchronous_commit=off`, `full_page_writes=off`, `wal_level=minimal` and `max_wal_senders=0`.
 - AC3: the pinned image (tag and digest), the TLS options and `sslmode=require` do not change. The test connection uses TLS.
-- AC4: what the tests check does not change. No existing assertion changes, and every test passes on the in-memory database. A known live timing flake (packet 101) passes when it runs again. At least three adversarial cases cover a commit seen by a new connection, the unchanged `TLS_COMMAND` and the unchanged image pin.
-- AC5: the E2E database in `e2e/compose.e2e.yaml` runs with the same non-durable options. Its tmpfs and TLS do not change. The development and production Compose files do not change.
+- AC4: what the tests check does not change. No existing assertion changes. The PR draft records the result of the full `make test` on this branch, with every failure. The CI `test` job of the PR confirms the result. At least three adversarial cases cover a commit seen by a new connection, the unchanged `TLS_COMMAND` and the running image of the pinned digest.
+- AC5: the E2E database in `e2e/compose.e2e.yaml` runs with the same five non-durable options. A test fails when any one of them is missing. Its tmpfs and TLS do not change. The development and production Compose files do not change.
 - AC6: the PR draft reports the bytes that the test PostgreSQL container wrote before and after. It also reports the wall time of `UV_NO_SYNC=1 make test` and the method.
 - AC7: the PR draft states the cause of the leftover containers and the fix or a follow-up.
 
@@ -84,7 +84,7 @@ Out of scope / non-goals:
 - AC1 -> `api/tests/test_test_database.py::test_pgdata_is_bounded_tmpfs`.
 - AC2 -> `api/tests/test_test_database.py::test_server_runs_without_durability`.
 - AC3 -> `api/tests/test_test_database.py::test_tls_unchanged`, `tests/test_dockerfile.py::test_test_images_pinned`.
-- AC4 -> the full `make test`, and the three adversarial tests in `api/tests/test_test_database.py`.
+- AC4 -> the full `make test`, the CI `test` job, and the three adversarial tests in `api/tests/test_test_database.py`.
 - AC5 -> `tests/test_e2e_runner.py::test_e2e_database_service`, `make e2e-dev`.
 - AC6 -> the measurement in the PR draft.
 - AC7 -> the PR draft, "Not in this PR (Follow-ups)".

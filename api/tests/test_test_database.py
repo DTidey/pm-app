@@ -77,7 +77,11 @@ def test_adversarial_tls_command_has_no_durability_option() -> None:
         assert f"-c {name}=" in NON_DURABLE_OPTIONS
 
 
-# AC4 adversarial: the pinned image keeps its tag and digest
+# AC4 adversarial: the running container uses the image of the pinned digest. Docker reports the
+# image ID of the container, and the repository digests of that image hold the pinned digest.
 def test_adversarial_image_pin_unchanged(postgres: PostgresContainer) -> None:
     assert POSTGRES_IMAGE.startswith("postgres:17.12@sha256:")
-    assert postgres.image == POSTGRES_IMAGE
+    pinned_digest = "postgres@" + POSTGRES_IMAGE.split("@", 1)[1]
+    image_id = postgres.get_wrapped_container().attrs["Image"]
+    client = postgres.get_docker_client().client
+    assert pinned_digest in client.images.get(image_id).attrs["RepoDigests"]

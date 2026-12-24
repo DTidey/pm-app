@@ -18,8 +18,9 @@ This packet maps to no acceptance test in `docs/requirements/06-delivery-and-acc
 | AC1 | `api/tests/test_test_database.py::test_pgdata_is_bounded_tmpfs` | pytest |
 | AC2 | `api/tests/test_test_database.py::test_server_runs_without_durability` | pytest |
 | AC3 | `api/tests/test_test_database.py::test_tls_unchanged` and `tests/test_dockerfile.py::test_test_images_pinned` | pytest |
-| AC4 | The full `UV_NO_SYNC=1 make test`, and the three adversarial tests below | pytest, Script |
-| AC5 | `tests/test_e2e_runner.py::test_e2e_database_service` and `make e2e-dev` | pytest, E2E |
+| AC4 | The full `UV_NO_SYNC=1 make test` (result and failures in the PR draft), the CI `test` job, and the three adversarial tests below | pytest, Script, CI |
+| AC5 | `tests/test_e2e_runner.py::test_e2e_database_service` checks all five options, and `make e2e-dev` | pytest, E2E |
+| AC5 | Negative check: remove each of the five options from `e2e/compose.e2e.yaml` in turn. The test fails each time. Revert | Script |
 | AC5 | `git diff origin/main --stat` shows no change in `deploy/`, `Dockerfile` or `e2e/Dockerfile` | Script |
 | AC6 | The measurement method below, on `origin/main` and on this branch | Script |
 | AC7 | The PR draft, "Not in this PR (Follow-ups)" | Manual |
@@ -44,4 +45,4 @@ This packet maps to no acceptance test in `docs/requirements/06-delivery-and-acc
 Adversarial cases (AC4):
 1. `test_adversarial_commit_visible_to_next_connection`: a commit with `synchronous_commit=off` is visible to a new connection at once.
 2. `test_adversarial_tls_command_has_no_durability_option`: `TLS_COMMAND` holds no non-durable option, and `NON_DURABLE_OPTIONS` holds each one.
-3. `test_adversarial_image_pin_unchanged`: the container runs the pinned `postgres:17.12` image with its digest.
+3. `test_adversarial_image_pin_unchanged`: Docker reports the image ID of the running container. The repository digests of that image hold the pinned digest. A negative check with a changed expected digest fails.

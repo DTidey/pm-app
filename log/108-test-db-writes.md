@@ -14,11 +14,11 @@
 
 - Method: a pytest plugin outside the repository (`-p p108_measure` through `PYTEST_ADDOPTS` and `PYTHONPATH`) wraps `DockerContainer.stop`. Just before the PostgreSQL container stops, it reads the cgroup v2 `io.stat` of that container ID and `docker stats --no-stream`. It also reads `du` and `df` of PGDATA, the mounts and the server settings. A shell loop takes `du` of PGDATA, `base` and `pg_wal` every 10 seconds.
 - `io.stat` lists the same writes on four stacked devices (the LVM thin volume, the NVMe disk and two more device-mapper layers). The report uses the `wbytes` of one device. `docker stats` adds the devices together, so its BlockIO value is 2 to 4 times too high.
-- Base (`ba7d231`), `UV_NO_SYNC=1 make test`: 2,274,271,232 bytes written (2.27 GB). `docker stats` showed 9.1 GB. The PGDATA peak was 514 MB, on an anonymous Docker volume.
+- Base (`ba7d231`), `UV_NO_SYNC=1 make test`: 2,274,271,232 bytes written (2.27 GB). The disk review estimated 3-4 GB for one session. This run measured 2.27 GB. `docker stats` showed 9.1 GB. The PGDATA peak was 514 MB, on an anonymous Docker volume.
 - Branch, the same command: 6,942,720 bytes written (6.9 MB). `docker stats` showed 13.9 MB. The PGDATA peak in the tmpfs was 826 MB at the end of the session. Of this, `pg_wal` held up to 624 MB.
 - An earlier branch run of `api/tests` alone, with a 1 GB tmpfs, wrote 85.6 MB and used 76 % of the tmpfs. The base run of the same command was stopped at the 10-minute limit of the agent shell, so it has no partner value. That run is not in the PR draft.
 - tmpfs size: the WAL takes most of the space, because `max_wal_size` keeps its default of 1 GB. The data files (`base`) peaked at 135 MB. The WAL can pass 1 GB a little, because `max_wal_size` is a soft limit. The worst case is therefore about 1.2 GB. 2 GB covers it, and it is 2.4 times the measured peak. A tmpfs uses host memory only for the pages that it holds.
-- Wall time: base pytest 1967 s, branch pytest 1316 s. Other packets (098, 101) ran test sessions on the same host at the same time, so the values carry noise. Each run stopped after one live timing failure (base: `test_at89_2_idle_deadline_closes_while_event_frames_flow`, branch: `test_deadline_passed_during_hello`). The branch failure passed when run again alone. Both tests compare short deadlines (0.3 s) with real time.
+- Wall time: base pytest 1967 s, branch pytest 1316 s. Other packets ran test sessions on the same host at the same time, so the times and the write figures carry noise. Each run stopped after one live timing failure (base: `test_at89_2_idle_deadline_closes_while_event_frames_flow`, branch: `test_deadline_passed_during_hello`). The branch failure passed when run again alone. Both tests compare short deadlines (0.3 s) with real time.
 
 ## 2026-12-24: leftover containers
 
@@ -33,7 +33,27 @@
 
 ## 2026-12-24: the live deadline failure
 
-- `test_deadline_passed_during_hello` failed in all three full branch `make test` runs with `403` ("Live handshake refused (session)"). It passed in the one full base run.
-- The test sets the absolute deadline to `now() + 0.3 s` before the handshake. A handshake slower than 0.3 seconds finds the session expired. Spec 101 names this exact failure on `main` (CI run 51374327470, and full local runs under host load), and packet 101 fixes it.
+- `test_deadline_passed_during_hello` failed in all four full branch `make test` runs (three in round 1, one in round 2) with `403` ("Live handshake refused (session)"). It passed in the one full base run.
+- The test sets the absolute deadline to `now() + 0.3 s` before the handshake. A handshake slower than 0.3 seconds finds the session expired. `origin/main` records the same failure before this branch, in `.ai/pr-description/095-at101-validation.md` and `log/095-at101-validation.md` (round 2 entry below).
 - The non-durable settings change no visibility: a commit with `synchronous_commit=off` is visible to other sessions at once. The adversarial test checks this.
-- It passed in every narrower run on the branch. These are 4 runs as a single file, one with all `test_live_*.py`, one after all of `tests/` and the full `api/tests` run. The full `make test` runs shared the host with test sessions of packets 098 and 101 and an E2E run. So this packet does not change the test. Packet 101 owns it.
+- It passed in every narrower run on the branch. These are 4 runs as a single file, one with all `test_live_*.py`, one after all of `tests/` and the full `api/tests` run. The full `make test` runs shared the host with other test sessions and an E2E run. This packet does not change the test.
+
+## 2026-12-24: round 2 (review of 0a86908, PM-311 B)
+
+- Finding 1: the round 1 texts cited a spec and a packet that are not on `origin/main` or this branch. They now cite `origin/main` only:
+  - `.ai/pr-description/095-at101-validation.md`: "The failure: `api/tests/test_live_deadlines.py::test_deadline_passed_during_hello`, an HTTP 403 at the handshake. It is the same timing failure as in round 3."
+  - `log/095-at101-validation.md`: "Two full `make test` runs: pytest 4915 passed, 1 failed, each time. The failure was `test_live_deadlines.py::test_deadline_passed_during_hello`, an HTTP 403 at the handshake."
+- AC4 now asks for the recorded `make test` result and the CI `test` job, not for "every test passes". `validate_pr.py` refuses a PR draft with an unchecked AC, so the box stays checked, and its text states the status: 1 failure in the full local run.
+- Numbers: the spec, the conftest comment, this log and the PR draft now say the same thing. The disk review estimated 3-4 GB for one session. This packet measured 2.27 GB on `ba7d231`.
+- Finding 2: `test_adversarial_image_pin_unchanged` compared `postgres.image` with the string that built the container.
+  - Docker returns the image ID in the `Image` field of the container. The `Config.Image` field only repeats the requested name.
+  - With the containerd image store on pvectaidev, the image ID equals the manifest digest. With the classic store, it is the config digest. So the test looks up the image by its ID and checks that its `RepoDigests` hold `postgres@<pinned digest>`. This works with both stores.
+  - Negative check: with an expected digest of 64 zeros, the test failed with `assert 'postgres@sha256:000...' in ['postgres@sha256:97fb5337...']`. The file was then restored.
+- Finding 4: `test_e2e_database_service` checks all five options from the tuple `E2E_NON_DURABLE_OPTIONS`. The check normalises the whitespace of the folded YAML command.
+  - Negative check: each option in turn was removed from `e2e/compose.e2e.yaml`. The test failed five times, each time with the name of the removed option. The file was then restored.
+- Generalising check: every assertion in `api/tests/test_test_database.py` and the packet 108 lines of `tests/test_e2e_runner.py` was read for a comparison of a value with itself or with the constant that built it.
+  - Only finding 2 matched.
+  - `test_pgdata_is_bounded_tmpfs` compares the Docker `Tmpfs` mount and the server `data_directory` with `PGDATA`. Both values come from the running system.
+  - `test_server_runs_without_durability` compares `SHOW` output with a literal dict in the test.
+  - `test_tls_unchanged` reads `pg_stat_ssl` of the live connection. Its `sslmode=require` check reads the URL of the `owner_url` fixture against a separate literal.
+  - `test_adversarial_tls_command_has_no_durability_option` compares the conftest constants with the literal names in the test.
