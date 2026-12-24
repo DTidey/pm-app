@@ -45,6 +45,30 @@ async def record_task_activity(
     return event_id
 
 
+async def record_task_activities(
+    connection: AsyncConnection,
+    actor_id: uuid.UUID,
+    action: ActivityAction,
+    entries: list[tuple[uuid.UUID, uuid.UUID | None, dict[str, Any]]],
+) -> None:
+    """Packet 110 (CF-10, CF-12): one task event for each `(task_id, project_id, details)` entry,
+    in one multi-row statement. The CF-10 job writes one event for each changed task."""
+    rows = [
+        {
+            "id": uuid.uuid7(),
+            "actor_id": actor_id,
+            "action": action.value,
+            "audience": Audience.TASK_READERS.value,
+            "task_id": task_id,
+            "project_id": project_id,
+            "details": details,
+        }
+        for task_id, project_id, details in entries
+    ]
+    if rows:
+        await connection.execute(activity.insert(), rows)
+
+
 def created_details(team_id: uuid.UUID, project_id: uuid.UUID | None) -> dict[str, Any]:
     """The safe identifiers of a new task: its responsible team, project and first state."""
     return {

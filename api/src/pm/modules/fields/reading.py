@@ -18,14 +18,18 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.common.problems import FIELD_NOT_PROMOTABLE, RECORD_TYPE_NOT_AVAILABLE, ConflictError
+from pm.modules.fields.apply import change_states
 from pm.modules.fields.enums import (
     ORGANISATION_FIELDS_MAX,
+    ChangeError,
+    ChangeKind,
+    ChangeState,
     FieldState,
     RecordType,
     Tier,
 )
 from pm.modules.fields.models import field_definition
-from pm.modules.fields.schemas import FieldList, FieldView, PromotionPreview
+from pm.modules.fields.schemas import FieldChangeView, FieldList, FieldView, PromotionPreview
 from pm.modules.projects.models import project
 from pm.policy.actions import Action, FieldRecord, ProjectRecord, authorize
 from pm.policy.actor import Actor
@@ -64,6 +68,27 @@ def view_from_row(row: Any) -> FieldView:
         show_on_cards=row.show_on_cards,
         contributors_only=row.contributors_only,
         show_in_summary=row.show_in_summary,
+    )
+
+
+async def with_changes(connection: AsyncConnection, items: list[FieldView]) -> list[FieldView]:
+    """Packet 110 (spec 065 sections f and j): each field with its active or failed CF-10
+    change, so the screens show "Applying the change", "Waiting for the worker" or the failure."""
+    found = await change_states(connection, [item.id for item in items])
+    return [
+        item
+        if item.id not in found
+        else item.model_copy(update={"change": _change_view(found[item.id])})
+        for item in items
+    ]
+
+
+def _change_view(row: Any) -> FieldChangeView:
+    return FieldChangeView(
+        id=row.id,
+        kind=ChangeKind(row.kind),
+        state=ChangeState(row.state),
+        error=None if row.error is None else ChangeError(row.error),
     )
 
 
@@ -133,7 +158,7 @@ async def _listed(
     if card_keys is not None:
         active = set(await active_project_keys(connection, project_id))
         card_keys = [key for key in card_keys if key in active]
-    return FieldList(items=items, card_field_keys=card_keys)
+    return FieldList(items=await with_changes(connection, items), card_field_keys=card_keys)
 
 
 async def active_project_keys(
@@ -162,7 +187,9 @@ async def list_fields(
 
 async def read_field(engine: AsyncEngine, actor: Actor, field_id: uuid.UUID) -> FieldView:
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
-        return view_from_row(await readable_row(connection, actor, field_id))
+        view = view_from_row(await readable_row(connection, actor, field_id))
+        (shown,) = await with_changes(connection, [view])
+        return shown
 
 
 async def count_active(

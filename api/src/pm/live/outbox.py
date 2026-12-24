@@ -58,10 +58,17 @@ PAYLOAD_KEYS: dict[str, frozenset[str]] = {
             "show_on_cards",  # packet 100: its "show on cards" flag at the change
         }
     ),
+    # Packet 110 (spec 065 section g): the change request for the relay jobs consumer.
+    EventType.FIELD_CHANGE_REQUESTED: frozenset({"change_id"}),
+    # Packet 110 (DEC-52.14): the changed tasks, grouped by originating scope and board column.
+    EventType.FIELD_VALUES_CHANGED: frozenset({"groups"}),
 }
 POS_KEY = "pos"  # AC-27 rule 14: never in a payload, at any level
 # Packet 087 (spec 065 section e, step 8): one scope record for each task of a bulk team change.
 TASK_SCOPE_KEYS = frozenset({"task_id", "project_id", "from_team_id", "to_team_id"})
+# Packet 110: one group of a `field.values_changed` event. `project_id` and `team_id` are the
+# scope of the tasks when the job changed them, `column` their workflow state.
+GROUP_KEYS = frozenset({"project_id", "team_id", "column", "tasks"})
 
 
 def admissible(event_type: str, payload: Any) -> bool:
@@ -71,6 +78,8 @@ def admissible(event_type: str, payload: Any) -> bool:
         return False
     if "tasks" in payload and not _scope_records(payload["tasks"]):
         return False
+    if "groups" in payload and not _groups(payload["groups"]):
+        return False
     return set(payload) <= keys and not _holds_pos(payload)
 
 
@@ -78,6 +87,17 @@ def _scope_records(records: Any) -> bool:
     """Packet 087: a list of objects with exactly the keys of one task scope."""
     return isinstance(records, list) and all(
         isinstance(record, dict) and set(record) == TASK_SCOPE_KEYS for record in records
+    )
+
+
+def _groups(groups: Any) -> bool:
+    """Packet 110: a list of objects with exactly the keys of one group and a list of tasks."""
+    return isinstance(groups, list) and all(
+        isinstance(group, dict)
+        and set(group) == GROUP_KEYS
+        and isinstance(group["tasks"], list)
+        and isinstance(group["column"], str)
+        for group in groups
     )
 
 
@@ -177,6 +197,28 @@ def task_changed(
     if old_team_id is not None:
         payload["old_team_id"] = old_team_id
     events.add(EventType.TASK_CHANGED, payload)
+
+
+def field_change_requested(events: OutboxEvents, change_id: uuid.UUID) -> None:
+    """Packet 110 (spec 065 section g, step 1): the relay creates the `apply_field_change` job."""
+    events.add(EventType.FIELD_CHANGE_REQUESTED, {"change_id": change_id})
+
+
+def field_values_changed(events: OutboxEvents, rows: Iterable[Any]) -> None:
+    """Packet 110 (DEC-52.14, Decision 14 A): one outbox row for the whole CF-10 job. `rows`
+    have `id`, `project_id`, `team_id` and `workflow_state`, read when the job changed them. The
+    groups keep that originating scope (round 7). No row: no event."""
+    grouped: dict[tuple[Any, Any, str], list[uuid.UUID]] = {}
+    for row in rows:
+        key = (row.project_id, row.team_id, str(row.workflow_state))
+        grouped.setdefault(key, []).append(row.id)
+    if not grouped:
+        return
+    groups = [
+        {"project_id": project_id, "team_id": team_id, "column": column, "tasks": tasks}
+        for (project_id, team_id, column), tasks in grouped.items()
+    ]
+    events.add(EventType.FIELD_VALUES_CHANGED, {"groups": groups})
 
 
 async def publish(connection: AsyncConnection, events: OutboxEvents) -> None:

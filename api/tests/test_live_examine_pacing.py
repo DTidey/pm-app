@@ -314,12 +314,14 @@ STALLS = [
     (25_000, ("examine", False)),  # the pairs of each subscription
     (75_000, ("permitted_many", False)),  # the task and board IDs of each actor
     (125_000, ("_readable_old_scopes", False)),  # the old scopes
-    (175_000, ("permitted_many", False)),  # the result of each pair
-    (225_000, ("examine", False)),  # the sort into closures and inboxes
-    (252_500, ("_frame_rows", False)),  # the drain input of each closure
-    (275_000, ("_refetches", False)),  # the lowest examined position of the inboxes
-    (315_000, ("_refetches", False)),  # the first change of each inbox
-    (355_000, ("_refetches", True)),  # round 3: the refetch list of the affected inboxes
+    # Packet 110: the CF-10 part of each pair. The later steps move by one pass over the pairs
+    (175_000, ("_changes", False)),
+    (225_000, ("permitted_many", False)),  # the result of each pair
+    (275_000, ("examine", False)),  # the sort into closures and inboxes
+    (302_500, ("_frame_rows", False)),  # the drain input of each closure
+    (325_000, ("_refetches", False)),  # the lowest examined position of the inboxes
+    (365_000, ("_refetches", False)),  # the first change of each inbox
+    (405_000, ("_refetches", True)),  # round 3: the refetch list of the affected inboxes
 ]
 
 

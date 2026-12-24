@@ -273,11 +273,14 @@ async def test_restart_race(
     raced: list[Result] = []
     calls: list[bool] = []
 
-    async def race_before_restart(*args: Any, access_change: bool = False) -> Any:
+    # Packet 110: the update passes `timeouts` (None without custom values)
+    async def race_before_restart(
+        *args: Any, access_change: bool = False, timeouts: Any = None
+    ) -> Any:
         calls.append(access_change)
         if access_change and len(raced) == 0 and calls.count(True) == 1:
             raced.append(await patch_task(admin, created["id"], racer, if_match=1))
-        return await run_protected_write(*args, access_change=access_change)
+        return await run_protected_write(*args, access_change=access_change, timeouts=timeouts)
 
     monkeypatch.setattr(edit_module, "run_protected_write", race_before_restart)
     start = await _revision(world)

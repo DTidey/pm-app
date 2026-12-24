@@ -50,6 +50,8 @@ EXPECTED_TABLES = {
     # are not in the metadata (`include_name`).
     "outbox_relay_progress",
     "outbox_job_effect",
+    # Packet 110: the CF-10 change requests (revision 0015).
+    "field_change",
 }
 
 # Alembic runs env.py offline (`upgrade --sql`), so no database is needed. A spy records the

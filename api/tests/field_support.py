@@ -30,6 +30,7 @@ FIELD_KEYS = {
     "show_on_cards",
     "contributors_only",
     "show_in_summary",
+    "change",  # packet 110: the active or failed CF-10 change
 }
 KEY_FORM = r"f_[0-9a-hjkmnp-tv-z]{6}"
 FIELD_LIMIT_REACHED = {

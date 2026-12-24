@@ -12,6 +12,12 @@ recipient must read the task now or in its old scope (AC-27 rule 12).
 Packet 102 (spec 065 section f): a `column.changed` without a task is a change of the fields
 shown on cards. It goes to the named project board, or to every watched board of its `boards`
 list, as one frame for each column. Its check is the board read alone (AC-27 rule 2).
+
+Packet 110 (DEC-52.14, spec 065 section g): a `field.values_changed` event of a CF-10 job gives
+one `column.changed` for each group on its project board and its team board, and one
+`task.changed` for each open task page of a changed task. Each frame checks the originating scope
+of the group and current access to its tasks, both (round 8). `field.change_requested` gives no
+frame.
 """
 
 from __future__ import annotations
@@ -23,7 +29,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pm.live.checks import Check, Scope, topic_check
-from pm.live.enums import EventType
+from pm.live.enums import Change, EventType
 from pm.live.outbox import admissible
 from pm.live.protocol import frame
 from pm.live.topics import Topic, TopicKind
@@ -175,6 +181,50 @@ def _inbox(payload: Mapping[str, Any]) -> list[Outgoing]:
     return [Outgoing(Topic(TopicKind.USER, user_id), inbox_frame, check)]
 
 
+def _group_scope(group: Mapping[str, Any]) -> Scope:
+    return Scope(_id(group["project_id"]), uuid.UUID(group["team_id"]))
+
+
+def _field_values(payload: Mapping[str, Any], watched: Watched) -> list[Outgoing]:
+    """Packet 110: the frames of one CF-10 job. The change of a value is a detail change."""
+    change = Change.DETAIL.value
+    outgoing: list[Outgoing] = []
+    scopes: dict[uuid.UUID, Scope] = {}
+    for group in payload["groups"]:
+        scope = _group_scope(group)
+        tasks = tuple(uuid.UUID(task_id) for task_id in group["tasks"])
+        column = str(group["column"])
+        for task_id in tasks:
+            scopes[task_id] = scope
+
+        def column_frame(sub: str, column: str = column) -> str:
+            return frame(EventType.COLUMN_CHANGED, sub=sub, column=column, change=change)
+
+        topics = [Topic(TopicKind.TEAM_BOARD, scope.team_id)]
+        if scope.project_id is not None:
+            topics.insert(0, Topic(TopicKind.PROJECT_BOARD, scope.project_id))
+        for topic in topics:
+            check = _board_frame_check(topic, tasks, scope)
+            outgoing.append(Outgoing(topic, column_frame, check))
+    for topic in watched(TopicKind.TASK):
+        scope_of = scopes.get(topic.id)
+        if scope_of is None:
+            continue
+
+        def task_frame(sub: str, task_id: uuid.UUID = topic.id) -> str:
+            return frame(EventType.TASK_CHANGED, sub=sub, task_id=str(task_id), change=change)
+
+        check = Check(changed=(topic.id,), change_scope=scope_of)
+        outgoing.append(Outgoing(topic, task_frame, check))
+    return outgoing
+
+
+def _board_frame_check(topic: Topic, tasks: tuple[uuid.UUID, ...], scope: Scope) -> Check:
+    if topic.kind is TopicKind.TEAM_BOARD:
+        return Check(team_board=topic.id, changed=tasks, change_scope=scope)
+    return Check(board=topic.id, changed=tasks, change_scope=scope)
+
+
 def event_frames(
     event_type: str, payload: Mapping[str, Any], watched: Watched = _nothing_watched
 ) -> list[Outgoing]:
@@ -186,6 +236,8 @@ def event_frames(
         return _task(payload)
     if event_type == EventType.NOTIFICATIONS_CHANGED:
         return _inbox(payload)
+    if event_type == EventType.FIELD_VALUES_CHANGED:
+        return _field_values(payload, watched)
     return []
 
 

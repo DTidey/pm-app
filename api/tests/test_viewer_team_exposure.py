@@ -159,6 +159,9 @@ API_WRITE_ROUTES = {
     "/api/v1/fields/{field_id}/retire",
     "/api/v1/fields/{field_id}/restore",
     "/api/v1/fields/{field_id}/promote",
+    # Packet 110: the CF-10 requests. Viewers get 404 (test_field_change_api.py).
+    "/api/v1/fields/{field_id}/convert",
+    "/api/v1/fields/{field_id}/options/{option_id}/remove",
     "/api/v1/projects/{project_id}/card-fields",
     # Packet 087: the bulk preview and write. Viewers get 403 (test_bulk_api.py).
     "/api/v1/tasks/bulk/preview",

@@ -35,6 +35,7 @@ from pm.modules.fields.task_values import (
     lock_definitions,
     plan_values,
     record_value_activity,
+    value_timeouts,
 )
 from pm.modules.notifications.service import notify_assignees
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
@@ -304,7 +305,8 @@ async def create_task(engine: AsyncEngine, actor: Actor, body: TaskCreate) -> Ta
             )
         return _view_from_row(row)
 
-    return await run_protected_write(engine, actor.user_id, {}, work)
+    timeouts = value_timeouts(body.custom_values)  # packet 110: a value write waits 2 s a lock
+    return await run_protected_write(engine, actor.user_id, {}, work, timeouts=timeouts)
 
 
 async def _lock_task(connection: AsyncConnection, actor: Actor, task_id: uuid.UUID) -> Any:

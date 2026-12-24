@@ -19,7 +19,7 @@ DEFAULT_QUEUE = "default"
 POOL_SIZE = 4
 
 # The modules that define tasks, so a worker knows every task (`TaskNotFound` otherwise).
-TASK_MODULES = ("pm.worker.stalled",)
+TASK_MODULES = ("pm.worker.stalled", "pm.worker.field_change")
 
 # The connector without arguments is a placeholder. `run()` replaces it before it opens the app.
 app = App(connector=PsycopgConnector(), import_paths=list(TASK_MODULES))

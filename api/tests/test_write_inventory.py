@@ -24,6 +24,7 @@ from asgi_client import Result
 from bulk_support import BULK, PREVIEW, bulk, team_body
 from comment_support import add_comment, edit_comment, enable_comments, moderate
 from detail_support import assign, patch_task, unassign
+from field_change_support import convert, remove_option
 from field_support import act, card_fields, create_field, edit_field, promote
 from identity_support import Browser
 from inbox_support import mark_all_read, mark_read, notify
@@ -90,6 +91,15 @@ async def _create_field(browser: Browser, world: World, made: dict[str, Any]) ->
     return result
 
 
+async def _remove_option(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    """Packet 110: a new select field, then the removal of its first option."""
+    created = await create_field(
+        browser, "Levels", "single_select", settings={"options": [{"label": "A", "colour": "red"}]}
+    )
+    option = created.json()["settings"]["options"][0]["id"]
+    return await remove_option(browser, created.json()["id"], option, None)
+
+
 async def _card_fields(browser: Browser, world: World, made: dict[str, Any]) -> Result:
     return await card_fields(browser, project_id("Intranet refresh"), [made["field"]["key"]])
 
@@ -137,6 +147,11 @@ REQUESTS: dict[tuple[str, str], Call] = {
         b, m["field"]["id"], "restore"
     ),
     ("POST", "/api/v1/fields/{field_id}/promote"): lambda b, w, m: promote(b, m["field"]["id"], 4),
+    # Packet 110: the CF-10 requests. The promoted text field converts to long text.
+    ("POST", "/api/v1/fields/{field_id}/convert"): lambda b, w, m: convert(
+        b, m["field"]["id"], "long_text"
+    ),
+    ("POST", "/api/v1/fields/{field_id}/options/{option_id}/remove"): _remove_option,
     ("PATCH", "/api/v1/users/{user_id}"): lambda b, w, m: send(
         b, "PATCH", f"/api/v1/users/{w.users['viewer']}", {"role": "contributor"}
     ),
@@ -171,7 +186,12 @@ REQUESTS: dict[tuple[str, str], Call] = {
 # Packet 043: a link change runs the helper twice, the shared attempt and the restart as an
 # access change (packet 036, DEC-29.4: no lock upgrade). Packet 087: the bulk preview changes
 # nothing and runs it 0 times. Every other valid request runs it once.
-HELPER_CALLS = {("POST", "/api/v1/tasks/{task_id}/project-link"): 2, ("POST", PREVIEW): 0}
+# Packet 110: the option removal test creates its select field first, so it runs the helper twice.
+HELPER_CALLS = {
+    ("POST", "/api/v1/tasks/{task_id}/project-link"): 2,
+    ("POST", PREVIEW): 0,
+    ("POST", "/api/v1/fields/{field_id}/options/{option_id}/remove"): 2,
+}
 
 
 def _unsafe_routes(app: FastAPI) -> set[tuple[str, str]]:

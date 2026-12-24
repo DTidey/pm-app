@@ -51,14 +51,21 @@ class Timeouts:
 
     lock: str
     statement: str
+    # Packet 110 (spec 065 section g, step 4): the idle backstop of the CF-10 job. A stopped
+    # worker loses its session and its locks after this time.
+    idle: str | None = None
 
     def statements(self) -> list[str]:
-        if not (_DURATION.fullmatch(self.lock) and _DURATION.fullmatch(self.statement)):
+        durations = [self.lock, self.statement] + ([self.idle] if self.idle else [])
+        if not all(_DURATION.fullmatch(duration) for duration in durations):
             raise ValueError("a timeout is not a duration literal")
-        return [
+        settings = [
             f"SET LOCAL lock_timeout = '{self.lock}'",
             f"SET LOCAL statement_timeout = '{self.statement}'",
         ]
+        if self.idle:
+            settings.append(f"SET LOCAL idle_in_transaction_session_timeout = '{self.idle}'")
+        return settings
 
 
 class LockMode(StrEnum):

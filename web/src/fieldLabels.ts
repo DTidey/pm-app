@@ -1,5 +1,12 @@
 // Packet 099: the screen names of the field types, palette colours and flags.
-import type { FieldDefinition, FieldTier, FieldType, OptionColour } from "./fieldsApi";
+import type {
+  FieldChange,
+  FieldChangeError,
+  FieldDefinition,
+  FieldTier,
+  FieldType,
+  OptionColour,
+} from "./fieldsApi";
 
 export const TYPE_LABELS: Record<FieldType, string> = {
   text: "Text",
@@ -66,4 +73,37 @@ export function flagNames(field: FieldDefinition, showOnCards: boolean): string[
     names.push("Show in summary");
   }
   return names;
+}
+
+// Packet 110 (spec 065 sections f and j): the state of a CF-10 change on the field list.
+const CHANGE_ERRORS: Record<FieldChangeError, string> = {
+  denied: "The requester can no longer change this field, or its project is archived.",
+  not_applicable: "The field changed, so the change no longer applies.",
+  attempts_exhausted: "The worker stopped 3 times.",
+  job_cancelled: "The job was cancelled.",
+  job_missing: "The job record is missing.",
+};
+
+// True while the server refuses other changes of the field (409 `field_change_pending`).
+export function changeActive(field: FieldDefinition): boolean {
+  const state = field.change?.state;
+  return state === "pending_dispatch" || state === "dispatched" || state === "running";
+}
+
+// The status text of a change, or null when there is nothing to show.
+export function changeStatus(change: FieldChange | null | undefined): string | null {
+  if (!change) {
+    return null;
+  }
+  if (change.state === "running") {
+    return "Applying the change";
+  }
+  if (change.state === "pending_dispatch" || change.state === "dispatched") {
+    return "Waiting for the worker";
+  }
+  if (change.state === "failed") {
+    const reason = change.error ? CHANGE_ERRORS[change.error] : "No reason was recorded.";
+    return `The change failed. ${reason} No value changed.`;
+  }
+  return null;
 }

@@ -7,16 +7,15 @@
   (`configure(connection=...)`) and advances the cursor. All of it commits, or none of it.
 
 C (DEC-45.3): there is no live consumer. The hub in the API process reads the outbox itself.
-I3-18 registers no job kind, so the relay passes over every event type (spec 065 section i).
+I3-18 registered no job kind. Packet 110 (I3-19) registers `field.change_requested`, and the relay
+passes over every other event type (spec 065 section i).
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import uuid
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping
 from typing import Any
 
 import psycopg
@@ -29,6 +28,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from pm.live.enums import Channel
 from pm.live.models import outbox
+from pm.worker.field_change import FIELD_CHANGE_KINDS
+from pm.worker.kinds import JobKind, driver_connection
 from pm.worker.models import JOBS_CONSUMER, outbox_job_effect, outbox_relay_progress
 
 logger = logging.getLogger(__name__)
@@ -40,20 +41,12 @@ POLL_SECONDS = 1.0  # covers a missed notification
 RELAY_LOCK_KEY = 2602_0002
 
 
-@dataclass(frozen=True)
-class JobKind:
-    """One job that an event type starts. `name` is the job kind in `outbox_job_effect` and the
-    name of the Procrastinate task. `arguments` maps the event ID and payload to the task
-    arguments."""
-
-    name: str
-    arguments: Callable[[uuid.UUID, Mapping[str, Any]], dict[str, Any]]
-
-
 JobKinds = Mapping[str, tuple[JobKind, ...]]
 
-# The jobs of each event type. Empty in I3-18. I3-19 adds `field.change_requested`.
-JOB_KINDS: JobKinds = {}
+# The jobs of each event type. Empty in I3-18. Packet 110 (I3-19) adds `field.change_requested`.
+JOB_KINDS: JobKinds = {**FIELD_CHANGE_KINDS}
+
+__all__ = ["JOB_KINDS", "JobKind", "JobKinds", "jobs_step", "run_relay"]
 
 
 async def ensure_cursor(engine: AsyncEngine) -> None:
@@ -72,10 +65,10 @@ async def jobs_step(engine: AsyncEngine, jobs_app: App, job_kinds: JobKinds | No
         rows = (await session.execute(_batch(last))).all()
         if not rows:
             return 0
-        driver_connection = await _driver_connection(session)
+        connection = await driver_connection(session)
         for row in rows:
             for kind in kinds.get(row.event_type, ()):
-                await _create_once(session, jobs_app, kind, row, driver_connection)
+                await _create_once(session, jobs_app, kind, row, connection)
         await _advance_cursor(session, rows[-1].pos)
     return len(rows)
 
@@ -97,15 +90,6 @@ def _batch(last: int) -> Any:
     return select(*columns).where(outbox.c.pos > last).order_by(outbox.c.pos).limit(BATCH)
 
 
-async def _driver_connection(session: AsyncSession) -> psycopg.AsyncConnection[Any]:
-    """The psycopg connection of the open transaction, for `configure(connection=...)`."""
-    raw = await (await session.connection()).get_raw_connection()
-    driver = raw.driver_connection
-    if not isinstance(driver, psycopg.AsyncConnection):  # the runtime URL names psycopg
-        raise TypeError("the relay needs a psycopg connection")
-    return driver
-
-
 async def _create_once(
     session: AsyncSession,
     jobs_app: App,
@@ -123,7 +107,12 @@ async def _create_once(
     )
     if (await session.execute(guard)).first() is None:
         return None
-    return await _defer(jobs_app, kind, row, driver_connection)
+    if kind.ready is not None and not await kind.ready(session, row.payload):
+        return None
+    job_id = await _defer(jobs_app, kind, row, driver_connection)
+    if kind.created is not None:
+        await kind.created(session, row.payload, job_id)
+    return job_id
 
 
 async def _defer(

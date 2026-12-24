@@ -38,8 +38,18 @@ from pm.modules.fields.values import ValueNotValid, normalise
 from pm.modules.tasks.models import task
 from pm.modules.tasks.schemas import FieldValue, PersonRef
 from pm.policy.actor import Actor
+from pm.policy.write import Timeouts
 
 REMOVED_AUDIT_ACTION = "task.custom_values_removed"
+# Packet 110 (spec 065 section j, "CF-10 job on a large field"): a write with custom values waits
+# at most 2 seconds for each lock, for example the definition row that a CF-10 job holds FOR
+# UPDATE. The lock timeout is retryable, so the last attempt answers 503.
+VALUE_TIMEOUTS = Timeouts(lock="2s", statement="30s")
+
+
+def value_timeouts(custom_values: dict[str, Any] | None) -> Timeouts | None:
+    """The timeouts of a task write: the value bound when it names custom values, else none."""
+    return VALUE_TIMEOUTS if custom_values else None
 
 
 @dataclass(frozen=True)

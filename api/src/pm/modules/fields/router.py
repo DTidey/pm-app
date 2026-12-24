@@ -8,6 +8,8 @@
 - `POST /api/v1/fields/{field_id}/retire` and `.../restore` (CF-09)
 - `GET /api/v1/fields/{field_id}/promotion` and `POST .../promote` with `If-Match` (CF-14)
 - `PUT /api/v1/projects/{project_id}/card-fields` (CF-06, AC-24 rule 2)
+- `POST /api/v1/fields/{field_id}/convert` and `POST .../options/{option_id}/remove` (packet 110,
+  CF-10): each starts one CF-10 job and answers 202 with the change
 - `GET /api/v1/people?field_id=&task_id=&q=&cursor=`, or `project_id` and `record_type=task` for
   a new task: the people search of a person field (packet 094, AC-26 rule 8). Packet 102:
   `record_type=task` alone for a new operational task
@@ -21,10 +23,11 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Query, Request, Response, status
+from fastapi import APIRouter, Header, Path, Query, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 
 from pm.common.problems import (
+    FIELD_CHANGE_RESPONSES,
     FIELD_WRITE_RESPONSES,
     FORBIDDEN_RESPONSE,
     IF_MATCH_REQUIRED_RESPONSE,
@@ -35,15 +38,18 @@ from pm.common.problems import (
     WRITE_RESPONSES,
 )
 from pm.common.text import StorableText
-from pm.modules.fields import people, reading, service
+from pm.modules.fields import changes, people, reading, service
 from pm.modules.fields.enums import FieldState, RecordType
 from pm.modules.fields.schemas import (
     CardFields,
     CardFieldsView,
+    FieldChangeView,
+    FieldConvert,
     FieldCreate,
     FieldEdit,
     FieldList,
     FieldView,
+    OptionRemoval,
     PeoplePage,
     PromotionPreview,
 )
@@ -165,6 +171,39 @@ async def set_card_fields(
     """CF-06, AC-24 rule 2: the project custom fields on the project board cards, in order."""
     engine = request.app.state.engine
     return await service.set_card_fields(engine, actor, project_id, body.keys)
+
+
+JOB_RESPONSES = {**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **FIELD_CHANGE_RESPONSES}
+
+
+@router.post(
+    "/fields/{field_id}/convert", status_code=status.HTTP_202_ACCEPTED, responses=JOB_RESPONSES
+)
+async def convert_field(
+    request: Request, actor: InteractiveActor, field_id: uuid.UUID, body: FieldConvert
+) -> FieldChangeView:
+    """CF-10 (C, AT-58, AT-122): text to long text, single-select to multi-select, number to
+    text, date to text, single person to multiple people. Every other change: 422
+    `field_type_change_not_allowed`. The worker applies it to every value in one transaction."""
+    engine = request.app.state.engine
+    return await changes.request_conversion(engine, actor, field_id, body)
+
+
+@router.post(
+    "/fields/{field_id}/options/{option_id}/remove",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=JOB_RESPONSES,
+)
+async def remove_option(
+    request: Request,
+    actor: InteractiveActor,
+    field_id: uuid.UUID,
+    option_id: Annotated[str, Path(max_length=16)],
+    body: OptionRemoval,
+) -> FieldChangeView:
+    """CF-10 (C, AT-58): the values of the option map to `target_option_id`, or to empty."""
+    engine = request.app.state.engine
+    return await changes.request_option_removal(engine, actor, field_id, option_id, body)
 
 
 PEOPLE_TEXT_MAX = 200  # as the board text filter (KX-03)

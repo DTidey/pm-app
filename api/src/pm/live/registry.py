@@ -148,7 +148,7 @@ class LiveRegistry:
         """Packet 081 (AC-27 rule 14): a frame that failed the screen never queues. A frame that
         passed queues as screened. A subscription that opened after the last screen round gets
         the frame with its task check, as a project board frame (`SCREEN_ROUNDS`)."""
-        screened = self.team_screen.result(event.event_id, subscription)
+        screened = self.team_screen.result(event.event_id, subscription, item.check)
         text = item.render(subscription.sub)
         if screened is None:
             connection.enqueue(text, item.check, subscription)
