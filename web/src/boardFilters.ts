@@ -5,7 +5,18 @@
 // Packet 076: the team board filters (KX-03, DEC-44.9) add the projects and the Project or
 // Operational origin. A team board has no team filter. A project board has no project or origin
 // filter, so its filters, addresses and requests stay as they were.
+//
+// Packet 109 (I3-17, CF-13): the custom field filters of both boards (boardFieldFilters.ts). The
+// address holds `cf.<key>` values only. The ranges stay in page memory, as the text does.
+import {
+  type FieldFilterPart,
+  appendFieldRanges,
+  appendFieldValues,
+  fieldSummary,
+  parseFieldValues,
+} from "./boardFieldFilters";
 import { type BoardOrder, orderQuery } from "./boardSort";
+import type { FieldDefinition } from "./fieldsApi";
 import type { WorkOrigin } from "./myTasksApi";
 
 // Packet 096 (ON-02, ON-03, DEC-52.9): `needs_active` keeps the cards with no active assignee.
@@ -14,7 +25,7 @@ export type AssignmentMode = "anyone" | "me" | "unassigned" | "people" | "needs_
 // Packet 076: the kind of a board. It decides which filters the board offers.
 export type BoardKind = "project" | "team";
 
-export interface BoardFilters {
+export interface BoardFilters extends FieldFilterPart {
   text: string;
   assignment: AssignmentMode;
   people: string[];
@@ -63,7 +74,13 @@ export function parseFilters(search: string, board: BoardKind = "project"): Boar
   if (assignment === "people" && people.length === 0) {
     assignment = "anyone";
   }
-  const shared = { text: "", assignment, people: assignment === "people" ? people : [] };
+  const fieldValues = parseFieldValues(params);
+  const shared = {
+    text: "",
+    assignment,
+    people: assignment === "people" ? people : [],
+    ...(Object.keys(fieldValues).length > 0 && { fieldValues }),
+  };
   if (board === "project") {
     return { ...shared, teams: cleanIds(params.getAll("team")) };
   }
@@ -98,6 +115,7 @@ function idParams(filters: BoardFilters): URLSearchParams {
   if (filters.origin !== undefined) {
     params.set("origin", filters.origin);
   }
+  appendFieldValues(params, filters);
   return params;
 }
 
@@ -109,6 +127,7 @@ export function filterQuery(filters: BoardFilters): string {
 // The filter part of an API request, without "?". It adds the text term.
 export function apiFilterQuery(filters: BoardFilters): string {
   const params = idParams(filters);
+  appendFieldRanges(params, filters); // packet 109: in the request, never in the address
   const text = trimmedText(filters);
   if (text !== "") {
     params.set("q", text);
@@ -158,12 +177,19 @@ const ORIGIN_SUMMARY: Record<WorkOrigin, string> = {
   operational: "operational work only",
 };
 
+// Packet 109: the custom field labels and the person names that the summary can show.
+export interface FieldNames {
+  fields: FieldDefinition[] | null;
+  people: ReadonlyMap<string, string>;
+}
+
 // KX-01: the applied-filter summary. Names come from the loaded options, if any.
 export function filterSummary(
   filters: BoardFilters,
   people: Named[] | null,
   teams: Named[] | null,
   projects: Named[] | null = null,
+  fields: FieldNames | null = null,
 ): string {
   const parts: string[] = [];
   const text = trimmedText(filters);
@@ -189,5 +215,6 @@ export function filterSummary(
   if (filters.origin !== undefined) {
     parts.push(ORIGIN_SUMMARY[filters.origin]);
   }
+  parts.push(...fieldSummary(filters, fields?.fields ?? null, fields?.people ?? new Map()));
   return parts.length === 0 ? "No filters." : `Filters: ${parts.join(", ")}.`;
 }

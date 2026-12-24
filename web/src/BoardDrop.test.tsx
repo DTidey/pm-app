@@ -727,7 +727,8 @@ test("the saved link follows a task read that answers 200", async () => {
   // Packet 099 round 2: the owner read of the "Project fields" control is outside the board queue.
   const keys = fetchMock.mock.calls
     .map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`)
-    .filter((key) => key !== `GET /api/v1/projects/${PROJECT_ID}`);
+    .filter((key) => key !== `GET /api/v1/projects/${PROJECT_ID}`)
+    .filter((key) => !key.startsWith("GET /api/v1/fields?")); // packet 109: outside the queue too
   expect(keys.map((key) => key.split("?")[0])).toEqual([
     `GET /api/v1/projects/${PROJECT_ID}/board`,
     `POST /api/v1/tasks/${T1.id}/move`,

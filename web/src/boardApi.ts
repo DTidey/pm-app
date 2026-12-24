@@ -63,6 +63,13 @@ export interface CardValue {
   people: FieldPerson[] | null;
 }
 
+// Packet 109 (packet 097, ARCHITECTURE.md 5.3): the custom fields that the board ignored, because
+// they are retired, unknown or not available here, and whether the sort fell back to manual order.
+export interface FieldNotice {
+  keys: string[];
+  sort_reset: boolean;
+}
+
 export interface BoardColumn {
   status: WorkflowState;
   items: TaskCard[];
@@ -84,6 +91,8 @@ export interface ProjectBoard {
   done_window: DoneWindow;
   // Packet 102 (CF-06): the fields on the cards. Optional for older fixtures.
   card_fields?: CardField[];
+  // Packet 109: the notice of packet 097. Optional for older fixtures.
+  field_notice?: FieldNotice | null;
 }
 
 // Packet 076: the team board of packet 075. Its cards hold `project`.
@@ -93,6 +102,8 @@ export interface TeamBoard {
   done_window: DoneWindow;
   // Packet 102 (CF-06): the fields on the cards. Optional for older fixtures.
   card_fields?: CardField[];
+  // Packet 109: the notice of packet 097. Optional for older fixtures.
+  field_notice?: FieldNotice | null;
 }
 
 export type AnyBoard = ProjectBoard | TeamBoard;
