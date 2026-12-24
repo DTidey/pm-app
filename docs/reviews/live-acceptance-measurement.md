@@ -1347,3 +1347,51 @@ What stays open:
 - The spread case took up to 2,994.9 ms to the last `subscribed`, against 541.5 ms in round 13. The write response p95 was 1,979.7 to 3,124.6 ms in the burst cases. The host load was about 4.5. The tool does not fail the run for these times.
 
 R-038 check, round 14: Pass. 100 of 100 clients reconnected and stayed open. 90 of 90 clients with a topic subscribed. No `unavailable` closure, no failed reload and no write with `503`. `make measure-at130` did not run again in this round.
+
+## 20. Round 15: the quiet-host AT-130 run of DEC-50.18
+
+### 20.1 Why this run
+DEC-50.18 answers section 8, item 13, of `docs/reviews/increment-2-acceptance.md`:
+- A: repeat the AT-130 run on a quiet host, and record that run as the acceptance evidence.
+- B: a fix packet follows only if a run on a quiet host also fails.
+- AT-130.1 stays Fail until the quiet-host run passes.
+
+Hermes ran `make measure-at130` on pvectaidev with no other job running. Packet 098 copies the numbers from the result files. It does not run AT-130 again. The result files are in the checkout of David, `e2e/test-results/<run ID>/at130-result.json`.
+
+### 20.2 First quiet-host run: invalid sample
+Run on 2026-12-22, start 23:02 UTC, on `85bf841` (merge of PR #138, packet 087). Run ID `bf4f2c972f90`.
+- The runner reported one problem: "a delayed-response change did not paint before its acknowledgement".
+- So the sample is invalid, and the run has no verdict (`fail-invalid-sample`). The result file gives `pass` as null.
+- The numbers have no verdict. The whole sample: 200 changes, p50 585.4 ms, p95 989.4 ms, maximum 5,146.7 ms, 0 misses. Without the 10 reconnects: p95 795.8 ms.
+- The cause: a delayed move painted only after the acknowledgement. Packet 091 (PR #155, board paint speed) fixed the paint path.
+
+### 20.3 Second quiet-host run: pass
+Run on 2026-12-23, start 23:01 UTC, on `c9395f6` (merge of PR #159, packet 096). Run ID `2570a4ac191e`. No other job ran on the host. The Playwright status was 0, and the runner reported no problem.
+
+| Measurement | n | p50 (ms) | p95 (ms) | Maximum (ms) | Misses | Result |
+|---|---|---|---|---|---|---|
+| Live interval, whole sample (AT-130.1) | 200 | 348.9 | 618.7 | 5,261.5 | 0 | Pass |
+| Live interval, without the 10 planned reconnects | 190 | 345.9 | 524.5 | 618.7 | 0 | - |
+| Normal changes | 180 | 346.8 | 524.5 | 618.7 | 0 | - |
+| During a reconnect (AT-130.7) | 10 | 2,609.0 | 5,261.5 | 5,261.5 | 0 | - |
+| Delayed request (AT-130.10) | 6 | 329.4 | 457.3 | 457.3 | 0 | - |
+| Delayed response (AT-130.5) | 4 | 0.0 | 0.0 | 0.0 | 0 | - |
+| Save time, every change (AT-130.14) | 200 | 42.2 | 108.7 | 812.6 | 0 | Pass |
+
+- Completeness (AT-130.8): 200 changes saved, 200 in the sample, none missing, no write refused.
+- The sample: 70 moves and 30 reorders on the project board, and 100 title edits on the task page.
+- The 10 planned reconnect changes all saved inside their reconnect window.
+- The 4 delayed-response changes painted before their acknowledgement, so they count as 0 ms.
+- The workload: 1,250 requests in 196.8 seconds, 202 writes. The write response p95 of the workload was 43.0 ms.
+- The server outbox lock waits: 316 waits, maximum 2.0 ms.
+- Exports did not run. Exports come in Increment 6 (DEC-47.5).
+
+### 20.4 The run commit and the acceptance commit
+The Increment 2 acceptance commit is `66f6ed9` (merge of PR #160, packet 097). `git diff --stat c9395f6 66f6ed9` lists the 29 files of packet 097 only, the board custom field filters and the sort API.
+- No file under `web/src/`, `e2e/` or `api/src/pm/live/` changes. So the browser paint path and the live hub do not change.
+- Packet 097 changes the board read service. With no custom field filter and no custom field sort, `resolve_fields()` returns at once, with no query. The measurement uses neither.
+
+### 20.5 Verdict
+- AT-130.1: Pass on a quiet host. The p95 of the whole sample is 618.7 ms, against the 1,000 ms limit.
+- Fix packet B of DEC-50.18 is not needed.
+- `docs/reviews/increment-2-catalogue-run.md` cites this run for AT-130.1 to AT-130.10 and AT-130.14.
