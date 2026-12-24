@@ -16,7 +16,8 @@
 // Cache Storage answers asynchronously. A name list read at a moment comes back later, so it can
 // only prove that a cache was still there. The recorder therefore also reports when each delete
 // of the application ended. A cache counts as gone at a moment only when a delete of it ended
-// at or before that moment.
+// at or before that moment. Packet 101: or when a name list of the application without it
+// answered at or before that moment, in the same document (seedGoneBy()).
 import { type BrowserContext, type Page, expect } from "@playwright/test";
 
 import { SEED } from "./browser-state";
@@ -57,6 +58,18 @@ export interface CacheDelete {
   start: number;
   done?: number;
   deleted?: boolean;
+  // Packet 101: the delete failed, so it proves nothing about the cache.
+  failed?: boolean;
+}
+
+// Packet 101: a name list of the application. `start` is reported at the call, at once. `done`
+// and `names` follow with the answer, or `done` and `failed` when the list fails.
+export interface CacheNames {
+  call: string;
+  start: number;
+  done?: number;
+  names?: string[];
+  failed?: boolean;
 }
 
 type FirstFrameReport =
@@ -64,7 +77,9 @@ type FirstFrameReport =
   | { kind: "caches"; id: string; caches: string[] }
   | { kind: "caches-error"; id: string; error: string }
   | { kind: "cache-delete-start"; call: string; name: string; start: number }
-  | { kind: "cache-delete"; call: string; done: number; deleted: boolean };
+  | { kind: "cache-delete"; call: string; done: number; deleted: boolean; failed?: boolean }
+  | { kind: "cache-names-start"; call: string; start: number }
+  | { kind: "cache-names"; call: string; done: number; names?: string[]; failed?: boolean };
 
 // Round 6: options of the recorder for the static-page controls. `stallCacheLookup`: the name
 // list of every snapshot never answers. The same init script installs it before the recorder
@@ -79,6 +94,7 @@ export interface FirstFrames {
   // The snapshots of one tab, in the order that they arrived.
   of: (page: Page) => Snapshot[];
   deletes: CacheDelete[];
+  names: CacheNames[];
 }
 
 export async function recordFirstFrames(
@@ -87,6 +103,7 @@ export async function recordFirstFrames(
 ): Promise<FirstFrames> {
   const byPage = new Map<Page, Snapshot[]>();
   const deletes: CacheDelete[] = [];
+  const names: CacheNames[] = [];
   const byId = new Map<string, Snapshot>();
   await context.exposeBinding("pmE2eFirstFrame", (source, report: FirstFrameReport) => {
     if (report.kind === "cache-delete-start") {
@@ -98,6 +115,20 @@ export async function recordFirstFrames(
       if (call !== undefined) {
         call.done = report.done;
         call.deleted = report.deleted;
+        call.failed = report.failed;
+      }
+      return;
+    }
+    if (report.kind === "cache-names-start") {
+      names.push({ call: report.call, start: report.start });
+      return;
+    }
+    if (report.kind === "cache-names") {
+      const call = names.find((item) => item.call === report.call);
+      if (call !== undefined) {
+        call.done = report.done;
+        call.names = report.names;
+        call.failed = report.failed;
       }
       return;
     }
@@ -118,7 +149,7 @@ export async function recordFirstFrames(
   });
   const lookup = { stall: options.stallCacheLookup === true, fail: options.failCacheLookup === true };
   await context.addInitScript(installFirstFrameRecorder, lookup);
-  return { of: (page) => byPage.get(page) ?? [], deletes };
+  return { of: (page) => byPage.get(page) ?? [], deletes, names };
 }
 
 // The script of each document. It must stay self-contained: Playwright sends its source text.
@@ -145,7 +176,7 @@ function installFirstFrameRecorder(lookup: { stall: boolean; fail: boolean }): v
       const result = originalDelete.call(this, name);
       void result.then(
         (deleted) => report({ kind: "cache-delete", call, done: now(), deleted }),
-        () => report({ kind: "cache-delete", call, done: now(), deleted: false }),
+        () => report({ kind: "cache-delete", call, done: now(), deleted: false, failed: true }),
       );
       return result;
     };
@@ -189,6 +220,24 @@ function installFirstFrameRecorder(lookup: { stall: boolean; fail: boolean }): v
   };
   let signal = "";
   let rendered = false;
+  // Packet 101: the name lists of the application after the signal of this document, so after
+  // the seed. The snapshots use `originalKeys`.
+  let keysCalls = 0;
+  if (originalKeys !== null) {
+    CacheStorage.prototype.keys = function (this: CacheStorage) {
+      const result = originalKeys.call(this);
+      if (signal !== "") {
+        keysCalls += 1;
+        const call = `${documentId}:keys:${keysCalls}`;
+        report({ kind: "cache-names-start", call, start: now() });
+        void result.then(
+          (list) => report({ kind: "cache-names", call, done: now(), names: list }),
+          () => report({ kind: "cache-names", call, done: now(), failed: true }),
+        );
+      }
+      return result;
+    };
+  }
   const start = (kind: string) => {
     if (signal !== "") {
       return;
@@ -355,9 +404,16 @@ export async function waitForWatch(
 // Round 5 and 6: wait a short time for the late reports: the name list of each snapshot and the
 // end of each delete. A document that unloads can lose them. cacheEvidence() then reports the
 // missing evidence, so this wait never turns a missing report into a pass.
-export async function waitForCacheAnswers(snapshots: Snapshot[], deletes: CacheDelete[] = []): Promise<void> {
+// Packet 101: also the answer of each name list of the application that started.
+export async function waitForCacheAnswers(
+  snapshots: Snapshot[],
+  deletes: CacheDelete[] = [],
+  names: CacheNames[] = [],
+): Promise<void> {
   const answered = () =>
-    snapshots.every((item) => item.caches !== undefined || item.lookupError !== undefined) && deletes.every((item) => item.done !== undefined);
+    snapshots.every((item) => item.caches !== undefined || item.lookupError !== undefined) &&
+    deletes.every((item) => item.done !== undefined) &&
+    names.every((item) => item.done !== undefined);
   try {
     await expect.poll(answered, { timeout: 5_000 }).toBe(true);
   } catch {
@@ -451,12 +507,16 @@ export function storageProblems(snapshot: Snapshot): string[] {
 // - missing: neither. For example the list never answered and no delete report says when the
 //   seeded cache went. Missing evidence is never a defect: the main case fails on it as
 //   inconclusive, and only defects feed the expected-fail cases.
-export function cacheEvidence(snapshot: Snapshot, deletes: CacheDelete[]): { defects: string[]; missing: string[] } {
+export function cacheEvidence(
+  snapshot: Snapshot,
+  deletes: CacheDelete[],
+  names: CacheNames[] = [],
+): { defects: string[]; missing: string[] } {
   const at = label(snapshot);
   const defects = (snapshot.caches ?? []).map((name) => `${at} Cache Storage holds ${name}`);
   const removing = deletes.filter((item) => item.name === SEED && item.deleted === true);
   const time = snapshot.time;
-  if (removing.some((item) => item.done !== undefined && item.done <= time)) {
+  if (seedGoneBy(snapshot, deletes, names)) {
     return { defects, missing: [] };
   }
   if (removing.some((item) => item.start > time)) {
@@ -475,6 +535,29 @@ export function cacheEvidence(snapshot: Snapshot, deletes: CacheDelete[]): { def
         ? "the name list never answered"
         : "the name list is empty";
   return { defects, missing: [`${at} ${list}, and no delete report says when the seeded cache went`] };
+}
+
+// Packet 101: the seeded cache counts as gone at a snapshot in three cases, each at or before it:
+// - a delete of it returned `true` in any tab (the rule before packet 101)
+// - a delete of it settled with no failure in the document of the snapshot
+// - a name list without it answered in the document of the snapshot.
+// The last two take only proof of the same document, so they need no order between tabs. In one
+// tab, the recorder callback of an answer runs before the purge of the application goes on.
+// Assumption, not verified: a delete that returns `false` found the seed already removed.
+// `purgeBrowserState()` in web/src/api.ts deletes only the names that its own `caches.keys()`
+// listed, and the test seeds before `tabs.arm()`. Refer to docs/specs/101-flaky-tests.md.
+function seedGoneBy(snapshot: Snapshot, deletes: CacheDelete[], names: CacheNames[]): boolean {
+  const time = snapshot.time;
+  const own = (call: string) => call.startsWith(`${snapshot.document}:`);
+  const ended = (done: number | undefined) => done !== undefined && done <= time;
+  const removed = deletes.some((item) => item.name === SEED && item.deleted === true && ended(item.done));
+  const settled = deletes.some(
+    (item) => own(item.call) && item.name === SEED && item.failed !== true && ended(item.done),
+  );
+  const listed = names.some(
+    (item) => own(item.call) && ended(item.done) && item.names !== undefined && !item.names.includes(SEED),
+  );
+  return removed || settled || listed;
 }
 
 // Negative control: the same checks find the state of A in the signal snapshot, taken before

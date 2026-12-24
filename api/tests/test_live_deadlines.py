@@ -10,17 +10,23 @@ always due near the deadline. The send times are recorded in the server, just be
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from collections.abc import AsyncIterator
 
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+from websockets.exceptions import ConnectionClosed
 
 from access_support import World
 from live_support import (
     close_of,
     deadline_epoch,
+    dial,
     frames_until_close,
+    hello,
     live_client,
     only_connection,
     serve,
@@ -28,7 +34,9 @@ from live_support import (
     set_idle_deadline,
     spy_sends,
 )
+from pm.auth.sessions import ActiveSession, SessionLimits, check_session_time_left
 from pm.live import connection as connection_module
+from pm.live import router as router_module
 
 DEADLINE_AFTER = 2.5  # seconds from the session update to the deadline
 
@@ -108,17 +116,58 @@ async def test_other_tab_extends(app: FastAPI, world: World, url: str) -> None:
         assert len(app.state.live_registry) == 1
 
 
+def _absolute_deadline_at_admission(monkeypatch: pytest.MonkeyPatch, after: float) -> None:
+    """Packet 101: set the absolute deadline `after` seconds from the admission read, in its own
+    transaction. A slow handshake under load then cannot use up the window before the admission."""
+
+    async def setting(
+        connection: AsyncConnection, token_hash: bytes, limits: SessionLimits
+    ) -> tuple[ActiveSession, float, float] | None:
+        await connection.execute(
+            text(
+                "UPDATE session SET absolute_expires_at = clock_timestamp()"
+                " + make_interval(secs => :after) WHERE token_hash = :h"
+            ),
+            {"after": after, "h": token_hash},
+        )
+        return await check_session_time_left(connection, token_hash, limits)
+
+    monkeypatch.setattr(router_module, "check_session_time_left", setting)
+
+
 # AC7 adversarial: a deadline that has already passed when the connection starts closes it at
-# once, and no heartbeat leaves
+# once, and no heartbeat leaves. Packet 101: the 0.3 seconds count from the admission read.
 async def test_deadline_passed_during_hello(
     app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sends = spy_sends(monkeypatch)
     token = await _token(app, world)
-    await set_absolute_deadline(world.engine, token, 0.3)
-    async with live_client(url, token) as client:
+    _absolute_deadline_at_admission(monkeypatch, 0.3)
+    async with dial(url, token) as client:
+        # Packet 101: on a very slow client the deadline can pass before `hello` leaves. The send
+        # then meets the close, and only the close code and reason below decide.
+        with contextlib.suppress(ConnectionClosed):
+            await hello(client, token)
         await asyncio.sleep(0.5)  # the handshake was valid, the deadline passes now
         code, reason = await close_of(client)
     assert (code, reason) == (4001, "session_ended")
     deadline = await deadline_epoch(world.engine, token, _idle(app))
     assert all(sent < deadline for sent in sends)
+
+
+# Packet 101 (AC1 adversarial): a handshake 0.35 seconds late still gets the upgrade, because the
+# 0.3-second deadline starts at the admission read. The deadline passes during the `hello` wait.
+# A `hello` after the close meets it, and the close is `4001 session_ended`, with no frame.
+async def test_late_handshake_and_late_hello(
+    app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sends = spy_sends(monkeypatch)
+    token = await _token(app, world)
+    _absolute_deadline_at_admission(monkeypatch, 0.3)
+    await asyncio.sleep(0.35)  # the handshake comes late, as under load
+    async with dial(url, token) as client:
+        assert await frames_until_close(client) == []
+        with pytest.raises(ConnectionClosed):
+            await hello(client, token)
+        assert await close_of(client) == (4001, "session_ended")
+    assert sends == []

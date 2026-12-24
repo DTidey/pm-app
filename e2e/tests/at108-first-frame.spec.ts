@@ -119,9 +119,9 @@ async function recordCacheFindings(
   snapshots: Snapshot[],
   frames: FirstFrames,
 ): Promise<void> {
-  await waitForCacheAnswers(snapshots, frames.deletes);
+  await waitForCacheAnswers(snapshots, frames.deletes, frames.names);
   const sort = (list: Snapshot[]) => {
-    const evidence = list.map((snapshot) => cacheEvidence(snapshot, frames.deletes));
+    const evidence = list.map((snapshot) => cacheEvidence(snapshot, frames.deletes, frames.names));
     return { defects: evidence.flatMap((item) => item.defects), missing: evidence.flatMap((item) => item.missing) };
   };
   const rendered = sort(snapshots.filter((snapshot) => snapshot.moment !== "frame"));

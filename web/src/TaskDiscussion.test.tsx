@@ -489,10 +489,13 @@ test("an edit of a comment with a broken ID sends nothing", async () => {
 // placeholder
 test("AT-87: a late list answer from before a purge shows no hidden body", async () => {
   const slow = deferred();
-  stub({ [LIST]: answers(() => slow.promise, () => list([comment("c1", { author: BEA, hidden: true, body: null })])) });
+  const fetchMock = stub({ [LIST]: answers(() => slow.promise, () => list([comment("c1", { author: BEA, hidden: true, body: null })])) });
   const { purges } = renderTask();
   await screen.findByRole("heading", { level: 3, name: "Discussion" });
+  // Packet 101: the heading can show before the first load starts, so wait for its request
+  await waitFor(() => expect(callsTo(fetchMock, LIST)).toHaveLength(1));
   act(() => purges.purge(TASK_ID));
+  expect(callsTo(fetchMock, LIST)).toHaveLength(2);
   await act(async () => slow.resolve(list([comment("c1", { author: BEA, body: SECRET })])));
   expect(await within(discussion()).findByText(HIDDEN_PLACEHOLDER)).toBeTruthy();
   expect(discussion().textContent).not.toContain(SECRET);
