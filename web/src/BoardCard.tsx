@@ -2,13 +2,17 @@
 // data or flags changed, not every card of the board (packet 091 log). The handlers come from one
 // stable `CardActions` object (boardCardActions.ts), so they never make a card render again.
 // Packet 013 to 079 built the card in BoardColumn.tsx. Its content and controls are unchanged.
+// Packet 100 (CF-06, KX-02): the card also shows the filled values of the fields that the board
+// shows on cards (`card_fields`, packet 102), as plain text. `cardFields` is one stable list for
+// the whole board, so a live reload still renders only the changed cards (packet 091).
 import { type DragEvent, memo } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 
-import type { TaskCard } from "./boardApi";
+import type { CardField, TaskCard } from "./boardApi";
 import type { CardActions } from "./boardCardActions";
+import { displayValue } from "./customFields";
 import { WORKFLOW_LABELS, WORKFLOW_STATES, type WorkflowState } from "./labels";
 import { Link } from "./Link";
 import { ReorderControls } from "./ReorderControls";
@@ -33,6 +37,8 @@ interface BoardCardProps {
   selecting: boolean;
   selected: boolean;
   selectDisabled: boolean;
+  // Packet 100: the fields that the board shows on cards, in their order.
+  cardFields: CardField[];
 }
 
 export const BoardCard = memo(function BoardCard(props: BoardCardProps) {
@@ -56,6 +62,7 @@ export const BoardCard = memo(function BoardCard(props: BoardCardProps) {
         </Link>
       </p>
       <CardFacts card={card} />
+      <CardFieldValues card={card} fields={props.cardFields} />
       {(canMove || canReorder) && (
         // Packet 064: shown on hover and on focus within the card on a wide screen with
         // hover, always otherwise (index.css). Opacity only, so the buttons stay in the
@@ -114,6 +121,30 @@ function CardFacts({ card }: { card: TaskCard }) {
         <p className="card-flag">Needs an active assignee</p>
       )}
     </>
+  );
+}
+
+// Packet 100 (CF-06): each card field with a value, by key. A value of a key that the board does
+// not show is absent. An empty value shows nothing, so the card stays compact.
+function CardFieldValues({ card, fields }: { card: TaskCard; fields: CardField[] }) {
+  const values = new Map((card.card_values ?? []).map((item) => [item.key, item]));
+  const shown = fields.flatMap((field) => {
+    const item = values.get(field.key);
+    const text = item === undefined ? null : displayValue(field, item.value, item.people);
+    return text === null ? [] : [{ field, text }];
+  });
+  if (shown.length === 0) {
+    return null;
+  }
+  return (
+    <dl className="card-fields">
+      {shown.map(({ field, text }) => (
+        <div key={field.key}>
+          <dt>{field.label}</dt>
+          <dd>{text}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

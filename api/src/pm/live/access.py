@@ -30,6 +30,10 @@ keeps it (AC-27 rules 18 and 20). A team board that stays readable gets `view.re
 when the change altered which of the team's tasks the user reads (AC-29 rule 2,
 `pm.live.team_affected`).
 
+Packet 100 (spec 065 section f): a field retirement or restore sends `view.refetch {sub}` to an
+open task page or board that stays readable only when that view showed the field (AC-29 rule 2,
+`pm.live.field_affected`). The client then purges the field values of the view.
+
 Fail closed (AC-27 rule 18, P 5 seconds, round 2 finding 5): the deadline is absolute, 4 seconds
 after the start of the last confirmed tick. Every read and examination is bounded by it. When it
 passes unconfirmed, every connection closes with `unavailable`. With the 1-second close frame, a
@@ -59,13 +63,14 @@ from pm.live.checks import ID_BATCH, Check, batches, topic_check
 from pm.live.connection import LiveConnection
 from pm.live.enums import Channel, EventType
 from pm.live.fanout import only_watched, safe_event_frames
+from pm.live.field_affected import views_affected
 from pm.live.hub import HubEvent, HubMessage, HubSignal
 from pm.live.models import outbox
 from pm.live.protocol import CloseReason
 from pm.live.registry import LiveRegistry
 from pm.live.set_checks import Pacer, permitted_many, union_stream
 from pm.live.team_affected import team_boards_affected
-from pm.live.topics import Subscription, TopicKind
+from pm.live.topics import Subscription, Topic, TopicKind
 from pm.modules.comments.models import task_comment
 from pm.policy.actor import Actor
 from pm.policy.models import disclosure_revision
@@ -102,6 +107,8 @@ class Examination:
     # Round 4 (finding 5): the committed frame events of each closing subscription, from the
     # decision snapshot, after the hub cursor of that moment
     drains: dict[int, list[Row]] = field(default_factory=dict)
+    # Packet 100: each task page or board and the position up to which its fields were examined
+    fields_seen: list[tuple[Subscription, int]] = field(default_factory=list)
 
 
 # An access.changed row of the outbox: its position and its payload (round 4, finding 1)
@@ -276,6 +283,8 @@ class AccessWatcher:
             connection.refetch(subscription)  # round 2, finding 3: bound to the subscription
         for subscription, position in result.seen:
             subscription.seen = max(subscription.examined_up_to, position)
+        for subscription, position in result.fields_seen:
+            subscription.fields_seen = max(subscription.fields_examined_up_to, position)
 
     def _drain(
         self, connection: LiveConnection, subscription: Subscription, rows: list[Row]
@@ -321,6 +330,9 @@ class _Decision:
     actors: Mapping[uuid.UUID, Actor]  # the enabled users of the snapshot
     highest: int  # the highest outbox position of the snapshot
     cursor: int | None  # the hub cursor when the snapshot opened
+    # Packet 100: the lowest examined position of every rule, and the one read of the changes
+    lowest: int | None = None
+    changes: tuple[int, list[Change]] | None = None
 
     async def examine(self, by_user: Mapping[uuid.UUID, list[Entry]], result: Examination) -> None:
         """Close the unreadable subscriptions, and refetch the affected inboxes. Round 4
@@ -343,16 +355,28 @@ class _Decision:
         inboxes: list[tuple[Entry, Actor]] = []
         pages: list[tuple[Entry, Actor]] = []  # packet 077: task pages of users who are not admins
         teams: list[tuple[Entry, Actor]] = []  # packet 081: team boards that stay readable
+        views: list[Entry] = []  # packet 100: task pages and boards that stay readable
         for (entry, actor), readable in zip(checked, allowed, strict=True):
             await pacer.step()
             if not readable:
                 closing.append(entry)
                 drained.append(entry[1])
-            elif entry[1].topic.kind is TopicKind.USER:
+                continue
+            subscription = entry[1]
+            kind = subscription.topic.kind
+            # Round 3: only the rules that use `seen` lower the start of the changes read. A
+            # project board and an administrator's task page never advance `seen`.
+            if kind is TopicKind.USER:
+                self._lower(subscription.examined_up_to)
                 inboxes.append((entry, actor))
-            elif entry[1].topic.kind is TopicKind.TASK and not actor.is_administrator:
+                continue
+            views.append(entry)
+            self._lower(subscription.fields_examined_up_to)
+            if kind is TopicKind.TASK and not actor.is_administrator:
+                self._lower(subscription.examined_up_to)
                 pages.append((entry, actor))
-            elif entry[1].topic.kind is TopicKind.TEAM_BOARD:
+            elif kind is TopicKind.TEAM_BOARD:
+                self._lower(subscription.examined_up_to)
                 teams.append((entry, actor))
         result.closures.extend(closing)
         result.drains.update(await self._frame_rows(drained, pacer))
@@ -362,6 +386,42 @@ class _Decision:
             await self._comment_refetches(pages, result, pacer)
         if teams:
             await self._team_refetches(teams, result, pacer)
+        if views:
+            await self._field_refetches(views, result, pacer)
+
+    def _lower(self, position: int) -> None:
+        """Packet 100: the first read of the changes starts at the lowest position of all rules."""
+        self.lowest = position if self.lowest is None else min(self.lowest, position)
+
+    async def _field_refetches(self, views: list[Entry], result: Examination, pacer: Pacer) -> None:
+        """Packet 100 (AC-29 rule 2): the task pages and boards that showed a field that retired
+        or returned after the position up to which the fields of each view were examined. A view
+        that another rule refetches gets no second frame. The changes come from the one read of
+        the examination (`_changes_after()`)."""
+        low = views[0][1].fields_examined_up_to
+        for entry in views:
+            await pacer.step()
+            low = min(low, entry[1].fields_examined_up_to)
+        changes = await self._changes_after(low)
+        positions = [pos for pos, _payload in changes]
+        cases: list[tuple[Topic, int]] = []
+        pending: list[Entry] = []
+        for entry in views:
+            await pacer.step()
+            result.fields_seen.append((entry[1], self.highest))
+            start = bisect.bisect_right(positions, entry[1].fields_examined_up_to)
+            if start < len(changes):
+                pending.append(entry)
+                cases.append((entry[1].topic, start))
+        if not cases:
+            return
+        payloads = [payload for _pos, payload in changes]
+        affected = await views_affected(self.connection, payloads, cases)
+        refetched = {id(subscription) for _connection, subscription in result.refetches}
+        for entry, hit in zip(pending, affected, strict=True):
+            await pacer.step()
+            if hit and id(entry[1]) not in refetched:
+                result.refetches.append(entry)
 
     async def _team_refetches(
         self, teams: list[tuple[Entry, Actor]], result: Examination, pacer: Pacer
@@ -473,13 +533,19 @@ class _Decision:
                 result.refetches.append(entry)
 
     async def _changes_after(self, low: int) -> list[Change]:
-        statement = (
-            select(outbox.c.pos, outbox.c.payload)
-            .where(outbox.c.event_type == EventType.ACCESS_CHANGED.value, outbox.c.pos > low)
-            .order_by(outbox.c.pos)
-        )
-        rows = await self.connection.execute(statement)
-        return [(int(row.pos), row.payload) for row in rows]
+        """The access changes after `low`. Packet 100: the first read starts at `lowest`, the
+        lowest position of every rule of this examination, and later rules reuse it. So the
+        examination keeps one read of the changes."""
+        if self.changes is None or low < self.changes[0]:
+            start = min(low, self.lowest) if self.lowest is not None else low
+            statement = (
+                select(outbox.c.pos, outbox.c.payload)
+                .where(outbox.c.event_type == EventType.ACCESS_CHANGED.value, outbox.c.pos > start)
+                .order_by(outbox.c.pos)
+            )
+            rows = await self.connection.execute(statement)
+            self.changes = (start, [(int(row.pos), row.payload) for row in rows])
+        return [change for change in self.changes[1] if change[0] > low]
 
     async def _frame_rows(
         self, subscriptions: list[Subscription], pacer: Pacer | None = None

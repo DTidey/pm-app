@@ -345,6 +345,7 @@ def test_lists_keep_markers_or_role() -> None:
     # Packet 096: "bulk-preview", the task list of the bulk preview Dialog
     # Packet 099: "field-options" (the option rows of the field form) and "promotion-options"
     # (the option chips of the promotion preview)
+    # Packet 100: "chosen-people" and "people-results", the two lists of the person picker
     unmarked = {
         "cards",
         "inbox",
@@ -355,6 +356,8 @@ def test_lists_keep_markers_or_role() -> None:
         "bulk-preview",
         "field-options",
         "promotion-options",
+        "chosen-people",
+        "people-results",
     }
     found = set()
     for path in (WEB / "src").glob("*.tsx"):

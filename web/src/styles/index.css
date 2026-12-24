@@ -458,6 +458,49 @@
     color: var(--color-muted-foreground);
   }
 
+  /* Packet 100 (CF-06): the custom field values on a card */
+  .card-fields {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.125rem 0.5rem;
+    font-size: 0.75rem;
+  }
+
+  .card-fields dt {
+    color: var(--color-muted-foreground);
+  }
+
+  /* Round 2: the server sends each value in full, so a long value shows three lines at most */
+  .card-fields dd {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+
+  /* Packet 100 (KX-07): the custom field section of the task page */
+  .task-fields dl {
+    display: grid;
+    gap: 0.625rem;
+    font-size: 0.8125rem;
+  }
+
+  .task-fields dt {
+    color: var(--color-muted-foreground);
+  }
+
+  .field-value {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .field-help {
+    font-size: 0.75rem;
+    color: var(--color-muted-foreground);
+  }
+
   /* Packet 096 (ON-03, DEC-52.9): the handover flag, in the Blocked chip colours (5.6:1). */
   .card-flag {
     width: fit-content;

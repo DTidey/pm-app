@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 
-import type { BoardColumn as Column, Placement, TaskCard } from "./boardApi";
+import type { BoardColumn as Column, CardField, Placement, TaskCard } from "./boardApi";
 import { BoardCard } from "./BoardCard";
 import type { CardActions } from "./boardCardActions";
 import type { BoardDrag } from "./boardDrag";
@@ -36,7 +36,11 @@ interface BoardColumnProps {
   actions: CardActions;
   // Packet 096 (BK-01): the select mode of the board, or absent.
   select?: ColumnSelect;
+  // Packet 100 (CF-06): the fields on the cards, one stable list for the board.
+  cardFields?: CardField[];
 }
+
+const NO_CARD_FIELDS: CardField[] = [];
 
 export interface ColumnSelect {
   ids: ReadonlySet<string>;
@@ -67,6 +71,7 @@ function CardList(props: BoardColumnProps & { held: boolean; complete: boolean }
             selecting={select !== undefined}
             selected={selected}
             selectDisabled={(select?.full ?? false) && !selected}
+            cardFields={props.cardFields ?? NO_CARD_FIELDS}
           />
         );
       })}

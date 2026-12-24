@@ -69,6 +69,8 @@ export interface TaskUpdateBody {
   title?: string;
   description?: string | null;
   team_id?: string;
+  // Packet 100: the custom field values to set, by key. Null clears a key (packet 086).
+  custom_values?: Record<string, unknown>;
 }
 
 // A team or a project that the reader cannot read now has null fields (ACT-01 redaction).

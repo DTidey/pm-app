@@ -63,6 +63,8 @@ export default defineConfig({
     { name: "bulk-selection", testMatch: "bulk-selection.spec.ts", dependencies: ["sign-in"] },
     // Packet 099 (I3-14): the field administration screens and the promotion of a project field.
     { name: "field-admin", testMatch: "field-admin.spec.ts", dependencies: ["sign-in"] },
+    // Packet 100 (I3-15): the task page field editors, the person picker and a card field.
+    { name: "task-card-fields", testMatch: "task-card-fields.spec.ts", dependencies: ["sign-in"] },
     // Packet 070: the 90-day purge on a connected inbox (AT-64.8, AT-64.10). The host runs each
     // purge through the purge channel of run_e2e.py, with a new operator container each time.
     {

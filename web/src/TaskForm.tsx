@@ -5,7 +5,9 @@
 // Project or Operational choice. The projects are those where the actor can create a task (AC-06,
 // LIF-01, LIF-02). Operational is a choice only for a team whose board the actor can open, that
 // is a member or an administrator (AC-17). The server checks the create again.
-import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+// Packet 100 (DEC-52.11): the "More fields" section, closed by default (MoreFields.tsx). A value
+// refusal shows next to its field, and the section opens.
+import { type FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +25,18 @@ import {
 } from "./boardApi";
 import { FORM_LEVEL, type FieldErrors, fieldErrors } from "./fieldErrors";
 import { FieldError, describedBy } from "./FieldError";
+import type { Draft } from "./customFields";
+import {
+  type CreateRecord,
+  type Drafts,
+  FIELDS_FAILED,
+  FIELDS_LOADING,
+  MoreFields,
+  createRefusal,
+  createValues,
+  holdsCreate,
+  useCreateFields,
+} from "./MoreFields";
 import { type ProjectSummary, getProject, listCreatableProjects } from "./projectsApi";
 import { TaskAssigneePicker } from "./TaskAssigneePicker";
 import { OperationalNotes, TaskCreateNotes } from "./TaskCreateNotes";
@@ -160,6 +174,14 @@ function messageOf(result: ApiResult<unknown>, operational: boolean): string {
   }
 }
 
+// Packet 100: the record of "More fields" for a scope key (a project ID, `operational` or `none`).
+function recordOf(key: string): CreateRecord {
+  if (key === "none") {
+    return null;
+  }
+  return key === OPERATIONAL ? { operational: true } : { projectId: key };
+}
+
 const direct = <T,>(work: () => Promise<T>): Promise<T | null> => work();
 
 // Packet 076: the loaders of a form without that list. They send no request, so a project board
@@ -248,6 +270,19 @@ export function TaskForm(props: TaskFormProps) {
     setChosenOrigin("");
   }
   const scope = scopeOf(fixedProject, origin, teamId);
+  // Packet 100 (DEC-52.11): the fields of "More fields" follow the project choice.
+  const recordKey = scope.kind === "project" ? scope.id : scope.kind;
+  const record = useMemo<CreateRecord>(() => recordOf(recordKey), [recordKey]);
+  const [drafts, setDrafts] = useState<Drafts>({});
+  const [moreOpen, setMoreOpen] = useState(false);
+  // The number of opens of "More fields". 0: no field read yet. Each open reads the fields again.
+  const [moreOpens, setMoreOpens] = useState(0);
+  const loadedFields = useCreateFields(record, moreOpens, onSignedOut);
+  const moreFields = loadedFields.fields ?? [];
+  // Round 2: Create waits for the fields of the opened section, so no filled value drops unseen.
+  const fieldsHeld = holdsCreate(loadedFields, moreOpens, drafts);
+  const [fieldMessages, setFieldMessages] = useState<Record<string, string>>({});
+  const customValues = createValues(moreFields, drafts);
   const scopeKey = JSON.stringify(scope);
   const loadPeople = useCallback(
     (i: Interaction): Promise<ApiResult<Person[]>> => {
@@ -334,14 +369,14 @@ export function TaskForm(props: TaskFormProps) {
   const notes = notesKey(project, team, operational);
   // Review round 3 (AC-29 queued update): a create that waits in the board queue reads the values
   // that are current when it starts, as it reads the token. Packet 076: also the project.
-  const current = useRef({ teamId, assignees, notes, projectId, operational });
+  const current = useRef({ teamId, assignees, notes, projectId, operational, customValues });
   useLayoutEffect(() => {
-    current.current = { teamId, assignees, notes, projectId, operational };
+    current.current = { teamId, assignees, notes, projectId, operational, customValues };
   });
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pendingRef.current) {
+    if (pendingRef.current || fieldsHeld) {
       return;
     }
     if (onTeamBoard && teamId === "") {
@@ -358,6 +393,7 @@ export function TaskForm(props: TaskFormProps) {
     pendingRef.current = true;
     setPending(true);
     setErrors({});
+    setFieldMessages({});
     // The notes and the scope that the user saw when pressing Create. Round 2: two projects can
     // give the same notes, so the project, the team and the origin are compared too.
     const shown = JSON.stringify([notes, projectId, teamId, operational]);
@@ -377,6 +413,7 @@ export function TaskForm(props: TaskFormProps) {
         ...(description !== "" && { description }),
         ...(now.teamId !== "" && { team_id: now.teamId }),
         ...(now.assignees.length > 0 && { assignee_ids: now.assignees.map((person) => person.id) }),
+        ...(now.customValues !== undefined && { custom_values: now.customValues }),
       };
       return createTask(body, token.current);
     };
@@ -394,6 +431,11 @@ export function TaskForm(props: TaskFormProps) {
       onSignedOut(result.reason);
     } else if (result.kind === "invalid") {
       setErrors(fieldErrors(result.items, onTeamBoard ? TEAM_FIELDS : FIELDS));
+    } else if (result.kind === "field-refused" && result.key !== undefined) {
+      // Packet 100: the refusal of packet 086 names the key. It shows next to that field.
+      const field = moreFields.find((item) => item.key === result.key);
+      setFieldMessages({ [result.key]: createRefusal(result.problem, field) });
+      setMoreOpen(true);
     } else {
       setErrors({ [FORM_LEVEL]: [messageOf(result, operational)] });
       if (result.kind === "invalid-reference" && isCurrentSession(session)) {
@@ -477,6 +519,21 @@ export function TaskForm(props: TaskFormProps) {
           onChange={(chosen) => setPicked((state) => ({ ...state, chosen }))}
         />
       )}
+      <MoreFields
+        loaded={loadedFields}
+        record={record}
+        drafts={drafts}
+        onChange={(key: string, draft: Draft) => setDrafts((current) => ({ ...current, [key]: draft }))}
+        errors={fieldMessages}
+        open={moreOpen}
+        onOpenChange={(open: boolean) => {
+          setMoreOpen(open);
+          if (open) {
+            setMoreOpens((count) => count + 1);
+          }
+        }}
+        disabled={pending}
+      />
       {project !== null && <TaskCreateNotes project={project} team={team ?? null} />}
       {operational && <OperationalNotes team={team ?? null} />}
       {projectResult !== null && projectResult.kind !== "ok" && (
@@ -489,7 +546,21 @@ export function TaskForm(props: TaskFormProps) {
       )}
       <div className="actions">
         {/* KX-06: the notes show before the user saves, so Create waits for them. */}
-        <Button type="submit" disabled={pending || (scope.kind === "project" && project === null)}>
+        {fieldsHeld && loadedFields.failed && (
+          // Round 3: a failed read holds Create while a filled value cannot show. Try again reads
+          // the fields once more, and Discard clears the field values, so Create always returns.
+          <div className="actions">
+            <p>{FIELDS_FAILED}</p>
+            <Button variant="outline" type="button" onClick={() => setMoreOpens((count) => count + 1)}>
+              Try again
+            </Button>
+            <Button variant="outline" type="button" onClick={() => setDrafts({})}>
+              Discard field values
+            </Button>
+          </div>
+        )}
+        {fieldsHeld && !loadedFields.failed && !moreOpen && <p>{FIELDS_LOADING}</p>}
+        <Button type="submit" disabled={pending || fieldsHeld || (scope.kind === "project" && project === null)}>
           Create
         </Button>
         {/* Round 2: a pending create keeps its form, so a late answer cannot close a newer one. */}

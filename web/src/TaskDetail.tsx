@@ -1,6 +1,6 @@
 // Packet 019: the task detail page at /tasks/<task_id> (KX-07). The items come in the KX-07 order:
 // title and ID, status, project or Operational, responsible team, assignees, description and
-// activity. There are no custom fields yet, so that section is absent.
+// activity. Packet 100: the custom field section comes after the assignees (TaskFields).
 //
 // Packet 043: the project-link control comes after the facts. It shows only for an actor who can
 // perform the operation (KX-07). The server checks every request. The screens only hide what a
@@ -40,6 +40,7 @@ import { TaskAssignees } from "./TaskAssignees";
 import { TaskDiscussion } from "./TaskDiscussion";
 import type { TaskDetail as Task } from "./taskApi";
 import { TaskEditForm } from "./TaskEditForm";
+import { TaskFields } from "./TaskFields";
 import { TaskProjectLink } from "./TaskProjectLink";
 import { useLiveTask } from "./useLiveTask";
 import { type TaskPage, useTaskPage } from "./useTaskPage";
@@ -221,6 +222,15 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
                 />
               )}
               <TaskAssignees
+                task={task}
+                writer={writer}
+                busy={page.busy}
+                csrfToken={csrfToken}
+                request={page.request}
+                write={page.write}
+                report={report}
+              />
+              <TaskFields
                 task={task}
                 writer={writer}
                 busy={page.busy}

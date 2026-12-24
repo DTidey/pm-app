@@ -4,6 +4,7 @@ import { type ApiResult, type Interaction, currentSession, inSession, requestJso
 import { type BoardFilters, NO_FILTERS, apiFilterQuery } from "./boardFilters";
 import { type BoardOrder, orderQuery } from "./boardSort";
 import type { WorkflowState } from "./labels";
+import type { FieldPerson } from "./taskApi";
 
 export type DoneScope = "recent" | "all";
 
@@ -38,6 +39,28 @@ export interface TaskCard {
   project?: ProjectRef | null;
   // Packet 096 (ON-03, DEC-52.9): state not Done and no stored assignee currently eligible.
   needs_active_assignee: boolean;
+  // Packet 102 (CF-06, KX-02): one value for each field of the board's `card_fields`. The board
+  // reads send it. Optional, so the move and reorder answers and older fixtures stay valid.
+  card_values?: CardValue[];
+}
+
+// Packet 102 (CF-06): a field that the board shows on its cards. The board answer lists it once.
+export interface CardField {
+  field_id: string;
+  key: string;
+  tier: "organisation" | "project";
+  label: string;
+  type: string;
+  settings: Record<string, unknown>;
+  display_order: number;
+}
+
+// Packet 102: the value of one card field on one card. `people` holds the stored people of a
+// person field, with the current name and state. Null for the other types.
+export interface CardValue {
+  key: string;
+  value: unknown;
+  people: FieldPerson[] | null;
 }
 
 export interface BoardColumn {
@@ -59,6 +82,8 @@ export interface ProjectBoard {
   project: { id: string; display_id: string; name: string };
   columns: BoardColumn[];
   done_window: DoneWindow;
+  // Packet 102 (CF-06): the fields on the cards. Optional for older fixtures.
+  card_fields?: CardField[];
 }
 
 // Packet 076: the team board of packet 075. Its cards hold `project`.
@@ -66,12 +91,16 @@ export interface TeamBoard {
   team: { id: string; name: string };
   columns: BoardColumn[];
   done_window: DoneWindow;
+  // Packet 102 (CF-06): the fields on the cards. Optional for older fixtures.
+  card_fields?: CardField[];
 }
 
 export type AnyBoard = ProjectBoard | TeamBoard;
 
 export interface ColumnPage extends BoardColumn {
   done_window: DoneWindow | null;
+  // Packet 102 (CF-06): the fields on the cards. Optional for older fixtures.
+  card_fields?: CardField[];
 }
 
 // KX-10: the new neighbours in the order the user saw, or an edge of the whole column.
@@ -85,6 +114,8 @@ export interface TaskCreateBody {
   project_id?: string;
   // Packet 045 (KX-06): the chosen assignees. The server saves them with the task.
   assignee_ids?: string[];
+  // Packet 100 (DEC-52.11): the filled "More fields" values, by key.
+  custom_values?: Record<string, unknown>;
 }
 
 // Packet 024: the filter parameters follow the sort (KX-03). No filter adds nothing.

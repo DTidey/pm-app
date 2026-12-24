@@ -139,10 +139,17 @@ async def _audit(
     await write_audit(connection, action, account, None, details, log_details=False)
 
 
-async def _bump(connection: AsyncConnection, authority: WriteAuthority, kind: str) -> None:
+async def _bump(
+    connection: AsyncConnection, authority: WriteAuthority, kind: str, row: Any = None
+) -> None:
     """AC-25 rule 20. The payload names the change only. AC-25 rule 8: a task field mark has no
-    read effect, so no field ID or project goes into `access.changed`."""
-    await bump_disclosure_revision(connection, authority.events, {"kind": kind})
+    read effect, so no field ID or project goes into `access.changed`. Packet 100 (AC-29 rule 2):
+    a retirement or a restore names the field and its "show on cards" flag at the change, so the
+    examination finds the views that showed it (`pm.live.field_affected`)."""
+    change: dict[str, Any] = {"kind": kind}
+    if row is not None:
+        change |= {"field_id": str(row.id), "show_on_cards": bool(row.show_on_cards)}
+    await bump_disclosure_revision(connection, authority.events, change)
 
 
 def _settings_error() -> ConflictError:
@@ -365,7 +372,7 @@ async def set_state(
         updated = await _update(connection, fresh, field_id, {"state": state.value})
         action = enums.RESTORED_ACTION if restore else enums.RETIRED_ACTION
         await _audit(connection, fresh, action, _audit_base(row))
-        await _bump(connection, authority, action)
+        await _bump(connection, authority, action, row)
         return view_from_row(updated)
 
     return await run_protected_write(engine, actor.user_id, {}, work, access_change=True)
