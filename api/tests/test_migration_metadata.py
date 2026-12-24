@@ -20,7 +20,7 @@ from sqlalchemy import Engine
 
 import pm
 from conftest import ALEMBIC_INI
-from pm.db.tables import TABLE_MODULES, metadata
+from pm.db.tables import TABLE_MODULES, include_name, metadata
 
 EXPECTED_TABLES = {
     # Packet 007: identity and sessions (revision 0002).
@@ -46,6 +46,10 @@ EXPECTED_TABLES = {
     "task_comment",
     # Packet 084: the field definitions (revision 0012).
     "field_definition",
+    # Packet 104: the relay tables of the jobs consumer (revision 0014). The Procrastinate tables
+    # are not in the metadata (`include_name`).
+    "outbox_relay_progress",
+    "outbox_job_effect",
 }
 
 # Alembic runs env.py offline (`upgrade --sql`), so no database is needed. A spy records the
@@ -125,8 +129,26 @@ def test_every_model_table_is_expected() -> None:
 
 
 # AC1 (review round 2): after `upgrade head`, autogenerate finds no difference between the
-# database and the metadata, so the next revision starts clean
+# database and the metadata, so the next revision starts clean. Packet 104: with the `include_name`
+# hook of env.py, which leaves out the Procrastinate tables.
 def test_autogenerate_finds_no_difference(owner_engine: Engine) -> None:
     with owner_engine.connect() as connection:
-        context = MigrationContext.configure(connection)
+        context = MigrationContext.configure(connection, opts={"include_name": include_name})
         assert compare_metadata(context, metadata) == []
+
+
+# Packet 104 AC2 adversarial: without the hook, autogenerate proposes to drop exactly the four
+# Procrastinate tables and their indexes, so the hook hides nothing else
+def test_adversarial_hook_hides_only_procrastinate_tables(owner_engine: Engine) -> None:
+    with owner_engine.connect() as connection:
+        differences = compare_metadata(MigrationContext.configure(connection), metadata)
+    dropped = sorted(diff[1].name for diff in differences if diff[0] == "remove_table")
+    assert dropped == [
+        "procrastinate_events",
+        "procrastinate_jobs",
+        "procrastinate_periodic_defers",
+        "procrastinate_workers",
+    ]
+    indexes = {diff[1].table.name for diff in differences if diff[0] == "remove_index"}
+    assert indexes <= set(dropped)
+    assert {diff[0] for diff in differences} == {"remove_table", "remove_index"}

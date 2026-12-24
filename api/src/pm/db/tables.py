@@ -20,6 +20,7 @@ import pm.modules.projects.models
 import pm.modules.tasks.models
 import pm.modules.teams.models
 import pm.policy.models
+import pm.worker.models
 from pm.auth.models import metadata
 
 # Every table module. A test compares this tuple with every `pm.**.models` module.
@@ -34,6 +35,16 @@ TABLE_MODULES = (
     pm.modules.tasks.models.__name__,
     pm.modules.teams.models.__name__,
     pm.policy.models.__name__,
+    pm.worker.models.__name__,
 )
 
-__all__ = ["TABLE_MODULES", "metadata"]
+# Packet 104: Procrastinate owns its tables (migration 0014). Autogenerate leaves them out.
+PROCRASTINATE_PREFIX = "procrastinate_"
+
+
+def include_name(name: str | None, type_: str, parent_names: object) -> bool:
+    """The `include_name` hook of the migration environment: skip the Procrastinate tables."""
+    return not (type_ == "table" and name is not None and name.startswith(PROCRASTINATE_PREFIX))
+
+
+__all__ = ["TABLE_MODULES", "include_name", "metadata"]

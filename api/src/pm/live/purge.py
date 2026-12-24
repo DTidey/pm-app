@@ -3,7 +3,8 @@
 The API process deletes outbox rows older than 24 hours, the notifications older than 90 days
 (packet 031, NT-03) and the ended sessions (packet 027), at start-up and then every hour. The hub
 cursor is in memory and far ahead of a 24-hour-old row, so the purge never removes an event that
-the hub still has to read.
+the hub still has to read. Packet 104 (spec 025 section c, ARCHITECTURE.md 5.5): the purge also
+keeps every row after the cursor of the worker's jobs consumer.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
-from sqlalchemy import Interval, delete, func, literal_column
+from sqlalchemy import Interval, delete, exists, func, literal_column, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -20,6 +21,7 @@ from pm.auth.sessions import SessionLimits, purge_ended_sessions
 from pm.live.models import outbox
 from pm.live.stats import LiveStats
 from pm.modules.notifications.purge import purge_notifications
+from pm.worker.models import JOBS_CONSUMER, outbox_relay_progress
 
 logger = logging.getLogger(__name__)
 
@@ -30,9 +32,17 @@ PURGE_INTERVAL_SECONDS = 3600.0  # C (DEC-45.17): every hour
 
 
 async def purge_outbox(connection: AsyncConnection) -> int:
-    """Delete the rows whose `created_at` is more than 24 hours before `now()`. Return the count."""
+    """Delete the rows whose `created_at` is more than 24 hours before `now()` and that the jobs
+    consumer passed. Return the count.
+
+    The jobs consumer exists once the worker created its cursor row. Until then, the 24-hour rule
+    alone applies, as before the worker (P, spec 025 section c).
+    """
     cutoff = func.now() - RETENTION
-    deleted = await connection.execute(delete(outbox).where(outbox.c.created_at < cutoff))
+    jobs = outbox_relay_progress.c.consumer == JOBS_CONSUMER
+    cursor = select(outbox_relay_progress.c.last_pos).where(jobs).scalar_subquery()
+    passed = or_(~exists().where(jobs), outbox.c.pos <= cursor)
+    deleted = await connection.execute(delete(outbox).where(outbox.c.created_at < cutoff, passed))
     return deleted.rowcount
 
 

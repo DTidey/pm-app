@@ -30,8 +30,9 @@ URLS = {
 }
 PROFILES = {
     "": set(),
-    "prod": {"proxy", "api"},
-    "dev": {"dex", "api-dev", "web-dev", "proxy-dev"},
+    # Packet 104: the job worker runs in both stacks.
+    "prod": {"proxy", "api", "worker"},
+    "dev": {"dex", "api-dev", "web-dev", "proxy-dev", "worker"},
     "migrate": {"migrate"},
     "operator": {"operator"},
 }
@@ -46,7 +47,9 @@ OPERATOR_ENVIRONMENT = {
 ONE_OFF_SERVICES = {"migrate", "operator"}
 PROXY_FOR_API = {"api": "proxy", "api-dev": "proxy-dev"}
 # Packet 011: exactly the services that connect to the database get the CA file.
-DATABASE_SERVICES = {"api", "api-dev", "migrate", "operator"}
+DATABASE_SERVICES = {"api", "api-dev", "migrate", "operator", "worker"}
+# Packet 104: the worker runs as the runtime role, like the API.
+RUNTIME_SERVICES = ("api", "api-dev", "worker")
 # An external image: registry path, a version tag of at least major.minor (so not `latest` and
 # not a moving major tag such as `v2`) and a sha256 digest.
 PINNED_IMAGE = re.compile(
@@ -134,7 +137,7 @@ def api_problems(model: dict) -> list[str]:
     services = _services(model)
     for name, service in services.items():
         environment = service.get("environment") or {}
-        if name in API_SERVICES:
+        if name in RUNTIME_SERVICES:
             if "PM_MIGRATION_DATABASE_URL" in environment:
                 problems.append(f"{name}: has the migration URL")
             if environment.get("PM_DATABASE_URL") != RUNTIME_URL:
@@ -937,3 +940,33 @@ def test_adversarial_ca_mount_change_detected(
 
     assert ca_problems(models) == []
     assert ca_problems(mutate(copy.deepcopy(models))) != []
+
+
+# Packet 104 AC8 (ARCHITECTURE.md 12.1): one worker on the application image in `prod` and `dev`.
+# It runs the `worker` command with the runtime URL only, publishes no port and depends on no
+# service. No service depends on it, so the API starts and answers `/readyz` without it.
+def test_worker_service(models: dict[str, dict]) -> None:
+    for profile in ("prod", "dev"):
+        services = models[profile]["services"]
+        worker = services["worker"]
+        assert worker["command"] == ["worker"]
+        assert worker["image"] == models["prod"]["services"]["api"]["image"]
+        assert worker["build"]["target"] == "app"
+        assert worker["environment"] == {"PM_DATABASE_URL": RUNTIME_URL}
+        assert worker["healthcheck"] == {"disable": True}
+        assert not worker.get("ports") and not worker.get("depends_on")
+        assert (worker.get("deploy") or {}).get("replicas", 1) == 1
+        assert all(
+            "worker" not in (service.get("depends_on") or {}) for service in services.values()
+        )
+
+
+def _migration_url_in_worker(models: dict[str, dict]) -> dict[str, dict]:
+    models["prod"]["services"]["worker"]["environment"]["PM_MIGRATION_DATABASE_URL"] = MIGRATION_URL
+    return models
+
+
+# Packet 104 AC8 adversarial: the model checks catch a worker with the migration URL
+def test_adversarial_worker_with_migration_url_detected(models: dict[str, dict]) -> None:
+    changed = _migration_url_in_worker(copy.deepcopy(models))
+    assert api_problems(changed["prod"]) == ["worker: has the migration URL"]

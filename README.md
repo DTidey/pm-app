@@ -77,7 +77,7 @@ make security
 Packet 010 holds the validation spike of `docs/adr/0008-job-queue.md` in `spikes/adr-0008/`. The results are in `docs/reviews/adr-0008-spike.md`.
 
 - `make spike-0008` runs the spike tests. It needs Docker. The default run takes about 5 minutes.
-- The target uses the `spike` dependency group. This group adds Procrastinate, pinned exactly. `make sync`, `make test`, CI and the production image do not install or run it.
+- Procrastinate is a runtime dependency since packet 104 (DEC-52.2), so the target needs no extra dependency group. `make test` and CI do not run the spike tests.
 - `spikes/adr-0008/README.md` lists the environment variables for the repetition counts and the intervals.
 
 ## Run the application
@@ -142,9 +142,19 @@ GRANT SELECT, INSERT, DELETE ON outbox TO <runtime-user>;
 GRANT USAGE ON outbox_pos TO <runtime-user>;
 GRANT SELECT, INSERT, UPDATE ON task_comment TO <runtime-user>;
 GRANT SELECT, INSERT, UPDATE ON field_definition TO <runtime-user>;
+GRANT SELECT, INSERT, UPDATE, DELETE ON procrastinate_workers TO <runtime-user>;
+GRANT SELECT, INSERT, UPDATE, DELETE ON procrastinate_jobs TO <runtime-user>;
+GRANT SELECT, INSERT, UPDATE, DELETE ON procrastinate_periodic_defers TO <runtime-user>;
+GRANT SELECT, INSERT, UPDATE, DELETE ON procrastinate_events TO <runtime-user>;
+GRANT USAGE ON procrastinate_workers_id_seq TO <runtime-user>;
+GRANT USAGE ON procrastinate_jobs_id_seq TO <runtime-user>;
+GRANT USAGE ON procrastinate_periodic_defers_id_seq TO <runtime-user>;
+GRANT USAGE ON procrastinate_events_id_seq TO <runtime-user>;
+GRANT SELECT, INSERT, UPDATE ON outbox_relay_progress TO <runtime-user>;
+GRANT SELECT, INSERT ON outbox_job_effect TO <runtime-user>;
 ```
 
-The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either. Packet 018 adds the administration writes. Removing a team membership deletes its row, so the runtime role gets `DELETE` on `team_membership`. The `admin_audit` table is append-only, so the runtime role gets no `UPDATE` or `DELETE` on it. Packet 019 adds task assignees and notification records. Removing an assignee deletes its row, so the runtime role gets `DELETE` on `task_assignment`. Packet 031 adds the inbox. Mark read changes `read_at` only, so the runtime role gets `UPDATE` on that one column. The 90-day notification purge deletes old rows, so the runtime role gets `DELETE` on `notification`. Packet 077 adds task comments. Comments are hidden, not deleted, so the runtime role gets no `DELETE` on `task_comment`. Packet 084 adds field definitions. Definitions are retired, not deleted, so the runtime role gets no `DELETE` on `field_definition`. The administrator audit route reads `admin_audit`, so the runtime role gets `SELECT` on it.
+The `UPDATE` privilege on `project` and `disclosure_revision` is for row locks. PostgreSQL needs it for `SELECT ... FOR SHARE`. The `USAGE` privilege on the two sequences gives the display numbers of new projects and tasks. The runtime role never gets `DELETE` on a business table. The `activity` table is append-only, so the runtime role gets no `UPDATE` on it either. Packet 018 adds the administration writes. Removing a team membership deletes its row, so the runtime role gets `DELETE` on `team_membership`. The `admin_audit` table is append-only, so the runtime role gets no `UPDATE` or `DELETE` on it. Packet 019 adds task assignees and notification records. Removing an assignee deletes its row, so the runtime role gets `DELETE` on `task_assignment`. Packet 031 adds the inbox. Mark read changes `read_at` only, so the runtime role gets `UPDATE` on that one column. The 90-day notification purge deletes old rows, so the runtime role gets `DELETE` on `notification`. Packet 077 adds task comments. Comments are hidden, not deleted, so the runtime role gets no `DELETE` on `task_comment`. Packet 084 adds field definitions. Definitions are retired, not deleted, so the runtime role gets no `DELETE` on `field_definition`. The administrator audit route reads `admin_audit`, so the runtime role gets `SELECT` on it. Packet 104 adds the job worker, which runs as the runtime role. Procrastinate deletes finished jobs and stopped workers, so the runtime role gets `DELETE` on its four tables. The relay never deletes its cursor or a guard row. The migration also grants `EXECUTE` on each `procrastinate_` function. PostgreSQL gives `EXECUTE` on a new function to every role by default, so a manual setup needs no extra line.
 
 ## Local stack
 

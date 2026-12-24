@@ -1,13 +1,13 @@
 """The ADR-0008 spike stays outside the application -- packet 010 AC11, packet 014 AC9. No Docker.
 
-The spike code and tests live in spikes/adr-0008/. Only `make spike-0008` runs them, with the
-`spike` dependency group. The default sync, the production image and `make test` exclude them.
+The spike code and tests live in spikes/adr-0008/. Only `make spike-0008` runs them. `make test`
+excludes them. Packet 104 (DEC-52.2) moves Procrastinate from the `spike` dependency group to the
+runtime dependencies, so the group is gone.
 """
 
 from __future__ import annotations
 
 import ast
-import re
 import tomllib
 from pathlib import Path
 
@@ -33,21 +33,21 @@ def _spike_imports_pm(root: Path) -> list[str]:
     return [str(path) for path in sorted(root.rglob("*.py")) if "pm" in _imported_modules(path)]
 
 
-def test_spike_group_pins_procrastinate_exactly() -> None:
+def test_procrastinate_is_a_pinned_runtime_dependency() -> None:
+    # Packet 104 (DEC-52.2): pinned exactly, in the runtime dependencies only.
+    assert "procrastinate==3.12.0" in PYPROJECT["project"]["dependencies"]
     groups = PYPROJECT["dependency-groups"]
-    assert groups["spike"] == ["procrastinate==3.12.0"]
-    assert not any(dep.startswith("procrastinate") for dep in PYPROJECT["project"]["dependencies"])
+    assert "spike" not in groups
     assert not any(dep.startswith("procrastinate") for dep in groups["dev"])
-    # uv installs only the dev group by default. A `default-groups` setting must not add "spike".
-    assert "spike" not in PYPROJECT.get("tool", {}).get("uv", {}).get("default-groups", [])
 
 
-def test_lock_holds_procrastinate_in_the_spike_group_only() -> None:
+def test_lock_holds_procrastinate_as_a_runtime_dependency() -> None:
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
-    assert re.search(r'spike = \[\{ name = "procrastinate", specifier = "==3\.12\.0" \}\]', lock)
+    assert '{ name = "procrastinate", specifier = "==3.12.0" }' in lock
+    assert "spike = [" not in lock
     project = lock.split('name = "pm-app"', 1)[1].split("\n[[package]]", 1)[0]
     dependencies = project.split("[package.dev-dependencies]", 1)[0]
-    assert "procrastinate" not in dependencies
+    assert '{ name = "procrastinate" }' in dependencies
 
 
 def test_default_test_paths_exclude_the_spike() -> None:
@@ -59,17 +59,15 @@ def test_default_test_paths_exclude_the_spike() -> None:
 def test_make_target_runs_the_spike_tests() -> None:
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
     target = makefile.split("\nspike-0008:\n", 1)[1].split("\n\n", 1)[0]
-    assert "uv run --group spike pytest spikes/adr-0008/tests" in target
+    assert "uv run pytest spikes/adr-0008/tests" in target
     assert "spike" not in makefile.split("\ntest:\n", 1)[1].split("\n\n", 1)[0]
 
 
-# Packet 014 AC9: point 11 runs alone with its own target, also with the spike group
+# Packet 014 AC9: point 11 runs alone with its own target
 def test_make_target_runs_point_11_alone() -> None:
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
     target = makefile.split("\nspike-0008-v11:\n", 1)[1].split("\n\n", 1)[0]
-    assert (
-        "uv run --group spike pytest spikes/adr-0008/tests/test_v11_check_before_send.py" in target
-    )
+    assert "uv run pytest spikes/adr-0008/tests/test_v11_check_before_send.py" in target
 
 
 # Points 1-10 are the ADR-0008 validation points. Point 11 (packet 014) serves ARCHITECTURE.md 6.3.

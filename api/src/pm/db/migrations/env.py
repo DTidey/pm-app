@@ -14,7 +14,7 @@ from pm.config import MigrationSettings
 from pm.db.engine import driver_connect_args
 
 # Every table module, so target_metadata holds all tables (packet 008 review round 2).
-from pm.db.tables import metadata
+from pm.db.tables import include_name, metadata
 
 SCHEMA = "public"
 
@@ -37,6 +37,7 @@ def run_migrations_offline() -> None:
     context.configure(
         url=_load_settings().migration_database_url.get_secret_value(),
         target_metadata=target_metadata,
+        include_name=include_name,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         version_table_schema=SCHEMA,
@@ -49,7 +50,10 @@ def do_run_migrations(connection: Connection) -> None:
     # The owner role can have its own schema first in search_path. Pin it to public.
     connection.exec_driver_sql(f"SET search_path TO {SCHEMA}")
     context.configure(
-        connection=connection, target_metadata=target_metadata, version_table_schema=SCHEMA
+        connection=connection,
+        target_metadata=target_metadata,
+        include_name=include_name,
+        version_table_schema=SCHEMA,
     )
     with context.begin_transaction():
         context.run_migrations()

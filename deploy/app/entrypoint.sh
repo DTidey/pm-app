@@ -1,6 +1,6 @@
 #!/bin/sh
 # Entry point of the application image (packet 003). One explicit command per process type
-# (ARCHITECTURE.md 12.1). A later packet adds `worker` as one more case branch.
+# (ARCHITECTURE.md 12.1). Packet 104 adds `worker`, the Procrastinate worker and the relay.
 # Packet 007 adds the operator commands. They take arguments and run `python -m pm.operator`.
 set -eu
 
@@ -21,13 +21,20 @@ require_api_environment() {
     esac
 }
 
+require_worker_environment() {
+    # OI-12: the worker runs as the runtime role, like the API.
+    if [ -n "${PM_MIGRATION_DATABASE_URL+set}" ]; then
+        fail "PM_MIGRATION_DATABASE_URL is set. The worker must not receive the migration URL."
+    fi
+}
+
 serve() {
     exec uvicorn --factory pm.main:create_app --host 0.0.0.0 --port 8000 \
         --proxy-headers --forwarded-allow-ips "$PM_FORWARDED_ALLOW_IPS" --no-access-log \
         --ws-max-size 16384 "$@"
 }
 
-COMMANDS="api, api-dev, migrate, admin-bootstrap, sessions-purge, notifications-purge, dev-seed, fixture-scale"
+COMMANDS="api, api-dev, worker, migrate, admin-bootstrap, sessions-purge, notifications-purge, dev-seed, fixture-scale"
 
 if [ "$#" -lt 1 ]; then
     fail "expected a command: $COMMANDS."
@@ -42,7 +49,7 @@ case "$1" in
 esac
 
 if [ "$#" -ne 1 ]; then
-    fail "expected exactly one command: api, api-dev or migrate."
+    fail "expected exactly one command: api, api-dev, worker or migrate."
 fi
 
 case "$1" in
@@ -56,6 +63,10 @@ case "$1" in
         fi
         require_api_environment
         serve --reload --reload-dir /app/api/src
+        ;;
+    worker)
+        require_worker_environment
+        exec python -m pm.worker
         ;;
     migrate)
         exec alembic -c /app/api/alembic.ini upgrade head
