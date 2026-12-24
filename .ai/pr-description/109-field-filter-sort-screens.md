@@ -15,6 +15,8 @@
 - `web/src/boardFieldFilters.ts` (new): the types, the address and request parts, the removal rules, the summary and the page memory form.
 - `web/src/BoardFieldFilters.tsx` (new): the controls of the six filterable types. The person filter uses `PersonPicker`.
 - `web/src/useBoardFields.ts` (new): the offered fields of a board, with a purge reset and a reread.
+- `web/src/useBoardFieldControls.tsx` (new, round 3): the custom field part of `BoardScreen`, moved out with no change of behaviour.
+- Round 3: `FieldFilter`, `useBoardFields`, `SortControl` and `useLiveBoard` split into smaller functions (AGENTS.md, functions of 50 lines or fewer).
 - `web/src/boardFieldUpkeep.ts` (new): the removal of an unavailable filter or sort after a field notice, a 422, an `invalid_reference` or a new field list.
 - `web/src/boardSort.ts`, `boardFilters.ts`: the `cf.` sort, values, ranges and summary.
 - `web/src/SortControl.tsx`: the "Custom fields" group and the empty values notice.
@@ -73,6 +75,9 @@
 
 - A 422 refusal of a `cf.` filter or sort shows the "could not be loaded" alert for one render. Then the upkeep removes the filter or sort and the board loads.
 - No Vitest covers the field purge after a lost access (`notes.denied` or `subscription.closed`). The `view.refetch` path has a test.
+- The board checks `invalid_reference` against the field list only when the answer arrives. A field list that loads first is not checked again against a later `invalid_reference`. I3-19 (CF-10 conversion) makes this case reachable.
+- A checkbox filter with both values in the address shows "Any value" while the filter is active. Only Clear filters clears it.
+- `PersonPicker` renders a `role="status"` region for each person field, next to the board notice.
 - The 375 px scroll check and the axe scan in Playwright cover the team board only.
 
 - I3-19 (CF-10 conversion): a type change can change the board eligibility rule. That packet must check `_shows()`.

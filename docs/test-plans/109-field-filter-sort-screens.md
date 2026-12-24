@@ -53,6 +53,11 @@
 - `test_retired_project_field_off_cards_spares_the_board` becomes `test_retired_project_field_off_cards_reaches_its_board`, because a number field is in the project board filters and Sort by.
 - `BoardDrop.test.tsx` and `BoardLive.test.tsx`: the request lists leave out the field read, as they leave out the owner read of packet 099.
 
+## Round 3 refactor
+
+- The split of `FieldFilter`, `useBoardFields`, `SortControl`, `useLiveBoard` and the field part of `BoardScreen` changes no behaviour.
+- The existing tests cover it: every `Board*`, `TeamBoard*`, `AppLive` and packet 109 Vitest file passes after the split.
+
 ## How to run
 
 - `npm --prefix web test -- src/BoardFieldFilters.test.tsx src/boardFieldFilters.test.ts`

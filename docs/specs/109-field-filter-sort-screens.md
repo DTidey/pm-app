@@ -62,6 +62,7 @@ Out of scope:
 - `web/src/boardFieldFilters.ts` (new): the types, the address and request parts, the removal rules, the summary and the page memory form of the custom field filters.
 - `web/src/BoardFieldFilters.tsx` (new): one filter control for each filterable field.
 - `web/src/useBoardFields.ts` (new): the offered fields of a board.
+- `web/src/useBoardFieldControls.tsx` (new, round 3): the custom field part of the board screen. It holds the offered fields, the names and the field round, and it runs the upkeep.
 - `web/src/boardFieldUpkeep.ts` (new): the removal of an unavailable filter or sort, with a notice.
 - `web/src/boardSort.ts`, `boardFilters.ts`, `SortControl.tsx`, `BoardFilterBar.tsx`, `Board.tsx`, `useLiveBoard.ts` and `boardApi.ts`: the integration.
 - `api/src/pm/live/field_affected.py`: the board eligibility rule.
@@ -161,4 +162,5 @@ Out of scope:
 - 2026-12-24: The access examination change is in this packet. Spec 065 round 7 ties it to I3-17. It changes no API answer.
 - 2026-12-24: A `contributors_only` change removes nothing. AC-25 rule 8 gives the mark no read effect on task fields. This is an item for the approver, because the brief names it.
 - 2026-12-24 (round 2): A malformed `cf.` sort in the address gives the sort notice. A range apply keeps the form mounted, so a keyboard user keeps the focus.
+- 2026-12-24 (round 3): The field filter control splits into one component for each kind of control, so each function stays within 50 lines (AGENTS.md). The behaviour does not change.
 - 2026-12-24: The person filter keeps the picker rule. A reader without the picker authority cannot choose people. This is an item for the approver.

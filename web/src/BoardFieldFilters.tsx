@@ -77,6 +77,7 @@ function FieldFilter<T extends FieldFilterPart>(props: FieldFilterProps<T>) {
   const { field, filters, onChange, disabled } = props;
   const values = filters.fieldValues?.[field.key] ?? [];
   const label = fieldLabel(field);
+  const setValues = (next: string[]) => onChange(withValues(filters, field.key, next));
   if (RANGE_TYPES.has(field.type)) {
     const range = filters.fieldRanges?.[field.key];
     return (
@@ -90,28 +91,45 @@ function FieldFilter<T extends FieldFilterPart>(props: FieldFilterProps<T>) {
     );
   }
   if (field.type === "checkbox") {
-    const value = values.length === 1 ? values[0] : "";
-    return (
-      <label>
-        {label}{" "}
-        <NativeSelect
-          value={value}
-          disabled={disabled}
-          onChange={(event) => onChange(withValues(filters, field.key, event.target.value === "" ? [] : [event.target.value]))}
-        >
-          <option value="">Any value</option>
-          <option value="true">Yes</option>
-          <option value="false">No</option>
-        </NativeSelect>
-      </label>
-    );
+    return <CheckboxFilter label={label} values={values} disabled={disabled} onValues={setValues} />;
   }
   if (field.type === "person") {
     return <PersonFilter {...props} label={label} values={values} />;
   }
+  return <OptionFilter field={field} label={label} values={values} disabled={disabled} onValues={setValues} />;
+}
+
+interface ValuesFilterProps {
+  label: string;
+  values: string[];
+  disabled: boolean;
+  onValues: (values: string[]) => void;
+}
+
+// A checkbox field: Any value, Yes or No.
+function CheckboxFilter({ label, values, disabled, onValues }: ValuesFilterProps) {
+  const value = values.length === 1 ? values[0] : "";
+  return (
+    <label>
+      {label}{" "}
+      <NativeSelect
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onValues(event.target.value === "" ? [] : [event.target.value])}
+      >
+        <option value="">Any value</option>
+        <option value="true">Yes</option>
+        <option value="false">No</option>
+      </NativeSelect>
+    </label>
+  );
+}
+
+// A single-select or multi-select field: one checkbox for each option, in the option order.
+function OptionFilter({ field, label, values, disabled, onValues }: ValuesFilterProps & { field: FieldDefinition }) {
   const choices = (field.settings.options ?? []).slice().sort((a, b) => a.order - b.order);
   const toggle = (id: string, on: boolean) =>
-    onChange(withValues(filters, field.key, on ? [...values, id] : values.filter((each) => each !== id)));
+    onValues(on ? [...values, id] : values.filter((each) => each !== id));
   return (
     <fieldset className="filter-choices" disabled={disabled}>
       <legend>{label}</legend>

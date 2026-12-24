@@ -61,11 +61,9 @@ import { BoardSelectMode, SelectToggle, useBoardBulk } from "./boardBulk";
 import type { Selection } from "./boardSelection";
 import { LOST_DRAG, useBoardDrag } from "./boardDrag";
 import { BoardFilterBar, type FilterOptions } from "./BoardFilterBar";
-import { BoardFieldFilters } from "./BoardFieldFilters";
 import { hasUnreadFieldParams, hasUnreadFieldSort, rangesFromMemory, rangesMemory } from "./boardFieldFilters";
-import { ADDRESS_FILTER_REMOVED, SORT_RESET, useBoardFieldUpkeep } from "./boardFieldUpkeep";
-import { useBoardFields } from "./useBoardFields";
-import type { FieldPerson } from "./taskApi";
+import { ADDRESS_FILTER_REMOVED, SORT_RESET } from "./boardFieldUpkeep";
+import { useBoardFieldControls } from "./useBoardFieldControls";
 import { ProjectFields } from "./ProjectFields";
 import { useFieldAuthority } from "./useFieldAuthority";
 import {
@@ -269,7 +267,7 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
       setFormOpen(false);
       filterOptions.reset();
       bulk.clear(); // packet 096 (AC-29): no selected task and no preview stay after a denial
-      purgeFields();
+      fields.purge();
     },
   };
   const [restore] = useState(() =>
@@ -293,19 +291,6 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
   );
   const options = filterOptions.options;
   const { result, busy, working } = board;
-  // Packet 109: the custom fields of the filters and Sort by, for a board that the user can read.
-  const boardFields = useBoardFields(target, readable || result?.kind === "invalid", onSignedOut);
-  const offered = boardFields.choices.fields;
-  const [personNames, setPersonNames] = useState<ReadonlyMap<string, string>>(() => new Map());
-  // Each purge starts the field controls again, so no picker answer of before the purge shows.
-  const [fieldRound, setFieldRound] = useState(0);
-  const purgeFields = () => {
-    boardFields.reset();
-    setPersonNames(new Map());
-    setFieldRound((count) => count + 1);
-  };
-  const addNames = (people: FieldPerson[]) =>
-    setPersonNames((known) => new Map([...known, ...people.map((person) => [person.id, person.name] as const)]));
   const shown = result?.kind === "ok" ? result.data : null;
   const bulk = useBoardBulk({
     csrfToken: me.csrf_token,
@@ -331,11 +316,11 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
         setFormOpen(false);
         filterOptions.reset();
         bulk.clear();
-        purgeFields();
+        fields.purge();
         board.purge();
       }),
     // Packet 109: a card field change (`column.changed {fields}`) reads the offered fields again.
-    fieldsChanged: boardFields.refresh,
+    fieldsChanged: () => fields.refresh(),
   };
   const live = useLiveBoard(client, liveTopic(target), liveActions, shown !== null);
   const dragState = useLostDragNotice(result, board.dragState, setNotice);
@@ -352,14 +337,17 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
     report("", "");
     setFilters(next);
   };
-  // Packet 109 (AC-29 rule 3, ARCHITECTURE.md 5.3): a filter or sort that the board no longer
-  // offers leaves with a notice. The board then loads without it.
-  useBoardFieldUpkeep(result, offered, filters, order, (nextFilters, nextOrder, message) => {
-    replaceQuery(pageQuery(nextOrder, nextFilters));
-    rememberFilters(target, memory, nextFilters);
-    report(message, "");
-    setFilters(nextFilters);
-    setOrder(nextOrder);
+  // Packet 109 (AC-29 rule 3, ARCHITECTURE.md 5.3): the offered fields, the field controls, and a
+  // filter or sort that the board no longer offers leaving with a notice.
+  const fields = useBoardFieldControls({
+    target, result, readable, onSignedOut, filters, order, onChange: changeFilters,
+    apply: (nextFilters, nextOrder, message) => {
+      replaceQuery(pageQuery(nextOrder, nextFilters));
+      rememberFilters(target, memory, nextFilters);
+      report(message, "");
+      setFilters(nextFilters);
+      setOrder(nextOrder);
+    },
   });
   useUnreadAddress(order, filters, report);
   // KX-07: the task page gets the sort and the filter keys. This board entry gets them too, so
@@ -446,7 +434,7 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
               report("", "");
               void board.refresh("user");
               refreshOptions();
-              boardFields.refresh();
+              fields.refresh();
               if (target.kind === "team") {
                 setFormRefresh((count) => count + 1);
               }
@@ -455,7 +443,7 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
             Refresh
           </Button>
           {writer && result.kind === "ok" && <SelectToggle bulk={bulk} />}
-          {result.kind === "ok" && <SortControl order={order} onChange={changeOrder} fields={offered} />}
+          {result.kind === "ok" && <SortControl order={order} onChange={changeOrder} fields={fields.offered} />}
         </div>
       )}
       {result !== null && result.kind !== "signed-out" && (
@@ -466,20 +454,9 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
           options={options}
           open={filtersOpen}
           onToggle={() => setFiltersOpen((open) => !open)}
-          fieldNames={{ fields: offered, people: personNames }}
+          fieldNames={fields.fieldNames}
         >
-          <BoardFieldFilters
-            key={fieldRound}
-            target={target}
-            fields={offered}
-            failed={boardFields.choices.failed}
-            filters={filters}
-            onChange={changeFilters}
-            names={personNames}
-            onNames={addNames}
-            send={(call) => call()}
-            stale={() => false}
-          />
+          {fields.controls}
         </BoardFilterBar>
       )}
       <p role="status">{notice}</p>

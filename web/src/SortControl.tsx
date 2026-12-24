@@ -81,13 +81,18 @@ export function SortControl({ order, onChange, fields = null }: SortControlProps
           <option value="desc">Descending</option>
         </NativeSelect>
       </label>
-      {/* A plain paragraph: the board keeps one status line for its announcements. */}
-      {sorted && (
-        <p className="sort-notice">
-          Sorted by {sortLabel(order, sortable)} — drag to reorder is off.
-          {key !== null && " Cards with no value come last."}
-        </p>
-      )}
+      {sorted && <SortNotice order={order} sortable={sortable} />}
     </div>
+  );
+}
+
+// A plain paragraph: the board keeps one status line for its announcements. Round 3: split out of
+// `SortControl` with no change of output.
+function SortNotice({ order, sortable }: { order: BoardOrder; sortable: FieldDefinition[] }) {
+  return (
+    <p className="sort-notice">
+      Sorted by {sortLabel(order, sortable)} — drag to reorder is off.
+      {sortFieldKey(order) !== null && " Cards with no value come last."}
+    </p>
   );
 }

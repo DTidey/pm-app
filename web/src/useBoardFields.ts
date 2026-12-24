@@ -10,7 +10,7 @@
 // change (`column.changed {fields}`, packet 102) and keeps the shown fields until the answer.
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type OnSignedOut, currentSession, inSession, requestJson } from "./api";
+import { type OnSignedOut, type SessionEnd, currentSession, inSession, requestJson } from "./api";
 import type { BoardTarget } from "./boardApi";
 import { boardFields } from "./boardFieldFilters";
 import type { FieldDefinition } from "./fieldsApi";
@@ -28,6 +28,38 @@ function fieldsPath(target: BoardTarget): string {
   return `/api/v1/fields?record_type=task${project}&state=active`;
 }
 
+// The field list of the board, in the session of the read. Null after a sign-out answer, which the
+// caller reports. Round 3: split out of the hook with no change of behaviour.
+async function readFields(
+  target: BoardTarget,
+): Promise<{ choices: BoardFieldChoices } | { signedOut: SessionEnd }> {
+  const session = currentSession();
+  const answer = await inSession(session, () =>
+    requestJson<{ items: FieldDefinition[] }>(fieldsPath(target), { interaction: "background" }),
+  );
+  if (answer.kind === "signed-out") {
+    return { signedOut: answer.reason };
+  }
+  const items = answer.kind === "ok" ? answer.data.items : undefined;
+  return {
+    choices: Array.isArray(items)
+      ? { fields: boardFields(items, target.kind), failed: false }
+      : { fields: null, failed: true },
+  };
+}
+
+// True while the component is mounted.
+function useMounted(): { current: boolean } {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return mounted;
+}
+
 export function useBoardFields(
   target: BoardTarget,
   wanted: boolean,
@@ -38,33 +70,19 @@ export function useBoardFields(
   const started = useRef(false);
   const latest = useRef(onSignedOut);
   latest.current = onSignedOut;
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMounted();
   const load = useCallback(async () => {
     const mine = round.current;
-    const session = currentSession();
-    const answer = await inSession(session, () =>
-      requestJson<{ items: FieldDefinition[] }>(fieldsPath(target), { interaction: "background" }),
-    );
+    const answer = await readFields(target);
     if (!mounted.current || mine !== round.current) {
       return; // a purge or a newer read came during the read
     }
-    if (answer.kind === "signed-out") {
-      latest.current(answer.reason);
+    if ("signedOut" in answer) {
+      latest.current(answer.signedOut);
       return;
     }
-    const items = answer.kind === "ok" ? answer.data.items : undefined;
-    setChoices(
-      Array.isArray(items)
-        ? { fields: boardFields(items, target.kind), failed: false }
-        : { fields: null, failed: true },
-    );
-  }, [target]);
+    setChoices(answer.choices);
+  }, [target, mounted]);
   const [resets, setResets] = useState(0);
   useEffect(() => {
     if (wanted && !started.current) {

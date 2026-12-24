@@ -62,3 +62,14 @@
   - Address values that the board drops go through `hasUnreadFieldParams()`, which gives the filter notice.
   - These are bad `cf.` names and keys, values over 40 characters, more than 100 values, more than 10 keys and range bounds. The `cf.` sort and its direction now go through `hasUnreadFieldSort()`. Nothing else of this packet is in the address.
 - The reviewer's other three findings are follow-ups in the PR draft.
+
+## 2026-12-24: round 3, function length (AGENTS.md)
+
+- `FieldFilter` had 56 lines. The checkbox branch is now `CheckboxFilter`, and the option branch is `OptionFilter`. The output, the labels and the keyboard use stay the same.
+- I measured every function of the packet files with a brace count. These are the results over 40 lines, before and after round 3:
+  - `useBoardFields`: 58, now 44. The read is `readFields()`, and the mount flag is `useMounted()`.
+  - `SortControl`: 51, now 45. The notice is `SortNotice`.
+  - `useLiveBoard`: 94 on main and 102 after round 1, now 66. The 300 ms frame window is `frameWindow()`. The rest of the hook is code of packets 029 and 081, so it stays.
+  - `BoardScreen`: 298 on main and 336 after round 2, now 315. The packet 109 state, upkeep and controls are in `useBoardFieldControls`. The hook call, the purge calls and the address check stay in `BoardScreen`.
+  - `useTeamFilterUpkeep` (95) and `BoardColumns` (51) in `Board.tsx`: this packet does not change them.
+- `field_affected.py`: the longest function is `views_affected` with 28 lines.
