@@ -47,6 +47,7 @@ CLOSURES = 20_000  # a large closure set: 80 parts of 250 drain branches
 BUILD_SECONDS = 0.0005  # a slow statement build: 10 seconds for every branch at once
 BOUND_SECONDS = 1.0
 SPEC_YIELD_UNITS = 20_000  # spec 056 AC11: the paced work yields after 20,000 units
+SPEC_BRANCH_BATCH = 250  # spec 056 round 2: a part closes at 250 branches (packet 111 pins it)
 UNDO_CHANGES = 100_000  # the changes of one inbox case (round 4)
 
 
@@ -116,13 +117,18 @@ async def test_bound_fires_on_time_during_a_large_closure_set(
     cleanup = Cleanup()
     handed: list[asyncio.Task[Any]] = []  # the tasks that _bounded() gives the cleanup
     at_hand_off: list[tuple[bool, int]] = []  # then: was the task pending, and the branches built
+    hand_off_turns: list[int] = []  # packet 111: the ticker turns before the hand-off
 
     def adopt(task: asyncio.Task[Any]) -> None:
         handed.append(task)
         at_hand_off.append((not task.done(), len(built)))
+        hand_off_turns.append(turns[0])
         Cleanup.adopt(cleanup, task)
 
     monkeypatch.setattr(cleanup, "adopt", adopt)
+    timeouts: list[float | None] = []
+    due: list[float] = []  # packet 111: the loop time at which the timer of the bound is due
+    monkeypatch.setattr(access_module, "asyncio", DueWait(timeouts, due))
     registry = SimpleNamespace(
         topics=SimpleNamespace(on_subscribed=None),
         engine=app.state.live_check_engine,
@@ -131,24 +137,32 @@ async def test_bound_fires_on_time_during_a_large_closure_set(
     )
     watcher = AccessWatcher(cast(LiveRegistry, registry), app.state.live_check_engine)
     stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    turn_times: list[float] = []  # packet 111: the loop time of each ticker turn
 
     async def ticker() -> None:
         while not stop.is_set():
             turns[0] += 1
+            turn_times.append(loop.time())
             await asyncio.sleep(0)
 
     sampler = asyncio.create_task(ticker())
-    started = time.monotonic()
     result = await watcher._bounded(
         watcher._examine(_closing_entries(world, cutoff), 0), BOUND_SECONDS
     )
-    elapsed = time.monotonic() - started
     per_turn = Counter(built)
     stop.set()
     await sampler
     await cleanup.drain(10.0)
     assert result is None  # the bound ended it: the tick does not confirm and fails closed
-    assert elapsed < BOUND_SECONDS + 0.5, elapsed
+    assert timeouts == [BOUND_SECONDS] and len(due) == 1, (timeouts, due)
+    # Packet 111: the bound fires on time, counted in loop turns, not in wall-clock seconds. The
+    # loop moves a due timer to the ready queue at the start of a turn and runs it after the
+    # callbacks already queued, and the woken _bounded() runs one turn later. So the hand-off
+    # comes at most two ticker turns after the first ticker turn at or after the due time. A
+    # wall-clock limit failed in CI: one part of slow builds held the loop past 0.5 seconds.
+    first_late = next(n for n, at in enumerate(turn_times, start=1) if at >= due[0])
+    assert hand_off_turns[0] <= first_late + 2, (hand_off_turns, first_late, due, turn_times)
     assert len(built) < CLOSURES, len(built)  # the cancel stopped the build
     # Round 2 (Codex, AC10): the bound expired. _bounded() hands the examination to the cleanup
     # only while it is still pending. A failed query ends it first, so nothing is handed off.
@@ -158,7 +172,10 @@ async def test_bound_fires_on_time_during_a_large_closure_set(
     # The loop gets a turn between two parts. A count of turns, not a wall-clock gap, so a slow
     # runner cannot fail it. One turn builds at most one part and the branch that closes it
     # (batched() reads that branch before it yields).
-    assert max(per_turn.values()) <= BRANCH_BATCH + 1, per_turn
+    # Packet 111: the part size is pinned to the spec value, so a larger part in pm.live, which
+    # holds the loop longer, fails here instead of raising this limit.
+    assert BRANCH_BATCH == SPEC_BRANCH_BATCH
+    assert max(per_turn.values()) <= SPEC_BRANCH_BATCH + 1, per_turn
 
 
 INBOXES = 50_000  # inbox subscriptions of one user, with 4,000 different positions
@@ -407,6 +424,32 @@ class RecordedWait:
     async def wait(self, tasks: set[Any], timeout: float | None = None) -> Any:
         self._timeouts.append(timeout)
         return await asyncio.wait(tasks, timeout=timeout)
+
+
+class DueWait(RecordedWait):
+    """Packet 111: a RecordedWait that also records the loop time at which the timer of each
+    wait() is due, from the timer handle of asyncio itself."""
+
+    def __init__(self, timeouts: list[float | None], due: list[float]) -> None:
+        super().__init__(timeouts)
+        self._due = due
+
+    async def wait(self, tasks: set[Any], timeout: float | None = None) -> Any:
+        self._timeouts.append(timeout)
+        loop = asyncio.get_running_loop()
+        real = loop.call_later
+
+        def call_later(delay: float, callback: Any, *args: Any) -> asyncio.TimerHandle:
+            vars(loop).pop("call_later")  # one call only: the timer of this wait()
+            handle = real(delay, callback, *args)
+            self._due.append(handle.when())
+            return handle
+
+        setattr(loop, "call_later", call_later)  # noqa: B010 (mypy refuses a method assignment)
+        try:
+            return await asyncio.wait(tasks, timeout=timeout)
+        finally:
+            vars(loop).pop("call_later", None)
 
 
 class ReleasedWait(RecordedWait):
