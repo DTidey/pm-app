@@ -27,9 +27,14 @@ TASK_KEYS = CARD_KEYS | {"description", "project", "detail_revision"}
 CARD_KEYS = CARD_KEYS | {"assignees"}
 # Packet 096 (ON-03, DEC-52.9): every card has the handover flag.
 CARD_KEYS = CARD_KEYS | {"needs_active_assignee"}
+# Packet 102 (CF-06): a board card carries the values of the fields shown on cards. The write
+# answers of a move and a reorder stay `TaskCard`.
+BOARD_CARD_KEYS = CARD_KEYS | {"card_values"}
 BOARD_KEYS = {"project", "columns", "done_window", "field_notice"}  # 097: field_notice
+BOARD_KEYS = BOARD_KEYS | {"card_fields"}  # packet 102
 COLUMN_KEYS = {"status", "items", "total", "next_cursor"}  # packet 017: next_cursor
 COLUMN_PAGE_KEYS = COLUMN_KEYS | {"done_window", "field_notice"}  # 097: field_notice
+COLUMN_PAGE_KEYS = COLUMN_PAGE_KEYS | {"card_fields"}  # packet 102
 DONE_WINDOW_KEYS = {"scope", "cutoff", "recent_total", "all_total"}
 STATES = ["todo", "in_progress", "blocked", "done"]
 NOT_FOUND = {"type": "not_found", "title": "The record was not found.", "status": 404}

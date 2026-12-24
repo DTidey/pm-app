@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from pm.live.checks import Check
-from pm.live.fanout import Outgoing, event_frames
+from pm.live.fanout import Outgoing, Watched, event_frames
 from pm.live.hub import HubEvent
 from pm.live.outbox import admissible
 from pm.live.set_checks import Pacer, permitted_many
@@ -43,12 +43,13 @@ class Screened:
     revision: int  # the disclosure revision of the screen snapshot
 
 
-def team_frames(event_type: str, payload: Mapping[str, Any]) -> list[Outgoing]:
-    """The team board frames of one event. No log: the fan-out logs a bad event once."""
+def team_frames(event_type: str, payload: Mapping[str, Any], watched: Watched) -> list[Outgoing]:
+    """The team board frames of one event. No log: the fan-out logs a bad event once. Packet
+    102: `watched` gives the open team boards of a card field change."""
     if not admissible(event_type, payload):
         return []
     try:
-        frames = event_frames(event_type, payload)
+        frames = event_frames(event_type, payload, watched)
     except ValueError, KeyError, TypeError:
         return []
     return [item for item in frames if item.topic.kind is TopicKind.TEAM_BOARD]
@@ -72,7 +73,7 @@ class TeamBoardScreen:
         frames = [
             (event.event_id, item)
             for event in events
-            for item in team_frames(event.event_type, event.payload)
+            for item in team_frames(event.event_type, event.payload, self._topics.watched)
         ]
         if not frames:
             return

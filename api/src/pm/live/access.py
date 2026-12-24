@@ -58,7 +58,7 @@ from pm.live.affected import inboxes_affected
 from pm.live.checks import ID_BATCH, Check, batches, topic_check
 from pm.live.connection import LiveConnection
 from pm.live.enums import Channel, EventType
-from pm.live.fanout import safe_event_frames
+from pm.live.fanout import only_watched, safe_event_frames
 from pm.live.hub import HubEvent, HubMessage, HubSignal
 from pm.live.models import outbox
 from pm.live.protocol import CloseReason
@@ -288,7 +288,8 @@ class AccessWatcher:
             if pos <= position or pos <= subscription.cutoff:
                 continue  # the hub gave it while the subscription was in the index
             # PM-88 C (finding 1): the validation and the safe parse of the hub fan-out
-            for item in safe_event_frames(pos, event_type, payload):
+            watched = only_watched(subscription.topic)  # packet 102: a card field change
+            for item in safe_event_frames(pos, event_type, payload, watched):
                 if item.topic == subscription.topic:
                     connection.enqueue(item.render(subscription.sub), item.check, subscription)
 

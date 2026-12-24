@@ -39,7 +39,7 @@ from pm.common.pagination import encode_cursor
 from pm.modules.notifications.service import record_assignment_notification
 from pm.modules.tasks.assignees import candidates_context
 from task_support import (
-    CARD_KEYS,
+    BOARD_CARD_KEYS,
     INVALID_CURSOR,
     INVALID_REFERENCE,
     board,
@@ -219,7 +219,7 @@ async def test_cards_show_assignees(app: FastAPI, world: World) -> None:
     todo = column((await board(owner, INTRANET)).json(), "todo")
     assert [card["title"] for card in todo["items"]] == ["Shared", "Alone"]
     shared, alone = todo["items"]
-    assert set(shared) == CARD_KEYS
+    assert set(shared) == BOARD_CARD_KEYS  # packet 102: with `card_values`
     assert [person["name"] for person in shared["assignees"]] == [
         "Admin",
         "Contributor",

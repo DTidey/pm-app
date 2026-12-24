@@ -256,6 +256,12 @@ async def _people(
         if row.type == FieldType.PERSON.value
         for person in values.get(row.key) or []
     }
+    return await people_refs(connection, ids)
+
+
+async def people_refs(connection: AsyncConnection, ids: set[str]) -> dict[str, PersonRef]:
+    """The current name and state of each person ID, in one query. Packet 102: the board cards
+    use it for every card of one answer."""
     if not ids:
         return {}
     statement = select(user.c.id, user.c.name, user.c.suspended).where(

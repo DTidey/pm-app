@@ -7,13 +7,14 @@ import datetime
 import uuid
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from pm.modules.fields.enums import FieldType
+from pm.modules.fields.enums import FieldType, Tier
 from pm.modules.my_tasks.schemas import WorkOrigin
 from pm.modules.tasks.enums import WorkflowState
-from pm.modules.tasks.schemas import ProjectRef, TaskCard, TeamRef
+from pm.modules.tasks.schemas import PersonRef, ProjectRef, TaskCard, TeamRef
 
 
 class _Strict(BaseModel):
@@ -123,6 +124,41 @@ class BoardOrder:
     field: FieldSort | None = None
 
 
+# ---- Packet 102: the fields shown on cards (CF-06, KX-02, AC-24 rule 7) ----
+
+
+class CardField(_Strict):
+    """Packet 102 (CF-06): one field that the board shows on its cards, with its display data.
+    The board answer lists each field once. Select values are option IDs, and `settings` holds
+    the options with their current labels and colours."""
+
+    field_id: uuid.UUID
+    key: str
+    tier: Tier
+    label: str
+    type: FieldType
+    settings: dict[str, Any]
+    display_order: int
+
+
+class CardValue(_Strict):
+    """Packet 102 (CF-06, KX-02): the value of one field of `card_fields` on one card. `value` is
+    the stored value, or null when the key is absent (empty). `people` holds the stored people of
+    a person field with their current name and state (CF-08, CF-16), null for the other types."""
+
+    key: str
+    value: Any
+    people: list[PersonRef] | None
+
+
+class BoardCard(TaskCard):
+    """Packet 102: a board card with the values of the fields shown on cards, one for each entry
+    of `card_fields` in the same order. A field that the board does not show is absent (AC-25
+    rule 10, CF-09). The write answers of a move and a reorder stay `TaskCard`."""
+
+    card_values: list[CardValue]
+
+
 class BoardProject(_Strict):
     id: uuid.UUID
     display_id: str
@@ -137,7 +173,7 @@ class BoardColumn(_Strict):
     """
 
     status: WorkflowState
-    items: list[TaskCard]
+    items: list[BoardCard]
     total: int
     next_cursor: str | None
 
@@ -157,26 +193,31 @@ class ProjectBoard(_Strict):
     done_window: DoneWindow
     # Packet 097 (ARCHITECTURE.md 5.3): null when the board used every field of the request.
     field_notice: FieldNotice | None = None
+    # Packet 102 (CF-06): the organisation fields with "show on cards", then the project custom
+    # fields in `card_field_keys`, each in display order.
+    card_fields: list[CardField]
 
 
 class ColumnPage(_Strict):
     """Packet 017 (KX-04): one page of one column. `done_window` is set for the Done column."""
 
     status: WorkflowState
-    items: list[TaskCard]
+    items: list[BoardCard]
     total: int
     next_cursor: str | None
     done_window: DoneWindow | None
     # Packet 097 (ARCHITECTURE.md 5.3): null when the board used every field of the request.
     field_notice: FieldNotice | None = None
+    # Packet 102 (CF-06): the fields shown on cards, as on the board answer.
+    card_fields: list[CardField]
 
 
 # ---- Packet 075: the team board (KB-02, KX-02, KX-03) ----
 
 
-class TeamBoardCard(TaskCard):
+class TeamBoardCard(BoardCard):
     """KX-02: a team board card also names its project. `project` is null for operational work,
-    and the client shows "Operational". The project board card stays `TaskCard`."""
+    and the client shows "Operational". The project board card stays `BoardCard`."""
 
     project: ProjectRef | None
 
@@ -196,6 +237,8 @@ class TeamBoard(_Strict):
     done_window: DoneWindow
     # Packet 097 (ARCHITECTURE.md 5.3): null when the board used every field of the request.
     field_notice: FieldNotice | None = None
+    # Packet 102 (CF-06, AC-24 rule 7): organisation fields with "show on cards" only.
+    card_fields: list[CardField]
 
 
 class TeamColumnPage(_Strict):
@@ -208,6 +251,8 @@ class TeamColumnPage(_Strict):
     done_window: DoneWindow | None
     # Packet 097 (ARCHITECTURE.md 5.3): null when the board used every field of the request.
     field_notice: FieldNotice | None = None
+    # Packet 102 (CF-06): the fields shown on cards, as on the board answer.
+    card_fields: list[CardField]
 
 
 class TeamBoardProjects(_Strict):

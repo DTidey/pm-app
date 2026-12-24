@@ -150,10 +150,12 @@ class FieldRecord:
 @dataclass(frozen=True)
 class PickerRecord:
     """Packet 094 (AC-26 rule 8): the record of a people search. `task` for an existing task, read
-    with the actor. Or no task and the visible `project` of a new task."""
+    with the actor. Or no task and the visible `project` of a new task. Packet 102: or neither,
+    with `operational`, for a new operational task."""
 
     task: TaskRecord | None
     project: ProjectRecord | None
+    operational: bool = False
 
 
 def is_manager(actor: Actor, project: ProjectRecord) -> bool:
@@ -288,8 +290,16 @@ def _people_read(actor: Actor, record: PickerRecord) -> bool:
     14, LIF-03). For a new task, the create authority in the project (AC-06, LIF-01, LIF-02)."""
     if record.task is not None:
         return _task_move(actor, record.task)
+    if record.operational:
+        return _operational_create(actor)
     project = record.project
     return actor.is_contributor and project is not None and project.open_for_task_work
+
+
+def _operational_create(actor: Actor) -> bool:
+    """Packet 102: the actor can create an operational task in some team (AC-07, AC-17). The
+    actor's teams exclude retired teams, which block new tasks (01-work-management, 5.1)."""
+    return actor.is_contributor and (actor.is_administrator or bool(actor.team_ids))
 
 
 # One entry for each action: the record type and the rule. Anything else denies.

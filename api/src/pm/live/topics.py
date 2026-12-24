@@ -102,6 +102,10 @@ class TopicIndex:
         if not watchers:
             self._watchers.pop(subscription.topic, None)
 
+    def watched(self, kind: TopicKind) -> list[Topic]:
+        """Packet 102: the topics of one kind that have an open subscription now."""
+        return [topic for topic in self._watchers if topic.kind is kind]
+
     def watchers(self, topic: Topic) -> Iterator[tuple[LiveConnection, Subscription]]:
         for connection, subscriptions in list(self._watchers.get(topic, {}).items()):
             for subscription in list(subscriptions):

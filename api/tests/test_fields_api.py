@@ -652,29 +652,31 @@ async def test_cf06_card_field_keys_not_available(app: FastAPI, world: World) ->
 
 # AC7 (AT-78, AC-25 rule 20): setting and clearing `contributors_only`, a retirement, a
 # restoration and a promotion each bump the disclosure revision once, with `access.changed`.
-# A label, flag or card field change does not
+# A label, flag or card field change does not. Packet 102: a card field change writes one
+# `column.changed` instead (spec 065 section f).
 async def test_at78_revision_bumps(app: FastAPI, world: World) -> None:
     admin = await world.browser(app, "admin")
     created = await new_field(admin, "Org", show_on_cards=True)
     project_field = await new_field(admin, "Project", project=INTRANET)
     steps = [
-        (create_field(admin, "No bump"), 0),
-        (edit_field(admin, created["id"], {"contributors_only": True}, 1), 1),
-        (edit_field(admin, created["id"], {"contributors_only": False}, 2), 1),
-        (edit_field(admin, created["id"], {"contributors_only": False}, 3), 0),
-        (edit_field(admin, created["id"], {"label": "L", "show_on_cards": False}, 3), 0),
-        (act(admin, created["id"], "retire"), 1),
-        (act(admin, created["id"], "retire"), 0),
-        (act(admin, created["id"], "restore"), 1),
-        (card_fields(admin, INTRANET, [project_field["key"]]), 0),
-        (promote(admin, project_field["id"], 1), 1),
+        (create_field(admin, "No bump"), 0, 0),
+        (edit_field(admin, created["id"], {"contributors_only": True}, 1), 1, 0),
+        (edit_field(admin, created["id"], {"contributors_only": False}, 2), 1, 0),
+        (edit_field(admin, created["id"], {"contributors_only": False}, 3), 0, 0),
+        (edit_field(admin, created["id"], {"label": "L", "show_on_cards": False}, 3), 0, 1),
+        (act(admin, created["id"], "retire"), 1, 0),
+        (act(admin, created["id"], "retire"), 0, 0),
+        (act(admin, created["id"], "restore"), 1, 0),
+        (card_fields(admin, INTRANET, [project_field["key"]]), 0, 1),
+        (promote(admin, project_field["id"], 1), 1, 1),
     ]
-    for call, bumps in steps:
+    for call, bumps, boards in steps:
         before, pos = await revision(world.engine), await highest_pos(world.engine)
         result = await call
         assert result.status in (200, 201), result.body
         assert await revision(world.engine) == before + bumps
-        assert await types_after(world.engine, pos) == ["access.changed"] * bumps
+        expected = ["column.changed"] * boards + ["access.changed"] * bumps
+        assert await types_after(world.engine, pos) == expected
 
 
 # AC7 (ACT-01): only an administrator reads the audit. Exactly one filter is required. The

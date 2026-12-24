@@ -9,7 +9,8 @@
 - `GET /api/v1/fields/{field_id}/promotion` and `POST .../promote` with `If-Match` (CF-14)
 - `PUT /api/v1/projects/{project_id}/card-fields` (CF-06, AC-24 rule 2)
 - `GET /api/v1/people?field_id=&task_id=&q=&cursor=`, or `project_id` and `record_type=task` for
-  a new task: the people search of a person field (packet 094, AC-26 rule 8)
+  a new task: the people search of a person field (packet 094, AC-26 rule 8). Packet 102:
+  `record_type=task` alone for a new operational task
 
 Thin routes: the services apply the policy (POL-01, POL-02). No table import here (import-linter,
 ARCHITECTURE.md 4.5).
@@ -176,13 +177,15 @@ def _people_query(
     record_type: RecordType | None,
     q: str | None,
 ) -> people.PeopleQuery:
-    """AC-26 rule 8: a task, or a project with `record_type` for a new task. A blank text is no
-    filter. Only tasks take custom fields in Increment 3 (`422 record_type_not_available`)."""
-    if (task_id is None) == (project_id is None) or (project_id is None) != (record_type is None):
+    """AC-26 rule 8: a task, or a project with `record_type` for a new task. Packet 102:
+    `record_type` alone for a new operational task. A blank text is no filter. Only tasks take
+    custom fields in Increment 3 (`422 record_type_not_available`)."""
+    new_task = task_id is None and record_type is not None
+    if not new_task and (task_id is None or project_id is not None or record_type is not None):
         error = {
             "type": "value_error",
             "loc": ("query", "task_id"),
-            "msg": "name task_id, or project_id with record_type",
+            "msg": "name task_id, or record_type with or without project_id",
         }
         raise RequestValidationError([error])
     if record_type is not None:

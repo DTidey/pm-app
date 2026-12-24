@@ -16,8 +16,8 @@ from access_support import World, run
 from identity_support import Browser
 from pm.operator.access_fixture import project_id, team_id
 from task_support import (
+    BOARD_CARD_KEYS,
     BOARD_KEYS,
-    CARD_KEYS,
     COLUMN_KEYS,
     DONE_WINDOW_KEYS,
     FORBIDDEN,
@@ -61,7 +61,7 @@ async def test_cards_in_creation_order(app: FastAPI, world: World) -> None:
     assert titles(body, "todo") == ["First", "Second", "Third"]
     assert column(body, "todo")["total"] == 3
     for card in column(body, "todo")["items"]:
-        assert set(card) == CARD_KEYS
+        assert set(card) == BOARD_CARD_KEYS  # packet 102: with `card_values`
         assert set(card["team"]) == {"id", "name"}
     assert {c["team"]["name"] for c in column(body, "todo")["items"]} == {"Platform", "Data"}
 
