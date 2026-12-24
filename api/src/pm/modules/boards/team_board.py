@@ -21,6 +21,7 @@ from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.common.sealing import CursorSealer
+from pm.modules.boards.card_fields import card_field_views, card_values, shown_fields
 from pm.modules.boards.field_resolve import resolve_fields
 from pm.modules.boards.filters import check_references
 from pm.modules.boards.paging import ColumnContext, open_cursor
@@ -38,6 +39,7 @@ from pm.modules.boards.schemas import (
 from pm.modules.boards.service import (
     DONE_WINDOW,
     BoardScope,
+    CardBuilder,
     applied_page,
     board_population,
     read_column_page,
@@ -83,14 +85,20 @@ def _project_ref(row: Any) -> ProjectRef | None:
     )
 
 
-async def team_cards(connection: AsyncConnection, rows: list[Any]) -> list[TeamBoardCard]:
+def team_cards(shown: list[Any]) -> CardBuilder[TeamBoardCard]:
     """KX-02: the cards with the project name or Operational. One row for each task, and the
-    assignees in one more query, so no join multiplies a card (AT-11)."""
-    cards = await cards_from_rows(connection, rows)
-    return [
-        TeamBoardCard(**dict(card), project=_project_ref(row))
-        for card, row in zip(cards, rows, strict=True)
-    ]
+    assignees in one more query, so no join multiplies a card (AT-11). Packet 102: with the values
+    of the `shown` organisation fields (at most one more query, for the people)."""
+
+    async def build(connection: AsyncConnection, rows: list[Any]) -> list[TeamBoardCard]:
+        cards = await cards_from_rows(connection, rows)
+        values = await card_values(connection, shown, rows)
+        return [
+            TeamBoardCard(**dict(card), card_values=values[card.id], project=_project_ref(row))
+            for card, row in zip(cards, rows, strict=True)
+        ]
+
+    return build
 
 
 async def check_entry(engine: AsyncEngine, actor: Actor, team_id: uuid.UUID) -> None:
@@ -126,6 +134,7 @@ async def team_board(
         # Packet 097 (KX-11, CF-06): organisation task fields only, so no project.
         fields = await resolve_fields(connection, actor, None, board_filter, order)
         scope = BoardScope(actor, Board.TEAM, team_id, fields.board_filter)
+        shown = await shown_fields(connection, actor, None)  # AC-24 rule 7: no project field
         columns, window = await read_columns(
             connection,
             scope,
@@ -134,13 +143,14 @@ async def team_board(
             order=fields.order,
             sealer=sealer,
             cutoff=cutoff,
-            build=team_cards,
+            build=team_cards(shown),
         )
     return TeamBoard(
         team=TeamRef(id=row.id, name=row.name),
         columns=[TeamBoardColumn(**vars(column)) for column in columns],
         done_window=window,
         field_notice=fields.notice,
+        card_fields=card_field_views(shown),
     )
 
 
@@ -165,10 +175,16 @@ async def team_column_page(
         position = open_cursor(sealer, cursor, page) if cursor is not None else None
         await check_references(connection, actor, _people(page.scope_id), page.board_filter)
         scope = BoardScope(actor, Board.TEAM, page.scope_id, page.board_filter)
+        shown = await shown_fields(connection, actor, None)
         column, window = await read_column_page(
-            connection, scope, page, position, limit, sealer, team_cards
+            connection, scope, page, position, limit, sealer, team_cards(shown)
         )
-    return TeamColumnPage(**vars(column), done_window=window, field_notice=notice)
+    return TeamColumnPage(
+        **vars(column),
+        done_window=window,
+        field_notice=notice,
+        card_fields=card_field_views(shown),
+    )
 
 
 def team_people_context(team_id: uuid.UUID) -> str:

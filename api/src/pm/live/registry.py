@@ -123,7 +123,9 @@ class LiveRegistry:
 
     def _fan_out(self, event: HubEvent) -> None:
         """Queue the frames of one event on every subscription of its topic (packet 028)."""
-        outgoing = safe_event_frames(event.event_id, event.event_type, event.payload)
+        outgoing = safe_event_frames(
+            event.event_id, event.event_type, event.payload, self.topics.watched
+        )
         position = self.position()
         for item in outgoing:
             for connection, subscription in self.topics.watchers(item.topic):

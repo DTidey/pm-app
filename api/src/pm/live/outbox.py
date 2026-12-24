@@ -141,6 +141,21 @@ def column_changed(
     events.add(EventType.COLUMN_CHANGED, payload)
 
 
+def card_fields_changed(
+    events: OutboxEvents, *, project_id: uuid.UUID | None = None, team_boards: bool = False
+) -> None:
+    """Packet 102 (spec 065 section f): `column.changed` without a task, for a change of the
+    fields shown on cards. `project_id` names the one project board of a `card_field_keys`
+    change. Without it, the event reaches every open project board, and every open team board
+    when `team_boards` is set: an organisation field with "show on cards". The hub gives each
+    board one frame for each column (`pm.live.fanout`)."""
+    on = ["project", "team"] if team_boards else ["project"]
+    payload: Payload = {"boards": on, "change": Change.FIELDS.value}
+    if project_id is not None:
+        payload["project_id"] = project_id
+    events.add(EventType.COLUMN_CHANGED, payload)
+
+
 def task_changed(
     events: OutboxEvents,
     row: Any,

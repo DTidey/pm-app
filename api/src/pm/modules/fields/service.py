@@ -13,6 +13,10 @@ definition set (create, restore and promotion), then the definition row FOR NO K
   concurrent creates cannot both pass the limit. A restore and a promotion at the limit get
   409 `field_limit_reached`.
 - A request that changes nothing writes nothing.
+- Packet 102 (spec 065 section f, AC-29 rule 2): a change of the fields shown on cards is no
+  access change. It writes `column.changed` without a task for the boards that it affects: every
+  board for "show on cards" of an active organisation field (also a new field created with the
+  flag on), and the one project board for a change of `card_field_keys`.
 """
 
 from __future__ import annotations
@@ -34,6 +38,7 @@ from pm.common.problems import (
     ConflictError,
     field_key_not_available,
 )
+from pm.live.outbox import card_fields_changed
 from pm.modules.fields import enums
 from pm.modules.fields.enums import FieldState, FieldType, RecordType, Tier
 from pm.modules.fields.models import field_definition
@@ -213,6 +218,8 @@ async def create_field(engine: AsyncEngine, actor: Actor, body: FieldCreate) -> 
         row = await _row(connection, await _insert(connection, values))
         created = {"label": row.label, "type": row.type, "settings": row.settings}
         await _audit(connection, fresh, enums.CREATED_ACTION, {**_audit_base(row), **created})
+        if row.show_on_cards and row.tier == Tier.ORGANISATION.value:
+            card_fields_changed(authority.events, team_boards=True)  # CF-06: a new card field
         return view_from_row(row)
 
     return await run_protected_write(engine, actor.user_id, projects, work)
@@ -324,6 +331,8 @@ async def edit_field(
         await _audit(connection, fresh, enums.CHANGED_ACTION, details)
         if "contributors_only" in changes:
             await _bump(connection, authority, "field.contributors_only_changed")
+        if "show_on_cards" in changes and row.state == FieldState.ACTIVE.value:
+            card_fields_changed(authority.events, team_boards=True)  # CF-06: every board
         return view_from_row(updated)
 
     return await run_protected_write(engine, actor.user_id, {}, work, access_change=access_change)
@@ -393,6 +402,9 @@ async def promote_field(
             "display_order": await _next_order(connection, _organisation_set(row)),
         }
         updated = await _update(connection, fresh, field_id, values)
+        statement = select(project.c.card_field_keys).where(project.c.id == row.project_id)
+        if row.key in (await connection.scalar(statement) or []):
+            card_fields_changed(authority.events, project_id=row.project_id)
         await connection.execute(
             project.update()
             .where(project.c.id == row.project_id)
@@ -436,6 +448,7 @@ async def set_card_fields(
             )
             details = {"project_id": str(project_id), "before": before, "after": keys}
             await _audit(connection, fresh, enums.CARD_FIELDS_ACTION, details)
+            card_fields_changed(authority.events, project_id=project_id)  # this board only
         return CardFieldsView(project_id=project_id, keys=keys)
 
     projects = {project_id: LockMode.UPDATE}

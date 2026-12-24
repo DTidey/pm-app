@@ -3,6 +3,9 @@
 - C (AC-26 rule 8): the request names the field and the task, or the project for a new task. The
   actor needs the edit authority for that field on that task, or the create authority in that
   project (`field.people.read`). Every other request gets the missing-record answer.
+- Packet 102: a request with neither a task nor a project is the search of a new operational task
+  on a team board. The field must be an organisation field, and the actor must be able to create
+  an operational task. Operational tasks hold no project custom field (CF-07).
 - C (CF-08, AC-26 rule 1): enabled users only. C (CF-16, AC-26 rule 9): each result holds the
   user ID, the name and the team names, and nothing else. No total (AC-26 rule 2).
 - C (CF-16): a name search with pages. P (ARCHITECTURE.md 5.2): 20 for each page.
@@ -43,7 +46,8 @@ PAGE_SIZE = 20
 
 @dataclass(frozen=True)
 class PeopleQuery:
-    """The field, then a task or the project of a new task, and an optional name text."""
+    """The field, then a task or the project of a new task, and an optional name text. Neither a
+    task nor a project: a new operational task (packet 102)."""
 
     field_id: uuid.UUID
     task_id: uuid.UUID | None
@@ -51,8 +55,12 @@ class PeopleQuery:
     text: str | None
 
 
-def people_context(field_id: uuid.UUID, record_id: uuid.UUID) -> str:
-    """The cursor context of the people search of one field on one task or project."""
+OPERATIONAL = "operational"  # packet 102: the cursor context record of a new operational task
+
+
+def people_context(field_id: uuid.UUID, record_id: uuid.UUID | str) -> str:
+    """The cursor context of the people search of one field on one task or project, or on a new
+    operational task (`OPERATIONAL`)."""
     return f"people:{field_id}:{record_id}"
 
 
@@ -147,14 +155,16 @@ async def search_people(
 ) -> PeoplePage:
     """AC-26 rules 1, 8 and 9. The record, the field and the authority each give 404."""
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
+        record_id: uuid.UUID | str
         if query.task_id is not None:
             record_id = query.task_id
             project_id, record = await _task_scope(connection, actor, query.task_id)
         elif query.project_id is not None:
             record_id = query.project_id
             project_id, record = await _project_scope(connection, actor, query.project_id)
-        else:
-            raise NotFoundError()  # the route requires one of them
+        else:  # packet 102: a new operational task, organisation fields only
+            record_id = OPERATIONAL
+            project_id, record = None, PickerRecord(None, None, operational=True)
         await _check_field(connection, query.field_id, project_id)
         if not authorize(actor, Action.FIELD_PEOPLE_READ, record):
             raise NotFoundError()

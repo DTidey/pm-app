@@ -8,10 +8,11 @@ from typing import Any
 from access_support import World, get
 from asgi_client import Result
 from identity_support import Browser
-from task_support import CARD_KEYS, insert_task
+from task_support import BOARD_CARD_KEYS, insert_task
 
 TEAM_BOARD_KEYS = {"team", "columns", "done_window", "field_notice"}  # 097: field_notice
-TEAM_CARD_KEYS = CARD_KEYS | {"project"}
+TEAM_BOARD_KEYS = TEAM_BOARD_KEYS | {"card_fields"}  # packet 102
+TEAM_CARD_KEYS = BOARD_CARD_KEYS | {"project"}  # packet 102: with `card_values`
 PROJECT_REF_KEYS = {"id", "display_id", "name"}
 
 

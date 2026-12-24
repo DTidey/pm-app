@@ -53,6 +53,7 @@ async def test_reload_shows_saved_state(app: FastAPI, world: World) -> None:
     assert titles(reloaded, "todo") == []
     (card,) = column(reloaded, "blocked")["items"]
     assert (card["id"], card["status"], card["workflow_revision"]) == (task["id"], "blocked", 2)
+    assert card.pop("card_values") == []  # packet 102: only board cards carry card values
     assert card == moved.json()
     listed = (await get(owner, "/api/v1/projects")).json()
     (item,) = [p for p in listed["items"] if p["id"] == project["id"]]

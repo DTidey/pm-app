@@ -24,6 +24,7 @@ from sqlalchemy import ColumnElement, Select, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.common.sealing import CursorSealer
+from pm.modules.boards.card_fields import card_field_views, card_values, shown_fields
 from pm.modules.boards.errors import ColumnChangedError
 from pm.modules.boards.field_resolve import resolve_fields
 from pm.modules.boards.filters import check_references, filter_conditions
@@ -35,6 +36,7 @@ from pm.modules.boards.paging import (
     seal_cursor,
 )
 from pm.modules.boards.schemas import (
+    BoardCard,
     BoardColumn,
     BoardFilter,
     BoardOrder,
@@ -51,7 +53,7 @@ from pm.modules.projects.models import project
 from pm.modules.tasks.assignees import _candidate_page
 from pm.modules.tasks.enums import Board, WorkflowState
 from pm.modules.tasks.models import task
-from pm.modules.tasks.schemas import CandidatePage, TaskCard
+from pm.modules.tasks.schemas import CandidatePage
 from pm.modules.tasks.service import card_statement, cards_from_rows
 from pm.policy.actions import Action, ProjectRecord, authorize
 from pm.policy.actor import Actor
@@ -155,18 +157,23 @@ def _next_cursor(
     return seal_cursor(sealer, context, position)
 
 
-type CardBuilder[C: TaskCard] = Callable[[AsyncConnection, list[Any]], Awaitable[list[C]]]
+type CardBuilder[C: BoardCard] = Callable[[AsyncConnection, list[Any]], Awaitable[list[C]]]
 
 
-async def project_cards(connection: AsyncConnection, rows: list[Any]) -> list[TaskCard]:
-    """The project board cards: `TaskCard` with the assignees (one more query, AT-11)."""
-    return await cards_from_rows(connection, rows)
+def project_cards(shown: list[Any]) -> CardBuilder[BoardCard]:
+    """The project board cards with the assignees (one more query, AT-11). Packet 102: with the
+    values of the `shown` fields (at most one more query, for the people)."""
+
+    async def build(connection: AsyncConnection, rows: list[Any]) -> list[BoardCard]:
+        cards = await cards_from_rows(connection, rows)
+        values = await card_values(connection, shown, rows)
+        return [BoardCard(**dict(card), card_values=values[card.id]) for card in cards]
+
+    return build
 
 
-async def _cards[C: TaskCard](
-    connection: AsyncConnection, statement: Select[tuple[object, ...]], build: CardBuilder[C]
-) -> list[C]:
-    return await build(connection, list((await connection.execute(statement)).all()))
+async def _rows(connection: AsyncConnection, statement: Select[tuple[object, ...]]) -> list[Any]:
+    return list((await connection.execute(statement)).all())
 
 
 def _done_window(
@@ -181,7 +188,7 @@ def _done_window(
 
 
 @dataclass(frozen=True)
-class ColumnRead[C: TaskCard]:
+class ColumnRead[C: BoardCard]:
     """One column or column page of any board, before its response schema."""
 
     status: WorkflowState
@@ -198,7 +205,7 @@ def _context(
     )
 
 
-async def read_columns[C: TaskCard](
+async def read_columns[C: BoardCard](
     connection: AsyncConnection,
     scope: BoardScope,
     *,
@@ -209,13 +216,21 @@ async def read_columns[C: TaskCard](
     cutoff: datetime.datetime,
     build: CardBuilder[C],
 ) -> tuple[list[ColumnRead[C]], DoneWindow]:
-    """The first page of each column in the fixed order, with the totals (KX-01, KX-04)."""
+    """The first page of each column in the fixed order, with the totals (KX-01, KX-04).
+
+    Packet 102: the cards of every column are built together, so the assignees and the people of
+    the card fields take one query each for the whole answer."""
     totals, recent_done = await _column_totals(connection, scope, cutoff)
-    columns: list[ColumnRead[C]] = []
+    pages: list[list[Any]] = []
     for state in WorkflowState:
         since = _since(state, done, cutoff)
         statement = _column_cards(scope, state, since, order).limit(limit)
-        cards = await _cards(connection, statement, build)
+        pages.append(await _rows(connection, statement))
+    built = iter(await build(connection, [row for rows in pages for row in rows]))
+    columns: list[ColumnRead[C]] = []
+    for state, rows in zip(WorkflowState, pages, strict=True):
+        since = _since(state, done, cutoff)
+        cards = [next(built) for _row in rows]
         total = recent_done if since is not None else totals.get(state.value, 0)
         context = _context(scope, state, order, done)
         cursor = _next_cursor(sealer, context, [card.id for card in cards], total, since)
@@ -241,6 +256,7 @@ async def project_board(
         record = ProjectRecord.from_row(row)
         fields = await resolve_fields(connection, actor, record, board_filter, order)
         scope = BoardScope(actor, Board.PROJECT, project_id, fields.board_filter)
+        shown = await shown_fields(connection, actor, row)
         columns, window = await read_columns(
             connection,
             scope,
@@ -249,7 +265,7 @@ async def project_board(
             order=fields.order,
             sealer=sealer,
             cutoff=cutoff,
-            build=project_cards,
+            build=project_cards(shown),
         )
     board_project = BoardProject(
         id=row.id, display_id=f"{DISPLAY_PREFIX}{row.display_number}", name=row.name
@@ -259,6 +275,7 @@ async def project_board(
         columns=[BoardColumn(**vars(column)) for column in columns],
         done_window=window,
         field_notice=fields.notice,
+        card_fields=card_field_views(shown),
     )
 
 
@@ -269,7 +286,7 @@ async def _loaded_ids(
     return [row.id for row in (await connection.execute(statement.limit(count))).all()]
 
 
-async def read_column_page[C: TaskCard](
+async def read_column_page[C: BoardCard](
     connection: AsyncConnection,
     scope: BoardScope,
     page: ColumnContext,
@@ -295,7 +312,7 @@ async def read_column_page[C: TaskCard](
         if fingerprint(total, loaded) != position.fingerprint:
             raise ColumnChangedError()
         statement = statement.where(after_anchor(page.order, position.anchor, scope.board))
-    cards = await _cards(connection, statement.limit(limit), build)
+    cards = await build(connection, await _rows(connection, statement.limit(limit)))
     ids = loaded + [card.id for card in cards]
     window = None
     if page.status is WorkflowState.DONE:
@@ -339,10 +356,16 @@ async def column_page(
         page, notice = await applied_page(connection, actor, record, page)
         position = open_cursor(sealer, cursor, page) if cursor is not None else None
         scope = BoardScope(actor, Board.PROJECT, project_id, page.board_filter)
+        shown = await shown_fields(connection, actor, row)
         column, window = await read_column_page(
-            connection, scope, page, position, limit, sealer, project_cards
+            connection, scope, page, position, limit, sealer, project_cards(shown)
         )
-    return ColumnPage(**vars(column), done_window=window, field_notice=notice)
+    return ColumnPage(
+        **vars(column),
+        done_window=window,
+        field_notice=notice,
+        card_fields=card_field_views(shown),
+    )
 
 
 def people_context(project_id: uuid.UUID) -> str:

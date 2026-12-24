@@ -60,14 +60,25 @@ async def _project_field(runtime: AsyncEngine, world: World) -> uuid.UUID:
 
 
 # AC8 (create, organisation field): the advisory lock of the set. No project and no outbox lock: a
-# create writes no event. The insert runs in the savepoint of the key retry, so the foreign key
-# lock on the creator row (step 5, the last lock) belongs to a subtransaction, which pgrowlocks
-# does not map to the backend. The recorder therefore does not list it.
+# create without "show on cards" writes no event. The insert runs in the savepoint of the key
+# retry, so the foreign key lock on the creator row (step 5, the last lock) belongs to a
+# subtransaction, which pgrowlocks does not map to the backend. The recorder therefore does not
+# list it.
 async def test_field_create_organisation(
     world: World, runtime: AsyncEngine, recorder: LockRecorder
 ) -> None:
     await create_field(runtime, await world.actor("admin"), _body())
     expected = [*_start(), ORGANISATION_SET]
+    _check(_only_write(recorder), expected)
+
+
+# Packet 102: a create with "show on cards" writes `column.changed`, so the outbox lock comes last
+async def test_field_create_on_cards(
+    world: World, runtime: AsyncEngine, recorder: LockRecorder
+) -> None:
+    body = _body().model_copy(update={"show_on_cards": True})
+    await create_field(runtime, await world.actor("admin"), body)
+    expected = [*_start(), ORGANISATION_SET, *OUTBOX]
     _check(_only_write(recorder), expected)
 
 
@@ -137,7 +148,8 @@ async def test_field_promote(world: World, runtime: AsyncEngine, recorder: LockR
     _check(_only_write(recorder), expected)
 
 
-# AC8 (card fields): the project FOR NO KEY UPDATE only. No event, so no outbox lock
+# AC8 (card fields): the project FOR NO KEY UPDATE. Packet 102: the change writes
+# `column.changed` for the project board, so the outbox lock comes last
 async def test_field_card_fields(
     world: World, runtime: AsyncEngine, recorder: LockRecorder
 ) -> None:
@@ -146,5 +158,5 @@ async def test_field_card_fields(
     key = (await edit_field(runtime, owner, field_id, 1, FieldEdit())).key
     recorder.clear()
     await set_card_fields(runtime, owner, INTRANET, [key])
-    expected = [*_start(), (2, "project", INTRANET, NO_KEY_UPDATE)]
+    expected = [*_start(), (2, "project", INTRANET, NO_KEY_UPDATE), *OUTBOX]
     _check(_only_write(recorder), expected)

@@ -8,26 +8,43 @@ topic only (AC-27 rule 13). `access.changed` never becomes a frame (AC-27 rule 1
 Each frame holds `type`, `sub` and the identifiers of the table in spec 028. No title, value,
 count, rank, `pos` or revision (AC-27 rules 6 and 14). Each frame has its check before send: the
 recipient must read the task now or in its old scope (AC-27 rule 12).
+
+Packet 102 (spec 065 section f): a `column.changed` without a task is a change of the fields
+shown on cards. It goes to the named project board, or to every watched board of its `boards`
+list, as one frame for each column. Its check is the board read alone (AC-27 rule 2).
 """
 
 from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from pm.live.checks import Check, Scope
+from pm.live.checks import Check, Scope, topic_check
 from pm.live.enums import EventType
 from pm.live.outbox import admissible
 from pm.live.protocol import frame
 from pm.live.topics import Topic, TopicKind
+from pm.modules.tasks.enums import WorkflowState
 
 logger = logging.getLogger(__name__)
 
 PROJECT_BOARD = "project"  # the `boards` value of the project board (spec 026)
 TEAM_BOARD = "team"  # packet 081: the `boards` value of the team board
+
+# Packet 102: the watched topics of one kind. The registry gives its topic index.
+type Watched = Callable[[TopicKind], Iterable[Topic]]
+
+
+def _nothing_watched(_kind: TopicKind) -> Iterable[Topic]:
+    return ()
+
+
+def only_watched(topic: Topic) -> Watched:
+    """One watched topic: the drain of one closing subscription (`pm.live.access`)."""
+    return lambda kind: [topic] if topic.kind is kind else []
 
 
 @dataclass(frozen=True)
@@ -81,7 +98,39 @@ def _board_check(
     return Check(board=topic.id, task=task_id, old_scope=old_scope)
 
 
-def _board(event_type: str, payload: Mapping[str, Any]) -> list[Outgoing]:
+def _field_topics(payload: Mapping[str, Any], watched: Watched) -> list[Topic]:
+    """Packet 102 (AC-29 rule 2): the named project board, or every watched board of a kind in
+    `boards`."""
+    boards = payload["boards"]
+    project_id = _id(payload.get("project_id"))
+    if project_id is not None:
+        return [Topic(TopicKind.PROJECT_BOARD, project_id)] if PROJECT_BOARD in boards else []
+    topics: list[Topic] = []
+    if PROJECT_BOARD in boards:
+        topics += watched(TopicKind.PROJECT_BOARD)
+    if TEAM_BOARD in boards:
+        topics += watched(TopicKind.TEAM_BOARD)
+    return topics
+
+
+def _field_boards(payload: Mapping[str, Any], watched: Watched) -> list[Outgoing]:
+    """Packet 102: one `column.changed` for each column of each board, so the open board
+    refetches every column through the board read (DEC-29)."""
+    change = payload["change"]
+
+    def column_frame(column: str) -> Callable[[str], str]:
+        return lambda sub: frame(EventType.COLUMN_CHANGED, sub=sub, column=column, change=change)
+
+    return [
+        Outgoing(topic, column_frame(state.value), topic_check(topic))
+        for topic in _field_topics(payload, watched)
+        for state in WorkflowState
+    ]
+
+
+def _board(event_type: str, payload: Mapping[str, Any], watched: Watched) -> list[Outgoing]:
+    if event_type == EventType.COLUMN_CHANGED and "task_id" not in payload:
+        return _field_boards(payload, watched)
     task_id = uuid.UUID(payload["task_id"])
     if event_type == EventType.COLUMN_CHANGED:
         column, change = payload["column"], payload["change"]
@@ -126,10 +175,13 @@ def _inbox(payload: Mapping[str, Any]) -> list[Outgoing]:
     return [Outgoing(Topic(TopicKind.USER, user_id), inbox_frame, check)]
 
 
-def event_frames(event_type: str, payload: Mapping[str, Any]) -> list[Outgoing]:
-    """The frames of one admissible hub event. `access.changed` gives none."""
+def event_frames(
+    event_type: str, payload: Mapping[str, Any], watched: Watched = _nothing_watched
+) -> list[Outgoing]:
+    """The frames of one admissible hub event. `access.changed` gives none. `watched` gives the
+    open board topics for a card field change (packet 102)."""
     if event_type in (EventType.COLUMN_CHANGED, EventType.TASK_LEFT_BOARD):
-        return _board(event_type, payload)
+        return _board(event_type, payload, watched)
     if event_type == EventType.TASK_CHANGED:
         return _task(payload)
     if event_type == EventType.NOTIFICATIONS_CHANGED:
@@ -137,7 +189,9 @@ def event_frames(event_type: str, payload: Mapping[str, Any]) -> list[Outgoing]:
     return []
 
 
-def safe_event_frames(event_ref: object, event_type: str, payload: Any) -> list[Outgoing]:
+def safe_event_frames(
+    event_ref: object, event_type: str, payload: Any, watched: Watched = _nothing_watched
+) -> list[Outgoing]:
     """The frames of one outbox event, or none (AC6, AC8). The hub fan-out and the late-hub drain
     use this one rule (PM-88 C, review round 4 finding 1). A payload that is not admissible or
     that does not parse gives no frame. The log holds the reference and the type only."""
@@ -145,7 +199,7 @@ def safe_event_frames(event_ref: object, event_type: str, payload: Any) -> list[
         logger.error("Live fan-out dropped event %s of type %s", event_ref, event_type)
         return []
     try:
-        return event_frames(event_type, payload)
+        return event_frames(event_type, payload, watched)
     except ValueError, KeyError, TypeError:
         logger.error("Live fan-out dropped event %s of type %s", event_ref, event_type)
         return []

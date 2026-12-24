@@ -26,6 +26,7 @@ class Change(StrEnum):
     SCOPE = "scope"
     ORDER = "order"
     COMMENTS = "comments"  # packet 077: a comment add, edit, hide or unhide (spec 065 section b)
+    FIELDS = "fields"  # packet 102: the fields shown on cards changed (spec 065 section f)
 
 
 class Channel(StrEnum):
