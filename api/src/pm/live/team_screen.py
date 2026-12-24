@@ -36,6 +36,9 @@ from pm.policy.snapshot import actors_snapshot
 # and passes the check before send, as a project board frame does.
 SCREEN_ROUNDS = 3
 
+# One screen pair: the event, the watcher, its subscription and the check of the frame
+Pair = tuple[uuid.UUID, uuid.UUID, Subscription, Check]
+
 
 @dataclass(frozen=True)
 class Screened:
@@ -78,17 +81,28 @@ class TeamBoardScreen:
         if not frames:
             return
         for _round in range(SCREEN_ROUNDS):
-            pairs = [
-                (event_id, connection.user_id, subscription, item.check)
-                for event_id, item in frames
-                for connection, subscription in self._topics.watchers(item.topic)
-                if (event_id, subscription) not in self._results
-            ]
+            pairs = self._unscreened(frames)
             if not pairs:
                 return
             await self._screen(pairs)
 
-    async def _screen(self, pairs: list[tuple[uuid.UUID, uuid.UUID, Subscription, Check]]) -> None:
+    def _unscreened(self, frames: list[tuple[uuid.UUID, Outgoing]]) -> list[Pair]:
+        """One pair for each `(event_id, subscription)` without a result. Packet 107: a card field
+        event has four frames on one topic, one for each column, so a list would hold each pair
+        four times. The four share one check. As before, the check of the last frame decides."""
+        pairs: dict[tuple[uuid.UUID, Subscription], Pair] = {}
+        for event_id, item in frames:
+            for connection, subscription in self._topics.watchers(item.topic):
+                if (event_id, subscription) not in self._results:
+                    pairs[(event_id, subscription)] = (
+                        event_id,
+                        connection.user_id,
+                        subscription,
+                        item.check,
+                    )
+        return list(pairs.values())
+
+    async def _screen(self, pairs: list[Pair]) -> None:
         users = sorted({user_id for _event, user_id, _subscription, _check in pairs})
         pacer = Pacer()
         async with actors_snapshot(self._engine, users) as (connection, actors):
