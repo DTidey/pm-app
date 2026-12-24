@@ -322,6 +322,16 @@ def test_e2e_compose_model(e2e_model: dict, tmp_path: Path) -> None:
     assert all(service["image"].endswith(f":e2e-{RUN_ID}") for service in _built(services))
 
 
+# Packet 108 (AC5): throwaway data, so the E2E server runs without durability.
+E2E_NON_DURABLE_OPTIONS = (
+    "fsync=off",
+    "synchronous_commit=off",
+    "full_page_writes=off",
+    "wal_level=minimal",
+    "max_wal_senders=0",
+)
+
+
 # AC4: the database is a PostgreSQL 17 test container with TLS, data on tmpfs, no port
 def test_e2e_database_service(e2e_model: dict, tmp_path: Path) -> None:
     database = e2e_model["services"]["db"]
@@ -330,6 +340,9 @@ def test_e2e_database_service(e2e_model: dict, tmp_path: Path) -> None:
     assert database["tmpfs"] == ["/var/lib/postgresql/data"]
     assert "ports" not in database
     assert "ssl=on" in database["command"][0]
+    command = " ".join(database["command"][0].split())
+    for option in E2E_NON_DURABLE_OPTIONS:
+        assert f"-c {option} " in f"{command} ", option
     (certs,) = database["volumes"]
     assert certs["source"] == str(tmp_path / "db-tls") and certs["read_only"] is True
 
