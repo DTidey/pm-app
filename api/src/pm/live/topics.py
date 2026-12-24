@@ -65,10 +65,18 @@ class Subscription:
     # Round 4 (finding 1): the outbox position up to which the access changes were decided for
     # this inbox. None: its cutoff
     seen: int | None = None
+    # Packet 100: the outbox position up to which field retirements and restores were decided for
+    # this task page or board. None: its cutoff. Separate from `seen`, which the inbox, comment and
+    # team board rules own.
+    fields_seen: int | None = None
 
     @property
     def examined_up_to(self) -> int:
         return self.seen if self.seen is not None else self.cutoff
+
+    @property
+    def fields_examined_up_to(self) -> int:
+        return self.fields_seen if self.fields_seen is not None else self.cutoff
 
 
 @dataclass

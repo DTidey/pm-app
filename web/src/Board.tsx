@@ -41,6 +41,7 @@ import { Button } from "@/components/ui/button";
 
 import { type OnSignedOut, type ApiResult, type Me, type SessionHandle, canWrite, isCurrentSession } from "./api";
 import type {
+  CardField,
   BoardTarget,
   BoardColumn as Column,
   DoneScope,
@@ -729,6 +730,7 @@ function BoardColumns(props: BoardColumnsProps) {
     select === undefined ? undefined : { ids: select.ids, full: select.full };
   const filtered = isFiltered(shown.filters);
   const doneWindow: DoneWindow = shown.board.done_window;
+  const cardFields = useStableCardFields(shown.board.card_fields);
   return (
     <>
       {narrow !== null && (
@@ -749,6 +751,7 @@ function BoardColumns(props: BoardColumnsProps) {
             onLoadMore={() => onLoadMore(column.status)}
             actions={actions}
             select={columnSelect}
+            cardFields={cardFields}
             footer={
               column.status === "done" && (
                 <DoneWindowNote window={doneWindow} onChange={onDoneScope} />
@@ -759,6 +762,20 @@ function BoardColumns(props: BoardColumnsProps) {
       </div>
     </>
   );
+}
+
+// Packet 100 (packet 091 paint speed): the card fields keep one list object while their content
+// stays the same, so the memoised cards do not render again for a new board answer.
+const NO_CARD_FIELDS: CardField[] = [];
+
+function useStableCardFields(fields: CardField[] | undefined): CardField[] {
+  const next = fields ?? NO_CARD_FIELDS;
+  const [kept, setKept] = useState(next);
+  if (kept !== next && JSON.stringify(kept) !== JSON.stringify(next)) {
+    setKept(next);
+    return next;
+  }
+  return kept;
 }
 
 // KX-01: the page title and the scope label. KX-09: a failed load and denied access give

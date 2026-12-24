@@ -391,9 +391,16 @@ async function extend(ctx: Context, view: BoardView, restore: ActiveRestore): Pr
         ? { status: page.status, items: range.items, total: page.total, next_cursor: page.next_cursor }
         : each,
     );
-    board = { ...board, columns, done_window: page.done_window ?? board.done_window };
+    // Packet 100: a column page also carries the card fields of the board (packet 102).
+    board = { ...board, columns, done_window: page.done_window ?? board.done_window, ...cardFieldsOf(page) };
   }
   return { kind: "ok", view: { ...view, board }, alert };
+}
+
+// Packet 100 (CF-06): the card fields of a column page, which can be newer than those of the
+// board answer after a card field change (`column.changed {fields}`, packet 102).
+function cardFieldsOf(page: ColumnPage): { card_fields?: ColumnPage["card_fields"] } {
+  return page.card_fields === undefined ? {} : { card_fields: page.card_fields };
 }
 
 // KX-08 (round 3): the board answer of the current view decides the saved message of a pending
@@ -479,7 +486,12 @@ function setColumn(
       ? { status: page.status, items, total: page.total, next_cursor: page.next_cursor }
       : column,
   );
-  const board = { ...owner.board, columns, done_window: page.done_window ?? owner.board.done_window };
+  const board = {
+    ...owner.board,
+    columns,
+    done_window: page.done_window ?? owner.board.done_window,
+    ...cardFieldsOf(page),
+  };
   const next: ApiResult<BoardView> = { kind: "ok", data: { ...owner, board } };
   if (now) {
     ctx.paint(next);

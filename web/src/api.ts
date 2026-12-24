@@ -228,20 +228,24 @@ export type ApiResult<T> =
   | { kind: "bulk-refused"; problem: BulkProblem; items: BulkProblemItem[] }
   // Packet 099: a 422 problem body of the field definition routes (packet 084). `problem` is its
   // `type`, so the field form shows the refusal next to its control.
-  | { kind: "field-refused"; problem: FieldProblem }
+  // Packet 100: `key` is the field key that a value refusal of packet 086 names, so the task page
+  // shows the refusal next to the editor of that field.
+  | { kind: "field-refused"; problem: FieldProblem; key?: string }
   | { kind: "failed" };
 
 export type FieldProblem =
   | "field_settings_not_valid"
   | "option_removal_not_allowed"
   | "record_type_not_available"
-  | "field_key_not_available";
+  | "field_key_not_available"
+  | "field_value_not_valid";
 
 const FIELD_PROBLEMS: ReadonlySet<string> = new Set<FieldProblem>([
   "field_settings_not_valid",
   "option_removal_not_allowed",
   "record_type_not_available",
   "field_key_not_available",
+  "field_value_not_valid",
 ]);
 
 export type BulkProblem = "bulk_rejected" | "bulk_stale";
@@ -352,9 +356,10 @@ async function otherFailureOf<T>(response: Response): Promise<ApiResult<T>> {
       if (refusal !== null) {
         return { kind: "bulk-refused", ...refusal };
       }
-      const type = (body as { type?: unknown } | null)?.type;
+      const { type, key } = (body ?? {}) as { type?: unknown; key?: unknown };
       if (typeof type === "string" && FIELD_PROBLEMS.has(type)) {
-        return { kind: "field-refused", problem: type as FieldProblem };
+        const named = typeof key === "string" ? { key } : {};
+        return { kind: "field-refused", problem: type as FieldProblem, ...named };
       }
       return type === "invalid_reference" ? { kind: "invalid-reference" } : { kind: "failed" };
     }
