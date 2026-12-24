@@ -43,6 +43,10 @@ QUERY_STRINGS = {
     "q": "board filter text: StorableText, then a bound ILIKE parameter with escaped wildcards",
     # Packet 037 (FND-01): the search term uses the same name and the same rule. StorableText
     # refuses a NUL with 422 (test_search_api.py::test_term_validation).
+    # Packet 097 (CF-15): the board sort became a string with a pattern of the standard options
+    # and `cf.<key>`. The pattern refuses a NUL with 422. Only the key reaches SQL, as a bound
+    # parameter (test_board_field_sort_api.py::test_malformed_sort_refused).
+    "sort": "board sort: a pattern of the standard options and cf.<key>, then a bound key",
 }
 
 

@@ -29,10 +29,20 @@ from pm.common.pagination import (
     text_key,
 )
 from pm.common.problems import INVALID_CURSOR
+from pm.common.sealing import CursorSealer
 from pm.modules.activity import reading as activity_reading
 from pm.modules.audit import reading as audit_reading
 from pm.modules.boards import service as boards_service
 from pm.modules.boards import team_board
+from pm.modules.boards.paging import ColumnContext, Position, fingerprint, open_cursor, seal_cursor
+from pm.modules.boards.schemas import (
+    BoardFilter,
+    BoardOrder,
+    DoneScope,
+    FieldFilter,
+    FieldSort,
+    SortDirection,
+)
 from pm.modules.comments import reading as comments_reading
 from pm.modules.fields import people as people_service
 from pm.modules.memberships import service as memberships_service
@@ -46,6 +56,7 @@ from pm.modules.projects.service import cursor_context
 from pm.modules.search import service as search_service
 from pm.modules.tasks import assignees as assignees_service
 from pm.modules.tasks import link_options
+from pm.modules.tasks.enums import WorkflowState
 from pm.modules.teams import outstanding as outstanding_tasks
 from pm.modules.teams import service as teams_service
 from pm.modules.teams.models import TEAM_NAME_MAX
@@ -299,3 +310,30 @@ async def test_team_pages_with_non_bmp_names(app: FastAPI, world: World) -> None
     }
     assert len(seen) == len(expected)
     assert set(seen) == expected
+
+
+# Packet 097 (CF-15, KX-04): the sealed board cursor with a custom field sort and the largest
+# custom field filter (10 fields, 100 values each) round-trips and fits MAX_CURSOR_LENGTH. The
+# filter digest has a fixed length, so the values never make the cursor longer.
+@pytest.mark.parametrize("sort", [f"f_{'z' * 6}", "f_000000"])
+def test_board_field_sort_cursor_fits(sort: str) -> None:
+    fields = tuple(
+        FieldFilter(f"f_{index:06d}", tuple(f"opt_{n:06d}" for n in range(100)))
+        for index in range(10)
+    )
+    largest = uuid.UUID(int=2**128 - 1)
+    order = BoardOrder(direction=SortDirection.DESC, field=FieldSort(sort))
+    context = ColumnContext(
+        largest, WorkflowState.DONE, order, DoneScope.ALL, largest, BoardFilter(fields=fields)
+    )
+    position = Position(largest, 2**31, fingerprint(2**31, [largest]), None)
+    sealer = CursorSealer.random()
+    token = seal_cursor(sealer, context, position)
+    assert len(token) <= MAX_CURSOR_LENGTH
+    assert open_cursor(sealer, token, context) == position
+    for other in (BoardOrder(direction=SortDirection.DESC), BoardOrder(field=FieldSort(sort))):
+        with pytest.raises(InvalidCursorError):
+            open_cursor(sealer, token, ColumnContext(
+                largest, WorkflowState.DONE, other, DoneScope.ALL, largest,
+                BoardFilter(fields=fields),
+            ))  # fmt: skip

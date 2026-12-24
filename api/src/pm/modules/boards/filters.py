@@ -19,6 +19,7 @@ from sqlalchemy import ColumnElement, Select, Text, cast, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from pm.auth.models import user
+from pm.modules.boards.field_filters import field_condition
 from pm.modules.boards.schemas import AssignmentMode, BoardFilter
 from pm.modules.my_tasks.schemas import WorkOrigin
 from pm.modules.projects.models import project
@@ -81,6 +82,8 @@ def filter_conditions(actor: Actor, board_filter: BoardFilter) -> list[ColumnEle
         conditions.append(task.c.project_id.is_not(None))
     elif board_filter.origins == (WorkOrigin.OPERATIONAL,):
         conditions.append(task.c.project_id.is_(None))
+    # Packet 097 (CF-13): the checked custom field filters, AND across fields.
+    conditions += [field_condition(field) for field in board_filter.fields]
     return conditions
 
 
@@ -117,7 +120,8 @@ def filter_digest(board_filter: BoardFilter) -> str:
     the filters). Its length does not depend on the text.
 
     Packet 075: the project and origin keys are present only when set, so a project board filter
-    keeps the digest of packet 024."""
+    keeps the digest of packet 024. Packet 097 (KX-01): the checked custom field filters, by
+    key, with their normalised values and range, under the same rule."""
     canonical: dict[str, object] = {
         "q": board_filter.text,
         "m": board_filter.mode.value,
@@ -128,5 +132,9 @@ def filter_digest(board_filter: BoardFilter) -> str:
         canonical["j"] = [str(project_id) for project_id in board_filter.projects]
     if board_filter.origins:
         canonical["o"] = [origin.value for origin in board_filter.origins]
+    if board_filter.fields:
+        canonical["cf"] = [
+            [field.key, list(field.values), field.low, field.high] for field in board_filter.fields
+        ]
     raw = json.dumps(canonical, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()

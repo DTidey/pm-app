@@ -22,6 +22,7 @@ from pm.auth.cookies import SESSION_COOKIE
 from pm.auth.tokens import csrf_token
 from pm.operator.access_fixture import team_id
 from task_support import (
+    BOARD_KEYS,
     CARD_KEYS,
     COLUMN_KEYS,
     COLUMN_PAGE_KEYS,
@@ -208,7 +209,7 @@ async def test_openapi_lists_demo_routes(app: FastAPI) -> None:
     schemas = openapi["components"]["schemas"]
     assert set(schemas["TaskCard"]["properties"]) == CARD_KEYS
     assert set(schemas["TaskView"]["properties"]) == TASK_KEYS
-    assert set(schemas["ProjectBoard"]["properties"]) == {"project", "columns", "done_window"}
+    assert set(schemas["ProjectBoard"]["properties"]) == BOARD_KEYS
     assert set(schemas["BoardColumn"]["properties"]) == COLUMN_KEYS
     assert set(schemas["ColumnPage"]["properties"]) == COLUMN_PAGE_KEYS
     assert set(schemas["TaskReorder"]["properties"]) == {

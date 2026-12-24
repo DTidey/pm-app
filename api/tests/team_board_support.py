@@ -10,7 +10,7 @@ from asgi_client import Result
 from identity_support import Browser
 from task_support import CARD_KEYS, insert_task
 
-TEAM_BOARD_KEYS = {"team", "columns", "done_window"}
+TEAM_BOARD_KEYS = {"team", "columns", "done_window", "field_notice"}  # 097: field_notice
 TEAM_CARD_KEYS = CARD_KEYS | {"project"}
 PROJECT_REF_KEYS = {"id", "display_id", "name"}
 

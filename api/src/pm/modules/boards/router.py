@@ -2,7 +2,8 @@
 `GET /api/v1/projects/{project_id}/board/columns/{status}` (Load more, KX-04) with Sort by
 (KX-11) on both. Packet 024: the filters (KX-03) on both, and the people that the assignment
 filter offers. Packet 075: the team board routes (KB-02, AC-18) with the project and origin filters
-(KX-03), and the list of team boards that the actor can open.
+(KX-03), and the list of team boards that the actor can open. Packet 097: the custom field filters
+(`cf.<key>`, CF-13) and Sort by (`sort=cf.<key>`, CF-15) on both board kinds.
 
 Thin routes: the service applies the policy selectors (POL-01). No table import here
 (import-linter, ARCHITECTURE.md 4.5).
@@ -27,6 +28,7 @@ from pm.common.problems import (
 )
 from pm.common.text import StorableText
 from pm.modules.boards import service, team_board
+from pm.modules.boards.field_query import field_filters, field_sort
 from pm.modules.boards.paging import ColumnContext
 from pm.modules.boards.schemas import (
     AssignmentMode,
@@ -42,6 +44,7 @@ from pm.modules.boards.schemas import (
     TeamBoardProjects,
     TeamColumnPage,
 )
+from pm.modules.fields.enums import KEY_PATTERN
 from pm.modules.my_tasks.schemas import WorkOrigin
 from pm.modules.tasks.enums import Board, WorkflowState
 from pm.modules.tasks.schemas import CandidatePage
@@ -54,17 +57,24 @@ FILTERED_RESPONSES = {**READ_RESPONSES, **INVALID_REFERENCE_RESPONSE}
 # KX-03 (packet 024): the text limit of FND-01, and a bound on each list of selected values.
 TEXT_MAX = 200
 VALUES_MAX = 50
+# Packet 097 (CF-15): a standard option or `cf.<key>` (a custom field sort).
+FIELD_KEY = KEY_PATTERN.removeprefix("^").removesuffix("$")
+SORT_PATTERN = "^(" + "|".join(sort.value for sort in BoardSort) + rf"|cf\.{FIELD_KEY})$"
 
 
 def board_order(
-    sort: BoardSort = BoardSort.MANUAL,
+    sort: Annotated[str, Query(pattern=SORT_PATTERN)] = BoardSort.MANUAL.value,
     direction: Annotated[SortDirection, Query(alias="dir")] = SortDirection.ASC,
 ) -> BoardOrder:
-    """KX-11: the sort is a request parameter only. Manual order has one direction."""
-    if sort is BoardSort.MANUAL and direction is SortDirection.DESC:
+    """KX-11: the sort is a request parameter only. Manual order has one direction. Packet 097:
+    a custom field sort has both directions. The board checks the field."""
+    field = field_sort(sort)
+    if field is not None:
+        return BoardOrder(direction=direction, field=field)
+    if sort == BoardSort.MANUAL.value and direction is SortDirection.DESC:
         error = {"type": "value_error", "loc": ("query", "dir"), "msg": "manual order is asc"}
         raise RequestValidationError([error])
-    return BoardOrder(sort, direction)
+    return BoardOrder(BoardSort(sort), direction)
 
 
 def _invalid(name: str, message: str) -> RequestValidationError:
@@ -86,18 +96,21 @@ def _text_and_people(
 
 
 def board_filter(
+    request: Request,
     q: Annotated[StorableText | None, Query()] = None,
     assignment: AssignmentMode = AssignmentMode.ANYONE,
     assignee: Annotated[list[uuid.UUID] | None, Query(max_length=VALUES_MAX)] = None,
     team: Annotated[list[uuid.UUID] | None, Query(max_length=VALUES_MAX)] = None,
 ) -> BoardFilter:
-    """KX-03: the filter is a request parameter only. A project board filters by team."""
+    """KX-03: the filter is a request parameter only. A project board filters by team. Packet
+    097 (CF-13): and by custom fields (`cf.` parameters)."""
     text, people = _text_and_people(q, assignment, assignee)
     teams = tuple(sorted(set(team or [])))
-    return BoardFilter(text, assignment, people, teams)
+    return BoardFilter(text, assignment, people, teams, fields=field_filters(request.query_params))
 
 
 def team_board_filter(
+    request: Request,
     q: Annotated[StorableText | None, Query()] = None,
     assignment: AssignmentMode = AssignmentMode.ANYONE,
     assignee: Annotated[list[uuid.UUID] | None, Query(max_length=VALUES_MAX)] = None,
@@ -114,6 +127,7 @@ def team_board_filter(
         people,
         projects=tuple(sorted(set(project or []))),
         origins=() if origins == set(WorkOrigin) else tuple(sorted(origins)),
+        fields=field_filters(request.query_params),  # packet 097: organisation fields only
     )
 
 

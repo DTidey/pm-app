@@ -1,7 +1,8 @@
 """Column cursors for Load more (KX-04 paging guarantees, ARCHITECTURE.md 5.3), packet 017.
 
 A cursor binds the board, the project, the column, the sort, the direction, the Done scope, the
-Done cutoff, the actor and, packet 024, a digest of the filter (KX-03). Packet 075: the board
+Done cutoff, the actor and, packet 024, a digest of the filter (KX-03). Packet 097: the filter and
+the sort that the board applied, after its custom field check (KX-01). Packet 075: the board
 kind (project or team) and the scope ID (the project or the team). It holds the ID of the
 last card that the client got (the keyset anchor), the number of loaded cards and a fingerprint
 of the loaded range. It holds no rank and no sort value, and `CursorSealer` encrypts and
@@ -19,6 +20,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
+from pm.common.field_query import FIELD_PREFIX
 from pm.common.pagination import InvalidCursorError
 from pm.common.sealing import CursorSealer
 from pm.modules.boards.filters import filter_digest
@@ -64,13 +66,20 @@ def fingerprint(total: int, ids: list[uuid.UUID]) -> str:
     return hashlib.sha256(text.encode("ascii")).hexdigest()
 
 
+def sort_name(order: BoardOrder) -> str:
+    """Packet 097: `cf.<key>` for a custom field sort, the standard option otherwise."""
+    if order.field is not None:
+        return f"{FIELD_PREFIX}{order.field.key}"
+    return order.sort.value
+
+
 def _bound(context: ColumnContext) -> dict[str, Any]:
     return {
         "v": CURSOR_VERSION,
         "b": context.board.value,
         "p": str(context.scope_id),
         "c": context.status.value,
-        "s": context.order.sort.value,
+        "s": sort_name(context.order),
         "d": context.order.direction.value,
         "w": context.done.value,
         "a": str(context.actor_id),
