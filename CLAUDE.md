@@ -85,9 +85,13 @@ This repository holds the documents for an internal project and portfolio manage
 - `docs/requirements/` (00-07): the requirement set. Start with `00-overview.md`. There is no `05` document.
 - `docs/ARCHITECTURE.md` (document number 05) and `docs/adr/`: the architecture and the ADRs.
 - `docs/reviews/`, `docs/STE-CHECKLIST.md` and `history/`: review records, spike results, gate evidence, wording points and the original sources.
+- `docs/acceptance/`: the Increment 2 acceptance catalogue (packet 050). `docs/design/`: the design system mock-ups (packet 064).
 - `.ai/`, `docs/specs/`, `docs/test-plans/`, `.github/` and `tests/`: the spec-first workflow and its checks (packet 001).
 - `api/`: the backend (packet 002). The `pm` package is in `api/src/pm/`, the Alembic files in `api/alembic.ini` and `api/src/pm/db/migrations/`, the tests in `api/tests/`. Later packets add sign-in, sessions and the operator commands (007), the access model (008, 009) and the demo slice API (012).
-- `web/`: the frontend (packet 002). Packet 013 adds the demo slice screens: the project list, the project form and the board. Vitest tests them.
+  - Increment 2 packets add task detail, My tasks, search, the notification inbox and the live hub in `api/src/pm/live/`.
+  - Increment 3 packets add the team board, comments, bulk actions and custom fields (packets 075-102). Migrations run to `0013`.
+  - `docs/ARCHITECTURE.md` records the routes, actions and migrations of each packet. The worker of ADR-0008 is not built yet.
+- `web/`: the frontend (packet 002). Packet 013 adds the demo slice screens: the project list, the project form and the board. Vitest tests them. Later packets add the screens of the features above and the design system of packet 064.
 - `Dockerfile` and `deploy/`: the container images, the Compose stack (`prod`, `dev`, `migrate` and `operator` profiles), Nginx and Dex (packets 003 and 007).
 - `e2e/`: the browser smoke test with Playwright (packet 015) and its runner image. The `E2E` workflow runs it (packet 016). Not part of the application.
 - `spikes/adr-0008/`: the ADR-0008 job queue validation spike (packets 010 and 014). Not part of the application.
@@ -101,7 +105,7 @@ These documents are the product source of truth. A packet must not contradict th
 - Backend: Python 3.14 (`.python-version` pins 3.14.11), uv, FastAPI, SQLAlchemy 2.1 async, psycopg 3, Alembic, pydantic-settings and Authlib, in `api/`. One root `pyproject.toml` and `uv.lock` hold the backend and the tooling.
 - Frontend: React 19, TypeScript strict and Vite, with npm and `web/package-lock.json`, in `web/`. Node 22 (`web/.nvmrc`).
 - Database: the central PostgreSQL 17 instance, with TLS (DEC-31.5). There is no database container. Tests use PostgreSQL 17 in testcontainers.
-- Settings come from `PM_` environment variables only. The API reads `PM_DATABASE_URL` (runtime role). Only Alembic reads `PM_MIGRATION_DATABASE_URL` (migration role, OI-12).
+- Settings come from `PM_` environment variables only. The API reads `PM_DATABASE_URL` (runtime role). Alembic and the operator commands read `PM_MIGRATION_DATABASE_URL` (migration role, OI-12). The API never reads it.
 - Spec 002 lists the first pinned versions. Later packets change some of them, for example packet 004 (SQLAlchemy 2.1). `pyproject.toml`, `web/package.json` and `e2e/package.json` hold the current pins.
 - A move to a new version line needs a spec packet (DEC-11).
 
@@ -133,6 +137,10 @@ The roles are in `.ai/roles/`. Run them in this order:
 - the PR body links a spec that matches `docs/specs/\d{3}-[a-z0-9][a-z0-9-]*.md`
 - the PR changes the linked spec, its test plan and its PR draft
 - the PR body and the PR draft check every AC of the linked spec.
+
+For every PR, it also checks two changelog rules (packet 083):
+- the PR adds no line in the `## Unreleased` section of `CHANGELOG.md`
+- an added changelog fragment without a packet number carries the name of the PR head branch.
 
 A PR that changes only Markdown under `docs/`, `.ai/` or `.github/`, or `README.md` or `CHANGELOG.md`, needs no spec. A Dependabot PR that changes only `pyproject.toml`, `uv.lock`, `web/package.json`, `web/package-lock.json`, `Dockerfile`, `deploy/compose/compose.yaml`, `e2e/package.json`, `e2e/package-lock.json`, `e2e/Dockerfile` or workflow YAML files needs no spec. `CLAUDE.md` and `AGENTS.md` count as code, so a change to them needs a spec.
 
