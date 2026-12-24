@@ -42,6 +42,8 @@ This packet maps to no acceptance test in `docs/requirements/06-delivery-and-acc
 - The tmpfs is full: PostgreSQL refuses the write, so a test fails. It does not pass in silence. The size limit of 2 GB is 2.4 times the measured peak of PGDATA (0.83 GB).
 - The packet 033 measurement reuses `TLS_COMMAND`. That constant does not change, so the measurement keeps a durable server.
 
+Known flake (AC4): After the rebase onto `e7d1d22`, the full `make test` had 5217 passed and 1 failed. `test_at89_2_idle_deadline_closes_while_event_frames_flow` returned `(4002, 'unavailable')` instead of `(4001, 'session_ended')`. It also failed in the full run of round 1 on the old base `ba7d231`, before this packet changed anything. Run alone, it passed 5 of 5 on the branch and 5 of 5 on `origin/main`. The cause is not known. It is a full-suite flake from before this packet, not caused by this packet.
+
 Adversarial cases (AC4):
 1. `test_adversarial_commit_visible_to_next_connection`: a commit with `synchronous_commit=off` is visible to a new connection at once.
 2. `test_adversarial_tls_command_has_no_durability_option`: `TLS_COMMAND` holds no non-durable option, and `NON_DURABLE_OPTIONS` holds each one.

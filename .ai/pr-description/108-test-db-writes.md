@@ -7,8 +7,9 @@ This packet cuts the disk writes of the test PostgreSQL. The API test fixture ke
 - [x] AC1: the `postgres` fixture mounts a tmpfs with a size limit on the PGDATA of the pinned image. The data directory of the server is that path.
 - [x] AC2: the test server runs with `fsync=off`, `synchronous_commit=off`, `full_page_writes=off`, `wal_level=minimal` and `max_wal_senders=0`.
 - [x] AC3: the pinned image (tag and digest), the TLS options and `sslmode=require` do not change. The test connection uses TLS.
-- [ ] AC4: what the tests check does not change. No existing assertion changes. Three adversarial cases cover a commit seen by a new connection, the unchanged `TLS_COMMAND` and the running image of the pinned digest.
-  - Status: open. After the rebase onto `e7d1d22`, the full `make test` had 1 failure (5217 passed, 1 failed). "Checks" names it. The CI `test` job of this PR is the confirmation.
+- [x] AC4: what the tests check does not change. No existing assertion changes. Three adversarial cases cover a commit seen by a new connection, the unchanged `TLS_COMMAND` and the running image of the pinned digest.
+  - Status: After the rebase onto `e7d1d22`, the full `make test` had 5217 passed and 1 failed. `test_at89_2_idle_deadline_closes_while_event_frames_flow` returned `(4002, 'unavailable')` instead of `(4001, 'session_ended')`. It also failed in the full run of round 1 on the old base `ba7d231`, before this packet changed anything. Run alone, it passed 5 of 5 on the branch and 5 of 5 on `origin/main`. The cause is not known. It is a full-suite flake from before this packet, not caused by this packet.
+  - The next full `make test` (round 4, docs-only changes since round 3) passed with no failure: pytest 5218 passed. The CI `test` job of this PR is the confirmation.
 - [x] AC5: the E2E database in `e2e/compose.e2e.yaml` runs with the same five non-durable options. A test fails when any one of them is missing. Its tmpfs and TLS do not change. The development and production Compose files do not change.
 - [x] AC6: this draft reports the bytes that the test PostgreSQL container wrote before and after. It also reports the wall time of `UV_NO_SYNC=1 make test` and the method.
 - [x] AC7: this draft states the cause of the leftover containers and a follow-up.
@@ -49,10 +50,12 @@ tmpfs size: the full suite peaked at 0.83 GB in PGDATA. Of this, the WAL held up
    - Other test sessions ran on the same host at the same time. The write figures carry noise from them, as the times do.
    - The disk review estimated 3-4 GB for one session. This run measured 2.27 GB on the base. The spec, the conftest comment and the log use the same numbers.
 4. Measured time of the pytest stage of `UV_NO_SYNC=1 make test`: before 1967 s, after 1316 s.
-   - Other packets ran test sessions on the same host at the same time, so the values carry noise.
+   - This is one run each, on a shared host. Other packets ran test sessions at the same time. So this packet cannot claim the time gain.
+   - The write figures in item 3 stay as measured.
    - Both measured runs stopped after one live timing failure, before Vitest and the web build. Before: `test_at89_2_idle_deadline_closes_while_event_frames_flow`. After: `test_deadline_passed_during_hello`. It passed when run again alone.
    - The complete `make test` of the final commit is in "Checks".
 5. Memory: the test database now holds up to about 0.85 GB of host memory for each test session. Three sessions at the same time use about 2.5 GB. pvectaidev has 8 GB. A smaller `max_wal_size`, for example 256 MB, can cut this. The scope did not list it, so this packet does not set it.
+   - If the host swaps, the kernel can write tmpfs pages to the swap disk, so some disk writes can come back.
 
 ## Not in this PR (Follow-ups)
 
@@ -70,7 +73,9 @@ tmpfs size: the full suite peaked at 0.83 GB in PGDATA. Of this, the WAL held up
 ## Checks
 
 - `UV_NO_SYNC=1 make lint`: pass.
-- `UV_NO_SYNC=1 make test` (2026-12-24, after the rebase onto `e7d1d22`): 1 failure. pytest 5217 passed and 1 failed in 1416 s (wall time 1420 s). `make` then stopped before the web steps.
+- `UV_NO_SYNC=1 make test` (round 4, 2026-12-24): pass, exit 0, wall time 1573 s.
+  - pytest 5218 passed in 1507 s. Vitest 70 files, 1473 passed and 4 expected failures. The web build and `check:no-eval` pass.
+- `UV_NO_SYNC=1 make test` (round 3, after the rebase onto `e7d1d22`): 1 failure. pytest 5217 passed and 1 failed in 1416 s (wall time 1420 s). `make` then stopped before the web steps.
   - The failure is `api/tests/test_live_i2_gap_deadlines.py::test_at89_2_idle_deadline_closes_while_event_frames_flow`: `assert (4002, 'unavailable') == (4001, 'session_ended')`.
   - The same test failed in the full base run of round 1 on `ba7d231`, before this packet changed anything.
   - Run alone 5 times on this branch: 5 passed. Run alone 5 times on a copy of `origin/main` (`git archive`, without this packet): 5 passed.
@@ -84,7 +89,7 @@ tmpfs size: the full suite peaked at 0.83 GB in PGDATA. Of this, the WAL held up
 - `UV_NO_SYNC=1 make changelog-check`: pass (41 fragments).
 - `pytest tests/test_e2e_runner.py`: 157 passed.
 - Negative checks (round 2): the image test fails with a changed expected digest. The E2E runner test fails when any one of the five options is removed. Both files are back to the committed state (`git status` clean).
-- `validate_pr.py` with a fake event (`base.sha` = `origin/main` `e7d1d22`, `head.sha` = `HEAD`, body = this draft): failed, only because AC4 is unchecked. It reports "PR body must check every acceptance criterion" and "PR draft must check every acceptance criterion", both for AC4. The CI check fails the same way until AC4 is checked.
+- `validate_pr.py` with a fake event (`base.sha` = `origin/main` `e7d1d22`, `head.sha` = `HEAD`, body = this draft): "PR validation passed."
 - `UV_NO_SYNC=1 make e2e-dev`, after the rebase: 2 runs, 1 failure in each, a different test each time. Packet 104 adds the worker to the `dev` profile, so the E2E stack changed.
   - Run 1: 124 passed, 1 failed and 11 skipped. `manual-m4-live.spec.ts:34` (M4) failed: a moved card did not show in "To Do" within 20 seconds.
   - Run 2: 124 passed, 1 failed and 11 skipped. M4 passed. `manual-m5-denied.spec.ts:87` (M5) failed: the alert "You cannot move this task. The board is reloaded." did not show within 20 seconds.

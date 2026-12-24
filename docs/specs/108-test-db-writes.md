@@ -85,6 +85,7 @@ Out of scope / non-goals:
 - AC2 -> `api/tests/test_test_database.py::test_server_runs_without_durability`.
 - AC3 -> `api/tests/test_test_database.py::test_tls_unchanged`, `tests/test_dockerfile.py::test_test_images_pinned`.
 - AC4 -> the full `make test`, the CI `test` job, and the three adversarial tests in `api/tests/test_test_database.py`.
+  - Known flake: After the rebase onto `e7d1d22`, the full `make test` had 5217 passed and 1 failed. `test_at89_2_idle_deadline_closes_while_event_frames_flow` returned `(4002, 'unavailable')` instead of `(4001, 'session_ended')`. It also failed in the full run of round 1 on the old base `ba7d231`, before this packet changed anything. Run alone, it passed 5 of 5 on the branch and 5 of 5 on `origin/main`. The cause is not known. It is a full-suite flake from before this packet, not caused by this packet.
 - AC5 -> `tests/test_e2e_runner.py::test_e2e_database_service`, `make e2e-dev`.
 - AC6 -> the measurement in the PR draft.
 - AC7 -> the PR draft, "Not in this PR (Follow-ups)".

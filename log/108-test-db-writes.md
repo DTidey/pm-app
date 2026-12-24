@@ -71,3 +71,12 @@
 - `make e2e-dev`: two runs, one different failure in each (M4, then M5). Round 1 passed before the rebase. The PR draft lists the details.
 - Vitest: `eslint-config.test.mjs` failed in the full run and passed alone, at a load average of 9.5.
 - Two other test PostgreSQL containers ran without Ryuk during this round. Their clients were pytest sessions of packets 105 and 109. I did not touch them.
+
+## 2026-12-24: round 4 (PM-317 B)
+
+- AC4 is now checked, with a status bullet. After the rebase onto `e7d1d22`, the full `make test` had 5217 passed and 1 failed. `test_at89_2_idle_deadline_closes_while_event_frames_flow` returned `(4002, 'unavailable')` instead of `(4001, 'session_ended')`. It also failed in the full run of round 1 on the old base `ba7d231`, before this packet changed anything. Run alone, it passed 5 of 5 on the branch and 5 of 5 on `origin/main`. The cause is not known. It is a full-suite flake from before this packet, not caused by this packet.
+- The spec, the test plan and the PR draft state the same facts.
+- The spec status stays `Done`. With AC4 checked, every AC of the PR draft is checked, so the spec and the draft agree.
+- PR draft item 4: one run each on a shared host, so this packet cannot claim the time gain. The write figures stay.
+- PR draft item 5: swap can write tmpfs pages to disk. `conftest.py` does not change.
+- Round 4 checks: `make test` passed with exit 0. pytest 5218 passed, with no failure. Vitest 70 files, 1473 passed and 4 expected failures. `make lint`, `make security`, `make changelog-check` and `validate_pr.py` passed.
