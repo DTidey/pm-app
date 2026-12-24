@@ -213,9 +213,12 @@ async def test_at101_project_link_case(app: FastAPI, world: World, url: str, mov
     for name in WATCHERS:
         assert without_refetch(moved[name]) == [left(name, task_id)], name
     assert replay == []  # watcher 4: no replay of the departure and no other frame
-    assert without_refetch(moved["w5"]) == []
-    assert without_refetch(after["w5"]) == [created("w5")]  # watcher 5 was live all the time
-    assert without_refetch(moved["admin"]) == [scope("admin")]
+    # Exact frame lists, `view.refetch` included (packet 107): watcher 5 gets nothing for the move,
+    # and the admin gets one column reload. Each then gets the create, so each was live throughout
+    assert moved["w5"] == []
+    assert after["w5"] == [created("w5")]
+    assert moved["admin"] == [scope("admin")]
+    assert after["admin"] == [created("admin")]
     every = [frame for frames in (*moved.values(), *after.values(), replay) for frame in frames]
     assert clean(every)
     assert not any(str(FINANCE) in json.dumps(frame) for frame in every)

@@ -149,7 +149,12 @@ test("AT-101: task T leaves the team board of four watchers, and watcher 5 sees 
             `/api/v1/teams/${ids.team}/board`,
           )
         ).columns.find((item) => item.status === "todo");
-      // Add filler cards until the column has a next page, so T at the bottom is past the first page.
+      // Filler cards exist for watcher 3 only: AT-101 needs T on a To Do page that the board did
+      // not load, so the To Do column of the owner must have a next page before T is added at the
+      // bottom. The loop adds one readable Intranet refresh card at a time until the first page
+      // has a next cursor: the server page size (50, DEFAULT_LIMIT) plus one, minus the To Do cards
+      // that the owner already sees. So it adds at most 51, and none when the column already has a
+      // next page. They stay in the throwaway database, and no later project counts them.
       for (let n = 0; (await firstPage())?.next_cursor === null; n += 1) {
         await write(admin, "/api/v1/tasks", { title: `AT-101 filler ${RUN} ${n}`, team_id: ids.team, project_id: ids.open });
       }
