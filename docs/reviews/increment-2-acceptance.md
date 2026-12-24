@@ -477,6 +477,7 @@ The second version of this record gave items 1 to 15. DEC-50 answered them on 20
    - Facts: DEC-50.7, option B, says: "a DEC defers named cases with the four DEC-37.2 fields". It applies only to a case that needs a feature of a later increment.
    - Options: A. a DEC defers AT-137.12 with the four DEC-37.2 fields, to the packet that adds risk/issue records in Increment 4. B. a DEC moves the case out of Increment 2, as DEC-50.3 did for AT-130.11 to AT-130.13.
    - Recommendation: A. The case needs a feature of a later increment, which is the DEC-50.7 option B rule.
+   - Answer (2026-12-24): DEC-54.1, option A. It defers AT-137.12 to the Increment 4 packet that adds risk/issue records. The case state of this record does not change.
 
 5. **AT-18.4: a combined text and link update now gets 422.**
    - Facts: AT-18 is C: "The same authorisation check runs if the link is submitted within a general task update." Catalogue case AT-18.4 expects: "The link check applies to the whole update."
@@ -485,6 +486,7 @@ The second version of this record gave items 1 to 15. DEC-50 answered them on 20
    - Facts: a link change alone in a general update still gets the link check (AT-18.3 Pass). A denied request still gets the same answer as for a missing task (DEC-37.8), because the body alone decides the 422.
    - Options: A. a DEC states that the 422 refusal of a combined update meets AT-18.4, because no text commits without the link check. The text of AT-18 and the catalogue do not change. B. a code packet allows the combined update again, with the link check over the whole update. This conflicts with the preview token design of spec 065.
    - Recommendation: A. The refusal is stricter than the case, and it keeps the preview token design of Increment 3.
+   - Answer (2026-12-24): DEC-54.2, option A. The `422 link_with_detail_change` refusal meets AT-18.4. The case state of this record does not change.
 
 6. **GitHub run results on `66f6ed9` that this record did not read.**
    - Facts: `E2E` run 51535966591 and `CI` run 51535966795 ran on `66f6ed9`. The run environment of packet 098 denies `gh`, so this record did not read them.
@@ -529,6 +531,8 @@ This record changes no requirement, decision or test. A later packet can fix the
 | Optimistic feedback measurement | AT-136.11 | Gap | 3 |
 | Risk/issue search | AT-137.12 | Gap | 4 |
 | Combined text and link update | AT-18.4 | Gap | 5 |
+
+DEC-54 (2026-12-24) answers items 4 and 5. DEC-54.1 defers AT-137.12 to Increment 4. DEC-54.2 states that the 422 refusal meets AT-18.4. The states in this table are the states of the run on `66f6ed9`.
 
 Section 8.3, item 7, is not a blocking case state. The spec 063 defects are against steps of the manual script, and DEC-50.8 records the manual passes. We recommend to fix them before the screen reader session.
 
