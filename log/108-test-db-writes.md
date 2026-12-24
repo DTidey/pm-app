@@ -43,7 +43,7 @@
 - Finding 1: the round 1 texts cited a spec and a packet that are not on `origin/main` or this branch. They now cite `origin/main` only:
   - `.ai/pr-description/095-at101-validation.md`: "The failure: `api/tests/test_live_deadlines.py::test_deadline_passed_during_hello`, an HTTP 403 at the handshake. It is the same timing failure as in round 3."
   - `log/095-at101-validation.md`: "Two full `make test` runs: pytest 4915 passed, 1 failed, each time. The failure was `test_live_deadlines.py::test_deadline_passed_during_hello`, an HTTP 403 at the handshake."
-- AC4 now asks for the recorded `make test` result and the CI `test` job, not for "every test passes". `validate_pr.py` refuses a PR draft with an unchecked AC, so the box stays checked, and its text states the status: 1 failure in the full local run.
+- AC4 now asks for the recorded `make test` result and the CI `test` job, not for "every test passes". `validate_pr.py` refuses a PR draft with an unchecked AC. So the box stays checked. Its text states the status: 1 failure in the full local run.
 - Numbers: the spec, the conftest comment, this log and the PR draft now say the same thing. The disk review estimated 3-4 GB for one session. This packet measured 2.27 GB on `ba7d231`.
 - Finding 2: `test_adversarial_image_pin_unchanged` compared `postgres.image` with the string that built the container.
   - Docker returns the image ID in the `Image` field of the container. The `Config.Image` field only repeats the requested name.
@@ -51,9 +51,23 @@
   - Negative check: with an expected digest of 64 zeros, the test failed with `assert 'postgres@sha256:000...' in ['postgres@sha256:97fb5337...']`. The file was then restored.
 - Finding 4: `test_e2e_database_service` checks all five options from the tuple `E2E_NON_DURABLE_OPTIONS`. The check normalises the whitespace of the folded YAML command.
   - Negative check: each option in turn was removed from `e2e/compose.e2e.yaml`. The test failed five times, each time with the name of the removed option. The file was then restored.
-- Generalising check: every assertion in `api/tests/test_test_database.py` and the packet 108 lines of `tests/test_e2e_runner.py` was read for a comparison of a value with itself or with the constant that built it.
+- Generalising check: I read every assertion in `api/tests/test_test_database.py`. I also read the packet 108 lines of `tests/test_e2e_runner.py`. I looked for a value that a test compares with itself or with the constant that built it.
   - Only finding 2 matched.
   - `test_pgdata_is_bounded_tmpfs` compares the Docker `Tmpfs` mount and the server `data_directory` with `PGDATA`. Both values come from the running system.
   - `test_server_runs_without_durability` compares `SHOW` output with a literal dict in the test.
   - `test_tls_unchanged` reads `pg_stat_ssl` of the live connection. Its `sslmode=require` check reads the URL of the `owner_url` fixture against a separate literal.
   - `test_adversarial_tls_command_has_no_durability_option` compares the conftest constants with the literal names in the test.
+
+## 2026-12-24: round 3 (rebase onto e7d1d22, PM-315 B)
+
+- Rebase: `git rebase origin/main` applied both commits with no conflict. `origin/main` did not change `api/tests/conftest.py` or `e2e/compose.e2e.yaml`.
+- Packet 104 adds worker tests. They take the URLs of the shared `postgres` fixture, so they run on the in-memory database. No new test starts its own PostgreSQL container.
+- Packet 104 adds a `worker` service to the `dev` profile, so the E2E stack now runs it. The E2E database keeps the five options. `pg_settings` in the E2E run showed them, with `ssl=on`.
+- `make test`: 5217 passed and 1 failed. `test_deadline_passed_during_hello` passed. Packet 101 fixed it.
+- The failure was `test_at89_2_idle_deadline_closes_while_event_frames_flow`, with `(4002, 'unavailable')` for `(4001, 'session_ended')`.
+  - It also failed in the full base run of round 1, without this packet.
+  - Alone, 5 runs on the branch passed. Alone, 5 runs on a `git archive` copy of `origin/main` passed. `git worktree add` was refused, so the copy came from `git archive`. I removed the copy afterwards.
+  - So the failure shows only in the full suite, with and without this packet. The cause is not known. AC4 stays unchecked.
+- `make e2e-dev`: two runs, one different failure in each (M4, then M5). Round 1 passed before the rebase. The PR draft lists the details.
+- Vitest: `eslint-config.test.mjs` failed in the full run and passed alone, at a load average of 9.5.
+- Two other test PostgreSQL containers ran without Ryuk during this round. Their clients were pytest sessions of packets 105 and 109. I did not touch them.
