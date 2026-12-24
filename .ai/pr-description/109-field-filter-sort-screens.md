@@ -30,18 +30,26 @@
 - [x] AC2: Sort by offers the five standard options and every sortable field of the board, also the person field and fields that are not on cards. Long text and multi-select are absent. A custom field sort goes to the API and the address, and the notice says that empty values come last.
 - [x] AC3: A team board offers organisation fields only, in the filters and in Sort by. A project field key in a team board address leaves with a notice. The team board person filter searches as for a new operational task.
 - [x] AC4: The address, the request and the return state use the API encoding. A return restores the values, the sort and the ranges. A new visit restores the values and the sort but no range.
-- [x] AC5: A field notice, a 422 refusal of a filter or of the sort, an `invalid_reference` of a removed option and a malformed `cf.` address parameter each remove only the affected filter or sort, with a notice. The board then loads, and no blank board stays.
+- [x] AC5: Each of these causes removes only the affected filter or sort, with a notice. The board then loads, and no blank board stays.
+  - a field notice
+  - a 422 refusal of a filter or of the sort
+  - an `invalid_reference` of a removed option
+  - a malformed `cf.` parameter in the address
+  - a malformed `cf.` sort in the address, that is a key outside the key form or a bad direction. The board shows the manual order.
 - [x] AC6: At 10 custom field filters, the other field controls are disabled with a note.
 - [x] AC7: After `view.refetch`, the board drops the offered fields at once. After the reload, a removed field loses its options, its selected filter value and its sort. A removed sort returns the manual order with a notice. A `column.changed {fields}` frame reads the offered fields again once.
-- [x] AC8: The new controls are labelled native controls that work with the keyboard alone (AT-31.1). At 375 CSS px, the page has no horizontal scroll and the axe scan passes.
+- [x] AC8: The new controls are labelled native controls that work with the keyboard alone (AT-31.1). After a range applies, the focus stays in the range form. At 375 CSS px, the page has no horizontal scroll and the axe scan passes.
 - [x] AC9: A retired sortable or filterable field with "show on cards" off sends `view.refetch` to the boards that offer it. A retired long-text field with "show on cards" off still sends none to a board. A team board never gets one for a project field.
 - [x] AC10: A Playwright journey on each board filters by a custom field and sorts by a custom field with the keyboard.
 
 ## Tests
 
-- Vitest: 22 new tests.
-  - `BoardFieldFilters.test.tsx` (14): the six controls, Sort by, the team board rule, the address and return round trip, each removal source, the 10-filter limit, the live purge, the fields frame and the keyboard controls.
-  - `boardFieldFilters.test.ts` (8): parsing, the canonical address, the range rule, malformed input, the limit, the board kind rule, the removal rules, the summary and the page memory.
+- Vitest: 27 new tests.
+  - `BoardFieldFilters.test.tsx` (19): the six controls, Sort by, the team board rule and the address and return round trip.
+  - It also covers each removal source, the 10-filter limit, the live purge, the fields frame and the keyboard controls.
+  - Round 2 adds four cases of a malformed `cf.` sort in the address and the focus of a range apply.
+  - `boardFieldFilters.test.ts` (8): parsing, the canonical address, the range rule, malformed input and the limit.
+  - It also covers the board kind rule, the removal rules, the summary and the page memory.
 - pytest: `api/tests/test_field_purge_examination.py` has two changed tests and two new tests for the I3-17 eligibility rule.
 - Playwright: `field-filter-sort` runs one journey on the project board and one on the team board, by keyboard, with a phone check and an axe scan.
 
@@ -63,15 +71,24 @@
 
 ## Not in this PR (Follow-ups)
 
+- A 422 refusal of a `cf.` filter or sort shows the "could not be loaded" alert for one render. Then the upkeep removes the filter or sort and the board loads.
+- No Vitest covers the field purge after a lost access (`notes.denied` or `subscription.closed`). The `view.refetch` path has a test.
+- The 375 px scroll check and the axe scan in Playwright cover the team board only.
+
 - I3-19 (CF-10 conversion): a type change can change the board eligibility rule. That packet must check `_shows()`.
 - A new field without "show on cards" sends no frame, so an open board shows it after Refresh or the next visit.
 - The catalogue rerun of AT-61, AT-97 and AT-99 (I3-21).
 
 ## Checks
 
+Round 2, on the round 2 commit:
+
 - `make lint`: pass.
-- `make test`: pytest 5162 passed. Vitest: 1 failure, the known `eslint-config.test.mjs` timeout under host load. It passed when run alone. The build and the no-eval check pass. After the last change, the full Vitest suite passed: 1495 passed, 4 expected fail.
-- `make security`: pass (Bandit, pip-audit, npm audit in `web/` and `e2e/`).
+- `make test`: pytest 5162 passed. The build and the no-eval check pass.
+- Vitest in `make test`: 2 failures under a load average of about 14.
+  - `eslint-config.test.mjs` timed out (5 s limit). It timed out again alone at that load. It passed alone at a load average of 4.7 (6 passed).
+  - `BoardLive.test.tsx` failed one focus case. It passed alone (72 passed).
+- `make security`: pass.
 - `make changelog-check`: pass.
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 126 passed, 11 skipped. Runs 1 to 3 failed and are in `log/109-field-filter-sort-screens.md`.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 126 passed, 11 skipped.
 - `.github/scripts/validate_pr.py` with a fake event (base `origin/main`, head `HEAD`): pass.

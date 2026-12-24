@@ -62,8 +62,8 @@ import type { Selection } from "./boardSelection";
 import { LOST_DRAG, useBoardDrag } from "./boardDrag";
 import { BoardFilterBar, type FilterOptions } from "./BoardFilterBar";
 import { BoardFieldFilters } from "./BoardFieldFilters";
-import { hasUnreadFieldParams, rangesFromMemory, rangesMemory } from "./boardFieldFilters";
-import { ADDRESS_FILTER_REMOVED, useBoardFieldUpkeep } from "./boardFieldUpkeep";
+import { hasUnreadFieldParams, hasUnreadFieldSort, rangesFromMemory, rangesMemory } from "./boardFieldFilters";
+import { ADDRESS_FILTER_REMOVED, SORT_RESET, useBoardFieldUpkeep } from "./boardFieldUpkeep";
 import { useBoardFields } from "./useBoardFields";
 import type { FieldPerson } from "./taskApi";
 import { ProjectFields } from "./ProjectFields";
@@ -544,7 +544,8 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
 }
 
 // Packet 109: an address with a `cf.` name or value that the board does not read loses it at once,
-// with a notice, so the address and the board agree.
+// with a notice, so the address and the board agree. Round 2: a `cf.` sort that the board does not
+// read gives the manual order with the sort notice.
 function useUnreadAddress(
   order: BoardOrder,
   filters: BoardFilters,
@@ -552,9 +553,14 @@ function useUnreadAddress(
 ) {
   const first = useRef({ order, filters, report });
   useEffect(() => {
-    if (hasUnreadFieldParams(window.location.search)) {
+    const search = window.location.search;
+    const notices = [
+      ...(hasUnreadFieldParams(search) ? [ADDRESS_FILTER_REMOVED] : []),
+      ...(hasUnreadFieldSort(search) ? [SORT_RESET] : []),
+    ];
+    if (notices.length > 0) {
       replaceQuery(pageQuery(first.current.order, first.current.filters));
-      first.current.report(ADDRESS_FILTER_REMOVED, "");
+      first.current.report(notices.join(" "), "");
     }
   }, []);
 }

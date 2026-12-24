@@ -81,8 +81,6 @@ function FieldFilter<T extends FieldFilterPart>(props: FieldFilterProps<T>) {
     const range = filters.fieldRanges?.[field.key];
     return (
       <RangeFilter
-        // A new applied range (Clear filters, a purge) starts the inputs again
-        key={JSON.stringify(range ?? null)}
         field={field}
         label={label}
         range={range}
@@ -141,9 +139,19 @@ interface RangeFilterProps {
 }
 
 // The bounds apply together, so a half-typed range sends no request.
+// Round 2 (AT-31.1): the form stays mounted when a range applies, so the focus stays in it. When
+// the applied range changes (an apply, Clear filters, a removal), the inputs show the applied
+// range. A purge remounts every field control through the field round of the board.
 function RangeFilter({ field, label, range, disabled, onApply }: RangeFilterProps) {
   const [from, setFrom] = useState(range?.from ?? "");
   const [to, setTo] = useState(range?.to ?? "");
+  const applied = `${range?.from ?? ""}|${range?.to ?? ""}`;
+  const [seen, setSeen] = useState(applied);
+  if (seen !== applied) {
+    setSeen(applied);
+    setFrom(range?.from ?? "");
+    setTo(range?.to ?? "");
+  }
   const kind = field.type === "date" ? "date" : "number";
   const apply = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

@@ -7,6 +7,7 @@ import {
   boardFields,
   fieldSummary,
   hasUnreadFieldParams,
+  hasUnreadFieldSort,
   parseFieldValues,
   rangesFromMemory,
   rangesMemory,
@@ -55,8 +56,15 @@ test("AC5 adversarial: malformed names, keys, sorts and long values are not read
   expect(parseFieldValues(new URLSearchParams(search))).toEqual({});
   expect(hasUnreadFieldParams(search)).toBe(true);
   expect(hasUnreadFieldParams("?cf.f_aaaa01=o1&cf.f_aaaa01=o1&sort=title")).toBe(false);
-  expect(parseOrder("?sort=cf.f_iiii01")).toEqual(MANUAL_ORDER);
-  expect(parseOrder("?sort=cf.f_aaaa01&dir=sideways")).toEqual(MANUAL_ORDER);
+  // Round 2: a `cf.` sort that the board does not read gives the manual order, and the board
+  // knows that it dropped it, so it shows the sort notice
+  for (const bad of ["?sort=cf.f_iiii01", "?sort=cf.F_AAAA01", "?sort=cf.", "?sort=cf.f_aaaa01&dir=sideways"]) {
+    expect(parseOrder(bad)).toEqual(MANUAL_ORDER);
+    expect(hasUnreadFieldSort(bad)).toBe(true);
+  }
+  expect(hasUnreadFieldSort("?sort=cf.f_aaaa01&dir=desc")).toBe(false);
+  // A standard unknown sort keeps the silent manual order of packet 017
+  expect(hasUnreadFieldSort("?sort=priority")).toBe(false);
 });
 
 test("Decision 13: the address gives at most 10 custom field filters", () => {

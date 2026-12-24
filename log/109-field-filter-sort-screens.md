@@ -51,3 +51,14 @@
 ## 2026-12-24: e2e run 3
 
 - The screenshot shows the Area select. The accessible name of a select inside its label also holds the chosen option, for example "Area (project field) Any value". So the journey matches the start of the name, as the existing specs match "Assigned to".
+
+## 2026-12-24: round 2 review fixes
+
+- A malformed `cf.` sort in the address fell back to the manual order with no notice. `hasUnreadFieldSort()` now finds a `sort=cf.` value that `parseOrder()` does not keep: a key outside the key form, no key, or a bad direction. The address check at mount then shows the sort notice and replaces the address. A standard unknown sort stays silent, as on main (packet 017).
+- `RangeFilter` had `key={JSON.stringify(range)}`. Each apply changed the key, so React remounted the form and the focus fell to the page body. That breaks keyboard-only use (AT-31.1). The form now stays mounted. When the applied range changes, the inputs take the applied values during render (the React pattern for state that follows a prop). A purge still remounts every field control through `fieldRound`.
+- The new focus test fails with the old key and passes with the fix. I checked this with a temporary revert.
+- Search for the same problems in the new web code of this packet:
+  - `key=`: only `key={fieldRound}` changes, and only on a purge, never on a user action. The other keys are field keys, option IDs and sort names, which a user action does not change.
+  - Address values that the board drops go through `hasUnreadFieldParams()`, which gives the filter notice.
+  - These are bad `cf.` names and keys, values over 40 characters, more than 100 values, more than 10 keys and range bounds. The `cf.` sort and its direction now go through `hasUnreadFieldSort()`. Nothing else of this packet is in the address.
+- The reviewer's other three findings are follow-ups in the PR draft.

@@ -10,7 +10,14 @@
 // - Options of one field combine with OR, different fields with AND (KX-03). At most 10 custom
 //   field filters for each request (Decision 13).
 import type { FieldDefinition, FieldType } from "./fieldsApi";
-import { type BoardOrder, FIELD_KEY, FIELD_PREFIX, MANUAL_ORDER, sortFieldKey } from "./boardSort";
+import {
+  type BoardOrder,
+  FIELD_KEY,
+  FIELD_PREFIX,
+  MANUAL_ORDER,
+  parseOrder,
+  sortFieldKey,
+} from "./boardSort";
 
 export const FIELD_FILTERS_MAX = 10; // Decision 13 (spec 065)
 const FIELD_VALUES_MAX = 100; // the server bound on the values of one key (packet 097)
@@ -105,6 +112,14 @@ export function hasUnreadFieldParams(search: string): boolean {
     const values = read[name.slice(FIELD_PREFIX.length)];
     return values === undefined || new Set(params.getAll(name)).size !== values.length;
   });
+}
+
+// Round 2: true when the address holds a `cf.` sort that the board does not read, that is a key
+// outside the key form or a bad direction. The board then shows the manual order with a notice.
+export function hasUnreadFieldSort(search: string): boolean {
+  const params = new URLSearchParams(search);
+  const sort = params.get("sort");
+  return sort !== null && sort.startsWith(FIELD_PREFIX) && sortFieldKey(parseOrder(search)) === null;
 }
 
 function sortedEntries<T>(record: Record<string, T> | undefined): [string, T][] {

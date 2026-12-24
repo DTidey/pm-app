@@ -83,7 +83,7 @@ Out of scope:
 
 - Single-select and multi-select: one checkbox for each option, in the option order.
 - Checkbox: a select with Any value, Yes and No.
-- Date and number: From and To. They apply together with "Set <label> range" or Enter. The button name does not hold "Apply", because the text filter has that name.
+- Date and number: From and To. They apply together with "Set <label> range" or Enter. The form stays mounted, so the focus stays in it. Clear filters and a removal empty the inputs. The button name does not hold "Apply", because the text filter has that name.
 - Person: the person picker. The chosen people are a filter with OR, also for a single-person field.
 - At 10 custom field filters, the other fields are disabled with a note (Decision 13).
 - A project custom field has the suffix "(project field)", so a label that an organisation field also has stays distinct.
@@ -101,6 +101,7 @@ Out of scope:
 - A new field list removes a filter or a sort of a field that the list does not offer for it.
 - A `view.refetch` or `subscription.closed` frame drops the offered fields, the chosen names and the open pickers at once. The fields load again after the board reload. The rules above then remove the filter and the sort of the removed field.
 - A `column.changed {fields}` frame reads the offered fields again, once for each live window.
+- An address with a `cf.` sort that the board does not read gives the manual order. The board shows the sort notice. A standard sort that the board does not know stays silent, as in packet 017.
 - Each removal replaces the address and loads the board again.
 
 ### Access examination (spec 065 section f, round 7)
@@ -115,10 +116,15 @@ Out of scope:
 - AC2: Sort by offers the five standard options and every sortable field of the board, also the person field and fields that are not on cards. Long text and multi-select are absent. A custom field sort goes to the API and the address, and the notice says that empty values come last.
 - AC3: A team board offers organisation fields only, in the filters and in Sort by. A project field key in a team board address leaves with a notice. The team board person filter searches as for a new operational task.
 - AC4: The address, the request and the return state use the API encoding. A return restores the values, the sort and the ranges. A new visit restores the values and the sort but no range.
-- AC5: A field notice, a 422 refusal of a filter or of the sort, an `invalid_reference` of a removed option and a malformed `cf.` address parameter each remove only the affected filter or sort, with a notice. The board then loads, and no blank board stays.
+- AC5: Each of these causes removes only the affected filter or sort, with a notice. The board then loads, and no blank board stays.
+  - a field notice
+  - a 422 refusal of a filter or of the sort
+  - an `invalid_reference` of a removed option
+  - a malformed `cf.` parameter in the address
+  - a malformed `cf.` sort in the address, that is a key outside the key form or a bad direction. The board shows the manual order.
 - AC6: At 10 custom field filters, the other field controls are disabled with a note.
 - AC7: After `view.refetch`, the board drops the offered fields at once. After the reload, a removed field loses its options, its selected filter value and its sort. A removed sort returns the manual order with a notice. A `column.changed {fields}` frame reads the offered fields again once.
-- AC8: The new controls are labelled native controls that work with the keyboard alone (AT-31.1). At 375 CSS px, the page has no horizontal scroll and the axe scan passes.
+- AC8: The new controls are labelled native controls that work with the keyboard alone (AT-31.1). After a range applies, the focus stays in the range form. At 375 CSS px, the page has no horizontal scroll and the axe scan passes.
 - AC9: A retired sortable or filterable field with "show on cards" off sends `view.refetch` to the boards that offer it. A retired long-text field with "show on cards" off still sends none to a board. A team board never gets one for a project field.
 - AC10: A Playwright journey on each board filters by a custom field and sorts by a custom field with the keyboard.
 
@@ -141,6 +147,7 @@ Out of scope:
 - A person ID from the address: the summary counts the person until the user chooses names in this visit.
 - A range filter on a select field in page memory: the field list removes it.
 - A field list that fails: no filter and no sort is removed, and the filter bar says that the custom field filters did not load.
+- `sort=cf.` with no key, or `sort=cf.<key>&dir=sideways`: the manual order and the sort notice.
 
 ## Test guidance
 
@@ -153,4 +160,5 @@ Out of scope:
 - 2026-12-24: The ranges stay in page memory, not in the address. Spec 065 section f states this as C (DEC-29.5, AC-29 rule 10). The brief asks for the `cf.` parameters in the address with the API encoding. The values follow that rule, and the ranges follow spec 065.
 - 2026-12-24: The access examination change is in this packet. Spec 065 round 7 ties it to I3-17. It changes no API answer.
 - 2026-12-24: A `contributors_only` change removes nothing. AC-25 rule 8 gives the mark no read effect on task fields. This is an item for the approver, because the brief names it.
+- 2026-12-24 (round 2): A malformed `cf.` sort in the address gives the sort notice. A range apply keeps the form mounted, so a keyboard user keeps the focus.
 - 2026-12-24: The person filter keeps the picker rule. A reader without the picker authority cannot choose people. This is an item for the approver.

@@ -348,6 +348,22 @@ test("a malformed cf. parameter in the address leaves with a notice", async () =
   expect(status()).toBe("A custom field filter in the page address is not valid and was removed.");
 });
 
+// AC5 (round 2): a `cf.` sort that the board does not read returns the manual order with the
+// sort notice, never silently.
+test.each(["sort=cf.f_iiii01&dir=desc", "sort=cf.F_AAAA01", "sort=cf.", "sort=cf.f_aaaa01&dir=sideways"])(
+  "a malformed custom field sort in the address (%s) gives the manual order with a notice",
+  async (query) => {
+    window.history.replaceState(null, "", `/projects/${PROJECT_ID}?${query}&cf.f_aaaa01=o1`);
+    const fetchMock = stub(() => [LEVEL]);
+    renderProject();
+    await screen.findByText("T-1");
+    expect(boardReads(fetchMock)[0]).toBe(`${PROJECT_BOARD}&cf.f_aaaa01=o1`);
+    expect(window.location.search).toBe("?cf.f_aaaa01=o1");
+    expect(status()).toBe("The sort field is not available. The board shows the manual order.");
+    expect((screen.getByLabelText("Sort by") as HTMLSelectElement).value).toBe("manual");
+  },
+);
+
 // AC6 adversarial (Decision 13): at 10 custom field filters, a field without a filter is disabled.
 test("Decision 13: at 10 custom field filters the other fields are disabled", async () => {
   const many = Array.from({ length: 11 }, (_, n) =>
@@ -448,4 +464,31 @@ test("AT-31.1: the field controls are labelled native controls", async () => {
   expect(due.getByLabelText("From").getAttribute("type")).toBe("date");
   expect(due.getByRole("button", { name: "Set Due range" }).getAttribute("type")).toBe("submit");
   expect(screen.getByLabelText("Sort by").tagName).toBe("SELECT");
+});
+
+// AC8 (round 2, AT-31.1): applying a range keeps the form mounted, so the focus stays in it, after
+// Enter in an input and after the Set button. Clear filters then empties the inputs.
+test("AT-31.1: the focus stays in the range form after Enter and after the Set button", async () => {
+  const fetchMock = stub(() => [DUE]);
+  renderProject();
+  await openFilters();
+  const form = await screen.findByRole("form", { name: "Due range" });
+  const from = within(form).getByLabelText("From");
+  from.focus();
+  fireEvent.change(from, { target: { value: "2026-01-01" } });
+  fireEvent.submit(form);
+  await waitFor(() => expect(lastRead(fetchMock)).toBe(`${PROJECT_BOARD}&cf.f_aaaa04.from=2026-01-01`));
+  expect(form.isConnected).toBe(true);
+  expect(form.contains(document.activeElement)).toBe(true);
+  const to = within(form).getByLabelText("To");
+  fireEvent.change(to, { target: { value: "2026-01-31" } });
+  const set = within(form).getByRole("button", { name: "Set Due range" });
+  set.focus();
+  fireEvent.click(set);
+  await waitFor(() => expect(lastRead(fetchMock)).toBe(`${PROJECT_BOARD}&cf.f_aaaa04.from=2026-01-01&cf.f_aaaa04.to=2026-01-31`));
+  expect(screen.getByRole("form", { name: "Due range" })).toBe(form);
+  expect(document.activeElement).toBe(set);
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  await waitFor(() => expect((within(form).getByLabelText("From") as HTMLInputElement).value).toBe(""));
+  expect((within(form).getByLabelText("To") as HTMLInputElement).value).toBe("");
 });

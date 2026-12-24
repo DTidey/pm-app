@@ -135,6 +135,16 @@ test("AT-61, AT-97, AT-99: custom field filters and sorts on the project board a
     await page.keyboard.press("Enter");
     await expect(todoTitles(page)).toHaveText([high]);
     await expect(page.getByText(`Filters: ${points} from 2.`)).toBeVisible();
+    // Round 2 (AT-31.1): the apply keeps the focus in the range form, so Tab reaches To with no
+    // new focus call
+    await expect(range.getByLabel("From")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(range.getByLabel("To")).toBeFocused();
+    await page.keyboard.type("9");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText(`Filters: ${points} from 2 to 9.`)).toBeVisible();
+    await expect(todoTitles(page)).toHaveText([high]);
+    await expect(range.getByLabel("To")).toBeFocused();
     // DEC-29.5: the range stays in page memory, never in the address
     expect(new URL(page.url()).search).toBe("");
     await press(page, "Clear filters", "Enter");

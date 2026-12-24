@@ -7,5 +7,5 @@
 
 ### Changed
 - The page address and Back to board keep the custom field filter values and the sort. Date and number ranges stay in page memory (packet `109-field-filter-sort-screens`).
-- A board removes a custom field filter or sort that is no longer available, with a notice, and returns to the manual order for a removed sort (packet `109-field-filter-sort-screens`).
-- A retired field that a board offers in its filters or Sort by now sends `view.refetch` to that board, also when the field is not on cards (packet `109-field-filter-sort-screens`).
+- A board removes a custom field filter or sort that is not available, with a notice. A removed sort returns the manual order (packet `109-field-filter-sort-screens`).
+- A retired field in the filters or Sort by of a board now sends `view.refetch` to that board. This applies also to a field that is not on cards (packet `109-field-filter-sort-screens`).
