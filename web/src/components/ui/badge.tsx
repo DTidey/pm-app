@@ -14,6 +14,8 @@ const VARIANTS = {
   in_progress: "bg-progress-soft text-progress",
   blocked: "bg-blocked-soft text-blocked",
   done: "bg-done-soft text-done",
+  // Packet 105 (KX-07): the pending state of a card write. The colours of the In Progress chip.
+  pending: "bg-progress-soft text-progress",
   // Packet 099 (CSP-01): one variant for each name of the select option palette.
   "option-grey": "bg-option-grey-soft text-option-grey",
   "option-red": "bg-option-red-soft text-option-red",

@@ -6,7 +6,7 @@
 // Packet 076: a team board shows the project choices and the origin (Project or Operational work)
 // in place of the teams (KX-03, DEC-44.9). A chosen project shows the note that the project filter
 // excludes operational work.
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -59,10 +59,14 @@ export function BoardFilterBar(props: BoardFilterBarProps) {
   // "Selected people" applies only with one person or more. Until then the select shows it.
   const [choosingPeople, setChoosingPeople] = useState(false);
   const mode = choosingPeople ? "people" : filters.assignment;
+  const toggle = useRef<HTMLButtonElement>(null);
   const clear = () => {
     setText("");
     setChoosingPeople(false);
     onChange(NO_FILTERS);
+    // Packet 105 (spec 063 item 3, KX-09): Clear filters removes its own button, so the focus goes
+    // to the filter toggle next to it, not to the page.
+    toggle.current?.focus();
   };
   const applyText = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -86,7 +90,14 @@ export function BoardFilterBar(props: BoardFilterBarProps) {
       </p>
       {(filters.projects ?? []).length > 0 && <p className="filter-note">{PROJECT_FILTER_NOTE}</p>}
       <div className="actions">
-        <Button variant="outline" type="button" aria-expanded={open} aria-controls="board-filter-controls" onClick={onToggle}>
+        <Button
+          ref={toggle}
+          variant="outline"
+          type="button"
+          aria-expanded={open}
+          aria-controls="board-filter-controls"
+          onClick={onToggle}
+        >
           {open ? "Hide filters" : "Show filters"}
         </Button>
         {isFiltered(filters) && (

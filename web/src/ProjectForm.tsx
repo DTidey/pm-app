@@ -173,7 +173,9 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
         <FieldError id="project-visibility-error" messages={errors.visibility} />
       </div>
       <div className="actions">
-        <Button type="submit" disabled={pending}>
+        {/* Packet 105 (spec 063 item 1): inactive, not disabled, during the create, so the focused
+            button keeps the focus. The submit ignores a second press (pendingRef). */}
+        <Button type="submit" aria-disabled={pending || undefined}>
           Create
         </Button>
         {/* Round 2: a pending create keeps its form, so a late answer cannot close a newer one. */}

@@ -207,10 +207,10 @@ test.describe("M5 conflicts (AT-136.1)", () => {
     await expect(form.getByText("Saving.", { exact: true })).toHaveCount(0);
     await expect(form.getByLabel("Title")).toHaveValue("Title of B");
     // "The current values are shown": the page reloads the task, so its heading shows the title of
-    // A next to the draft of B. The "Current values" list of the form is for a live change only.
+    // A next to the draft of B.
     await expect(b.page.getByRole("heading", { level: 2, name: /^Title of A \(T-\d+\)$/ })).toBeVisible();
-    // The form itself does not show the title of A after the 409: that check is the test.fixme
-    // case of manual-m5-conflict-values.spec.ts (spec 063, Questions for David).
+    // Packet 105: the form also lists the title of A after the 409. manual-m5-conflict-values.spec.ts
+    // checks it (spec 063, Questions for David).
     await expect(save).toBeVisible();
     await expect(save).toBeEnabled();
     await expect(cancel).toBeVisible();

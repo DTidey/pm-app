@@ -1,5 +1,5 @@
 // Packet 013: the combined project list (PR-01, PR-03) with Create project (AC-05).
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
@@ -23,6 +23,7 @@ export function ProjectList({ me, navigate, onSignedOut }: ProjectListProps) {
   const [formOpen, setFormOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const writer = canWrite(me.role);
+  const createButton = useFormFocus(formOpen);
 
   const onCreated = (project: Project, session: SessionHandle | null) => {
     setFormOpen(false);
@@ -41,6 +42,7 @@ export function ProjectList({ me, navigate, onSignedOut }: ProjectListProps) {
         {writer && !formOpen && (
           <Button
             type="button"
+            ref={createButton}
             onClick={() => {
               setNotice("");
               setFormOpen(true);
@@ -65,6 +67,26 @@ export function ProjectList({ me, navigate, onSignedOut }: ProjectListProps) {
       <ProjectTable result={result} linked={writer} navigate={navigate} />
     </section>
   );
+}
+
+// Packet 105 (spec 063 item 3, KX-09): as the task create form does, the open form gives the focus
+// to its Name field. When the form closes after Create or Cancel, Create project gets it back. Focus
+// that the user moved to another control stays.
+function useFormFocus(formOpen: boolean) {
+  const createButton = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (formOpen) {
+      document.getElementById("project-name")?.focus();
+    } else if (wasOpen.current) {
+      const active = document.activeElement;
+      if (active === null || active === document.body) {
+        createButton.current?.focus();
+      }
+    }
+    wasOpen.current = formOpen;
+  }, [formOpen]);
+  return createButton;
 }
 
 interface ProjectTableProps {

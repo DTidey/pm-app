@@ -11,7 +11,8 @@ import { type Settle, WIDE, notice, settledPage, signedInPage, stamp } from "./m
 import { USERS, card, column, escapeRegExp } from "./support";
 
 // The boundaries where the focus can be on the page before the next Tab: a page load, a navigation,
-// or a known focus gap that a test.fixme case of manual-m1-focus.spec.ts holds.
+// or a former focus gap that manual-m1-focus.spec.ts now checks (packet 105). A boundary only
+// allows the page focus. It does not ask for it.
 const SIGN_IN = "the page load after the sign-in";
 const GAP_FORM_OPEN = "known gap: Create project does not give the focus to the form";
 const GAP_PROJECT_CREATED = "known gap: after Create of the project form the focus is on the page";
@@ -78,7 +79,7 @@ async function editByKeyboard(page: Page, title: string, edited: string, live?: 
   // The focus is on Edit when the change of A arrives, so M7 can check that it stays there.
   await tabTo(page, "Edit", { boundary: "navigation to the task page" });
   await live?.task(page.url().split("/").pop() ?? "");
-  // Round 4: the open editor loses the focus (manual-m1-focus.spec.ts, test.fixme).
+  // Round 4: the open editor lost the focus until packet 105 (manual-m1-focus.spec.ts checks it).
   await pressAcross(page, "Enter", GAP_EDIT_OPEN);
   await tabTo(page, "Title", { boundary: GAP_EDIT_OPEN });
   await page.keyboard.press("ControlOrMeta+A");

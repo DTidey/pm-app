@@ -1,5 +1,7 @@
 // Packet 017: the non-drag reorder actions of a card (KX-10, WCAG 2.5.7). Real buttons, so they
 // work by keyboard (Tab, then Enter or Space) and by a simple tap.
+// Packet 105 (spec 063 item 1): a running board request also keeps the buttons focusable. They
+// are inactive (aria-disabled) and ignore an action, so the focused button keeps the focus.
 import { Button } from "@/components/ui/button";
 
 import type { TaskCard } from "./boardApi";
@@ -26,6 +28,7 @@ const ACTIONS: { action: ReorderAction; text: string; name: string }[] = [
 
 export function ReorderControls(props: ReorderControlsProps) {
   const { card, first, last, complete, busy, held = false, onAction } = props;
+  const inactive = busy || held;
   const cannot: Record<ReorderAction, boolean> = {
     up: first,
     down: last,
@@ -42,12 +45,11 @@ export function ReorderControls(props: ReorderControlsProps) {
           key={action}
           type="button"
           aria-label={`Move ${card.display_id} ${name}`}
-          disabled={busy}
-          aria-disabled={held || cannot[action] || undefined}
+          aria-disabled={inactive || cannot[action] || undefined}
           onClick={() => {
             // Round 3 (finding 8): a position that the card cannot take is inactive but keeps the
             // focus, so a live reorder that makes the card first does not drop the focus.
-            if (!held && !cannot[action]) {
+            if (!inactive && !cannot[action]) {
               onAction(action);
             }
           }}

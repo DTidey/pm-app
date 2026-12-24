@@ -218,7 +218,8 @@ test("pending save", async () => {
   fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "New" } });
   fireEvent.click(within(form).getByRole("button", { name: "Save" }));
   expect(await screen.findByText("Saving.")).toBeTruthy();
-  expect(within(form).getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+  // Packet 105: Save is inactive (aria-disabled), not disabled, so it keeps the focus
+  expect(within(form).getByRole("button", { name: "Save" }).getAttribute("aria-disabled")).toBe("true");
   expect(within(form).getByRole("button", { name: "Cancel" })).toHaveProperty("disabled", true);
   await act(async () => held.resolve(json(task({ title: "New", detail_revision: 2 }))));
   expect(await screen.findByText("Saved.")).toBeTruthy();
@@ -502,7 +503,9 @@ test("the fields are read-only until the save answers", async () => {
   fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "Sent" } });
   fireEvent.click(within(form).getByRole("button", { name: "Save" }));
   await screen.findByText("Saving.");
-  for (const label of ["Title", "Description", "Responsible team"]) {
+  // Packet 105: Enter in Title saves, so Title is read-only and keeps the focus
+  expect(within(form).getByLabelText("Title")).toHaveProperty("readOnly", true);
+  for (const label of ["Description", "Responsible team"]) {
     expect(within(form).getByLabelText(label)).toHaveProperty("disabled", true);
   }
   await act(async () => held.resolve(json(task({ title: "Sent", detail_revision: 2 }))));

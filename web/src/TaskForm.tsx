@@ -560,7 +560,13 @@ export function TaskForm(props: TaskFormProps) {
           </div>
         )}
         {fieldsHeld && !loadedFields.failed && !moreOpen && <p>{FIELDS_LOADING}</p>}
-        <Button type="submit" disabled={pending || fieldsHeld || (scope.kind === "project" && project === null)}>
+        {/* Packet 105 (spec 063 item 1): inactive, not disabled, during the create, so the focused
+            button keeps the focus. The submit ignores a second press (pendingRef). */}
+        <Button
+          type="submit"
+          disabled={fieldsHeld || (scope.kind === "project" && project === null)}
+          aria-disabled={pending || undefined}
+        >
           Create
         </Button>
         {/* Round 2: a pending create keeps its form, so a late answer cannot close a newer one. */}

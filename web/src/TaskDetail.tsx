@@ -264,6 +264,25 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
   );
 }
 
+// Packet 105 (spec 063 item 3, KX-09): Edit gives the focus to the Title field of the editor. When
+// the editor closes after Save or Cancel, Edit gets the focus back. A purge closes the editor with
+// no focus move (packet 030), and focus that the user moved to another control stays.
+function useEditorFocus(editing: boolean) {
+  const editButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    const active = document.activeElement;
+    const lost = active === null || active === document.body;
+    if (editing) {
+      document.getElementById("edit-title")?.focus();
+    } else if (wasEditing.current && lost) {
+      editButton.current?.focus();
+    }
+    wasEditing.current = editing;
+  }, [editing]);
+  return editButton;
+}
+
 interface TaskMainProps {
   task: Task;
   me: Me;
@@ -280,6 +299,7 @@ function TaskMain({ task, me, page, csrfToken, editing, setEditing, report }: Ta
   const writer = canWrite(me.role);
   const { reload } = page;
   const reloadPage = useCallback(() => void reload("background"), [reload]);
+  const editButton = useEditorFocus(editing);
   return (
     <div className="panel task-main">
       <section aria-labelledby="description-heading">
@@ -290,8 +310,13 @@ function TaskMain({ task, me, page, csrfToken, editing, setEditing, report }: Ta
         <Button
           variant="outline"
           type="button"
-          disabled={page.busy}
+          ref={editButton}
+          // Packet 105 (spec 063 item 1): inactive, not disabled, so it can take the focus back
+          aria-disabled={page.busy || undefined}
           onClick={() => {
+            if (page.busy) {
+              return;
+            }
             report("", "");
             setEditing(true);
           }}
