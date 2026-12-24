@@ -265,6 +265,10 @@ SITES: dict[Site, list[str]] = {
     ("pm.modules.memberships.service", "add_member.work", "for"): ["other table"],
     ("pm.modules.teams.service", "team_row", "for"): ["other table"],
     ("pm.modules.users.service", "_write.work", "for"): ["other table"],
+    # Packet 104: the relay cursor row FOR UPDATE, and the session-level advisory lock that keeps
+    # one relay active (key 2602_0002, not a column or outbox key). The worker writes no task.
+    ("pm.worker.relay", "_lock_cursor", "for"): ["other table"],
+    ("pm.worker.relay", "_serve", "advisory"): ["other table"],
 }
 
 

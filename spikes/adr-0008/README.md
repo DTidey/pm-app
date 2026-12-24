@@ -14,13 +14,13 @@ Point 11 database grant: beyond the `pm` migrations, the test role has `SELECT` 
 make spike-0008
 ```
 
-The target runs `uv run --group spike pytest spikes/adr-0008/tests`. It includes point 11. To run point 11 alone:
+The target runs `uv run pytest spikes/adr-0008/tests`. It includes point 11. To run point 11 alone:
 
 ```bash
 make spike-0008-v11
 ```
 
- The `spike` dependency group adds `procrastinate==3.12.0`. The default `uv sync`, the production image and `make test` do not install or run it.
+ Packet 104 moves `procrastinate==3.12.0` from the `spike` dependency group to the runtime dependencies (DEC-52.2). `make test` does not run the spike tests.
 
 The tests need Docker. They start one PostgreSQL 17 container (with TLS) and build the application image for validation 10. Each test uses its own database. The tests remove every container and image tag that they start. If a test stalls on disk I/O, add `PYTEST_ADDOPTS=--basetemp=/dev/shm/<folder>` and delete the folder afterwards.
 

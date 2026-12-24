@@ -79,7 +79,8 @@ def test_image_contents(images: dict[str, str]) -> None:
 
 
 # AC2: the real entry point in the image refuses an unknown command
-@pytest.mark.parametrize("args", [[], ["worker"], ["api"]], ids=["none", "unknown", "no-proxy-ip"])
+# Packet 104: `worker` is a command now, so `workers` is the unknown one.
+@pytest.mark.parametrize("args", [[], ["workers"], ["api"]], ids=["none", "unknown", "no-proxy-ip"])
 def test_entrypoint_in_image_refuses(images: dict[str, str], args: list[str]) -> None:
     result = run(["docker", "run", "--rm", images["app"], *args], check=False)
     assert result.returncode == 64

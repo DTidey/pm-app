@@ -11,6 +11,8 @@ dependencies = [
     "fractional-indexing==0.1.3",
     "httpx2==2.18.1",
     "joserfc==1.8.0",
+    # Packet 104 (DEC-52.2): the job worker of ADR-0008, pinned exactly.
+    "procrastinate==3.12.0",
     "psycopg[binary]==3.3.10",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
@@ -31,11 +33,6 @@ dev = [
     "pyyaml",
     "ruff",
     "testcontainers[postgres]",
-]
-# Packet 010: the ADR-0008 validation spike only. Not a default group, so `uv sync` and the
-# production image (`uv sync --no-dev`) do not install it. `make spike-0008` selects it.
-spike = [
-    "procrastinate==3.12.0",
 ]
 
 [build-system]

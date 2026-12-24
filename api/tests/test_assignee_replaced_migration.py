@@ -38,10 +38,10 @@ def test_runtime_role_privileges(clean_identity: Engine) -> None:
     assert _granted(clean_identity, "activity") == {"SELECT", "INSERT"}
 
 
-# AC9: Alembic has one head, and it is 0013 on 0012
+# AC9: Alembic has one head, and 0013 is on 0012. Packet 104 adds 0014 on 0013.
 def test_single_head() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0013"]
+    assert len(script.get_heads()) == 1
     revision = script.get_revision("0013")
     assert revision is not None
     assert revision.down_revision == "0012"
