@@ -73,3 +73,21 @@
   - `BoardScreen`: 298 on main and 336 after round 2, now 315. The packet 109 state, upkeep and controls are in `useBoardFieldControls`. The hook call, the purge calls and the address check stay in `BoardScreen`.
   - `useTeamFilterUpkeep` (95) and `BoardColumns` (51) in `Board.tsx`: this packet does not change them.
 - `field_affected.py`: the longest function is `views_affected` with 28 lines.
+
+## 2026-12-24: round 4, merge of origin/main
+
+- `origin/main` is `b62ef58`. It brings packets 104 to 108.
+- Packet 104 moves `procrastinate==3.12.0` into the main dependencies. The shared `.venv` already has 3.12.0, so the merge needs no install and no `uv sync`. Hermes decided to go ahead with the merge.
+- Conflicts: only the React import lines of `Board.tsx` and `BoardFilterBar.tsx`. Each file keeps the packet 109 header comment and the union of the imports.
+- Checked after the merge:
+  - `Board.tsx`: the packet 105 card focus (`useCardFocus`) and the pending card (`pendingId`) stay next to `useBoardFieldControls`.
+  - `BoardFilterBar.tsx`: Clear filters gives the focus to the filter toggle (packet 105). It now also clears the custom field filters.
+  - `styles/index.css`: the packet 105 date field outline also marks the date range inputs of packet 109.
+  - `BoardDrop.test.tsx` and `e2e/playwright.config.ts`: both packets' changes stay.
+  - `useBoard.ts` and `TaskDetail.tsx`: the same as `origin/main`, because this packet does not change them.
+- `BoardScreen` has 321 lines after the merge. The extra lines are packet 105 code.
+
+## 2026-12-24: round 4, a failed field refresh
+
+- A failed `refresh()` set `fields` to null, so the field controls and the Sort by entries disappeared. The header comment says that the shown fields stay until the answer.
+- Now a failed answer keeps the shown fields and sets only `failed`. After a purge, the shown fields are null, so a failed first read still shows the failure note.

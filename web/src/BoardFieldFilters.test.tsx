@@ -452,6 +452,30 @@ test("a fields frame reads the offered fields again once", async () => {
 });
 
 // AC8 (AT-31.1, KX-09): the new controls are native, labelled form controls, so they work with the
+// AC7 (round 4): a failed refresh of the field list keeps the fields that are on screen, so the
+// controls and the Sort by entries stay.
+test("a failed field refresh keeps the loaded field controls", async () => {
+  let reads = 0;
+  const fetchMock = stub(
+    () => [LEVEL],
+    (path) => {
+      if (path !== PROJECT_FIELDS) {
+        return undefined;
+      }
+      reads += 1;
+      return reads === 1 ? json({ items: [LEVEL], card_field_keys: null }) : json({ detail: "boom" }, 500);
+    },
+  );
+  renderProject();
+  await openFilters();
+  expect(await screen.findByRole("checkbox", { name: "High" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(fetchMock.mock.calls.filter(([input]) => String(input) === PROJECT_FIELDS)).toHaveLength(2));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" })).toHaveProperty("disabled", false));
+  expect(screen.getByRole("checkbox", { name: "High" })).toBeTruthy();
+  expect(sortChoices()).toContain("Level");
+});
+
 // keyboard alone. Each range applies with Enter in its inputs (a form submit).
 test("AT-31.1: the field controls are labelled native controls", async () => {
   stub(() => [LEVEL, REVIEWED, DUE]);

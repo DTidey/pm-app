@@ -29,7 +29,7 @@
 | AC4 | `KX-07: the address and the return state round trip, and the ranges come back on a return`, `AC4: the address keeps the values and the sort, in one canonical form`, `DEC-29.5: the page memory of the ranges round trips and refuses a malformed entry` |
 | AC5 | `a malformed custom field sort in the address (%s) gives the manual order with a notice` (four addresses), `a field notice removes the filter and the sort, and the board returns to the manual order`, `a refused custom field filter shows the refusal and resets that filter only`, `a refused custom field sort returns the manual order with the refusal`, `an option that the field no longer has leaves after invalid_reference`, `a malformed cf. parameter in the address leaves with a notice`, `AC5, AC-29 rule 3: unavailable filters and sorts leave`, `AC5 adversarial: malformed names, keys, sorts and long values are not read` |
 | AC6 | `Decision 13: at 10 custom field filters the other fields are disabled`, `Decision 13: the address gives at most 10 custom field filters` |
-| AC7 | `AT-107: a retired field loses its options, its filter value and its sort after view.refetch`, `a fields frame reads the offered fields again once`, `KX-01: the summary names the fields, and only counts them while the fields are not loaded` |
+| AC7 | `AT-107: a retired field loses its options, its filter value and its sort after view.refetch`, `a failed field refresh keeps the loaded field controls`, `a fields frame reads the offered fields again once`, `KX-01: the summary names the fields, and only counts them while the fields are not loaded` |
 | AC8 | `AT-31.1: the field controls are labelled native controls`, `AT-31.1: the focus stays in the range form after Enter and after the Set button`, Playwright range step (the focus stays after Enter, then Tab reaches To), Playwright step `KX-09: at 375 CSS px the filter and sort controls fit the page` |
 | AC9 | `test_sortable_field_off_cards_sends_board_control`, `test_filter_only_field_off_cards_sends_board_control`, `test_retired_project_field_off_cards_reaches_its_board`, `test_retired_project_long_text_off_cards_spares_the_board`, `test_retired_long_text_off_cards_sends_no_board_frame`, `test_at107_retired_project_field_reaches_its_project_only` |
 | AC10 | Playwright `AT-61, AT-97, AT-99: custom field filters and sorts on the project board and the team board` (`e2e/tests/field-filter-sort.spec.ts`) |
@@ -57,6 +57,11 @@
 
 - The split of `FieldFilter`, `useBoardFields`, `SortControl`, `useLiveBoard` and the field part of `BoardScreen` changes no behaviour.
 - The existing tests cover it: every `Board*`, `TeamBoard*`, `AppLive` and packet 109 Vitest file passes after the split.
+
+## Round 4: merge and fix
+
+- The merge of `origin/main` (`b62ef58`) brings packet 105. The `Board*`, `BoardPending`, `CloseOutFocus`, `PendingFeedback`, `TeamBoard*`, `TaskDetail` and packet 109 Vitest files pass after the merge.
+- `a failed field refresh keeps the loaded field controls`: a failed refresh of the field list keeps the shown fields. The test fails without the fix.
 
 ## How to run
 

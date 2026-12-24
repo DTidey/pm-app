@@ -81,7 +81,9 @@ export function useBoardFields(
       latest.current(answer.signedOut);
       return;
     }
-    setChoices(answer.choices);
+    // Round 4: a failed refresh keeps the fields that are on screen and only marks the failure.
+    const { fields } = answer.choices;
+    setChoices((shown) => (fields === null ? { fields: shown.fields, failed: true } : answer.choices));
   }, [target, mounted]);
   const [resets, setResets] = useState(0);
   useEffect(() => {
