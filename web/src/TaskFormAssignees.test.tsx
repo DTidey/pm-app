@@ -228,7 +228,9 @@ test("the notes of a restricted project say who reads the task", async () => {
 // AC8: Create waits for the notes. A failed read shows its message and Try again.
 test("Create stays disabled until the notes load, and Try again reloads them", async () => {
   const first = deferred();
+  // Packet 099 round 2: the board reads the project owner first, for the "Project fields" control.
   let answers: (() => Response | Promise<Response>)[] = [
+    () => json(projectSummary()),
     () => first.promise,
     () => json({ type: "failed" }, 500),
     () => json(projectSummary()),
@@ -243,7 +245,7 @@ test("Create stays disabled until the notes load, and Try again reloads them", a
     }),
   );
   await openForm();
-  await waitFor(() => expect(callsTo(fetchMock, PROJECT_READ)).toHaveLength(1));
+  await waitFor(() => expect(callsTo(fetchMock, PROJECT_READ)).toHaveLength(2));
   expect(createButton().disabled).toBe(true);
   await act(async () => {
     first.resolve(json({ type: "failed" }, 500));
@@ -256,8 +258,8 @@ test("Create stays disabled until the notes load, and Try again reloads them", a
   ).toBe("alert");
   expect(createButton().disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  await waitFor(() => expect(callsTo(fetchMock, PROJECT_READ)).toHaveLength(2));
-  expect(headersOf(callsTo(fetchMock, PROJECT_READ)[1])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
+  await waitFor(() => expect(callsTo(fetchMock, PROJECT_READ)).toHaveLength(3));
+  expect(headersOf(callsTo(fetchMock, PROJECT_READ)[2])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
   expect(createButton().disabled).toBe(true);
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
   await screen.findByRole("heading", { name: "Before you save" });

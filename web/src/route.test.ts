@@ -77,6 +77,16 @@ test.each(["/admin/teams", "/admin/teams/"])("%s is the team screen", (path) => 
   expect(parseRoute(path)).toEqual({ name: "admin-teams" });
 });
 
+// Packet 099: the organisation field screen, an admin route.
+test.each(["/admin/fields", "/admin/fields/"])("%s is the field screen", (path) => {
+  expect(parseRoute(path)).toEqual({ name: "admin-fields" });
+  expect(isAdminRoute(parseRoute(path))).toBe(true);
+});
+
+test.each(["/admin/fields/x", "/admin/field"])("%s is not the field screen", (path) => {
+  expect(parseRoute(path)).toEqual({ name: "not-found" });
+});
+
 test("a team path with a UUID is the member screen, with the ID in lower case", () => {
   expect(parseRoute(`/admin/teams/${ID.toUpperCase()}`)).toEqual({ name: "admin-team", teamId: ID });
   expect(adminTeamPath(ID)).toBe(`/admin/teams/${ID}`);

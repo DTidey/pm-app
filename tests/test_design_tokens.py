@@ -195,6 +195,12 @@ TOKEN_COLOUR_NAMES = {key.removeprefix("--color-") for key in STUDIO_TOKENS} | {
     "current",
     "transparent",
 }
+# Packet 099 (CSP-01): the select option palette, one text and one soft token for each API name.
+TOKEN_COLOUR_NAMES |= {
+    f"option-{name}{suffix}"
+    for name in ("grey", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink")
+    for suffix in ("", "-soft")
+}
 # Tailwind words after bg-, text- and border- that are no colour.
 UTILITY_WORDS = {"base", "sm", "xs", "clip-padding", "t", "b", "l", "r", "x", "y"}
 
@@ -337,6 +343,8 @@ def test_lists_keep_markers_or_role() -> None:
     assert "list-style: none" not in css
     # Packet 082: "comments", the list of the Discussion section
     # Packet 096: "bulk-preview", the task list of the bulk preview Dialog
+    # Packet 099: "field-options" (the option rows of the field form) and "promotion-options"
+    # (the option chips of the promotion preview)
     unmarked = {
         "cards",
         "inbox",
@@ -345,6 +353,8 @@ def test_lists_keep_markers_or_role() -> None:
         "activity",
         "comments",
         "bulk-preview",
+        "field-options",
+        "promotion-options",
     }
     found = set()
     for path in (WEB / "src").glob("*.tsx"):

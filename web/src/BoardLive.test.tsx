@@ -251,6 +251,10 @@ test("subscription.closed purges the board at once and the reload shows the deni
   const gone = deferred();
   let count = 0;
   fetchMock.mockImplementation(async (input) => {
+    // Packet 099 round 2: the owner read of the "Project fields" control is no board read.
+    if (String(input) === `/api/v1/projects/${PROJECT_ID}`) {
+      return json(projectSummary());
+    }
     count += 1;
     if (String(input).endsWith("/board?done=recent") && count >= 3) {
       return gone.promise;

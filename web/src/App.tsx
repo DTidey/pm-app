@@ -21,6 +21,7 @@ import {
 } from "./api";
 import { Button, buttonVariants } from "@/components/ui/button";
 
+import { AdminFields } from "./AdminFields";
 import { AdminTeamMembers } from "./AdminTeamMembers";
 import { AdminTeams } from "./AdminTeams";
 import { AdminUsers } from "./AdminUsers";
@@ -832,6 +833,16 @@ function Screen(props: ScreenProps) {
   if (route.name === "admin-teams") {
     return (
       <AdminTeams
+        me={me}
+        navigate={navigate}
+        onSignedOut={onSignedOut}
+        onSessionChanged={onSessionChanged}
+      />
+    );
+  }
+  if (route.name === "admin-fields") {
+    return (
+      <AdminFields
         me={me}
         navigate={navigate}
         onSignedOut={onSignedOut}

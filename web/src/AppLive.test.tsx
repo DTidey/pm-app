@@ -418,7 +418,8 @@ test.each([
   const sent = mock.mock.calls.slice(before).map(([input]) => String(input));
   // The signal starts with one /me read. Only the reads of the fresh screens follow it
   expect(sent[0]).toBe("/api/v1/me");
-  expect(sent.every((url) => url === "/api/v1/me" || url.startsWith(`/api/v1/projects/${PROJECT_ID}/board`) || url.includes("unread-count"))).toBe(true);
+  // Packet 099 round 2: the fresh board also reads the project owner for the "Project fields" control
+  expect(sent.every((url) => url === "/api/v1/me" || url.startsWith(`/api/v1/projects/${PROJECT_ID}/board`) || url === `/api/v1/projects/${PROJECT_ID}` || url.includes("unread-count"))).toBe(true);
   expect(screen.queryByText("0190-user-b")).toBeNull();
   expect(document.querySelector("img")).toBeNull();
   // The same user: no session end was confirmed, so nothing is posted
