@@ -1,0 +1,39 @@
+# Packet 108: cut the disk writes of the test database
+
+## 2026-12-24: settings, tmpfs size and the testcontainers call
+
+- Scope: the approver decided it on 2026-12-24 in chat, after a disk review of pvectaidev. There is no decision reference.
+- PGDATA: `docker image inspect` of the pinned `postgres:17.12` image gives `PGDATA=/var/lib/postgresql/data`. The image also declares it as a `VOLUME`. Without a mount, Docker creates an anonymous volume on the host disk for each test session. The tmpfs replaces that volume.
+- testcontainers 4.15 call: `DockerContainer.start` passes `tmpfs=self.tmpfs` and then `**self._kwargs`. So `with_kwargs(tmpfs=...)` raises "got multiple values for keyword argument". The fixture uses `with_tmpfs_mount`.
+- The docstring of `with_tmpfs_mount` says "size limit (for example '1g')". The code passes the value to Docker unchanged, and Docker expects mount options. So the value is `size=1g`. `docker inspect` of the running container shows `{"/var/lib/postgresql/data":"size=1g"}`.
+- wal_level: a search of `api/` and `tests/` finds no replication slot, no WAL function, no logical decoding and no `wal_level` check. So `wal_level=minimal` with `max_wal_senders=0` is safe. PostgreSQL refuses `wal_level=minimal` without `max_wal_senders=0`.
+- `TLS_COMMAND` does not change. The packet 033 measurement (`api/tests/measure/database.py`) imports it, and that measurement must keep a durable server. The non-durable options are the separate constant `NON_DURABLE_OPTIONS`.
+- E2E: `e2e/compose.e2e.yaml` is test-only (`make e2e-dev` adds it as an override). Its PGDATA was on tmpfs already (packet 015). Only the server options are added. The tmpfs keeps no size limit, as before, because `tests/test_e2e_runner.py` pins the list form and the E2E data is small. `deploy/compose/compose.yaml` does not change.
+
+## 2026-12-24: measurement
+
+- Method: a pytest plugin outside the repository (`-p p108_measure` through `PYTEST_ADDOPTS` and `PYTHONPATH`) wraps `DockerContainer.stop`. Just before the PostgreSQL container stops, it reads the cgroup v2 `io.stat` of that container ID and `docker stats --no-stream`. It also reads `du` and `df` of PGDATA, the mounts and the server settings. A shell loop takes `du` of PGDATA, `base` and `pg_wal` every 10 seconds.
+- `io.stat` lists the same writes on four stacked devices (the LVM thin volume, the NVMe disk and two more device-mapper layers). The report uses the `wbytes` of one device. `docker stats` adds the devices together, so its BlockIO value is 2 to 4 times too high.
+- Base (`ba7d231`), `UV_NO_SYNC=1 make test`: 2,274,271,232 bytes written (2.27 GB). `docker stats` showed 9.1 GB. The PGDATA peak was 514 MB, on an anonymous Docker volume.
+- Branch, the same command: 6,942,720 bytes written (6.9 MB). `docker stats` showed 13.9 MB. The PGDATA peak in the tmpfs was 826 MB at the end of the session. Of this, `pg_wal` held up to 624 MB.
+- An earlier branch run of `api/tests` alone, with a 1 GB tmpfs, wrote 85.6 MB and used 76 % of the tmpfs. The base run of the same command was stopped at the 10-minute limit of the agent shell, so it has no partner value. That run is not in the PR draft.
+- tmpfs size: the WAL takes most of the space, because `max_wal_size` keeps its default of 1 GB. The data files (`base`) peaked at 135 MB. The WAL can pass 1 GB a little, because `max_wal_size` is a soft limit. The worst case is therefore about 1.2 GB. 2 GB covers it, and it is 2.4 times the measured peak. A tmpfs uses host memory only for the pages that it holds.
+- Wall time: base pytest 1967 s, branch pytest 1316 s. Other packets (098, 101) ran test sessions on the same host at the same time, so the values carry noise. Each run stopped after one live timing failure (base: `test_at89_2_idle_deadline_closes_while_event_frames_flow`, branch: `test_deadline_passed_during_hello`). The branch failure passed when run again alone. Both tests compare short deadlines (0.3 s) with real time.
+
+## 2026-12-24: leftover containers
+
+- Configuration: nothing in the repository sets `TESTCONTAINERS_RYUK_DISABLED`, and there is no `~/.testcontainers.properties`. The fixture starts Ryuk before the PostgreSQL container (`DockerContainer.start` calls `Reaper.get_instance()` first). So there is no window in which the container exists without Ryuk.
+- SIGKILL test: a session that hung after the container start was killed with SIGKILL. Ryuk removed the container about 15 seconds later. So a killed session alone does not leave a container.
+- Reproduced: in both base runs, the Ryuk container of the session disappeared 60 to 90 seconds after its start, while pytest kept running. Ryuk did not prune on the way out: the PostgreSQL container stayed up.
+  - The pytest process still held the Ryuk socket (fd 18), but the kernel had no TCP entry for it. A socket that receives a normal close stays in CLOSE_WAIT and is listed. So the connection was reset from the Ryuk side.
+  - Docker events show that Ryuk containers end by SIGKILL (exit 137). The normal session end also does this: `Reaper.delete_instance` (atexit) calls `stop()`, which force-removes Ryuk. Ryuk runs with `auto_remove=True`, so its logs go with it.
+  - When such a session then ends normally, the fixture removes the container itself. When it is killed (the first base run hit the 10-minute shell limit), the container stays behind. This is the leftover. That run left `467668a9d8db` with no Ryuk. It was removed by ID after the check.
+- A probe in the plugin logged every Ryuk stop and every fork in the session. In the branch run, the only Ryuk stop was the atexit stop of the session itself, at the end. No fork happened. In both branch runs, Ryuk stayed up for the whole session.
+- Not found: what kills or resets Ryuk early. Nothing in the repository removes containers by a broad filter (`run_e2e.py` and `tests/container_support.py` use the Compose project label or exact names). Possibly a process outside the repository, or the Docker proxy under the disk load of the base runs. The fix is not in the test setup, so the PR draft lists a follow-up.
+
+## 2026-12-24: the live deadline failure
+
+- `test_deadline_passed_during_hello` failed in all three full branch `make test` runs with `403` ("Live handshake refused (session)"). It passed in the one full base run.
+- The test sets the absolute deadline to `now() + 0.3 s` before the handshake. A handshake slower than 0.3 seconds finds the session expired. Spec 101 names this exact failure on `main` (CI run 51374327470, and full local runs under host load), and packet 101 fixes it.
+- The non-durable settings change no visibility: a commit with `synchronous_commit=off` is visible to other sessions at once. The adversarial test checks this.
+- It passed in every narrower run on the branch. These are 4 runs as a single file, one with all `test_live_*.py`, one after all of `tests/` and the full `api/tests` run. The full `make test` runs shared the host with test sessions of packets 098 and 101 and an E2E run. So this packet does not change the test. Packet 101 owns it.

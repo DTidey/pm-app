@@ -330,6 +330,9 @@ def test_e2e_database_service(e2e_model: dict, tmp_path: Path) -> None:
     assert database["tmpfs"] == ["/var/lib/postgresql/data"]
     assert "ports" not in database
     assert "ssl=on" in database["command"][0]
+    # Packet 108: throwaway data, so the server runs without durability.
+    for option in ("fsync=off", "synchronous_commit=off", "full_page_writes=off"):
+        assert f"-c {option}" in database["command"][0]
     (certs,) = database["volumes"]
     assert certs["source"] == str(tmp_path / "db-tls") and certs["read_only"] is True
 

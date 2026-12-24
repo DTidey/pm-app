@@ -41,6 +41,16 @@ TLS_COMMAND = (
     " -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem"
     " -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key"
 )
+# Packet 108: test-only, throwaway data, so no durability. One session's container wrote 3-4 GB
+# on the dev server (713 GB in 22 h in total). PGDATA (the image default) stays in memory, and
+# these options cut the rest. No test uses replication or logical decoding, so wal_level=minimal.
+NON_DURABLE_OPTIONS = (
+    " -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
+    " -c wal_level=minimal -c max_wal_senders=0"
+)
+PGDATA = "/var/lib/postgresql/data"
+# Docker mount options, not only a size: the testcontainers call passes them on unchanged.
+PGDATA_TMPFS_OPTIONS = "size=2g"
 RUNTIME_ROLE = "pm_runtime"
 RUNTIME_PASSWORD = "runtime-test-only"  # throwaway test container only
 
@@ -56,7 +66,11 @@ def _clean_pm_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(scope="session")
 def postgres() -> Iterator[PostgresContainer]:
     require_docker(os.environ)
-    container = PostgresContainer(POSTGRES_IMAGE, driver="psycopg").with_command(TLS_COMMAND)
+    container = (
+        PostgresContainer(POSTGRES_IMAGE, driver="psycopg")
+        .with_command(TLS_COMMAND + NON_DURABLE_OPTIONS)
+        .with_tmpfs_mount(PGDATA, PGDATA_TMPFS_OPTIONS)
+    )
     with container:
         yield container
 
