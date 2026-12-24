@@ -72,6 +72,14 @@ Out of scope / non-goals:
 - AC8: The test names name AT-101. Every case passes on `main`, or the PR draft lists the defect and its fix under "Items for the approver".
 - AC9: A `task.left_board` frame for a card on a page that the board did not load reloads each column with a next page. The column total then omits the card.
 
+## Reload cost of a filtered team board (packet 107)
+The fix of AC9 reloads columns that possibly do not hold the departed card. The client cannot tell a card behind a filter from a card on an unloaded page. The numbers come from `log/095-at101-validation.md`. Nobody ran AT-101 again for this note.
+- One departure is one `task.left_board` frame for each tab. All four tabs of the owner received exactly one.
+- Tab 2 (filtered): before the move, it loaded every filtered page. No column had a next page, so the departure reloaded no column. The cost was zero reads.
+- Tab 3 (unfiltered, page of T not loaded): the To Do total went from 74 to 73. The server page size is 50. So the To Do reload read the 50 loaded cards again, in the existing background column read.
+- Worst case for a filtered team board: the board has four columns. A filtered board with a next page in each column reloads all four columns for one departure. Each read covers the loaded cards of its column.
+- A filter that excludes T gives the same reads as an unloaded page. The reads go through the REST API, which applies POL-01.
+
 ## Security considerations
 - No meaningful security impact. The packet adds tests and one client reload. It changes no API, no access rule and no migration.
 - The fix sends more background column reads through the REST API, which applies POL-01. A stale total no longer counts a task that the watcher cannot read now.

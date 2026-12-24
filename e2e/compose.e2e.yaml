@@ -8,7 +8,8 @@
 
 services:
   # A throwaway PostgreSQL 17 test container with TLS, as in tests/test_database_ca.py. The
-  # `dev` profile itself has no database container (DEC-31.5). The data is on tmpfs.
+  # `dev` profile itself has no database container (DEC-31.5). The data is on tmpfs, and the
+  # server runs without durability: the data is throwaway (packet 108).
   db:
     image: ${PM_E2E_POSTGRES_IMAGE:?PM_E2E_POSTGRES_IMAGE is not set. Run make e2e-dev.}
     # PostgreSQL refuses a key that the server user does not own, so root copies the mounted
@@ -20,6 +21,8 @@ services:
         && install -o postgres -g postgres -m 644 /certs/server.crt /tmp/server.crt
         && exec docker-entrypoint.sh postgres -c ssl=on
         -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key
+        -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+        -c wal_level=minimal -c max_wal_senders=0
     environment:
       POSTGRES_DB: pm_e2e
       POSTGRES_PASSWORD: ${PM_E2E_POSTGRES_PASSWORD:?PM_E2E_POSTGRES_PASSWORD is not set. Run make e2e-dev.}

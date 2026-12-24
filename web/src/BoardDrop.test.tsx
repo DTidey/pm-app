@@ -229,10 +229,8 @@ test("a pending drop keeps the board still and blocks other drops", async () => 
   expect(cardItem("T-2").hasAttribute("draggable")).toBe(false);
   drag("T-2", region(/^In Progress/));
   const moveTo = within(screen.getByRole("group", { name: "Move T-2 to" }));
-  expect(
-    (moveTo.getByRole("button", { name: "Done" }) as HTMLButtonElement)
-      .disabled,
-  ).toBe(true);
+  // Packet 105: inactive (aria-disabled), not disabled, so a focused button keeps the focus
+  expect(moveTo.getByRole("button", { name: "Done" }).getAttribute("aria-disabled")).toBe("true");
   expect(
     (screen.getByRole("button", { name: "Refresh" }) as HTMLButtonElement)
       .disabled,

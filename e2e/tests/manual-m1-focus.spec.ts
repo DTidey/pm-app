@@ -1,15 +1,14 @@
 // Packet 063: the known focus losses of manual session M1 (AT-31.1). Manual M1 step 1 says "The
 // focus is always visible", and step 3 says "The focus stays visible". In the packet 063 runs the
-// focus went to the page after each action below. A fix needs application code, which packet 063
-// does not change (spec 063, Questions for David). Each case stays test.fixme until a packet fixes
-// it. Remove the fixme to run the check. The main M1 test keeps its other focus checks.
+// focus went to the page after each action below (spec 063, Questions for David, items 1 and 3).
+// Packet 105 fixed them and removed the test.fixme marks. The checks did not change.
 import { expect, test } from "@playwright/test";
 
 import { expectVisibleFocus, tabTo } from "./manual-input";
 import { holdRequest, moveButton, notice, openBoard, request, seedProject, signedInPage, stamp, waitIdle } from "./manual-support";
 import { USERS, card, column, escapeRegExp } from "./support";
 
-test.fixme("Create project gives the focus to the open form (AT-31.1 step 1)", async ({ browser }) => {
+test("Create project gives the focus to the open form (AT-31.1 step 1)", async ({ browser }) => {
   const b = await signedInPage(browser, USERS.contributor);
   await tabTo(b.page, "Projects", { boundary: "page load" });
   await b.page.keyboard.press("Enter");
@@ -21,7 +20,7 @@ test.fixme("Create project gives the focus to the open form (AT-31.1 step 1)", a
   await b.context.close();
 });
 
-test.fixme("Create on the project form keeps a visible focus (AT-31.1 step 1)", async ({ browser }) => {
+test("Create on the project form keeps a visible focus (AT-31.1 step 1)", async ({ browser }) => {
   const b = await signedInPage(browser, USERS.contributor);
   const name = `Focus project ${stamp()}`;
   await tabTo(b.page, "Projects", { boundary: "page load" });
@@ -37,7 +36,7 @@ test.fixme("Create on the project form keeps a visible focus (AT-31.1 step 1)", 
   await b.context.close();
 });
 
-test.fixme("Move to that changes the column keeps a visible focus (AT-31.1 step 3)", async ({ browser }) => {
+test("Move to that changes the column keeps a visible focus (AT-31.1 step 3)", async ({ browser }) => {
   const word = stamp();
   const title = `Focus move ${word}`;
   const b = await signedInPage(browser, USERS.contributor);
@@ -51,7 +50,7 @@ test.fixme("Move to that changes the column keeps a visible focus (AT-31.1 step 
   await b.context.close();
 });
 
-test.fixme("Save on the task page keeps a visible focus (AT-31.1 step 4)", async ({ browser }) => {
+test("Save on the task page keeps a visible focus (AT-31.1 step 4)", async ({ browser }) => {
   const word = stamp();
   const title = `Focus save ${word}`;
   const b = await signedInPage(browser, USERS.contributor);
@@ -73,7 +72,7 @@ test.fixme("Save on the task page keeps a visible focus (AT-31.1 step 4)", async
 // Round 4: the Enter on Create of the task form. While the create runs, the board disables the
 // focused Create button, and the focus goes to the page until the form closes. Then Create task
 // gets the focus back (KX-09). The test holds the create request, so the pending state is stable.
-test.fixme("the pending create keeps a visible focus (AT-31.1 step 2, AT-31.4 step 3)", async ({ browser }) => {
+test("the pending create keeps a visible focus (AT-31.1 step 2, AT-31.4 step 3)", async ({ browser }) => {
   const word = stamp();
   const b = await signedInPage(browser, USERS.contributor);
   const project = await seedProject(b.page, `Focus create ${word}`, { todo: [`Focus first ${word}`] });
@@ -90,12 +89,16 @@ test.fixme("the pending create keeps a visible focus (AT-31.1 step 2, AT-31.4 st
   await held.reached;
   await expectVisibleFocus(b.page, "during the pending create");
   held.release();
+  // Packet 105: the held create ends before the route goes, as in manual-m5-held.spec.ts. Without
+  // this wait, the route continues after the unroute and fails with "Route is already handled".
+  // The form names no team, so the server refuses the create. Any answer ends the pending state.
+  await expect(form.getByRole("button", { name: "Create", exact: true })).not.toHaveAttribute("aria-disabled");
   await held.stop();
   await b.context.close();
 });
 
 // Round 4: Edit on the task page. The editor opens, and the focus goes to the page.
-test.fixme("Edit opens the editor with a visible focus (AT-31.1 step 4)", async ({ browser }) => {
+test("Edit opens the editor with a visible focus (AT-31.1 step 4)", async ({ browser }) => {
   const word = stamp();
   const title = `Focus edit ${word}`;
   const b = await signedInPage(browser, USERS.contributor);

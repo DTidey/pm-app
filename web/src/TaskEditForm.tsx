@@ -6,6 +6,11 @@
 // draft. When the reloaded `change_revision` differs from the base, the form shows "Changed by
 // <name>" in a polite live region and the current values of the changed fields. Focus does not
 // move. The save still sends the base `detail_revision` (D-05, CON-01).
+//
+// Packet 105 (spec 063 items 1, 4 and 5): the focused Save and Title keep the focus during the
+// save. Each new change of another user adds a new text node to the status region, so a screen
+// reader announces it also when the text is the same. After a 409 the form keeps the list of the
+// current values that differ from the draft's old base.
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -110,6 +115,8 @@ export function TaskEditForm(props: TaskEditFormProps) {
   const [alert, setAlert] = useState("");
   const [pending, setPending] = useState(false);
   const [teams, setTeams] = useState<Team[]>([]);
+  // Packet 105 (spec 063 item 5): the current values of the last 409, against the old base.
+  const [conflictValues, setConflictValues] = useState<[string, string][]>([]);
   // False after the form unmounts, so a write answer that arrives later changes no state.
   const mounted = useRef(true);
   useEffect(() => {
@@ -132,7 +139,7 @@ export function TaskEditForm(props: TaskEditFormProps) {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending) {
+    if (pending || busy) {
       return;
     }
     const body = changes(base, draft);
@@ -143,6 +150,7 @@ export function TaskEditForm(props: TaskEditFormProps) {
     setPending(true);
     setErrors({});
     setAlert("");
+    setConflictValues([]);
     const result = await write(() => updateTask(task.id, base.detail_revision, body, csrfToken()));
     if (!mounted.current) {
       return; // the form or the page closed: no state update
@@ -160,6 +168,7 @@ export function TaskEditForm(props: TaskEditFormProps) {
       return;
     }
     if (result.kind === "conflict" && isTaskDetail(result.current, task.id)) {
+      setConflictValues(currentValues(base, result.current));
       setBase(result.current);
     }
     if (result.kind !== "signed-out") {
@@ -171,12 +180,15 @@ export function TaskEditForm(props: TaskEditFormProps) {
   // Packet 030 (RT-03): another change committed after the base. The name is the actor of the
   // latest committed change.
   const changed = task.change_revision !== base.change_revision;
-  const current = changed ? currentValues(base, task) : [];
+  const current = changed ? currentValues(base, task) : conflictValues;
   return (
     <form className="panel" aria-label="Edit task" onSubmit={(event) => void submit(event)}>
       {pending && <p role="status">Saving.</p>}
       {alert !== "" && <p role="alert">{alert}</p>}
-      <p role="status">{changed ? `Changed by ${personName(task.updated_by)}.` : ""}</p>
+      <p role="status">
+        {/* Packet 105: a new node for each change, keyed by its revision (spec 063 item 4) */}
+        {changed && <span key={task.change_revision}>{`Changed by ${personName(task.updated_by)}.`}</span>}
+      </p>
       {current.length > 0 && (
         <dl className="task-facts" aria-label="Current values">
           {current.map(([label, value]) => (
@@ -193,7 +205,9 @@ export function TaskEditForm(props: TaskEditFormProps) {
         <Input
           id="edit-title"
           value={draft.title}
-          disabled={pending}
+          // Packet 105 (spec 063 item 1): Enter in the field saves, so the field keeps the focus
+          readOnly={pending}
+          aria-disabled={pending || undefined}
           onChange={(event) => setDraft({ ...draft, title: event.target.value })}
           {...describedBy("edit-title-error", errors.title)}
         />
@@ -228,7 +242,8 @@ export function TaskEditForm(props: TaskEditFormProps) {
         <FieldError id="edit-team-error" messages={errors.team_id} />
       </div>
       <div className="actions">
-        <Button type="submit" disabled={pending || busy}>
+        {/* Packet 105 (spec 063 item 1): inactive, not disabled, during a write. submit() waits. */}
+        <Button type="submit" aria-disabled={pending || busy || undefined}>
           Save
         </Button>
         <Button variant="outline" type="button" disabled={pending} onClick={onCancel}>

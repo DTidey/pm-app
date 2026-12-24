@@ -51,16 +51,17 @@ dev-certs:
 	chmod 644 .dev-certs/key.pem
 	install -m 644 "$$(mkcert -CAROOT)/rootCA.pem" .dev-certs/rootCA.pem
 
-# ADR-0008 validation spike (packet 010). Not part of `make test` or CI: the `spike` dependency
-# group and the tests in spikes/adr-0008/ run only here. Needs Docker. Environment variables in
+# ADR-0008 validation spike (packet 010). Not part of `make test` or CI: the tests in
+# spikes/adr-0008/ run only here. Packet 104 moves Procrastinate to the runtime dependencies, so
+# the `spike` dependency group is gone. Needs Docker. Environment variables in
 # spikes/adr-0008/README.md set the repetition counts.
 spike-0008:
-	uv run --group spike pytest spikes/adr-0008/tests -p no:cacheprovider -s
+	uv run pytest spikes/adr-0008/tests -p no:cacheprovider -s
 
 # Point 11 of the spike (packet 014): the check before send of ARCHITECTURE.md 6.3, alone. Not
 # part of `make test` or CI. Needs Docker. `make spike-0008` also runs it.
 spike-0008-v11:
-	uv run --group spike pytest spikes/adr-0008/tests/test_v11_check_before_send.py -p no:cacheprovider -s
+	uv run pytest spikes/adr-0008/tests/test_v11_check_before_send.py -p no:cacheprovider -s
 
 # Browser smoke test (packet 015). Not part of `make test` or the `CI` workflow. The `E2E` workflow
 # runs it on push to main and on manual start (packet 016). Needs Docker and network access

@@ -84,7 +84,7 @@ def test_migrate_command(fake_bin: Path) -> None:
     ("args", "env", "message"),
     [
         ([], API_ENV, "expected a command"),
-        (["worker"], API_ENV, "unknown command 'worker'"),
+        (["workers"], API_ENV, "unknown command 'workers'"),
         (["API"], API_ENV, "unknown command 'API'"),
         (["api", "--workers", "4"], API_ENV, "expected exactly one command"),
         (["api"], {}, "PM_FORWARDED_ALLOW_IPS is not set"),
@@ -188,3 +188,29 @@ def test_every_operator_command_is_dispatched(fake_bin: Path) -> None:
         assert command in usage, command
         result = _run(fake_bin, [command], {"PM_MIGRATION_DATABASE_URL": "placeholder"})
         assert result.stdout.splitlines()[:3] == ["python", "-m", "pm.operator"], command
+
+
+# Packet 104 AC8: `worker` runs the Procrastinate worker and the relay, `python -m pm.worker`
+def test_worker_command(fake_bin: Path) -> None:
+    result = _run(fake_bin, ["worker"], {"PM_DATABASE_URL": "placeholder"})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["python", "-m", "pm.worker"]
+
+
+# Packet 104 AC8 adversarial: the worker refuses the migration URL (OI-12) and extra arguments
+@pytest.mark.parametrize(
+    ("args", "env", "message"),
+    [
+        (["worker"], {"PM_MIGRATION_DATABASE_URL": "x"}, "must not receive the migration URL"),
+        (["worker"], {"PM_MIGRATION_DATABASE_URL": ""}, "must not receive the migration URL"),
+        (["worker", "--queues", "exports"], {}, "expected exactly one command"),
+    ],
+    ids=["migration-url", "empty-migration-url", "extra-arguments"],
+)
+def test_adversarial_worker_refused(
+    fake_bin: Path, args: list[str], env: dict[str, str], message: str
+) -> None:
+    result = _run(fake_bin, args, env)
+    assert result.returncode == 64
+    assert message in result.stderr
+    assert result.stdout == ""

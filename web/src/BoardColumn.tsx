@@ -38,6 +38,8 @@ interface BoardColumnProps {
   select?: ColumnSelect;
   // Packet 100 (CF-06): the fields on the cards, one stable list for the board.
   cardFields?: CardField[];
+  // Packet 105 (KX-07): the card of the write that waits for its answer, or null.
+  pendingId?: string | null;
 }
 
 const NO_CARD_FIELDS: CardField[] = [];
@@ -65,6 +67,7 @@ function CardList(props: BoardColumnProps & { held: boolean; complete: boolean }
             canReorder={onReorder !== undefined}
             moving={moving}
             held={held}
+            pending={card.id === props.pendingId}
             draggable={drag.card(column, index).draggable === true}
             dragging={drag.dragging === card.id}
             actions={actions}

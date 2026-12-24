@@ -187,8 +187,8 @@ test("M3 (AT-31.4): the 375 px view with the Column selector works by keyboard, 
         await activate(page, button, { from: action === "up" ? undefined : GAP_REORDER, across: GAP_REORDER });
         await expect.poll(() => titlesOf(page, "To Do")).toEqual(order);
       });
-      // Known loss: a keyboard reorder loses the focus in Chromium (spec 063, Questions for David).
-      // manual-m4-reorder-focus.spec.ts holds that check as test.fixme.
+      // A keyboard reorder lost the focus in Chromium until packet 105 (spec 063, Questions for
+      // David). manual-m4-reorder-focus.spec.ts checks it.
     }
   });
 

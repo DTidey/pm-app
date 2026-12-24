@@ -1,8 +1,9 @@
 # pm-app Compose stack (packet 003, ARCHITECTURE.md 12.1 and 12.8).
 #
 # Profiles:
-#   prod     proxy, api                          production-like stack
-#   dev      dex, api-dev, web-dev, proxy-dev    development stack, https://pm.localhost:8443
+#   prod     proxy, api, worker                  production-like stack
+#   dev      dex, api-dev, web-dev, proxy-dev,   development stack, https://pm.localhost:8443
+#            worker
 #                                                (the port is PM_DEV_HTTPS_PORT, default 8443,
 #                                                or the public origin PM_DEV_PUBLIC_ORIGIN of
 #                                                DEC-51, packet 066)
@@ -100,6 +101,27 @@ services:
       replicas: 1
     volumes:
       - *database-ca
+    networks:
+      - pm
+
+  # ---- prod and dev ----
+  # Packet 104 (ARCHITECTURE.md 12.1): one Procrastinate worker process on the `default` queue,
+  # with the outbox relay. It runs as the runtime role, with the API's database URL and no other
+  # secret. No port. The image health check probes the API port, so it is off here. The dev
+  # profile runs the code of the image: a change under api/src needs a rebuild of the worker.
+  worker:
+    profiles: [prod, dev]
+    build: *app-build
+    image: pm-app:${PM_IMAGE_TAG:-local}
+    command: ["worker"]
+    user: "10001:10001"
+    restart: unless-stopped
+    environment:
+      PM_DATABASE_URL: *runtime-url
+    volumes:
+      - *database-ca
+    healthcheck:
+      disable: true
     networks:
       - pm
 

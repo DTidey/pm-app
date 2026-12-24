@@ -2,8 +2,9 @@
 // Move to top and Move to bottom each move the card. The test reaches each button with Tab and
 // activates it with Enter or Space. A counter proves that no pointer press and no drag happened.
 // After each reorder, the board shows the new order and the server stores it.
-// The focus after a keyboard reorder is a known gap of manual-m4-reorder-focus.spec.ts
-// (test.fixme), so each Tab walk starts at that named boundary. This test does not check the focus.
+// The focus after a keyboard reorder was a known gap until packet 105. manual-m4-reorder-focus.spec.ts
+// checks it. Each Tab walk still names the boundary, which only allows the page focus. This test does
+// not check the focus.
 import { expect, test } from "@playwright/test";
 
 import { countInput, inputOf, resetInput, tabTo } from "./manual-input";

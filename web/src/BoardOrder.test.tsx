@@ -68,7 +68,7 @@ function reorderButton(name: string): HTMLButtonElement {
 }
 
 // Packet 029 round 3 (finding 8): a position that the card cannot take keeps the button focusable
-// and inactive (aria-disabled). A running request still disables it.
+// and inactive (aria-disabled). Packet 105: a running request makes it inactive the same way.
 function positional(name: string): boolean {
   const button = reorderButton(name);
   return button.getAttribute("aria-disabled") === "true" && !button.disabled;
@@ -250,15 +250,16 @@ test("a pending reorder disables the other reorder and Move to buttons", async (
   await screen.findByText("T-3");
   fireEvent.click(reorderButton("Move T-3 to top"));
   expect(todoTitles()).toEqual(["T-1", "T-2", "T-3"]);
-  expect(reorderButton("Move T-2 up").disabled).toBe(true);
+  // Packet 105: the buttons wait as inactive controls (aria-disabled), so the focus stays
+  expect(positional("Move T-2 up")).toBe(true);
   const moveTo = within(screen.getByRole("group", { name: "Move T-1 to" }));
-  expect((moveTo.getByRole("button", { name: "Done" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(moveTo.getByRole("button", { name: "Done" }).getAttribute("aria-disabled")).toBe("true");
   expect(cardItem("T-1").hasAttribute("draggable")).toBe(false);
   await act(async () => {
     pending.resolve(json(T3));
   });
   await waitFor(() => expect(todoTitles()).toEqual(["T-3", "T-1", "T-2"]));
-  await waitFor(() => expect(reorderButton("Move T-2 up").disabled).toBe(false));
+  await waitFor(() => expect(reorderButton("Move T-2 up").getAttribute("aria-disabled")).toBeNull());
 });
 
 // AC15 (KX-11): Sort by changes the page address and reloads the board with sort and dir. While
@@ -721,12 +722,12 @@ test("a reorder waits for a pending Refresh, and the moved order stays", async (
   renderBoard();
   await screen.findByText("T-2");
   fireEvent.click(refreshButton());
-  expect(reorderButton("Move T-2 up").disabled).toBe(true);
+  expect(positional("Move T-2 up")).toBe(true); // packet 105: aria-disabled
   expect(cardItem("T-2").hasAttribute("draggable")).toBe(false);
   await act(async () => {
     pendingRefresh.resolve(json(board([T1, T2])));
   });
-  await waitFor(() => expect(reorderButton("Move T-2 up").disabled).toBe(false));
+  await waitFor(() => expect(reorderButton("Move T-2 up").getAttribute("aria-disabled")).toBeNull());
   fireEvent.click(reorderButton("Move T-2 up"));
   await screen.findByText("T-2 moved up.");
   expect(todoTitles()).toEqual(["T-2", "T-1"]);

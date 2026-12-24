@@ -83,7 +83,8 @@ function boardControls(page: Page): Promise<Controls[][]> {
             return {
               count: buttons.length,
               visible: buttons.length > 0 && buttons.every((button) => button.checkVisibility()),
-              disabled: buttons.length > 0 && buttons.every((button) => button.disabled),
+              // Packet 105: aria-disabled (inactive, keeps the focus) also counts as off
+              disabled: buttons.length > 0 && buttons.every((button) => button.disabled || button.getAttribute("aria-disabled") === "true"),
             };
           }),
         ),

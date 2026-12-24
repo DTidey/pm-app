@@ -190,6 +190,9 @@ interface Context {
   access: number;
   running: Token | null;
   fresh: () => boolean;
+  // Packet 105 (KX-07, UX-01): the end of the pending state of a card write. The state ends when
+  // the board reports the result: the saved notice, or the failure alert after the reload.
+  settle: (cardId: string) => void;
 }
 
 function stale(ctx: Context, token: Token): boolean {
@@ -591,6 +594,7 @@ async function move(
   }
   if (outcome.kind === "ok") {
     ctx.report(MOVE_SAVED, ""); // round 5: no task ID before the decision
+    ctx.settle(card.id);
     ctx.moved = { card, status }; // KX-08: the next load of the current view decides
   }
   // A reload after a write is a refetch, without the marker (SES-01 item 3). Packet 051 round 3:
@@ -600,6 +604,7 @@ async function move(
     const problem = outcome.kind === "conflict" ? MOVE_PROBLEMS.get(outcome.problem ?? "") : null;
     const reason = problem ?? MOVE_FAILURES[outcome.kind] ?? "The move failed.";
     ctx.report("", reloaded === "ok" ? `${reason} The board is reloaded.` : reason);
+    ctx.settle(card.id); // packet 105: the failure state replaces the pending state
   }
 }
 
@@ -617,6 +622,7 @@ async function reorder(ctx: Context, card: TaskCard, placement: Placement, where
   const notice = outcome.kind === "ok" ? `${card.display_id} moved ${where}.` : "";
   if (notice !== "") {
     ctx.report(notice, "");
+    ctx.settle(card.id);
   }
   // A dropped follow-up read reports as "silent": the reason shows without a reload claim.
   const fresh = isCurrentSession(session);
@@ -625,6 +631,7 @@ async function reorder(ctx: Context, card: TaskCard, placement: Placement, where
   };
   if (outcome.kind !== "ok") {
     ctx.report("", withReload(REORDER_FAILURES[outcome.kind] ?? "The reorder failed.", reload));
+    ctx.settle(card.id);
   } else if (reload.kind === "failed") {
     ctx.report(notice, reload.message);
   } else if (reload.kind === "ok" && !shows(ctx.view(), card.id)) {
@@ -845,6 +852,8 @@ export function useBoard(
   restore?: Restore,
 ) {
   const { busy, working, run } = useSerialQueue();
+  // Packet 105 (KX-07, UX-01): the card of the write that waits for its answer, or null.
+  const [pending, setPending] = useState<string | null>(null);
   const [result, setResult] = useState<ApiResult<BoardView> | null>(null);
   // Packet 029 (RT-02, KX-01): the time of the last board or column answer that applied.
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
@@ -953,6 +962,7 @@ export function useBoard(
       access: 0,
       running: null,
       fresh: () => context.running === null || !stale(context, context.running),
+      settle: (cardId) => setPending((current) => (current === cardId ? null : current)),
     };
     return context;
   });
@@ -1142,10 +1152,16 @@ export function useBoard(
       interaction === "background" ? background() : unit(() => load(ctx, interaction)),
     dragState,
     loadMore: (status: WorkflowState) => unit(() => loadMore(ctx, status)),
-    move: (card: TaskCard, status: WorkflowState, drop?: Placement) =>
-      unit(() => move(ctx, card, status, drop)),
-    reorder: (card: TaskCard, placement: Placement, where: string) =>
-      unit(() => reorder(ctx, card, placement, where)),
+    // Packet 105: the pending state starts with the input. A unit that stops early ends it too.
+    pending,
+    move: (card: TaskCard, status: WorkflowState, drop?: Placement) => {
+      setPending(card.id);
+      return unit(() => move(ctx, card, status, drop)).finally(() => ctx.settle(card.id));
+    },
+    reorder: (card: TaskCard, placement: Placement, where: string) => {
+      setPending(card.id);
+      return unit(() => reorder(ctx, card, placement, where)).finally(() => ctx.settle(card.id));
+    },
   };
 }
 

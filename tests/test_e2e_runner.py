@@ -302,7 +302,8 @@ def e2e_model(tmp_path: Path) -> dict:
 def test_e2e_compose_model(e2e_model: dict, tmp_path: Path) -> None:
     services = e2e_model["services"]
     assert e2e_model["name"] == PROJECT
-    assert set(services) == {"db", "dex", "api-dev", "web-dev", "proxy-dev"}
+    # Packet 104: the dev profile also starts the job worker.
+    assert set(services) == {"db", "dex", "api-dev", "web-dev", "proxy-dev", "worker"}
     assert ".dev-certs" not in json.dumps(e2e_model)
     (ca,) = [v for v in services["api-dev"]["volumes"] if v["target"] == "/etc/pm-app/dev-ca.pem"]
     assert ca["source"] == str(tmp_path / "tls/ca.pem")
@@ -321,6 +322,16 @@ def test_e2e_compose_model(e2e_model: dict, tmp_path: Path) -> None:
     assert all(service["image"].endswith(f":e2e-{RUN_ID}") for service in _built(services))
 
 
+# Packet 108 (AC5): throwaway data, so the E2E server runs without durability.
+E2E_NON_DURABLE_OPTIONS = (
+    "fsync=off",
+    "synchronous_commit=off",
+    "full_page_writes=off",
+    "wal_level=minimal",
+    "max_wal_senders=0",
+)
+
+
 # AC4: the database is a PostgreSQL 17 test container with TLS, data on tmpfs, no port
 def test_e2e_database_service(e2e_model: dict, tmp_path: Path) -> None:
     database = e2e_model["services"]["db"]
@@ -329,6 +340,9 @@ def test_e2e_database_service(e2e_model: dict, tmp_path: Path) -> None:
     assert database["tmpfs"] == ["/var/lib/postgresql/data"]
     assert "ports" not in database
     assert "ssl=on" in database["command"][0]
+    command = " ".join(database["command"][0].split())
+    for option in E2E_NON_DURABLE_OPTIONS:
+        assert f"-c {option} " in f"{command} ", option
     (certs,) = database["volumes"]
     assert certs["source"] == str(tmp_path / "db-tls") and certs["read_only"] is True
 
@@ -1237,7 +1251,7 @@ def test_pulled_images_of_the_e2e_model(e2e_full_model: dict) -> None:
     assert runner.repository(dex) == "ghcr.io/dexidp/dex"
     # Every other service of the run is built under the run's tag.
     built = {name for name, service in e2e_full_model["services"].items() if "build" in service}
-    assert built == {"api-dev", "web-dev", "proxy-dev", "migrate", "operator"}
+    assert built == {"api-dev", "web-dev", "proxy-dev", "migrate", "operator", "worker"}
 
 
 # Packet 022 AC2: a new pinned service without `build` is in the list with no code change

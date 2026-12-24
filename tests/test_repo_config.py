@@ -431,6 +431,9 @@ RUNTIME_LIBRARIES = {
     "fractional-indexing": ("", "0.1"),
     "httpx2": ("", "2"),
     "joserfc": ("", "1"),
+    # Packet 104 (DEC-52.2): the job worker of ADR-0008. The 3.12 line: a later release can change
+    # the schema, and then needs its own Alembic migration (spec 065 section g).
+    "procrastinate": ("", "3.12"),
     "psycopg": ("[binary]", "3"),
     "pydantic": ("", "2"),
     "pydantic-settings": ("", "2"),
@@ -669,9 +672,10 @@ def test_makefile_targets() -> None:
             "chmod 644 .dev-certs/key.pem",
             'install -m 644 "$$(mkcert -CAROOT)/rootCA.pem" .dev-certs/rootCA.pem',
         ],
-        "spike-0008": ["uv run --group spike pytest spikes/adr-0008/tests -p no:cacheprovider -s"],
+        # Packet 104: Procrastinate is a runtime dependency, so no `spike` group.
+        "spike-0008": ["uv run pytest spikes/adr-0008/tests -p no:cacheprovider -s"],
         "spike-0008-v11": [
-            "uv run --group spike pytest spikes/adr-0008/tests/test_v11_check_before_send.py"
+            "uv run pytest spikes/adr-0008/tests/test_v11_check_before_send.py"
             " -p no:cacheprovider -s"
         ],
         "e2e-dev": ["uv run python e2e/run_e2e.py"],

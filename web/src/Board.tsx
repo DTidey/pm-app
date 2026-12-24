@@ -40,7 +40,7 @@
 // ranges stay in page memory with the text (DEC-29.5). A purge drops the offered fields, the
 // chosen names and the open pickers. `useBoardFieldUpkeep` removes a filter or a sort that the
 // board no longer offers, with a notice (AC-29 rule 3).
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
@@ -276,6 +276,7 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
       : { counts: visit.position.counts, onRestored: () => setRestored((count) => count + 1) },
   );
   const board = useBoard(target, me.csrf_token, chosen, onSignedOut, report, notes, restore);
+  const keepCardFocus = useCardFocus(board.busy);
   useScrollRestore(restored, visit.position);
   // Round 2 (finding 3): the options load only for a board that the user can read: an ok answer,
   // or an unknown filter reference. After a purge, they load again only when such an answer is back.
@@ -493,11 +494,13 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
           narrow={narrow ? { chosen: column, onChoose: chooseColumn } : null}
           busy={busy}
           working={working}
+          pendingId={board.pending}
           onCancel={(reason) => report(reason, "")}
           onDragState={dragState}
           onMove={
             writer
               ? (card, status, drop) => {
+                  keepCardFocus(card.id);
                   void board.move(card, status, drop);
                   refreshOptions();
                 }
@@ -507,7 +510,10 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
           onReorder={
             // KX-11: only on cards loaded in manual order, and not while a sort is chosen
             writer && !isSorted(order) && !isSorted(shown.order)
-              ? (card, placement, where) => void board.reorder(card, placement, where)
+              ? (card, placement, where) => {
+                  keepCardFocus(card.id);
+                  void board.reorder(card, placement, where);
+                }
               : undefined
           }
           onLoadMore={(status) => void board.loadMore(status)}
@@ -761,6 +767,44 @@ function focusAfterForm(buttons: (HTMLButtonElement | null)[]) {
   (target ?? document.getElementById("board-heading"))?.focus();
 }
 
+// Packet 105 (spec 063 items 1 and 3, KX-09): the focus after a Move to or a reorder by a card
+// button. The button stays focusable during the write. A reorder moves the card in the column,
+// and the browser drops the focus of a moved element, so the same button gets it back. A Move to
+// removes the button with the card from its column. The focus then goes to the title link of the
+// card in its new column. When the board does not show the card, the focus goes to the column
+// selector of the narrow view, else to the board heading. Focus that the user moved stays.
+function useCardFocus(busy: boolean): (cardId: string) => void {
+  const kept = useRef<{ element: HTMLElement; cardId: string } | null>(null);
+  useEffect(() => {
+    const keep = kept.current;
+    if (keep === null) {
+      return;
+    }
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) {
+      if (!busy) {
+        kept.current = null;
+      }
+      return;
+    }
+    const link = document.querySelector<HTMLElement>(`[data-card-id="${keep.cardId}"] .card-title a`);
+    const target = keep.element.isConnected ? keep.element : link;
+    if (target !== null) {
+      target.focus();
+    } else if (!busy) {
+      (document.getElementById("board-column-choice") ?? document.getElementById("board-heading"))?.focus();
+    }
+    if (!busy) {
+      kept.current = null;
+    }
+  });
+  return useCallback((cardId: string) => {
+    const active = document.activeElement;
+    kept.current =
+      active instanceof HTMLElement && active.closest(".card-tools") !== null ? { element: active, cardId } : null;
+  }, []);
+}
+
 interface NarrowView {
   chosen: WorkflowState;
   onChoose: (status: WorkflowState) => void;
@@ -784,6 +828,8 @@ interface BoardColumnsProps {
   returnTo: ReturnState;
   // Packet 096: the selection of select mode, or absent.
   select?: Selection;
+  // Packet 105 (KX-07): the card of the write that waits for its answer, or null.
+  pendingId: string | null;
 }
 
 // KX-01: the four columns in the order of the server answer (To Do, In Progress, Blocked, Done).
@@ -828,6 +874,7 @@ function BoardColumns(props: BoardColumnsProps) {
             actions={actions}
             select={columnSelect}
             cardFields={cardFields}
+            pendingId={props.pendingId}
             footer={
               column.status === "done" && (
                 <DoneWindowNote window={doneWindow} onChange={onDoneScope} />

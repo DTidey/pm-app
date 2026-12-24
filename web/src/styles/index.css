@@ -86,6 +86,13 @@
     outline-offset: 2px;
   }
 
+  /* Packet 105 (spec 063 item 2): Chromium moves the focus of a native date field to a segment in
+     its own shadow tree, so the field does not match :focus-visible. It gets the same outline. */
+  input[type="date"]:focus-within {
+    outline: 3px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
   [role="alert"] {
     color: var(--color-destructive);
   }
@@ -429,6 +436,12 @@
   .card.dragging {
     border: 2px dashed var(--color-primary);
     padding: calc(var(--spacing-card-y) - 1px) calc(var(--spacing-card-x) - 1px);
+  }
+
+  /* Packet 105 (KX-07, UX-01): a card whose write waits for its answer. The Saving. chip shows the
+     pending state. The card keeps its place, so nothing moves before the server answers. */
+  .card.pending {
+    border-color: var(--color-progress);
   }
 
   .card-id {

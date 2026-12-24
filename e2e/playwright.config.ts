@@ -78,6 +78,8 @@ export default defineConfig({
     // Packet 063: the manual sessions M1 to M5 and M7 of AT-31 and AT-136, automated. Each test
     // builds its own project. The 3-second holds and the role change make it the longest project.
     { name: "manual-sessions", testMatch: /manual-m[1-5]-[a-z0-9-]+\.spec\.ts$/, dependencies: ["sign-in"] },
+    // Packet 105: the AT-136.11 measurement of the UX-01 feedback target at 1280 and 375 pixels.
+    { name: "feedback-timing", testMatch: "feedback-timing.spec.ts", dependencies: ["sign-in"] },
     // Packet 063: axe-core scans of the Increment 2 screens against WCAG 2.2 A and AA.
     { name: "axe", testMatch: "axe-scan.spec.ts", dependencies: ["sign-in"] },
     // Review round 4: the negative control of the N-017 leak check, on static pages. The Back
