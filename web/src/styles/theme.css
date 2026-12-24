@@ -39,6 +39,27 @@
   --color-done: #2f7a3a;
   --color-done-soft: #e4f1e2;
 
+  /* Packet 099 (CSP-01): the select option palette. The API accepts only these nine names
+     (`OptionColour`). Each text colour has 4.5:1 or more on its soft background. */
+  --color-option-grey: #5c574f;
+  --color-option-grey-soft: #ece8e1;
+  --color-option-red: #a8321f;
+  --color-option-red-soft: #f7e3dd;
+  --color-option-orange: #9a4510;
+  --color-option-orange-soft: #fbe6d6;
+  --color-option-yellow: #755600;
+  --color-option-yellow-soft: #f7efcc;
+  --color-option-green: #2b6f35;
+  --color-option-green-soft: #e4f1e2;
+  --color-option-teal: #0f6b62;
+  --color-option-teal-soft: #dcefeb;
+  --color-option-blue: #1d58a0;
+  --color-option-blue-soft: #e1eaf6;
+  --color-option-purple: #6a3d9e;
+  --color-option-purple-soft: #ede5f6;
+  --color-option-pink: #9e2f66;
+  --color-option-pink-soft: #f8e2ed;
+
   /* Radius, elevation and spacing (density comfortable) */
   --radius-card: 10px;
   --radius-control: 6px;

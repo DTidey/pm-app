@@ -105,9 +105,17 @@ export const UNREAD_COUNT = "GET /api/v1/me/notifications/unread-count";
 // test that does not name the comment route gets an empty discussion.
 const COMMENT_LIST = /^GET \/api\/v1\/tasks\/[^/?]+\/comments\?limit=\d+$/;
 
+// Packet 099 round 2: a Contributor's project board reads the project owner once, for the
+// "Project fields" control. A test that does not name the project route gets OWNER as the owner.
+const PROJECT_OWNER_READ = /^GET \/api\/v1\/projects\/([^/?]+)$/;
+
 function defaultHandler(key: string): Handler | undefined {
   if (key === UNREAD_COUNT) {
     return () => json({ unread: 0 });
+  }
+  const project = PROJECT_OWNER_READ.exec(key);
+  if (project !== null) {
+    return () => json({ ...projectSummary(), id: project[1] });
   }
   return COMMENT_LIST.test(key) ? () => json({ items: [], total: 0, next_cursor: null }) : undefined;
 }

@@ -27,7 +27,7 @@ export const SIGNED_OUT_PATH = "/auth/signed-out";
 export interface RequestOptions {
   interaction: Interaction;
   // Packet 018: PATCH and DELETE for the administration routes.
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   csrfToken?: string;
   // Packet 013: a JSON request body. Only the write routes send one.
   body?: unknown;
@@ -226,7 +226,23 @@ export type ApiResult<T> =
   // Packet 096 (BK-02): the `bulk_rejected` (422) and `bulk_stale` (409) bodies of packet 087.
   // Each item names a position in `task_ids` and a reason class, never a task.
   | { kind: "bulk-refused"; problem: BulkProblem; items: BulkProblemItem[] }
+  // Packet 099: a 422 problem body of the field definition routes (packet 084). `problem` is its
+  // `type`, so the field form shows the refusal next to its control.
+  | { kind: "field-refused"; problem: FieldProblem }
   | { kind: "failed" };
+
+export type FieldProblem =
+  | "field_settings_not_valid"
+  | "option_removal_not_allowed"
+  | "record_type_not_available"
+  | "field_key_not_available";
+
+const FIELD_PROBLEMS: ReadonlySet<string> = new Set<FieldProblem>([
+  "field_settings_not_valid",
+  "option_removal_not_allowed",
+  "record_type_not_available",
+  "field_key_not_available",
+]);
 
 export type BulkProblem = "bulk_rejected" | "bulk_stale";
 export type BulkReason = "not_found" | "denied" | "invalid" | "stale";
@@ -337,6 +353,9 @@ async function otherFailureOf<T>(response: Response): Promise<ApiResult<T>> {
         return { kind: "bulk-refused", ...refusal };
       }
       const type = (body as { type?: unknown } | null)?.type;
+      if (typeof type === "string" && FIELD_PROBLEMS.has(type)) {
+        return { kind: "field-refused", problem: type as FieldProblem };
+      }
       return type === "invalid_reference" ? { kind: "invalid-reference" } : { kind: "failed" };
     }
     default:

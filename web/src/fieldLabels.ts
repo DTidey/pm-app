@@ -1,0 +1,69 @@
+// Packet 099: the screen names of the field types, palette colours and flags.
+import type { FieldDefinition, FieldTier, FieldType, OptionColour } from "./fieldsApi";
+
+export const TYPE_LABELS: Record<FieldType, string> = {
+  text: "Text",
+  long_text: "Long text",
+  number: "Number",
+  date: "Date",
+  single_select: "Single select",
+  multi_select: "Multi select",
+  person: "Person",
+  checkbox: "Checkbox",
+  url: "URL",
+};
+
+export const FIELD_TYPES = Object.keys(TYPE_LABELS) as FieldType[];
+
+export const COLOUR_LABELS: Record<OptionColour, string> = {
+  grey: "Grey",
+  red: "Red",
+  orange: "Orange",
+  yellow: "Yellow",
+  green: "Green",
+  teal: "Teal",
+  blue: "Blue",
+  purple: "Purple",
+  pink: "Pink",
+};
+
+// CF-11 (C) and DEC-52.13: the definition limits of packet 084 (`enums.py`).
+export const FIELD_LIMITS: Record<FieldTier, number> = { organisation: 50, project: 30 };
+export const OPTIONS_MAX = 100;
+export const LABEL_MAX = 100;
+export const OPTION_LABEL_MAX = 100;
+export const UNIT_MAX = 20;
+export const DECIMAL_PLACES_MAX = 6;
+
+export function isSelect(type: FieldType): boolean {
+  return type === "single_select" || type === "multi_select";
+}
+
+// The type with its setting, for the field list.
+export function typeSummary(field: FieldDefinition): string {
+  const name = TYPE_LABELS[field.type];
+  if (field.type === "person") {
+    return field.settings.cardinality === "multiple" ? `${name} (several people)` : `${name} (one person)`;
+  }
+  if (isSelect(field.type)) {
+    const count = field.settings.options?.length ?? 0;
+    return `${name} (${count} ${count === 1 ? "option" : "options"})`;
+  }
+  return name;
+}
+
+// The flags that are on. `showOnCards` is the card choice: the flag of an organisation field, or
+// the project choice of a project field (CF-06).
+export function flagNames(field: FieldDefinition, showOnCards: boolean): string[] {
+  const names: string[] = [];
+  if (showOnCards) {
+    names.push("Show on cards");
+  }
+  if (field.contributors_only) {
+    names.push("Contributors only");
+  }
+  if (field.show_in_summary) {
+    names.push("Show in summary");
+  }
+  return names;
+}

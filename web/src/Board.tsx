@@ -54,6 +54,8 @@ import { BoardSelectMode, SelectToggle, useBoardBulk } from "./boardBulk";
 import type { Selection } from "./boardSelection";
 import { LOST_DRAG, useBoardDrag } from "./boardDrag";
 import { BoardFilterBar, type FilterOptions } from "./BoardFilterBar";
+import { ProjectFields } from "./ProjectFields";
+import { useFieldAuthority } from "./useFieldAuthority";
 import {
   type BoardPosition,
   PositionMemory,
@@ -281,6 +283,7 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
   const live = useLiveBoard(client, liveTopic(target), liveActions, shown !== null);
   const dragState = useLostDragNotice(result, board.dragState, setNotice);
   const writer = canWrite(me.role);
+  const fieldAuthority = useFieldAuthority(target, me);
   const changeOrder = (next: BoardOrder) => {
     replaceQuery(pageQuery(next, filters));
     report("", "");
@@ -423,6 +426,10 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
       )}
       {writer && (
         <BoardSelectMode bulk={bulk} target={target} shown={shown !== null} run={board.guarded} onSignedOut={onSignedOut} />
+      )}
+      {/* Packet 099 (CF-01, CF-06): the project fields, for the owner and administrators only. */}
+      {fieldAuthority && result?.kind === "ok" && (
+        <ProjectFields projectId={target.id} me={me} onSignedOut={onSignedOut} />
       )}
       {shown !== null && (
         <BoardColumns

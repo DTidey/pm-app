@@ -18,6 +18,7 @@ export type Route =
   | { name: "admin-users" }
   | { name: "admin-teams" }
   | { name: "admin-team"; teamId: string }
+  | { name: "admin-fields" }
   | { name: "not-found" };
 
 export const PROJECTS_PATH = "/projects";
@@ -30,6 +31,8 @@ export const INBOX_PATH = "/inbox";
 // Packet 018: the administration screens.
 export const ADMIN_USERS_PATH = "/admin/users";
 export const ADMIN_TEAMS_PATH = "/admin/teams";
+// Packet 099 (CF-01, DEC-15): the organisation task fields.
+export const ADMIN_FIELDS_PATH = "/admin/fields";
 // Packet 076 (KB-02): the team boards that the actor can open, and one team board.
 export const TEAM_BOARDS_PATH = "/teams";
 
@@ -73,6 +76,9 @@ export function parseRoute(pathname: string): Route {
   if (isPath(pathname, ADMIN_TEAMS_PATH)) {
     return { name: "admin-teams" };
   }
+  if (isPath(pathname, ADMIN_FIELDS_PATH)) {
+    return { name: "admin-fields" };
+  }
   if (isPath(pathname, TEAM_BOARDS_PATH)) {
     return { name: "team-boards" };
   }
@@ -96,7 +102,12 @@ export function parseRoute(pathname: string): Route {
 }
 
 export function isAdminRoute(route: Route): boolean {
-  return route.name === "admin-users" || route.name === "admin-teams" || route.name === "admin-team";
+  return (
+    route.name === "admin-users" ||
+    route.name === "admin-teams" ||
+    route.name === "admin-team" ||
+    route.name === "admin-fields"
+  );
 }
 
 export function adminTeamPath(teamId: string): string {

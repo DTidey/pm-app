@@ -14,6 +14,16 @@ const VARIANTS = {
   in_progress: "bg-progress-soft text-progress",
   blocked: "bg-blocked-soft text-blocked",
   done: "bg-done-soft text-done",
+  // Packet 099 (CSP-01): one variant for each name of the select option palette.
+  "option-grey": "bg-option-grey-soft text-option-grey",
+  "option-red": "bg-option-red-soft text-option-red",
+  "option-orange": "bg-option-orange-soft text-option-orange",
+  "option-yellow": "bg-option-yellow-soft text-option-yellow",
+  "option-green": "bg-option-green-soft text-option-green",
+  "option-teal": "bg-option-teal-soft text-option-teal",
+  "option-blue": "bg-option-blue-soft text-option-blue",
+  "option-purple": "bg-option-purple-soft text-option-purple",
+  "option-pink": "bg-option-pink-soft text-option-pink",
 } as const
 
 type BadgeVariant = keyof typeof VARIANTS

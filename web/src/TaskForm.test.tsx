@@ -184,7 +184,8 @@ test("invalid_reference reloads the team list without the old team", async () =>
   // Packet 045: the people and the project reload too, as background requests.
   await waitFor(() => expect(callsTo(fetchMock, PEOPLE_READ)).toHaveLength(2));
   expect(headersOf(callsTo(fetchMock, PEOPLE_READ)[1])).toEqual(READ_TOKEN);
-  await waitFor(() => expect(callsTo(fetchMock, PROJECT_READ)).toHaveLength(2));
+  // Packet 099 round 2: plus the owner read of the board for the "Project fields" control.
+  await waitFor(() => expect(callsTo(fetchMock, PROJECT_READ)).toHaveLength(3));
   expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Draft");
 });
 

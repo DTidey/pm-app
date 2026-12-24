@@ -724,9 +724,10 @@ test("the saved link follows a task read that answers 200", async () => {
   await screen.findByText("T-1");
   drag("T-1", region(/^In Progress/));
   await screen.findByRole("link", { name: "Open T-1" });
-  const keys = fetchMock.mock.calls.map(
-    ([url, init]) => `${init?.method ?? "GET"} ${String(url)}`,
-  );
+  // Packet 099 round 2: the owner read of the "Project fields" control is outside the board queue.
+  const keys = fetchMock.mock.calls
+    .map(([url, init]) => `${init?.method ?? "GET"} ${String(url)}`)
+    .filter((key) => key !== `GET /api/v1/projects/${PROJECT_ID}`);
   expect(keys.map((key) => key.split("?")[0])).toEqual([
     `GET /api/v1/projects/${PROJECT_ID}/board`,
     `POST /api/v1/tasks/${T1.id}/move`,
