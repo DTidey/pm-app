@@ -143,7 +143,13 @@ test("comment and status notifications reach the open inbox of B live (AT-64 com
   await test.step("A assigns B, then comments: B sees the comment row with no text", async () => {
     await write(a, `/api/v1/tasks/${taskId}/assignees`, { user_id: contributorId });
     await expect(inboxRow(b, NOTIFIED)).toHaveCount(1);
+    const assigned = await openJson<{ unread: number }>(b, "/api/v1/me/notifications/unread-count");
+    await expect(b.getByRole("link", { name: `Inbox (${assigned.unread} unread)`, exact: true })).toBeVisible();
     await comment(a, taskId, SECRET);
+    // Packet 122 (AT-64.15): the unread count of B updates right after the comment, before any
+    // other event, with no reload
+    await expect(b.getByRole("link", { name: `Inbox (${assigned.unread + 1} unread)`, exact: true })).toBeVisible();
+    expect(await stillMarked(b), "the inbox page of B did not reload for the count").toBe(true);
     await expect(inboxRow(b, NOTIFIED)).toHaveCount(2);
     await expect(inboxRow(b, NOTIFIED).first()).toContainText(`${USERS.owner.username} commented on ${displayId} ${NOTIFIED}`);
     await expect(b.getByText(SECRET)).toHaveCount(0);
