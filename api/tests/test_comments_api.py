@@ -284,15 +284,18 @@ async def test_author_edits(app: FastAPI, world: World) -> None:
 
 
 # AC3 (AC-09): another Contributor, also the task owner, and an administrator cannot edit a
-# comment that they did not write
+# comment that they did not write. AT-08.6 (packet 120): the stored comment does not change.
 @pytest.mark.parametrize("name", ["owner", "admin"])
 async def test_only_author_edits(app: FastAPI, world: World, name: str) -> None:
     created = await _task(world, app)
     contributor = await world.browser(app, "contributor")
     comment = await new_comment(contributor, created["id"], "Mine")
+    (before,) = await _comments_in_db(world)
     other = await world.browser(app, name)
     result = await edit_comment(other, comment["id"], "Theirs")
     assert (result.status, result.json()["type"]) == (403, FORBIDDEN_TYPE)
+    assert await _comments_in_db(world) == [before]
+    assert before["body"] == "Mine"
 
 
 # AC3 (AT-28 regression, CON-01): a stale edit gets 409 with the current comment, and the first
