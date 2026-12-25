@@ -171,6 +171,23 @@ test("AT-61, AT-99: the six filter controls send their parameters, and the addre
   expect(screen.getByRole("group", { name: "Area (project field)" })).toBeTruthy();
 });
 
+// Packet 123 (CF-13): an organisation URL field gets no filter control. Level, in the same field
+// list, has its control, and Sort by offers the URL field, so the field list was read.
+test("AT-61.7: the filter bar has no control for the URL field", async () => {
+  const site = fieldOf({ key: "f_aaaa10", label: "Website", type: "url" });
+  stub(() => [LEVEL, site]);
+  renderProject();
+  await screen.findByText("T-1");
+  await waitFor(() => expect(sortChoices()).toContain("Website"));
+  await openFilters();
+  const controls = document.getElementById("board-filter-controls") as HTMLElement;
+  expect(await within(controls).findByRole("group", { name: "Level" })).toBeTruthy();
+  expect(within(controls).queryByRole("group", { name: "Website" })).toBeNull();
+  expect(within(controls).queryByLabelText(/Website/)).toBeNull();
+  expect(within(controls).queryByRole("form", { name: "Website range" })).toBeNull();
+  expect(controls.textContent).not.toContain("Website");
+});
+
 // AC2 (KX-11, CF-15, DEC-27, AT-97): Sort by offers the five standard options and every sortable
 // field, also one that is not on cards. Not long text or multi-select.
 test("AT-97: Sort by offers the standard options and the sortable fields, and sorts by a person", async () => {

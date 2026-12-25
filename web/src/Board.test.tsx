@@ -7,6 +7,7 @@ import { Board } from "./Board";
 import type { ProjectBoard, TaskCard } from "./boardApi";
 import {
   CONTRIBUTOR,
+  DATA,
   PROJECT_ID,
   READ_TOKEN,
   VIEWER,
@@ -60,6 +61,28 @@ test("four labelled columns in the fixed order, cards with ID, title and team", 
   expect(within(todo).getByText("Team: Platform")).toBeTruthy();
   expect(within(screen.getByRole("region", { name: "In Progress (0)" })).getByText("No tasks.")).toBeTruthy();
   expect(headersOf(callsTo(fetchMock, BOARD)[0])).toEqual({ "X-PM-Interaction": "user", ...READ_TOKEN });
+});
+
+// Packet 123 (KB-01, KB-02): a project board shows the cards of every responsible team. Platform
+// and Data cards share one column, and a Data card stands in a second column.
+test("AT-04.10: the project board shows the cards of both teams", async () => {
+  const platform = card(1, "todo");
+  const dataTodo = { ...card(2, "todo"), team: DATA };
+  const dataBlocked = { ...card(3, "blocked"), team: DATA };
+  stubApi({ [BOARD]: boards(board([platform, dataTodo, dataBlocked])) });
+  renderBoard();
+  await screen.findByText("T-1");
+  const todo = screen.getByRole("region", { name: "To Do (2)" });
+  const cardOf = (id: string) => within(todo).getByText(id).closest("li") as HTMLElement;
+  expect(within(cardOf("T-1")).getByText("Team: Platform")).toBeTruthy();
+  expect(within(cardOf("T-2")).getByText("Team: Data")).toBeTruthy();
+  const blocked = within(screen.getByRole("region", { name: "Blocked (1)" }));
+  expect(within(blocked.getByText("T-3").closest("li") as HTMLElement).getByText("Team: Data")).toBeTruthy();
+  expect(screen.getAllByText(/^Team: /).map((line) => line.textContent)).toEqual([
+    "Team: Platform",
+    "Team: Data",
+    "Team: Data",
+  ]);
 });
 
 test("a column with more cards than shown says so", async () => {

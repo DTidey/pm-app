@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Me } from "./api";
 import { DiscussionPurgeContext } from "./discussionPurge";
-import type { LinkDestination, ProjectLinkOptions, TaskDetail as Task } from "./taskApi";
+import type { FieldValue, LinkDestination, ProjectLinkOptions, TaskDetail as Task } from "./taskApi";
 import { TaskDetail } from "./TaskDetail";
 import { LINK_CONFLICT_MESSAGE } from "./TaskProjectLink";
 import {
@@ -183,6 +183,51 @@ test("the confirmation shows what becomes visible", async () => {
   ).toBeTruthy();
   expect(within(preview).getByText("Secret budget notes")).toBeTruthy();
   expect(callsTo(fetchMock, LINK)).toHaveLength(0);
+});
+
+// Packet 123 (CF-17, DEC-37.3): the task is in Intranet refresh (P1) with values in two P1 fields.
+// The owner starts a move to Research (P2). The confirmation names both P1 fields and states that
+// the move removes their values. It holds no value. It shows only after a destination is chosen,
+// and the move saves only on Move task.
+test("AT-123.2: the move confirmation states that the move removes the values of the named P1 fields", async () => {
+  const p1 = { id: PROJECT_ID, display_id: "P-1", name: "Intranet refresh" };
+  const research: LinkDestination = { ...RESTRICTED, project: { id: RESTRICTED_ID, display_id: "P-2", name: "Research" } };
+  const removed = [
+    { key: "f_intr01", label: "Intranet only" },
+    { key: "f_intr02", label: "Budget code" },
+  ];
+  const value = (n: number, label: string, text: string): FieldValue => ({
+    field_id: `0190f000-0000-7000-8000-00000000012${n}`,
+    key: removed[n - 1].key,
+    tier: "project",
+    label,
+    help_text: null,
+    type: "text",
+    settings: {},
+    display_order: n,
+    value: text,
+  });
+  const values = [value(1, "Intranet only", "Project value 7731"), value(2, "Budget code", "BC-0042")];
+  const fetchMock = stub({
+    [TASK]: answers(task({ project: p1, description: null, custom_fields: values })),
+    [OPTIONS]: answers(
+      options({ destinations: [research], total: 1, description: null, removed_fields: removed }),
+    ),
+  });
+  renderTask({ ...CONTRIBUTOR, id: OWNER.id, name: OWNER.name });
+  const form = await openForm();
+  const sentence = "The move removes the values of these fields of the current project: Intranet only, Budget code.";
+  expect(within(form).queryByText(sentence)).toBeNull();
+  choose(form, RESTRICTED_ID);
+  const statement = within(form).getByText(sentence);
+  // The values show in the Fields section of the page, but not in the confirmation
+  expect(screen.getByText("Project value 7731")).toBeTruthy();
+  expect(form.textContent).not.toContain("Project value 7731");
+  expect(form.textContent).not.toContain("BC-0042");
+  expect(statement.tagName).toBe("P");
+  expect(callsTo(fetchMock, LINK)).toHaveLength(0);
+  choose(form, "");
+  expect(within(form).queryByText(sentence)).toBeNull();
 });
 
 // AC15: a restricted destination lists its owner, people, teams and administrators. Operational
