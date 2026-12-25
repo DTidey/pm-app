@@ -12,7 +12,7 @@ import json
 import random
 import uuid
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from itertools import accumulate
@@ -33,7 +33,7 @@ TASK_COLUMNS = (
     "id", "display_number", "title", "description", "team_id", "project_id", "workflow_state",
     "archived", "detail_revision", "workflow_revision", "scope_revision", "state_entered_at",
     "project_board_rank", "team_board_rank", "created_at", "created_by", "updated_at",
-    "updated_by",
+    "updated_by", "custom_values",
 )  # fmt: skip
 ASSIGNMENT_COLUMNS = ("task_id", "user_id", "created_at", "created_by")
 ACTIVITY_COLUMNS = (
@@ -260,7 +260,11 @@ def plan_tasks(
 
 
 def _task_row(
-    rng: random.Random, plan: TaskPlan, people: People, projects: list[ProjectPlan]
+    rng: random.Random,
+    plan: TaskPlan,
+    people: People,
+    projects: list[ProjectPlan],
+    custom_values: str,
 ) -> tuple[object, ...]:
     if plan.long_text:
         title = exact_length(rng, "Long title ", TASK_TITLE_MAX)
@@ -275,7 +279,7 @@ def _task_row(
     return (plan.id, plan.number, title, description, people.teams[plan.team], project_id,
             plan.state.value, plan.archived, 1, 2 if moved else 1, 1, plan.entered,
             plan.ranks.get("project"), plan.ranks["team"], plan.created, creator, updated,
-            creator)  # fmt: skip
+            creator, custom_values)  # fmt: skip
 
 
 def _history(
@@ -304,14 +308,19 @@ def _history(
 
 
 def task_tables(
-    seed: int, plans: list[TaskPlan], people: People, projects: list[ProjectPlan]
+    seed: int,
+    plans: list[TaskPlan],
+    people: People,
+    projects: list[ProjectPlan],
+    custom_values: Iterable[str],
 ) -> list[TableRows]:
+    """Packet 112: `custom_values` holds the JSON text of each task, in task order."""
     rng, ids = stream(seed, "task_text"), stream(seed, "activity")
     tasks = TableRows("task", TASK_COLUMNS)
     assignments = TableRows("task_assignment", ASSIGNMENT_COLUMNS)
     activity = TableRows("activity", ACTIVITY_COLUMNS)
-    for plan in plans:
-        tasks.rows.append(_task_row(rng, plan, people, projects))
+    for plan, values in zip(plans, custom_values, strict=True):
+        tasks.rows.append(_task_row(rng, plan, people, projects, values))
         project_id = projects[plan.project].id if plan.project is not None else None
         added, events = _history(plan, people, project_id, lambda moment: uuid7(moment, ids))
         assignments.rows.extend(added)

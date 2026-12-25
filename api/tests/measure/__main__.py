@@ -1,9 +1,12 @@
-"""The API measurement of packet 033: `python -m measure live [options]`.
+"""The API measurements of packets 033 and 112: `python -m measure live|fields [options]`.
 
 Run it with `make measure-live`. It needs PYTHONPATH=api/src:api/tests. Neither `make test` nor
 CI runs it. Without `--database-url` it starts a PostgreSQL 17.12 test container with TLS and
 loads FIX-02. With `--database-url` it uses the runtime URL of a throwaway database that is at
 the Alembic head and holds the `fixture-scale` data. It refuses `pm_app_dev` (AC14).
+
+Packet 112: `python -m measure fields` measures the Increment 3 board reads, the CF-10 job lock
+time and the grouped job event check (`measure/fields.py`). Run it with `make measure-fields`.
 """
 
 from __future__ import annotations
@@ -28,7 +31,7 @@ from sqlalchemy import text
 import fake_issuer
 from identity_support import identity_settings
 from live_support import serve
-from measure import backoff, database, masking, phases, probes, watch_probe
+from measure import backoff, database, fields, masking, phases, probes, watch_probe
 from measure.stats import NOT_MEASURED, Summary
 from measure.workload import Account, Driver
 from pm.auth.tokens import session_token_hash
@@ -56,6 +59,22 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
         "--burst-seed", type=int, default=53, help="seed of the reconnect delays (packet 053)"
     )
     live.add_argument("--out", type=Path, default=None, help="the JSON result file")
+    board = commands.add_parser("fields", help="board reads, CF-10 job and EXISTS (packet 112)")
+    board.add_argument("--database-url", help="runtime URL of a prepared throwaway database")
+    board.add_argument("--environment", default="given database", help="text for the record")
+    board.add_argument("--seed", type=int, default=46)
+    board.add_argument("--rounds", type=int, default=20, help="samples of each board request")
+    board.add_argument("--depth", type=int, default=30, help="cursor pages of each deep read")
+    board.add_argument("--clients", type=int, default=10, help="clients at the same time")
+    board.add_argument("--concurrent-rounds", type=int, default=2)
+    board.add_argument("--exists-rounds", type=int, default=3, help="samples for each account")
+    board.add_argument(
+        "--reference-date",
+        type=datetime.date.fromisoformat,
+        default=datetime.datetime.now(datetime.UTC).date(),
+        help="the reference date of the load (default: today in UTC, as fixture-scale uses)",
+    )
+    board.add_argument("--out", type=Path, default=None, help="the JSON result file")
     return parser.parse_args(argv)
 
 
@@ -453,9 +472,40 @@ NOTE_KEYS = {
 }
 
 
+def fields_main(options: argparse.Namespace) -> int:
+    """Packet 112: measure and report only. A miss is a result, not a failure of the run. A CF-10
+    job that does not end `done` is a fault of the run: exit status 1."""
+    started = datetime.datetime.now(datetime.UTC)
+    try:
+        with target(options) as chosen:
+            result = asyncio.run(fields.measure_fields(chosen.runtime_url, options))
+            result["environment"] = chosen.environment
+    except Refused as refusal:
+        print(masking.mask(f"measure: refused: {refusal}"), file=sys.stderr)
+        return 1
+    result["started_at"] = started.isoformat(timespec="seconds")
+    result["parameters"] = {
+        k: v for k, v in vars(options).items() if k not in {"database_url", "out"}
+    }
+    out = (
+        options.out
+        or Path(tempfile.gettempdir()) / f"pm-measure-fields-{started:%Y%m%dT%H%M%S}.json"
+    )
+    out.write_text(masking.mask(json.dumps(result, indent=2, default=str)), "utf-8")
+    print(masking.mask(fields.text_report(result)))
+    print(f"result: {out}")
+    if not result["cf10_job"]["done"]:  # a fault of the run, not a miss
+        outcome = result["cf10_job"]["outcome"]
+        print(f"measure: FAILED: CF-10 job did not end done: {outcome}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     masking.install()  # round 3 (finding 9): no log line shows a password
     options = arguments(argv)
+    if options.command == "fields":
+        return fields_main(options)
     started = datetime.datetime.now(datetime.UTC)
     try:
         with target(options) as chosen:

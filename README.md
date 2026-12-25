@@ -780,6 +780,18 @@ make measure-live MEASURE_ARGS="--database-url <runtime role URL>"   # a prepare
 - Both tools exit with status 1 when a check fails or the sample is incomplete. The result names each problem.
 - `make measure-live` starts a PostgreSQL 17.12 test container with TLS and loads FIX-02. With `--database-url`, it uses a throwaway database at the Alembic head that `fixture-scale` loaded. It refuses `pm_app_dev`. It prints the numbers and the path of its JSON result.
 
+Packet 112 measures the Increment 3 reads and the CF-10 job. The record is `docs/test-plans/112-fix-data-measurement.md`.
+
+```bash
+make measure-fields   # board reads with custom field sorts and filters, the CF-10 job, the EXISTS check
+```
+
+- It uses the same database rules as `make measure-live`. It needs Docker. `make test`, `make e2e-dev` and the workflows do not run it.
+- It measures and reports only. A miss of a target is a result, so the tool exits with status 0. It prints the numbers and the path of its JSON result.
+- The CF-10 part converts the Priority field of the loaded data, so it runs last. Load a new database for another run.
+- The tool refuses a database without the field data of `fixture-scale` generator version 5.
+- It exits with status 1 when the CF-10 job does not end `done`.
+
 ## Operator commands
 
 The image entry point runs these one-off commands. They use the migration (owner) role in `PM_MIGRATION_DATABASE_URL`, like `migrate`. The API never receives that URL. Run them on the host through the `operator` service:
@@ -814,6 +826,7 @@ docker compose -f deploy/compose/compose.yaml --env-file ~/.config/pm-app/prod.e
 - 350 accounts, 20 teams, 500 projects, 50,000 tasks and a largest board of 5,000 tasks
 - synthetic identities at the issuer `PM_OIDC_ISSUER`, with the subjects `fix02-user-0001` to `fix02-user-0350`
 - the 30 AT-32 workload accounts: `fix02-user-0006` to `fix02-user-0025` (20 Contributors) and `fix02-user-0056` to `fix02-user-0065` (10 Portfolio viewers). The list does not depend on the seed or the divisor.
+- packet 112: 50 active organisation task fields and 30 project custom fields on the largest board. One select field has 100 options. The values are dense and skewed, as spec 112 lists.
 
 Rules:
 

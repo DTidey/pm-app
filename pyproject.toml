@@ -122,6 +122,8 @@ allow_indirect_imports = true
 ignore_imports = [
     "pm.operator.access_fixture -> pm.modules.*.models",
     "pm.operator.demo_fixture -> pm.modules.*.models",
+    "pm.operator.fields_people -> pm.modules.*.models",
+    "pm.operator.increment3_fixture -> pm.modules.*.models",
     "pm.db.tables -> pm.modules.*.models",
     "pm.db.tables -> pm.policy.models",
     "pm.db.tables -> pm.live.models",

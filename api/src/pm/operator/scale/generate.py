@@ -8,6 +8,7 @@ from dataclasses import astuple
 
 from pm.operator.scale import profile as p
 from pm.operator.scale.access import readable_tasks, reads_project
+from pm.operator.scale.fields import field_table, plan_fields, task_values
 from pm.operator.scale.people import People, generate_people, role_of, subject
 from pm.operator.scale.projects import ProjectPlan, generate_projects
 from pm.operator.scale.rows import ScaleData, WorkloadAccount
@@ -44,7 +45,10 @@ def generate(
     people, people_tables = generate_people(seed, reference, issuer)
     projects, project_tables, largest = generate_projects(seed, reference, people)
     tasks = plan_tasks(seed, reference, profile, people, projects, largest)
-    tables = people_tables + project_tables + task_tables(seed, tasks, people, projects)
+    fields = plan_fields(seed, tasks, projects, largest)  # packet 112
+    values = task_values(seed, reference, tasks, fields, people)
+    tables = people_tables + project_tables + [field_table(seed, reference, fields, people)]
+    tables += task_tables(seed, tasks, people, projects, values)
     return ScaleData(tuple(tables), projects[largest].id, _workload(people, projects, tasks))
 
 

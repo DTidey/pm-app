@@ -13,7 +13,7 @@ from enum import StrEnum
 from pm.modules.projects.enums import LifecycleStatus
 from pm.modules.tasks.enums import WorkflowState
 
-GENERATOR_VERSION = 4  # 4: 20 workload Contributors and 10 workload viewers (round 4)
+GENERATOR_VERSION = 5  # 5: custom field definitions and values (packet 112)
 DEFAULT_SEED = 46
 MAX_DIVISOR = 100
 _VOLUME_GCD = 5_000  # the largest board; every task volume is a multiple of it

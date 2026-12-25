@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -o pipefail -c
 
-.PHONY: sync lint test security precommit dev-certs spike-0008 spike-0008-v11 e2e-dev e2e-clean measure-live measure-at130 changelog-check changelog-preview changelog-release
+.PHONY: sync lint test security precommit dev-certs spike-0008 spike-0008-v11 e2e-dev e2e-clean measure-live measure-at130 measure-fields changelog-check changelog-preview changelog-release
 
 sync:
 	uv sync --locked
@@ -87,6 +87,13 @@ measure-live:
 # docs/reviews/live-acceptance-measurement.md). Run `make e2e-clean` after an interrupted run.
 measure-at130:
 	@uv run python e2e/run_measure.py $(MEASURE_ARGS)
+
+# Packet 112 measurement (spec 065 build row I3-20). Not part of `make test`, `make e2e-dev` or
+# CI. Needs Docker. `measure-fields`: the Increment 3 board reads with custom field sorts and
+# filters, the CF-10 job lock time and the grouped job event check, on a PostgreSQL 17.12 test
+# container with FIX-02. MEASURE_ARGS="--database-url <runtime URL>" works as in measure-live.
+measure-fields:
+	@PYTHONPATH=api/src:api/tests uv run python -m measure fields $(MEASURE_ARGS)
 
 # Changelog fragments (packet 067). Each packet writes docs/changelog/unreleased/<stem>.md.
 # `make test` runs the check through tests/test_changelog_fragments.py. Run the release only on
