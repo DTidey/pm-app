@@ -20,9 +20,11 @@ does not apply to it. The task part is one `EXISTS` query with the task IDs as o
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import uuid
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass, field
 
 from sqlalchemy import any_, bindparam, func, select
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
@@ -47,6 +49,60 @@ class Scope:
     team_id: uuid.UUID
 
 
+ID_BYTES = 16  # one UUID
+
+
+@dataclass(frozen=True, slots=True)
+class TaskIds:
+    """Packet 116: the task IDs of a CF-10 check, 16 bytes each in their order. A tuple of 50,000
+    `uuid.UUID` objects holds about 5.8 MB. These bytes hold 800 KB and the queue counts them.
+    The SHA-256 digest of the bytes stands for them in hash and equality, so neither costs time
+    in proportion to the IDs on the hub event loop. Equal IDs in the same order stay equal."""
+
+    data: bytes = field(default=b"", repr=False, compare=False)
+    digest: bytes = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        if len(self.data) % ID_BYTES:
+            raise ValueError("task IDs take 16 bytes each")
+        object.__setattr__(self, "digest", hashlib.sha256(self.data).digest())
+
+    @classmethod
+    def of(cls, ids: Iterable[uuid.UUID]) -> TaskIds:
+        return cls(b"".join(task_id.bytes for task_id in ids))
+
+    @property
+    def nbytes(self) -> int:
+        return len(self.data)
+
+    def __len__(self) -> int:
+        return len(self.data) // ID_BYTES
+
+    def __iter__(self) -> Iterator[uuid.UUID]:
+        return self.part(0, len(self))
+
+    def part(self, start: int, stop: int) -> Iterator[uuid.UUID]:
+        """The IDs from index `start` to `stop`, as `uuid.UUID` objects."""
+        for offset in range(start * ID_BYTES, min(stop, len(self)) * ID_BYTES, ID_BYTES):
+            yield uuid.UUID(bytes=self.data[offset : offset + ID_BYTES])
+
+
+NO_TASKS = TaskIds()
+# Packet 116: the IDs rebuilt as `uuid.UUID` between two loop turns. 50,000 take about 39 ms, so
+# a part holds the loop for about 3.5 ms
+UNPACK_IDS = 5_000
+
+
+async def unpacked(ids: TaskIds) -> list[uuid.UUID]:
+    """Packet 116: the IDs as `uuid.UUID` objects for the query, with a loop turn after each
+    part of UNPACK_IDS."""
+    found: list[uuid.UUID] = []
+    for start in range(0, len(ids), UNPACK_IDS):
+        found.extend(ids.part(start, start + UNPACK_IDS))
+        await asyncio.sleep(0)
+    return found
+
+
 @dataclass(frozen=True)
 class Check:
     """What a recipient must be able to read. Every named part must pass."""
@@ -60,8 +116,9 @@ class Check:
     # now. A reader of the task after a project-link move keeps the card on the team board
     off_team: uuid.UUID | None = None
     # Packet 110: the tasks of a CF-10 frame and their scope when the job changed them. Both
-    # parts must pass: the scope, and current access to at least one of the tasks.
-    changed: tuple[uuid.UUID, ...] = ()
+    # parts must pass: the scope, and current access to at least one of the tasks. Packet 116:
+    # compact IDs with a digest for hash and equality
+    changed: TaskIds = NO_TASKS
     change_scope: Scope | None = None
 
 
@@ -180,7 +237,8 @@ async def changes_pass(
         scope_ok = scope is not None and bool(
             (await _readable_scopes(connection, actor, {scope})) == {scope}
         )
-        results.append(scope_ok and await reads_any(connection, actor, check.changed))
+        ok = scope_ok and await reads_any(connection, actor, await unpacked(check.changed))
+        results.append(ok)
     return results
 
 

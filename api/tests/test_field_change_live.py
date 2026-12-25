@@ -29,7 +29,7 @@ from field_change_support import convert, dispatch, dispatch_and_work, runtime_e
 from field_support import new_field
 from lock_support import LockRecorder
 from outbox_support import highest_pos, outbox_after
-from pm.live.checks import Check, Scope, permitted
+from pm.live.checks import Check, Scope, TaskIds, permitted
 from pm.live.connection import LiveConnection
 from pm.live.fanout import event_frames, only_watched
 from pm.live.hub import HubEvent
@@ -130,13 +130,13 @@ def test_frames_of_a_group() -> None:
     assert [(item.topic, item.check) for item in frames] == [
         (
             Topic(TopicKind.PROJECT_BOARD, INTRANET),
-            Check(board=INTRANET, changed=(task_id,), change_scope=scope),
+            Check(board=INTRANET, changed=TaskIds.of((task_id,)), change_scope=scope),
         ),
         (
             Topic(TopicKind.TEAM_BOARD, PLATFORM),
-            Check(team_board=PLATFORM, changed=(task_id,), change_scope=scope),
+            Check(team_board=PLATFORM, changed=TaskIds.of((task_id,)), change_scope=scope),
         ),
-        (task_topic, Check(changed=(task_id,), change_scope=scope)),
+        (task_topic, Check(changed=TaskIds.of((task_id,)), change_scope=scope)),
     ]
     assert json.loads(frames[0].render("s")) == {
         "type": "column.changed",

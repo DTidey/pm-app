@@ -200,12 +200,16 @@ async def test_obsolete_completion_then_newer_death(
 
 # AC5 (budget, spec 065 "three runs across two job IDs end failed"). The job rows hold the
 # `attempts` that a real worker and the stalled-job task leave (Procrastinate budget of 3 runs):
-# - job 1: runs 1 and 2 die before their claim, run 3 claims and dies. The stalled-job task fails
-#   the job with `attempts` 3. The last run claimed, so no run is added, and the check replaces it
+# - job 1: runs 1 and 2 die before their claim. A death before the claim writes nothing, so the
+#   test has no call for them: `attempts` 3 on the job row is their only trace. Run 3 claims
+#   (`runs` 1) and dies. The stalled-job task fails the job with `attempts` 3. The last run
+#   claimed, so the check adds no run (spec 065 section g), and it replaces the job
 # - job 2: runs 1 and 2 claim and die, so `runs` is 3. Run 3 finds the budget, its claim is
-#   refused, and the job succeeds with `attempts` 3. That run did not claim, so it counts too
-# The row ends `failed`. `test_sigkill_on_every_claim_ends_failed` runs the one-job case with real
-# worker processes
+#   refused, and the job succeeds with `attempts` 3. That run did not claim, so the check adds it
+# So `runs` ends at 4, one past the budget: 1 claim of job 1, 2 claims of job 2 and the refused
+# run of job 2. The two deaths before the claim in job 1 do not count, because the check counts
+# only the last run of an ended job. The row ends `failed`.
+# `test_sigkill_on_every_claim_ends_failed` runs the one-job case with real worker processes
 async def test_three_runs_across_two_job_ids_end_failed(
     admin: Browser, owner: AsyncEngine, runtime: AsyncEngine, jobs_app: App
 ) -> None:

@@ -39,7 +39,7 @@ from pm.common.problems import (
 )
 from pm.common.text import StorableText
 from pm.modules.fields import changes, people, reading, service
-from pm.modules.fields.enums import FieldState, RecordType
+from pm.modules.fields.enums import OPTION_ID_PATTERN, FieldState, RecordType
 from pm.modules.fields.schemas import (
     CardFields,
     CardFieldsView,
@@ -198,7 +198,7 @@ async def remove_option(
     request: Request,
     actor: InteractiveActor,
     field_id: uuid.UUID,
-    option_id: Annotated[str, Path(max_length=16)],
+    option_id: Annotated[str, Path(max_length=16, pattern=OPTION_ID_PATTERN)],
     body: OptionRemoval,
 ) -> FieldChangeView:
     """CF-10 (C, AT-58): the values of the option map to `target_option_id`, or to empty."""
