@@ -280,6 +280,7 @@ The CF-10 job holds the rows of the affected tasks from its lock step to its com
 - Packet 114 lists five proposals for David. Only batching (proposal 3) can reach 1,000 ms for 50,000 tasks. It needs a DEC, because CF-10 asks for all old or all new values.
 - Proposal 5: accept the window for a rare administrator action, and show "Applying the change" on the task page too.
 - The brief of this packet states that David accepted this wait for CF-10 on large fields on 2026-12-25. Packet 117 builds the task page state. No DEC in 07 records the acceptance yet (item N1).
+- Answer (2026-12-25): DEC-55.8 records the acceptance as a deviation from the write response target. A C (DEC-55.8) note in 04, section 5, points to it.
 
 ## 7. Parts outside the Increment 3 cases
 
@@ -333,40 +334,47 @@ The catalogue, section 14, states these questions. This record repeats them, unc
   - Options: A. a DEC revises these index entries, as DEC-50.3 and DEC-50.4 did. B. a DEC accepts the TEST-01 derivation of catalogue section 10.
   - Recommendation: A, because the index is the C source.
   - State on `c702e18`: the run counts the AT-31 comment journey as Increment 3 cases, as the catalogue does.
+  - Answer (2026-12-25): DEC-55.1, option A. The 06 index entries of the ten tests name their later parts. The case states of this record do not change.
 - **Q2. Increment 3 items without a parent test.**
   - Facts: the Increment 3 row says "Inactive ownership/assignment and bulk cases pass" and names status notifications. DEC-47.17 names the KX-07 usable position. No AT-nn names them.
   - Facts: feature acceptance counts child cases only (06, section 2.1). These items therefore do not count toward Increment 3 acceptance.
   - Options: A. a DEC adds parent tests for these items, and a later catalogue round derives their cases. B. a DEC accepts the packet tests of catalogue section 8 as their evidence, outside the catalogue.
   - Recommendation: A, because only child cases count toward acceptance.
   - State on `c702e18`: the packet tests of five items passed (section 7.2). The DEC-52.11 create form rule has no test.
+  - Answer (2026-12-25): DEC-55.2, option A. 06, section 5.15, adds the parent tests AT-140 to AT-145. A later catalogue round derives their cases. The case states of this record do not change.
 - **Q3. AT-106 owner transfer in the bulk team change.**
   - Facts: 03 names the owner transfer as one of the three revocations of every AT-106 write. The index places the bulk team change in Increment 3. Owner transfer comes in Increment 4 (DEC-52.9, AT-19).
   - Facts: the Increment 2 project-link tests run the owner transfer with SQL. The bulk tests of packet 087 do not run it.
   - Options: A. a test-only packet adds the owner transfer scenario with SQL, as the Increment 2 tests did. B. a DEC defers the owner transfer part with the four DEC-37.2 fields to Increment 4.
   - Recommendation: A, because the protected-write rule (AC-28) is the same, and the SQL setup exists.
   - State on `c702e18`: AT-106.21 to AT-106.24 are Gap.
+  - Answer (2026-12-25): DEC-55.3, option A. Packet 120 adds the owner transfer scenario with SQL. The case states of this record do not change.
 - **Q4. AT-107 trigger in Increment 3.**
   - Facts: 03 names a grant removal. DEC-45.15 places the grant removal in Increment 4 and the team board part in Increment 3. Main has no grant route.
   - Facts: the tests remove a team membership that carries the grant to the project.
   - Options: A. a DEC states that the membership removal is the Increment 3 trigger, and the grant removal stays in Increment 4. B. the team board part waits for the grant route in Increment 4.
   - Recommendation: A, because the client purge does not depend on the kind of revocation.
   - State on `c702e18`: 10 of the 11 AT-107 cases pass with the membership removal. AT-107.17 is Gap for another reason (group C).
+  - Answer (2026-12-25): DEC-55.4, option A. The team membership removal is the Increment 3 trigger. The grant removal stays in Increment 4. The case states of this record do not change.
 - **Q5. Fixture data of the Increment 3 cases.**
   - Facts: 06, sections 5.10, 5.13 and 5.14, say to use FIX-01 data. DEC-50.2 accepted the access and demo fixtures for the Increment 2 cases and says "FIX-01 comes before Increment 3".
   - Facts: packet 112 added the FIX-01 Increment 3 data. Most cited tests write their own rows on the access fixture.
   - Options: A. a DEC accepts the access fixture with the rows of each test for the Increment 3 cases. The FIX-01 data has its own tests. B. the acceptance run repeats the cases on the FIX-01 Increment 3 data.
   - Recommendation: A, because each test states its rows, and B needs new tests for every case.
   - State on `c702e18`: the 448 Pass cases rest on the rows of each test, not on the FIX-01 data. `api/tests/test_increment3_fixture.py` passed.
+  - Answer (2026-12-25): DEC-55.5, option A. The access fixture with the rows of each test is accepted for the Increment 3 cases. The case states of this record do not change.
 - **Q6. AT-130 team board and two-board samples.**
   - Facts: DEC-50.3 places these samples in Increment 3 but names no packet. No measurement on main samples them (catalogue open item 7).
   - Options: A. a measurement packet makes the AT-130 tool paint team board changes and two-board changes, and the acceptance run measures AT-130.1 again with them. B. a DEC defers the samples with the four DEC-37.2 fields.
   - Recommendation: A, because RT-01 is C for team boards.
   - State on `c702e18`: AT-130.11 and AT-130.13 are Gap. This packet ran no AT-130 measurement.
+  - Answer (2026-12-25): DEC-55.6, option A. A later measurement packet adds the team board and two-board samples, and the acceptance run measures AT-130.1 again. The case states of this record do not change.
 - **Q7. AT-84 comment case on a board.**
   - Facts: 03 says that the refetch of a granted watcher shows the comment change. A board card shows no comment, so the board shows no change.
   - Options: A. a DEC states that the column invalidation and the refetch are the board outcome, and the task page shows the comment. B. the card shows a comment count, which is a new feature.
   - Recommendation: A, because KX-02 lists the card content and names no comment count.
   - State on `c702e18`: AT-84.14 is Gap.
+  - Answer (2026-12-25): DEC-55.7, option A. The column invalidation and the refetch are the board outcome, and the task page shows the comment. Packet 122 tests AT-84.14. The case states of this record do not change.
 
 ### 9.2 Other open items
 
@@ -398,7 +406,7 @@ The catalogue open items 1 to 8 are the questions above. The run gives this stat
 | 30. Playwright cases need the `E2E` run (DEC-47.11) | The run record, section 2, gives the `E2E` run state | Item N2 |
 | 31. Evidence cited at `db2de8c` | Packets 114 and 116 changed tests. Only AT-60.8 changed state (run record, section 6) | Closed for this run |
 | 32. AT-11, which project total | AT-11.2 (board column total) is Pass. AT-11.5 (project list count) is Gap | Say which total 06 means. Group A closes AT-11.5 in either case |
-| N1. CF-10 lock window on large fields | Miss against 1,000 ms (section 6.3). The brief of this packet states that David accepted the wait on 2026-12-25. No DEC records it | Record the acceptance in a DEC, because the write target of 04, section 5, is C. Name the field size and the task page state of packet 117 |
+| N1. CF-10 lock window on large fields | Miss against 1,000 ms (section 6.3). The brief of this packet states that David accepted the wait on 2026-12-25. No DEC records it | Record the acceptance in a DEC, because the write target of 04, section 5, is C. Name the field size and the task page state of packet 117. Answer (2026-12-25): DEC-55.8 records the acceptance |
 | N2. `CI` run 51808712030 and `E2E` run 51808712067 on `c702e18` | `E2E` run 51808712067: success. `CI` run 51808712030: failure. Its annotation names `web/src/CloseOutFocus.test.tsx` "a Move to on the narrow view gives the focus to the column selector" (packet 105). The test asserts the focus on the column selector after a Move to. It failed in 3 of 13 local runs alone, with the same assertion. No case cites it. Two other Vitest tests failed once each in a local `make test` and passed alone: `web/src/BoardLive.test.tsx` "a focused Move to button keeps the focus during a held live reload and after it" and `web/src/DiscussionPurge.test.tsx` "AT-87: a task page loads no preview before its subscribed" | A required check is red on `c702e18`. We recommend a small test fix packet for the three flaky tests, then a new `CI` run. The case states of this record do not depend on the three tests |
 | N3. Packet 117 is not on the acceptance commit | Section 1.3 | Rerun the cited tests of AT-54, AT-57 and AT-58 after it merges |
 | N4. Increment 2 acceptance | No DEC records Increment 2 acceptance. The parents with an Increment 2 part have no final verdict (TEST-01) | Decide Increment 2 first, as `docs/reviews/increment-2-acceptance.md`, section 10, asks |

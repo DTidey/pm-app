@@ -16,10 +16,10 @@ This document defines how the first release is delivered and how it is accepted.
 - the first usable slice
 - development and handover requirements (DEV-01–DEV-04)
 - fixtures and test handover (FIX-01–FIX-03, TEST-01, DOC-01)
-- every acceptance test that is not an access test (AT-01–AT-13, AT-25–AT-37, AT-40, AT-42, AT-44–AT-69, AT-93–AT-99, AT-120–AT-139) (revised 2026-12-02, R-044)
+- every acceptance test that is not an access test (AT-01–AT-13, AT-25–AT-37, AT-40, AT-42, AT-44–AT-69, AT-93–AT-99, AT-120–AT-145) (revised 2026-12-02, R-044) (revised 2026-12-25, DEC-55) Superseded by DEC-55: "AT-120–AT-139"
 - an index of all acceptance tests, including the access tests that live in 03-access-control.
 
-The requirement-status legend (C confirmed, P proposed, O open) is in 00-overview. Decisions DEC-01–DEC-52 and open items OI-01–OI-08 are in 07-decision-register. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26) (revised 2026-12-05, DEC-35) Superseded by DEC-35: "Decisions DEC-01–DEC-26" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "Decisions DEC-01–DEC-35" (revised 2026-12-06, DEC-37) Superseded by DEC-37: "Decisions DEC-01–DEC-36" (revised 2026-12-06, DEC-38) Superseded by DEC-38: "Decisions DEC-01–DEC-37" (revised 2026-12-06, DEC-39) Superseded by DEC-39: "Decisions DEC-01–DEC-38" (revised 2026-12-07, DEC-40) Superseded by DEC-40: "Decisions DEC-01–DEC-39" (revised 2026-12-07, DEC-41) Superseded by DEC-41: "Decisions DEC-01–DEC-40" (revised 2026-12-07, DEC-42) (revised 2026-12-07, DEC-43) Superseded by DEC-42 and DEC-43: "Decisions DEC-01–DEC-41" (revised 2026-12-08, DEC-44) Superseded by DEC-44: "Decisions DEC-01–DEC-43" (revised 2026-12-08, DEC-45) Superseded by DEC-45: "Decisions DEC-01–DEC-44" (revised 2026-12-09, DEC-46) Superseded by DEC-46: "Decisions DEC-01–DEC-45" (revised 2026-12-11, DEC-47) Superseded by DEC-47: "Decisions DEC-01–DEC-46" (revised 2026-12-20, DEC-52) Superseded by DEC-52: "Decisions DEC-01–DEC-47"
+The requirement-status legend (C confirmed, P proposed, O open) is in 00-overview. Decisions DEC-01–DEC-55 and open items OI-01–OI-08 are in 07-decision-register. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26) (revised 2026-12-05, DEC-35) Superseded by DEC-35: "Decisions DEC-01–DEC-26" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "Decisions DEC-01–DEC-35" (revised 2026-12-06, DEC-37) Superseded by DEC-37: "Decisions DEC-01–DEC-36" (revised 2026-12-06, DEC-38) Superseded by DEC-38: "Decisions DEC-01–DEC-37" (revised 2026-12-06, DEC-39) Superseded by DEC-39: "Decisions DEC-01–DEC-38" (revised 2026-12-07, DEC-40) Superseded by DEC-40: "Decisions DEC-01–DEC-39" (revised 2026-12-07, DEC-41) Superseded by DEC-41: "Decisions DEC-01–DEC-40" (revised 2026-12-07, DEC-42) (revised 2026-12-07, DEC-43) Superseded by DEC-42 and DEC-43: "Decisions DEC-01–DEC-41" (revised 2026-12-08, DEC-44) Superseded by DEC-44: "Decisions DEC-01–DEC-43" (revised 2026-12-08, DEC-45) Superseded by DEC-45: "Decisions DEC-01–DEC-44" (revised 2026-12-09, DEC-46) Superseded by DEC-46: "Decisions DEC-01–DEC-45" (revised 2026-12-11, DEC-47) Superseded by DEC-47: "Decisions DEC-01–DEC-46" (revised 2026-12-20, DEC-52) Superseded by DEC-52: "Decisions DEC-01–DEC-47" (revised 2026-12-25, DEC-55) Superseded by DEC-55: "Decisions DEC-01–DEC-52"
 
 Decisions DEC-27 and DEC-28 and accepted risk AR-01 are also in 07-decision-register. Version 0.3 applies the independent review of 2 December 2026. Each change is marked with its finding number (R-nnn). (revised 2026-12-02, DEC-28)
 
@@ -140,7 +140,7 @@ Text added on 2026-12-02 is marked "Added". Text that a decision replaces is kep
 | :---- | :---- |
 | 1 · Executable foundation | Compose stack: FastAPI application (API and worker processes from one image), React front end with its TypeScript build and Dex as the development-only OIDC provider (LOCAL-01). The application connects to the existing development PostgreSQL 17 instance. There is no database container. Automated tests and CI use PostgreSQL 17 in testcontainers (DEC-31.5). (revised 2026-12-02, DEC-31.5) Superseded by DEC-31.5: "React front end with its TypeScript build, PostgreSQL and Dex as the development-only OIDC provider (LOCAL-01)." Persistent model, Okta adapter, explicit administrator bootstrap, canonical authorization selectors and small fixture. Added: the UI uses only the documented, versioned JSON API (OpenAPI), and the service layer enforces all rules (DEC-19). Added: server-side sessions in PostgreSQL with the two SES-01 clocks. The clock values are configuration. DEC-09 approves them before the session build begins (section 2.2, see 07-decision-register). AT-35 passes finally in Increment 7. (revised 2026-12-02, N-012) Superseded (N-012): "They stay the proposed values until DEC-09 is recorded." Added: AT-134 passes in its Increment 1 part. (added 2026-12-02, R-035) A second developer starts/signs in locally. Identity key and basic role/project deny cases pass. GATE-I2 is ready. Superseded by DEC-15: "Compose app/database". (revised 2026-12-02, DEC-15) Added: live events use PostgreSQL `LISTEN/NOTIFY` (DEC-30.2). There is no separate live-event service. Superseded by DEC-30: "PostgreSQL, Redis (real-time pub/sub only) and Dex". (revised 2026-12-02, DEC-30) |
 | 2 · First usable project Kanban | Project/task creation, project board, task detail, status control and drag, stable ordering, selected board filters, selected search/My tasks basics, canonical permission checks and concurrency feedback. Include assignment notifications and activity for the task actions delivered in this increment. Added: live board (RT-01, RT-02, RT-07), open-editor change notice (RT-03) and live notifications with the polling fallback (RT-04). Also added: live traffic excluded from the idle clock (RT-05) and live-event access checks (03-access-control, AC-27). Added: administration screens for user roles, suspension, teams and memberships, because there is no generated administration site (DEC-15). Create project and task, move it, reload persistence, use keyboard/narrow view and deny unauthorized direct requests. Added: a second user sees the move within about 1 second without refresh. Run the atomic I2 catalogue. Added: manual card order per board with drag and non-drag reorder (KX-04 revised, KX-10, DEC-23). Also added: board Sort by on standard fields (KX-11, DEC-24) and display IDs such as `T-1042` on cards and in search (KX-02, FND-01, DEC-26). Added: AT-92, AT-95 (project-board parts), AT-96, AT-97 (standard fields) and AT-98 (tasks and projects) pass. (revised 2026-12-02, N-012) Added: the live slice in this increment covers the project board, task detail and assignment notifications. Live team boards and comment notifications are accepted in Increment 3. The live project page and live archive changes are accepted in Increment 4 (see AT-62 and AT-64 in section 5.2). Added: start-up catch-up after a worker or API restart (04-non-functional-and-operations, OPS-01 note). C (JOB-03, DEC-08, DEC-29.2): the export file expiry, in Increment 6 (DEC-47.5). P (OPS-01 note): the outbox and session-purge catch-up. C: AT-130 and AT-136 (Increment 2 parts), AT-133 (Increment 2 part), AT-137 (search part) and AT-139 (project-board part) pass. (revised 2026-12-02, N-012) (revised 2026-12-02, DEC-30) Superseded by DEC-30: "Added: operation without Redis (04-non-functional-and-operations, OPS-01 note)." and "AT-133 (board, page and write parts)". (revised 2026-12-11, DEC-47.5) Superseded by DEC-47.5: "C (JOB-03, DEC-08, DEC-29.2): the export file expiry." and "C: AT-130 and AT-136 (Increment 2 parts), AT-133, AT-137 (search part) and AT-139 (project-board part) pass." |
-| 3 · Daily team working | Mixed team boards, comments, comment/status notification completion, task-change history, approved bulk actions and owner/assignee handover support. Added: custom field definitions and values for both tiers on tasks: organisation task fields and project custom fields on tasks, all nine field types (CF-01–CF-04, CF-06, CF-08–CF-14). Added: administration screens for field definitions. Added: the durable job worker (P: the proposed Procrastinate library, see ARCHITECTURE.md and ADR-0008) runs select-option removal mapping (CF-10). One shared task operates across boards without duplicate counts. Selected notifications respect current access. Inactive ownership/assignment and bulk cases pass. Added: custom field validation, retire/restore, type change, limit, activity, board filter and promotion cases pass for tasks (AT-54–AT-61). Added: board Sort by on custom fields (KX-11, CF-15, DEC-24). AT-97 (custom fields) and AT-99 (no reminders or notifications) pass. (revised 2026-12-02, DEC-16, DEC-21, DEC-24) Added: person-field cardinality and the person picker (CF-16, DEC-28). Custom values on a project move (CF-17, DEC-28). Option removal mapping in one transaction (CF-10). AT-122 and AT-123 pass. (revised 2026-12-02, R-007, R-027, R-030, DEC-28) Added: the team-board parts of AT-95 and AT-139 pass. (added 2026-12-02, N-012) |
+| 3 · Daily team working | Mixed team boards, comments, comment/status notification completion, task-change history, approved bulk actions and owner/assignee handover support. Added: custom field definitions and values for both tiers on tasks: organisation task fields and project custom fields on tasks, all nine field types (CF-01–CF-04, CF-06, CF-08–CF-14). Added: administration screens for field definitions. Added: the durable job worker (P: the proposed Procrastinate library, see ARCHITECTURE.md and ADR-0008) runs select-option removal mapping (CF-10). One shared task operates across boards without duplicate counts. Selected notifications respect current access. Inactive ownership/assignment and bulk cases pass. Added: custom field validation, retire/restore, type change, limit, activity, board filter and promotion cases pass for tasks (AT-54–AT-61). Added: board Sort by on custom fields (KX-11, CF-15, DEC-24). AT-97 (custom fields) and AT-99 (no reminders or notifications) pass. (revised 2026-12-02, DEC-16, DEC-21, DEC-24) Added: person-field cardinality and the person picker (CF-16, DEC-28). Custom values on a project move (CF-17, DEC-28). Option removal mapping in one transaction (CF-10). AT-122 and AT-123 pass. (revised 2026-12-02, R-007, R-027, R-030, DEC-28) Added: the team-board parts of AT-95 and AT-139 pass. (added 2026-12-02, N-012) C (DEC-55.2): Added: AT-140–AT-145 pass. (added 2026-12-25, DEC-55.2) |
 | 4 · Project oversight and content lifecycle | Project overview, dates/status/counts, risks/issues and written updates, correction/withdrawal policy, owner/grant management and approved archive/closed-project rules. Added: organisation fields on projects, organisation risk/issue fields and project custom fields on risks/issues, including "required when created" (CF-05) and the "Contributors only" mark (03-access-control). Owner/responsible-person boundaries and visible/withdrawn content cases pass. Correction does not inadvertently refresh progress age. Added: AT-54–AT-58 pass for projects and risks/issues. Added: manual RAG rating with reason and history (PR-02, PR-05, DEC-22). AT-91 and AT-93 pass. (revised 2026-12-02, DEC-16, DEC-22) C (LIF-03 and D-06, DEC-37.3): Added: the action-by-state matrix (LIF-03) and the parent/child archive truth table (D-06). (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "P (LIF-03 and D-06, scope-note IDs)". C: The DEC-27 RAG rules (no change while archived, return to Not rated). AT-120 and AT-121 (boards and counts) pass. (revised 2026-12-02, R-026, R-045, R-048, DEC-28) Added: the risk/issue part of AT-98 passes. (added 2026-12-02, N-012) C (DEC-52.5): Added: bulk archive of Done tasks (BK-01), with the archive writes (DEC-46.4). (added 2026-12-20, DEC-52.5) |
 | 5 · On-screen dashboards and reports | Portfolio/project/team dashboards, four report views, five attention indicators, standard filters, current-state charts/tables and role-specific drill-through. Added: custom field filters and grouping (RCF-01, RCF-02) and no attention flags from custom fields (RCF-05, RCF-06). Dashboards do not update live (RT-06). Counts and flags reconcile. Date boundaries and filter semantics pass. Viewers receive only allowed aggregates/records. Added: AT-66 (dashboard part), AT-67 and AT-69 (on-screen part) pass. Added: RAG in standard filters, dashboards and M-09 counts, separate from the attention indicators (DEC-22). AT-47 (revised), AT-94 (on-screen part) and AT-99 (flags) pass. (revised 2026-12-02, DEC-16, DEC-17, DEC-21, DEC-22) C (RCF-07, DEC-37.3): Added: the report filter matrix (RCF-07). (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "P (RCF-07, a scope-note ID)". C: No dashboard "new changes" hint (RP-08 withdrawn, DEC-28). AT-121 (reports) and AT-124 pass. (revised 2026-12-02, R-016, R-028, R-048, DEC-28) Added: the report filter part of AT-61 passes. (added 2026-12-02, N-012) (revised 2026-12-02, DEC-30) Superseded by DEC-30: "the report filter part of AT-61 and the report part of AT-133 pass". |
 | 6 · PDF and CSV outputs | Chosen export worker, Summary/Detailed PDFs, four CSV mappings, current-permission download checks, bounded temporary output cleanup and rendering protections. Added: `cf_` CSV columns (RCF-03) and custom fields in Summary and Detailed PDFs (RCF-04). Complete matching populations, no silent partial files, long narratives/large input/resource failures, revoked access and renderer-resource denial tested. Added: AT-68 and AT-69 (export part) pass. Added: RAG columns in CSV and RAG with its reason in both PDFs (DEC-22). AT-94 (export part) passes. (revised 2026-12-02, DEC-16, DEC-22) Added: load tests set the supported maximum for each report and mode. A request over it is refused, and there is never a partial file (EX-02, DEC-28). C (RP-09, DEC-37.3): CSV formula-escaping policy (RP-09). (revised 2026-12-06, DEC-37) Superseded by DEC-37: the marker was "P (RP-09, a scope-note ID)". C: Project custom fields only under an explicit one-project scope (RCF-03, RCF-04). AT-121 (exports), AT-125, AT-126, AT-137 (CSV part) and AT-138 pass. (revised 2026-12-02, R-011, R-029, R-034, R-049, DEC-28) Added: export files are stored in PostgreSQL with 60-minute retention. Expiry is a database delete, and there is no file volume (DEC-29, see ARCHITECTURE.md, JOB-03). The CSV part of AT-61 passes. (added 2026-12-02, N-012, DEC-29) (revised 2026-12-02, DEC-30) Superseded by DEC-30: "The CSV part of AT-61 and the export part of AT-133 pass." Added (C, DEC-47.5): the export file expiry of the start-up catch-up (the AT-133 export part) and the AT-130 part "with an export running" pass. (added 2026-12-11, DEC-47.5) |
@@ -253,6 +253,8 @@ Superseded: "Retain AT-01–AT-53 as parent aliases". Added: AT-93–AT-99 in th
 
 Added: AT-120–AT-139 in this document and AT-100–AT-111 in 03-access-control are also parent aliases. AT-112–AT-119 are not used. (revised 2026-12-02, N-013) New cases also reference LIF-03, D-06, CF-16, CF-17, RCF-07, EX-02, RP-09, OPS-03, OPS-04, AC-28, AC-29 and DEC-28.
 
+C (DEC-55.2): AT-140–AT-145 in this document are also parent aliases. (added 2026-12-25, DEC-55)
+
 Each atomic child case is mapped to the first increment that delivers both its feature and its fixture data. The case record holds that increment. A parent is reported as passed only when all its child cases pass. (revised 2026-12-02, R-044, DEC-28)
 
 **DOC-01  C.** (revised 2026-12-04, DEC-14, DEC-31.1) Superseded by DEC-31: the marker was "P". The repository document set is the Markdown files listed in DEV-03: requirement documents 00–04, 06 and 07, ARCHITECTURE.md (number 05) and the ADRs. Each requirement lives in exactly one document. Other documents refer to its ID. Canonical policy, decision and findings data, atomic acceptance cases and delivery/deployment/fixture contracts derive from these documents. Generate review and build views together from them.
@@ -303,7 +305,7 @@ C (DEC-14, TEST-01): The planned increment column shows the first increment in w
 | AT-28 | C | Stale write rejection | This document, 5.5 | 2 |
 | AT-29 | C / P | Hidden comment placeholder | This document, 5.5 | 3 |
 | AT-30 | C / P / O | Session revocation, restart, restore | This document, 5.5 | 7 |
-| AT-31 | C / P | Responsive and accessible journeys | This document, 5.6 | 2 (final in 7) |
+| AT-31 | C / P | Responsive and accessible journeys | This document, 5.6 | 2 (comment journey in 3, final in 7) |
 | AT-32 | C / P | Representative workload | This document, 5.6 | 7 |
 | AT-33 | C / P | Runbook deployment and network access | This document, 5.6 | 7 |
 | AT-34 | C / P | Recovery point and recovery time | This document, 5.6 | 7 |
@@ -329,10 +331,10 @@ C (DEC-14, TEST-01): The planned increment column shows the first increment in w
 | AT-54 | C | Custom field tiers and record types | This document, 5.10 | 3 (projects, risks in 4) |
 | AT-55 | C / P | Field type validation and value limits | This document, 5.10 | 3 (projects, risks in 4) |
 | AT-56 | C | Optional and required fields, display | This document, 5.10 | 3 (required in 4) |
-| AT-57 | C | Retire and restore | This document, 5.10 | 3 |
-| AT-58 | C | Type changes and option removal mapping | This document, 5.10 | 3 |
-| AT-59 | C | Definition limits | This document, 5.10 | 3 |
-| AT-60 | C | Custom field activity and audit | This document, 5.10 | 3 |
+| AT-57 | C | Retire and restore | This document, 5.10 | 3 (projects, risks in 4, reports in 5) |
+| AT-58 | C | Type changes and option removal mapping | This document, 5.10 | 3 (projects, risks in 4) |
+| AT-59 | C | Definition limits | This document, 5.10 | 3 (projects, risks in 4) |
+| AT-60 | C | Custom field activity and audit | This document, 5.10 | 3 (projects, risks in 4) |
 | AT-61 | C | Board filters, search and promotion | This document, 5.10 | 3 (report filter in 5, CSV in 6) |
 | AT-62 | C | Live board propagation and drag | This document, 5.11 | 2 (team board in 3, project page and archive in 4) |
 | AT-63 | C | Open editor change notice | This document, 5.11 | 2 |
@@ -342,8 +344,8 @@ C (DEC-14, TEST-01): The planned increment column shows the first increment in w
 | AT-67 | C | Custom field report filters and grouping | This document, 5.12 | 5 |
 | AT-68 | C | Custom fields in CSV and PDF | This document, 5.12 | 6 |
 | AT-69 | C | No attention flags from custom fields | This document, 5.12 | 5 (exports in 6) |
-| AT-70 | C | Organisation custom field administration | 03-access-control | 3 |
-| AT-71 | C | Project custom field administration | 03-access-control | 3 |
+| AT-70 | C | Organisation custom field administration | 03-access-control | 3 (projects, risks in 4) |
+| AT-71 | C | Project custom field administration | 03-access-control | 3 (risks in 4) |
 | AT-72 | C | Hidden project custom field definitions | 03-access-control | 3 (reports in 5) |
 | AT-73 | C / P | Custom field values on tasks | 03-access-control | 3 |
 | AT-74 | C | Custom field values on projects and risks/issues | 03-access-control | 4 |
@@ -369,9 +371,9 @@ C (DEC-14, TEST-01): The planned increment column shows the first increment in w
 | AT-94 | C / P | RAG in filters, dashboards, CSV and PDFs | This document, 5.13 | 5 (exports in 6) |
 | AT-95 | C | Manual reorder and per-board order | This document, 5.13 | 2 (team board, comments and team change in 3, restore in 4) |
 | AT-96 | C | Non-drag reorder, concurrency, live propagation | This document, 5.13 | 2 |
-| AT-97 | C | Board Sort by | This document, 5.13 | 2 (custom fields in 3) |
+| AT-97 | C | Board Sort by | This document, 5.13 | 2 (custom fields in 3, reports and dashboards in 5) |
 | AT-98 | C | Display IDs | This document, 5.13 | 2 (risks/issues in 4) |
-| AT-99 | C | Custom fields as due date, priority and labels | This document, 5.13 | 3 (flags in 5) |
+| AT-99 | C | Custom fields as due date, priority and labels | This document, 5.13 | 3 (flags and reports in 5) |
 | AT-100 | C | No client sequence on live frames | 03-access-control | 2 (team board in 3) |
 | AT-101 | C | Task that leaves a team board | 03-access-control | 3 |
 | AT-102 | C / P | Revocation during hand-off | 03-access-control | 2 (grant removal in 4) |
@@ -387,7 +389,7 @@ C (DEC-14, TEST-01): The planned increment column shows the first increment in w
 | AT-120 | C | Action-by-state matrix | This document, 5.14 | 4 |
 | AT-121 | C / P | Parent/child archive truth table | This document, 5.14 | 4 (reports in 5, exports in 6) |
 | AT-122 | C / P | Person-field cardinality and picker | This document, 5.14 | 3 |
-| AT-123 | C | Custom values on a project move | This document, 5.14 | 3 |
+| AT-123 | C | Custom values on a project move | This document, 5.14 | 3 (CSV and PDF in 6) |
 | AT-124 | C | Report and field-type filter matrix | This document, 5.14 | 5 |
 | AT-125 | C / P | Supported export maximum | This document, 5.14 | 6 |
 | AT-126 | C / P | CSV formula escaping | This document, 5.14 | 6 |
@@ -404,6 +406,12 @@ C (DEC-14, TEST-01): The planned increment column shows the first increment in w
 | AT-137 | C / P | Display-ID lookup and CSV identifier | This document, 5.14 | 2 (CSV in 6) |
 | AT-138 | C / P | Explicit one-project scope in CSV and PDF | This document, 5.14 | 6 |
 | AT-139 | C | Reorder actions and cross-column drops while sorted | This document, 5.14 | 2 (team board in 3) |
+| AT-140 | C | Status-change notifications | This document, 5.15 | 3 |
+| AT-141 | C | Bulk assignee replacement and team change | This document, 5.15 | 3 |
+| AT-142 | C | Team retirement checklist | This document, 5.15 | 3 |
+| AT-143 | C | Owner and assignee handover support | This document, 5.15 | 3 |
+| AT-144 | C | KX-07 usable position on Back to board | This document, 5.15 | 3 |
+| AT-145 | C | Custom fields in the task create form | This document, 5.15 | 3 |
 
 Index revised 2026-12-02 (R-044): AT-62 and AT-64 show the later increments for their team-board, comment, project-page and archive parts. AT-100–AT-139 added.
 
@@ -441,6 +449,10 @@ Index revised 2026-12-20 (DEC-50.3): AT-130 shows its team board and two-board s
 Index revised 2026-12-20 (DEC-50.4): AT-95 shows its comment and team-change parts in Increment 3 and its restore part in Increment 4. The text of AT-95 does not change. Superseded by DEC-50.4: AT-95 "2 (team board in 3)".
 
 C (DEC-50.3, DEC-50.4): AT-130.11–AT-130.13 and AT-95.12–AT-95.14 of the Increment 2 catalogue are not Increment 2 cases. (added 2026-12-20, DEC-50)
+
+Index revised 2026-12-25 (DEC-55.1): AT-31, AT-57, AT-58, AT-59, AT-60, AT-70, AT-71, AT-97, AT-99 and AT-123 name their later parts. The values apply the TEST-01 derivation of `docs/acceptance/increment-3-catalogue.md`, section 10. AT-31 shows its comment journey in Increment 3 (DEC-47.7). The text of these tests does not change. Superseded by DEC-55.1: AT-31 "2 (final in 7)", AT-57 "3", AT-58 "3", AT-59 "3", AT-60 "3", AT-70 "3", AT-71 "3", AT-97 "2 (custom fields in 3)", AT-99 "3 (flags in 5)" and AT-123 "3".
+
+Index revised 2026-12-25 (DEC-55.2): AT-140–AT-145 added, in section 5.15.
 
 ### 5.3 Core workflows
 
@@ -977,6 +989,52 @@ Superseded by DEC-30 (DEC-30.2 drops Redis, so the steps for operation without R
 - Clearing the sort must show the manual order, with the moved card at the bottom of its new column.
 - Repeat the test on a team board.
 
+### 5.15 Increment 3 items without an earlier parent test (new, DEC-55)
+
+C (DEC-55.2): These tests are parent aliases for items of the Increment 3 row of section 2.3 and of DECs that no earlier acceptance test names. They are C. Their planned increment is 3. Each test takes its text only from the Increment 3 row and from the DECs that it names. A later catalogue round derives their child cases (TEST-01). The Increment 3 cases can use the access fixture with the rows of each test (DEC-55.5). (added 2026-12-25, DEC-55)
+
+**AT-140  C. Status-change notifications (NT-01, DEC-42.3).** (added 2026-12-25, DEC-55.2)
+- C (DEC-42.3): A workflow-state change of a task notifies the current assignees of the task. The Increment 3 row names this as "comment/status notification completion".
+- C (Increment 3 row): Selected notifications respect current access. A current assignee who cannot read the task gets no notification.
+- AT-64 holds the comment notification part of DEC-42.3 ("2 (comment notifications in 3)").
+
+**AT-141  C. Bulk assignee replacement and team change (BK-01, DEC-52.5, DEC-52.6).** (added 2026-12-25, DEC-55.2)
+- C (DEC-52.6): A bulk assignee replacement replaces person X with person Y on each selected task. The other assignees stay.
+- C (DEC-52.6): A bulk assignee replacement can remove X instead. The other assignees stay.
+- C (DEC-52.5): A bulk team change changes the responsible team of each selected task.
+- C (DEC-53.1): LIF-03 refuses the bulk team change of a task of a Completed, Cancelled or archived project, for every role.
+- Bulk archive of Done tasks is not part of this test. It comes in Increment 4 (DEC-52.5).
+- AT-106 holds the bulk team change under a concurrent revocation.
+
+**AT-142  C. Team retirement checklist (DEC-41.1, DEC-53.1).** (added 2026-12-25, DEC-55.2)
+- C (DEC-41.1): The service refuses to retire a team while the team has outstanding work (`409 team_has_outstanding_work`).
+- C (DEC-53.1): A task blocks the retirement of its team when all four conditions are true. Its responsible team is the team. It is not archived. Its state is not Done. It has no project, or its project is not archived and is Planned, Active or On Hold.
+- C (DEC-41.1, DEC-53.1): The administrator moves these tasks to another team with the bulk team change (BK-02), or finishes them. Then no outstanding work blocks the retirement.
+- C (DEC-53.1): The outstanding-tasks list of the retirement checklist shows only the tasks that block retirement.
+- C (DEC-53.1): A task of a Completed, Cancelled or archived project does not block retirement. It keeps the retired team as history. The retirement does not change the task.
+- C (DEC-53.1): An operational task and a task of an Open project still block the retirement.
+- C (DEC-53.1): A project that reopens after the retirement makes its tasks count again.
+
+**AT-143  C. Owner and assignee handover support (ON-02, ON-03, DEC-52.9).** (added 2026-12-25, DEC-55.2)
+- C (Increment 3 row): Inactive ownership/assignment cases pass.
+- C (DEC-52.9): A board card shows the `needs_active_assignee` flag when its task meets the condition of ON-03.
+- C (DEC-52.9): The board filter offers the `needs_active_assignee` value.
+- C (DEC-52.9): An administrator has a read-only list of projects with an inactive owner.
+- C (DEC-52.9): Owner transfer stays in Increment 4 (AT-19).
+
+**AT-144  C. KX-07 usable position on Back to board (KX-07, DEC-47.17, DEC-52.15).** (added 2026-12-25, DEC-55.2)
+- C (DEC-47.17): Back to board restores the usable position of KX-07, that is the scroll position and the loaded pages.
+- C (DEC-52.15): A session-bound memory store in the tab holds the loaded counts, the anchor card IDs and the scroll offset.
+- C (DEC-52.15): The history state keeps only its C content (DEC-29.5, AC-29 rule 10).
+- C (DEC-52.15): A reload loses the position.
+
+**AT-145  C. Custom fields in the task create form (KX-06, CF-05, DEC-52.11).** (added 2026-12-25, DEC-55.2)
+- C (DEC-52.11): The create form shows the custom fields of tasks in a "More fields" section. The section is closed by default.
+- C (DEC-52.11): No custom field is a required input. The required inputs of KX-06 do not change: title and responsible team, and on a team board the Project or Operational choice.
+- C (DEC-52.11): Quick creation with the KX-06 inputs alone works. The AT-56 named check stays.
+- C (DEC-52.11): The section shows only the task fields that the creator can write.
+- C (DEC-52.11): Project custom fields appear after the user selects a project.
+
 ## 6. Changes from specification v1.11
 
 ### 6.1 Content moved here
@@ -1094,6 +1152,7 @@ The §12 "Proposed quality requirements" are in 04-non-functional-and-operations
 | Sections 1, 2.3 and 5.2, AT-31, AT-130, AT-133 and AT-136 | DEC-47 (2026-12-11). Section 1: the range of decisions is DEC-01–DEC-47. Section 2.3: the export file expiry of the Increment 2 row and the AT-133 and AT-130 export parts pass in Increment 6 (DEC-47.5). Section 5.2: AT-06 is "2 (team board in 3)" (DEC-47.4). AT-130 and AT-133 show their export parts in Increment 6. AT-31: the screen sizes and the WCAG 2.2 evaluation are final in Increment 7 (DEC-47.7). AT-136: the packet 033 record holds the Increment 2 part of the UX-01 checklist. The acceptance test text does not change. No marker changes. Old text kept in "Superseded by DEC-47" notes | DEC-47 |
 | Sections 1 and 2.3 | DEC-52 (2026-12-20). Section 1: the range of decisions is DEC-01–DEC-52. DEC-48–DEC-51 changed no text of this document. Section 2.3: the Increment 4 row names bulk archive of Done tasks (BK-01, DEC-52.5). The Increment 3 row does not change. The acceptance test text does not change. AT-56 keeps its named check (DEC-52.11). No marker changes. Old text kept in a "Superseded by DEC-52" note | DEC-52 |
 | Section 5.2 | DEC-50 (2026-12-20), applied by packet 074. Section 5.2: each test of 03-access-control shows its planned increment (DEC-50.1). The AT-70–AT-90 and AT-100–AT-111 rows split into one row for each test. AT-130 shows its team board and two-board samples in Increment 3 and its project page sample in Increment 4 (DEC-50.3). AT-95 shows its comment and team-change parts in Increment 3 and its restore part in Increment 4 (DEC-50.4). AT-130.11–AT-130.13 and AT-95.12–AT-95.14 are not Increment 2 cases. Section 1 keeps DEC-01–DEC-52. The acceptance test text does not change. No marker changes. Old text kept in "Superseded by DEC-50.1", "Superseded by DEC-50.3" and "Superseded by DEC-50.4" notes | DEC-50.1, DEC-50.3, DEC-50.4 |
+| Sections 1, 2.3, 4, 5.2 and 5.15 | DEC-55 (2026-12-25). Section 1: the range of decisions is DEC-01–DEC-55, and the tests of this document run to AT-145. Section 2.3: the Increment 3 row names AT-140–AT-145 (DEC-55.2). Section 4: TEST-01 names AT-140–AT-145 as parent aliases. Section 5.2: ten index entries name their later parts (DEC-55.1), and AT-140–AT-145 are added (DEC-55.2). Section 5.15: new, with AT-140–AT-145. The text of the other acceptance tests does not change. No marker changes. Old text kept in "Superseded by DEC-55" and "Superseded by DEC-55.1" notes | DEC-55 |
 
 ### 6.3 Added requirements
 
