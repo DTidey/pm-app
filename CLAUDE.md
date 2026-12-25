@@ -68,6 +68,7 @@ Run the packet 033 live measurements (refer to README.md, "Live acceptance measu
 ```bash
 make measure-at130   # AT-130 in two browsers on a throwaway e2e stack with FIX-02
 make measure-live    # live workload test, outbox lock wait and access-change wait
+make measure-fields  # packet 112: field sorts and filters, CF-10 job lock time, EXISTS check
 ```
 
 Run the ADR-0008 job queue spike (refer to README.md, "ADR-0008 validation spike"). It needs Docker. `make test` and CI do not run it.

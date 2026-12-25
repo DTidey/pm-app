@@ -51,8 +51,8 @@ REFERENCE = datetime.datetime(2026, 12, 12, tzinfo=datetime.UTC)
 REFERENCE_ARG = REFERENCE.isoformat()
 DIVISOR = 10
 TABLES = (
-    "user", "team", "team_membership", "project", "project_access_grant", "task",
-    "task_assignment", "activity",
+    "user", "team", "team_membership", "project", "project_access_grant", "field_definition",
+    "task", "task_assignment", "activity",
 )  # fmt: skip
 TRUNCATE = 'TRUNCATE "user", session, login_request, admin_audit CASCADE'
 
@@ -104,10 +104,13 @@ def test_command_loads_and_prints(scale_env: Engine, capsys: pytest.CaptureFixtu
         f"fixture-scale: generator {p.GENERATOR_VERSION}, schema {code_head()}, seed 46,"
         f" divisor 10, reference time {REFERENCE_ARG}"
     )
-    assert lines[1:9] == [f"fixture-scale: {name} {count}" for name, count in data.counts().items()]
-    assert lines[9] == f"fixture-scale: largest board {data.largest_project} 500 tasks"
-    assert lines[10] == f"fixture-scale: digest {digest(data)}"
-    assert lines[11].startswith("fixture-scale: loaded in ")
+    # Packet 112: 9 tables, with field_definition.
+    assert lines[1:10] == [
+        f"fixture-scale: {name} {count}" for name, count in data.counts().items()
+    ]
+    assert lines[10] == f"fixture-scale: largest board {data.largest_project} 500 tasks"
+    assert lines[11] == f"fixture-scale: digest {digest(data)}"
+    assert lines[12].startswith("fixture-scale: loaded in ")
     workload = [line for line in lines if line.startswith("fixture-scale: workload ")]
     # Round 5 (finding 3): all 30 lines, in the stable order, with the 20/10 split.
     numbers = (*range(6, 26), *range(56, 66))
@@ -119,7 +122,7 @@ def test_command_loads_and_prints(scale_env: Engine, capsys: pytest.CaptureFixtu
     ]
     roles = Counter(line.split()[3] for line in workload)
     assert roles == {"contributor": 20, "portfolio_viewer": 10}
-    assert len(workload) == len(lines) - 12 == 30
+    assert len(workload) == len(lines) - 13 == 30
     assert _counts(scale_env) == data.counts()
     assert _revision(scale_env) == revision + 1
     assert scalar(scale_env, "SELECT count(*) FROM outbox") == events + 1
@@ -339,7 +342,8 @@ def test_command_refuses_non_empty(scale_env: Engine, capsys: pytest.CaptureFixt
     assert _run("--seed", "47") == 1
     error = capsys.readouterr().err
     assert error.startswith(
-        "fixture-scale: refused: the database is not empty: public.activity, public.project"
+        "fixture-scale: refused: the database is not empty: public.activity,"
+        " public.field_definition, public.project"
     )
     assert _table_digests(scale_env) == before
     assert _revision(scale_env) == revision
@@ -773,9 +777,9 @@ SLOW_VACUUM = (
 )
 # Round 3 (Codex finding 5): the whole message, every loaded table in name order.
 NOT_EMPTY = (
-    "fixture-scale: refused: the database is not empty: public.activity, public.project,"
-    " public.project_access_grant, public.task, public.task_assignment, public.team,"
-    " public.team_membership, public.user\n"
+    "fixture-scale: refused: the database is not empty: public.activity,"
+    " public.field_definition, public.project, public.project_access_grant, public.task,"
+    " public.task_assignment, public.team, public.team_membership, public.user\n"
 )
 BUSY = "fixture-scale: refused: the database is busy: another transaction writes to it\n"
 

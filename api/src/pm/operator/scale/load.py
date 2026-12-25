@@ -35,8 +35,8 @@ INTERNAL_TABLES = frozenset({"alembic_version", "disclosure_revision", "outbox"}
 SEQUENCES = {"project": "project_display_number_seq", "task": "task_display_number_seq"}
 # Every relation that the load writes, in load order (round 3: a missing one is a refusal).
 LOADED_TABLES = (
-    "user", "team", "team_membership", "project", "project_access_grant", "task",
-    "task_assignment", "activity",
+    "user", "team", "team_membership", "project", "project_access_grant", "field_definition",
+    "task", "task_assignment", "activity",
 )  # fmt: skip
 # Round 4: every sequence the load uses. publish() takes nextval('outbox_pos') after COPY. The
 # schema has no other sequence and no identity column, and COPY writes every ID itself.

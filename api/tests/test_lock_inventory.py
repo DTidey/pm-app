@@ -21,6 +21,7 @@ from pathlib import Path
 import pm
 import test_bulk_concurrency
 import test_field_change_live
+import test_increment3_fixture
 import test_lock_order_assignees
 import test_lock_order_board
 import test_lock_order_comments
@@ -44,6 +45,9 @@ Site = tuple[str, str, str]  # (module, function, lock)
 
 # The tests that record the locks of each write path (spec 035, "Write paths").
 PATHS: dict[str, list[str]] = {
+    # Packet 112: the Increment 3 small fixture. The tests write it on an empty database, after
+    # the access and demo fixtures, with the column locks first (DEC-29.4 step 3).
+    "increment3 fixture": ["test_seed_is_idempotent", "test_team_board_reads_the_data"],
     # Packet 045: the create with assignees, and against a concurrent membership removal.
     "create": [
         "test_create_project_task",
@@ -182,6 +186,16 @@ SITES: dict[Site, list[str]] = {
     # Task row writes. Each one comes after the row lock of its path, or inserts a new row.
     ("pm.modules.tasks.service", "_insert_task", "task.insert"): ["create"],
     ("pm.operator.demo_fixture", "_insert_task", "task.insert"): ["dev-seed"],
+    # Packet 112: the Increment 3 small fixture writer
+    ("pm.operator.increment3_fixture", "lock_increment3_columns", "lock_columns"): [
+        "increment3 fixture"
+    ],
+    ("pm.operator.increment3_fixture", "_insert_task", "task.insert"): ["increment3 fixture"],
+    ("pm.operator.increment3_fixture", "_seed_values", "task.update"): ["increment3 fixture"],
+    ("pm.operator.increment3_fixture", "_seed_team_order", "task.update"): ["increment3 fixture"],
+    ("pm.operator.increment3_fixture", "_seed_comments", "insert task_comment"): [
+        "increment3 fixture"
+    ],
     ("pm.modules.tasks.service", "_apply_move", "task.update"): ["move", *DROP_PATHS],
     ("pm.modules.tasks.edit", "_apply", "task.update"): [
         "text edit",
@@ -369,6 +383,7 @@ def test_every_path_has_tests() -> None:
     modules = (
         test_bulk_concurrency,
         test_field_change_live,
+        test_increment3_fixture,
         test_lock_order_board,
         test_lock_order_concurrency,
         test_lock_order_assignees,

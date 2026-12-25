@@ -20,7 +20,7 @@ from workflow_support import SETUP_UV, mask_setup_uv
 WORKFLOWS = Path(".github/workflows")
 MAKE_TARGETS = [
     "sync", "lint", "test", "security", "precommit", "dev-certs", "spike-0008", "spike-0008-v11",
-    "e2e-dev", "e2e-clean", "measure-live", "measure-at130", "changelog-check",
+    "e2e-dev", "e2e-clean", "measure-live", "measure-at130", "measure-fields", "changelog-check",
     "changelog-preview", "changelog-release",
 ]  # fmt: skip
 GITATTRIBUTES = [
@@ -684,6 +684,10 @@ def test_makefile_targets() -> None:
             "@PYTHONPATH=api/src:api/tests uv run python -m measure live $(MEASURE_ARGS)"
         ],
         "measure-at130": ["@uv run python e2e/run_measure.py $(MEASURE_ARGS)"],
+        # Packet 112: the Increment 3 measurement, outside `test`
+        "measure-fields": [
+            "@PYTHONPATH=api/src:api/tests uv run python -m measure fields $(MEASURE_ARGS)"
+        ],
         "changelog-check": ["uv run python .github/scripts/changelog_fragments.py check"],
         "changelog-preview": ["@uv run python .github/scripts/changelog_fragments.py preview"],
         "changelog-release": [

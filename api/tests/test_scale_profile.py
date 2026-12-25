@@ -37,10 +37,10 @@ from pm.operator.scale.tasks import (
 REFERENCE = datetime.datetime(2026, 12, 12, tzinfo=datetime.UTC)
 ISSUER = "https://issuer.example.test"
 TEST_DIVISOR = 10
-# AC3 (FIX-03): the digest of generator version 4 for seed 46 at divisor 10. A change of the
-# generated rows or of the workload list changes it. Then raise GENERATOR_VERSION and pin the
-# new value.
-PINNED_DIGEST = "6ffc2fc792a3ac5c6676de678a6f16c63416fb663a60ee9dbc22d47b087bdc2a"
+# AC3 (FIX-03): the digest of generator version 5 (packet 112) for seed 46 at divisor 10. A
+# change of the generated rows or of the workload list changes it. Then raise GENERATOR_VERSION
+# and pin the new value.
+PINNED_DIGEST = "d83262c497f146b639c07e7208453abdbc068f541cc94a214b8a21cc308d51e8"
 
 
 @cache
