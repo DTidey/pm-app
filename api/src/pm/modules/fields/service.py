@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.bootstrap import api_operator_account, write_audit
 from pm.common.problems import (
+    FIELD_CHANGE_PENDING,
     FIELD_LIMIT_REACHED,
     FIELD_SETTINGS_NOT_VALID,
     OPTION_REMOVAL_NOT_ALLOWED,
@@ -40,6 +41,7 @@ from pm.common.problems import (
 )
 from pm.live.outbox import card_fields_changed
 from pm.modules.fields import enums
+from pm.modules.fields.apply import has_active_change
 from pm.modules.fields.enums import FieldState, FieldType, RecordType, Tier
 from pm.modules.fields.models import field_definition
 from pm.modules.fields.reading import (
@@ -235,7 +237,7 @@ async def create_field(engine: AsyncEngine, actor: Actor, body: FieldCreate) -> 
 # ---- The locked definition of an existing field ----
 
 
-async def _locked_field(
+async def locked_field(
     connection: AsyncConnection,
     actor: Actor,
     field_id: uuid.UUID,
@@ -269,7 +271,15 @@ async def _locked_field(
     return row, record
 
 
-def _manage(actor: Actor, record: FieldRecord) -> None:
+async def refuse_when_pending(connection: AsyncConnection, field_id: uuid.UUID) -> None:
+    """Packet 110 (spec 065 section f): while a CF-10 change is active, other changes of the
+    field get 409 `field_change_pending`. The caller holds the definition row, so no change can
+    start meanwhile."""
+    if await has_active_change(connection, field_id):
+        raise ConflictError(FIELD_CHANGE_PENDING)
+
+
+def manage(actor: Actor, record: FieldRecord) -> None:
     if not authorize(actor, Action.FIELD_MANAGE, record):
         raise ForbiddenError()
 
@@ -325,8 +335,9 @@ async def edit_field(
 
     async def work(connection: AsyncConnection, authority: WriteAuthority) -> FieldView:
         fresh = authority.actor
-        row, record = await _locked_field(connection, fresh, field_id)
-        _manage(fresh, record)
+        row, record = await locked_field(connection, fresh, field_id)
+        manage(fresh, record)
+        await refuse_when_pending(connection, field_id)
         if row.revision != expected:
             raise RevisionConflictError(view_from_row(row))
         changes = _changes(row, body)
@@ -363,8 +374,9 @@ async def set_state(
     async def work(connection: AsyncConnection, authority: WriteAuthority) -> FieldView:
         fresh = authority.actor
         limit_set_of = _own_set if restore else None
-        row, record = await _locked_field(connection, fresh, field_id, LockMode.SHARE, limit_set_of)
-        _manage(fresh, record)
+        row, record = await locked_field(connection, fresh, field_id, LockMode.SHARE, limit_set_of)
+        manage(fresh, record)
+        await refuse_when_pending(connection, field_id)
         if row.state == state.value:
             return view_from_row(row)
         if restore:
@@ -395,10 +407,11 @@ async def promote_field(
 
     async def work(connection: AsyncConnection, authority: WriteAuthority) -> FieldView:
         fresh = authority.actor
-        row, record = await _locked_field(
+        row, record = await locked_field(
             connection, fresh, field_id, LockMode.UPDATE, _organisation_set
         )
         check_promotable(fresh, record, row)
+        await refuse_when_pending(connection, field_id)
         if row.revision != expected:
             raise RevisionConflictError(view_from_row(row))
         await _check_limit(connection, _organisation_set(row))
@@ -445,7 +458,7 @@ async def set_card_fields(
 
     async def work(connection: AsyncConnection, authority: WriteAuthority) -> CardFieldsView:
         fresh = authority.actor
-        _manage(fresh, FieldRecord(authority.projects[project_id]))
+        manage(fresh, FieldRecord(authority.projects[project_id]))
         _check_keys(keys, await active_project_keys(connection, project_id))
         statement = select(project.c.card_field_keys).where(project.c.id == project_id)
         before = list(await connection.scalar(statement) or [])

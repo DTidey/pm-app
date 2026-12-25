@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pm
 import test_bulk_concurrency
+import test_field_change_live
 import test_lock_order_assignees
 import test_lock_order_board
 import test_lock_order_comments
@@ -96,6 +97,8 @@ PATHS: dict[str, list[str]] = {
     # Packet 086: the custom field value writes (spec 065 section f)
     "value edit": ["test_value_edit", "test_combined_link_locks_no_definition"],
     "value create": ["test_value_create"],
+    # Packet 110: the CF-10 job transaction (spec 065 section g, steps 4 to 10)
+    "field change job": ["test_field_change_job_lock_order"],
     # Not a column or task lock. The tests of the packet that added each one cover it.
     "other table": [],
 }
@@ -241,6 +244,7 @@ SITES: dict[Site, list[str]] = {
         *COMMENT_PATHS,
         "reorder",
         "dev-seed",
+        "field change job",
     ],
     # Packet 084 (spec 065 section f): the definition set lock and the definition row lock
     ("pm.modules.fields.service", "lock_set", "advisory"): [
@@ -250,10 +254,20 @@ SITES: dict[Site, list[str]] = {
     ],
     # Packet 086: the named definitions FOR SHARE between steps 2 and 3 (ARCHITECTURE.md 4.5)
     ("pm.modules.fields.task_values", "lock_definitions", "for"): ["value edit", "value create"],
-    ("pm.modules.fields.service", "_locked_field", "for"): [
+    ("pm.modules.fields.service", "locked_field", "for"): [
         "field edit",
         "field retire and restore",
         "field promote",
+    ],
+    # Packet 110 (ARCHITECTURE.md 4.5): the CF-10 job. The definition row FOR UPDATE between steps
+    # 2 and 3, the `field_change` row FOR UPDATE (fencing), the task rows in ID order (step 4),
+    # one UPDATE of those rows, and one activity insert for each changed task
+    ("pm.modules.fields.apply", "_lock_definition", "for"): ["field change job"],
+    ("pm.modules.fields.apply", "_fence", "for"): ["field change job"],
+    ("pm.modules.fields.apply", "_apply_values", "for"): ["field change job"],
+    ("pm.modules.fields.apply", "_update_values", "task.update"): ["field change job"],
+    ("pm.modules.activity.service", "record_task_activities", "insert activity"): [
+        "field change job"
     ],
     # FOR clauses on other tables: no column or task row
     ("pm.policy.write", "lock_disclosure_revision", "for"): ["other table"],
@@ -269,6 +283,9 @@ SITES: dict[Site, list[str]] = {
     # one relay active (key 2602_0002, not a column or outbox key). The worker writes no task.
     ("pm.worker.relay", "_lock_cursor", "for"): ["other table"],
     ("pm.worker.relay", "_serve", "advisory"): ["other table"],
+    # Packet 110: the relay hook and the reconciliation lock one `field_change` row. No task.
+    ("pm.worker.field_change", "_ready", "for"): ["other table"],
+    ("pm.worker.field_change", "_again", "for"): ["other table"],
 }
 
 
@@ -351,6 +368,7 @@ def test_every_lock_site_is_listed() -> None:
 def test_every_path_has_tests() -> None:
     modules = (
         test_bulk_concurrency,
+        test_field_change_live,
         test_lock_order_board,
         test_lock_order_concurrency,
         test_lock_order_assignees,

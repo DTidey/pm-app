@@ -184,6 +184,12 @@
     font-size: 0.8125rem;
   }
 
+  /* Packet 110: the CF-10 change state on the field list */
+  .field-change {
+    font-size: 0.8125rem;
+    color: var(--color-muted-foreground);
+  }
+
   .saved-link {
     font-weight: 600;
   }

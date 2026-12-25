@@ -92,3 +92,58 @@ RETIRED_ACTION = "field.retired"
 RESTORED_ACTION = "field.restored"
 PROMOTED_ACTION = "field.promoted"
 CARD_FIELDS_ACTION = "project.card_fields_changed"
+
+
+# ---- CF-10: type conversions and option removal (packet 110, spec 065 sections f and g) ----
+
+
+class ChangeKind(StrEnum):
+    """The two CF-10 changes. Both run as one `apply_field_change` job."""
+
+    CONVERT = "convert"
+    REMOVE_OPTION = "remove_option"
+
+
+class ChangeState(StrEnum):
+    """Spec 065 section g: the states of a `field_change` row."""
+
+    PENDING_DISPATCH = "pending_dispatch"
+    DISPATCHED = "dispatched"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+
+
+ACTIVE_CHANGE_STATES = (
+    ChangeState.PENDING_DISPATCH,
+    ChangeState.DISPATCHED,
+    ChangeState.RUNNING,
+)
+
+
+class ChangeError(StrEnum):
+    """The safe reason of a failed change. A code only: no label, value or actor detail."""
+
+    DENIED = "denied"  # the authority or LIF-03 check in the job transaction refused it
+    NOT_APPLICABLE = "not_applicable"  # the definition no longer fits the request
+    ATTEMPTS_EXHAUSTED = "attempts_exhausted"  # 3 runs across all job IDs
+    JOB_CANCELLED = "job_cancelled"  # the job ended `cancelled` or `aborted`
+    JOB_MISSING = "job_missing"  # the job row is gone, so the run count is not known
+
+
+# C (CF-10, CF-16): the safe conversions. Each pair is (from type, to type). The person pair is
+# single to multiple people: the type stays `person` and the cardinality changes.
+CONVERSIONS = frozenset(
+    {
+        (FieldType.TEXT, FieldType.LONG_TEXT),
+        (FieldType.SINGLE_SELECT, FieldType.MULTI_SELECT),
+        (FieldType.NUMBER, FieldType.TEXT),
+        (FieldType.DATE, FieldType.TEXT),
+        (FieldType.PERSON, FieldType.PERSON),
+    }
+)
+CHANGE_RUNS_MAX = 3  # spec 065 section j: CF-10 job attempts, across all job IDs
+
+# CF-12 (C): the administrator audit actions of the definition changes of a CF-10 job.
+CONVERTED_ACTION = "field.converted"
+OPTION_REMOVED_ACTION = "field.option_removed"

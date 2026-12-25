@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 import type { FieldActionKind } from "./FieldActionDialog";
-import { flagNames, typeSummary } from "./fieldLabels";
+import { changeActive, changeStatus, flagNames, typeSummary } from "./fieldLabels";
 import type { FieldDefinition } from "./fieldsApi";
 import { TableScroll } from "./TableScroll";
 
@@ -46,6 +46,7 @@ export function FieldTable(props: FieldTableProps) {
                 <td>{typeSummary(field)}</td>
                 <td>
                   <Badge>{field.state === "active" ? "Active" : "Retired"}</Badge>
+                  <ChangeStatus field={field} />
                 </td>
                 <td>{flags.length === 0 ? "None" : flags.join(", ")}</td>
                 <td>
@@ -60,7 +61,25 @@ export function FieldTable(props: FieldTableProps) {
   );
 }
 
-function RowActions({ field, busy, canPromote, onEdit, onAction }: FieldTableProps & { field: FieldDefinition }) {
+// Packet 110: "Waiting for the worker", "Applying the change" or the failure with its reason.
+// A live region, so a screen reader user hears the state change after a refetch.
+function ChangeStatus({ field }: { field: FieldDefinition }) {
+  const text = changeStatus(field.change);
+  if (text === null) {
+    return null;
+  }
+  return (
+    <p className={field.change?.state === "failed" ? "field-error" : "field-change"} role="status">
+      {text}
+    </p>
+  );
+}
+
+function RowActions(props: FieldTableProps & { field: FieldDefinition }) {
+  const { field } = props;
+  // Packet 110: the server refuses other changes while a change is active.
+  const busy = props.busy || changeActive(field);
+  const { canPromote, onEdit, onAction } = props;
   const act = (kind: FieldActionKind) => (event: { currentTarget: HTMLElement }) =>
     onAction(kind, field, event.currentTarget);
   if (field.state === "retired") {

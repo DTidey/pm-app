@@ -128,8 +128,9 @@ def test_adversarial_invented_action_detected(name: str) -> None:
     assert _doc_actions(text) - {action.value for action in Action} == {name}
 
 
-# AC6 adversarial: a problem type that the code lacks is caught
-@pytest.mark.parametrize("name", ["comment_deleted", "field_change_pending", "bulk_partial"])
+# AC6 adversarial: a problem type that the code lacks is caught. Packet 110 built
+# `field_change_pending`, so the second name is `field_change_lost`
+@pytest.mark.parametrize("name", ["comment_deleted", "field_change_lost", "bulk_partial"])
 def test_adversarial_invented_type_detected(name: str) -> None:
     row = _errors_row(_text())
     text = _text().replace(row, row.removesuffix(" |") + f" `{name}` (`409`) |", 1)

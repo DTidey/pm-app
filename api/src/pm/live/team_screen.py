@@ -64,11 +64,15 @@ class TeamBoardScreen:
     def __init__(self, engine: AsyncEngine, topics: TopicIndex) -> None:
         self._engine = engine
         self._topics = topics
-        self._results: dict[tuple[uuid.UUID, Subscription], Screened] = {}
+        self._results: dict[tuple[uuid.UUID, Subscription, Check], Screened] = {}
         self.queries = 0  # the screen queries, for the measurement and the tests
 
-    def result(self, event_id: uuid.UUID, subscription: Subscription) -> Screened | None:
-        return self._results.get((event_id, subscription))
+    def result(
+        self, event_id: uuid.UUID, subscription: Subscription, check: Check
+    ) -> Screened | None:
+        """Packet 110: the result of one frame check. The frames of one CF-10 event can hold
+        different checks on one topic (one for each group)."""
+        return self._results.get((event_id, subscription, check))
 
     async def prepare(self, events: Sequence[HubEvent]) -> None:
         """The hub batch hook: screen every team board frame of the read for every watcher."""
@@ -87,14 +91,15 @@ class TeamBoardScreen:
             await self._screen(pairs)
 
     def _unscreened(self, frames: list[tuple[uuid.UUID, Outgoing]]) -> list[Pair]:
-        """One pair for each `(event_id, subscription)` without a result. Packet 107: a card field
-        event has four frames on one topic, one for each column, so a list would hold each pair
-        four times. The four share one check. As before, the check of the last frame decides."""
-        pairs: dict[tuple[uuid.UUID, Subscription], Pair] = {}
+        """One pair for each `(event_id, subscription, check)` without a result. Packet 107: a
+        card field event has four frames on one topic, one for each column, so a list would hold
+        each pair four times. The four share one check. Packet 110: the groups of a CF-10 event
+        have their own checks on one topic, so each check gets its own result."""
+        pairs: dict[tuple[uuid.UUID, Subscription, Check], Pair] = {}
         for event_id, item in frames:
             for connection, subscription in self._topics.watchers(item.topic):
-                if (event_id, subscription) not in self._results:
-                    pairs[(event_id, subscription)] = (
+                if (event_id, subscription, item.check) not in self._results:
+                    pairs[(event_id, subscription, item.check)] = (
                         event_id,
                         connection.user_id,
                         subscription,
@@ -110,6 +115,6 @@ class TeamBoardScreen:
             revision = int(await connection.scalar(select(disclosure_revision.c.value)) or 0)
             checks = [(actors.get(user_id), check) for _event, user_id, _s, check in pairs]
             allowed = await permitted_many(connection, checks, pacer)
-        for (event_id, _user, subscription, _check), passed in zip(pairs, allowed, strict=True):
+        for (event_id, _user, subscription, check), passed in zip(pairs, allowed, strict=True):
             await pacer.step()
-            self._results[(event_id, subscription)] = Screened(passed, revision)
+            self._results[(event_id, subscription, check)] = Screened(passed, revision)

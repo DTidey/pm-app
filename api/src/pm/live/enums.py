@@ -15,6 +15,11 @@ class EventType(StrEnum):
     TASK_CHANGED = "task.changed"
     NOTIFICATIONS_CHANGED = "notifications.changed"
     ACCESS_CHANGED = "access.changed"
+    # Packet 110 (spec 065 sections g and i): a CF-10 change request for the relay jobs consumer.
+    # It never becomes a frame.
+    FIELD_CHANGE_REQUESTED = "field.change_requested"
+    # Packet 110 (DEC-52.14): the grouped event of one CF-10 job. The hub expands it.
+    FIELD_VALUES_CHANGED = "field.values_changed"
 
 
 class Change(StrEnum):

@@ -53,6 +53,23 @@ export interface FieldSettings {
   cardinality?: Cardinality;
 }
 
+// Packet 110 (CF-10): the latest change of a field that is active or failed. `error` is a safe
+// reason code. The server never sends a label, a value or the requester.
+export type FieldChangeState = "pending_dispatch" | "dispatched" | "running" | "done" | "failed";
+export type FieldChangeError =
+  | "denied"
+  | "not_applicable"
+  | "attempts_exhausted"
+  | "job_cancelled"
+  | "job_missing";
+
+export interface FieldChange {
+  id: string;
+  kind: "convert" | "remove_option";
+  state: FieldChangeState;
+  error: FieldChangeError | null;
+}
+
 export interface FieldDefinition {
   id: string;
   key: string;
@@ -70,6 +87,7 @@ export interface FieldDefinition {
   show_on_cards: boolean;
   contributors_only: boolean;
   show_in_summary: boolean;
+  change?: FieldChange | null;
 }
 
 export interface FieldFlags {

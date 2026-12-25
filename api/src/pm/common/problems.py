@@ -341,11 +341,25 @@ VALUE_INVALID_RESPONSE: dict[int | str, dict[str, Any]] = {
 }
 
 
+# Packet 110 (spec 065 sections f and g, CF-10): the CF-10 outcomes.
+FIELD_TYPE_CHANGE_NOT_ALLOWED: dict[str, Any] = {
+    "type": "field_type_change_not_allowed",
+    "title": "This type change is not allowed. Create a new field for the new type.",
+    "status": 422,
+}
+FIELD_CHANGE_PENDING: dict[str, Any] = {
+    "type": "field_change_pending",
+    "title": "A change of this field is in progress. Try again when it ends.",
+    "status": 409,
+}
 FIELD_WRITE_RESPONSES: dict[int | str, dict[str, Any]] = {
     409: {
-        **conflict_response(REVISION_CONFLICT, FIELD_LIMIT_REACHED, FIELD_NOT_PROMOTABLE)[409],
+        **conflict_response(
+            REVISION_CONFLICT, FIELD_LIMIT_REACHED, FIELD_NOT_PROMOTABLE, FIELD_CHANGE_PENDING
+        )[409],
         "description": "The expected revision is stale (`current` holds the field), the active"
-        " field limit is reached, or the field cannot be promoted.",
+        " field limit is reached, the field cannot be promoted, or a change of the field is in"
+        " progress (packet 110).",
     },
     422: {
         "description": "The body is not valid for the field.",
@@ -419,4 +433,16 @@ BULK_RESPONSES: dict[int | str, dict[str, Any]] = {
             }
         },
     },
+}
+
+
+FIELD_CHANGE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    409: {
+        **conflict_response(FIELD_CHANGE_PENDING)[409],
+        "description": "A change of this field is in progress.",
+    },
+    422: _response(
+        "The type change is not allowed, or the option or its target is not valid.",
+        FIELD_TYPE_CHANGE_NOT_ALLOWED,
+    ),
 }

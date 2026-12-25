@@ -93,8 +93,15 @@ def _passed(
     found = {}
     for n, event in enumerate(events):
         for sub, subscription in subscriptions.items():
-            result = screen.result(event.event_id, subscription)
-            found[(n, sub)] = None if result is None else result.passed
+            # Packet 110: the result key holds the frame check. Each event here has one check on
+            # each topic, so the result of any key of the pair is the one result.
+            results = [
+                screened.passed
+                for (event_id, screened_subscription, _check), screened in screen._results.items()
+                if event_id == event.event_id and screened_subscription == subscription
+            ]
+            assert len(results) <= 1
+            found[(n, sub)] = results[0] if results else None
     return found
 
 

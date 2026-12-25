@@ -18,7 +18,7 @@ import logging
 
 from pm.config import RuntimeSettings
 from pm.db.engine import create_runtime_engine, driver_connect_args
-from pm.worker import stalled
+from pm.worker import field_change, stalled
 from pm.worker.app import DEFAULT_QUEUE, app, connector, conninfo
 from pm.worker.relay import run_relay
 
@@ -43,6 +43,8 @@ async def run(settings: RuntimeSettings, *, install_signal_handlers: bool = True
     try:
         with app.replace_connector(connector(settings)):
             async with app.open_async():
+                # ARCHITECTURE.md 7.2 (R-040): the overdue clean-up once at start-up.
+                await field_change.clean_jobs(engine)
                 relay = asyncio.create_task(
                     run_relay(engine, app, conninfo(settings), connect_args), name="outbox-relay"
                 )
@@ -54,6 +56,8 @@ async def run(settings: RuntimeSettings, *, install_signal_handlers: bool = True
                         update_heartbeat_interval=HEARTBEAT_SECONDS,
                         stalled_worker_timeout=stalled.STALL_SECONDS,
                         install_signal_handlers=install_signal_handlers,
+                        # Packet 110: the CF-10 job and the reconciliation use this engine.
+                        additional_context={field_change.ENGINE: engine},
                     ),
                     name="procrastinate-worker",
                 )

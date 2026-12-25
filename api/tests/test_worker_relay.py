@@ -94,12 +94,13 @@ async def test_relay_creates_one_job_per_event(
     assert await jobs_step(runtime, jobs_app, PROBE_KINDS) == 0
 
 
-# AC4 (spec 065 section i): I3-18 registers no job kind, so the relay passes over every event
-# type, as the spike's `JOB_KINDS.get(event_type, ())`
+# AC4 (spec 065 section i): I3-18 registered no job kind, so the relay passes over every event
+# type, as the spike's `JOB_KINDS.get(event_type, ())`. Packet 110 registers only
+# `field.change_requested`.
 async def test_relay_passes_over_every_event_type(
     owner: AsyncEngine, runtime: AsyncEngine, jobs_app: App
 ) -> None:
-    assert JOB_KINDS == {}
+    assert set(JOB_KINDS) == {"field.change_requested"}
     await ensure_cursor(runtime)
     await add_event(owner)
     _, last = await add_event(owner, "access.changed")

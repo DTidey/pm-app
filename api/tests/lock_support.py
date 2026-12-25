@@ -47,11 +47,17 @@ COLUMN_STEP, OTHER_STEP, OUTBOX_STEP = 3, 5, 6
 # `field_definition` rows FOR SHARE between steps 2 and 3. A definition write (packet 084) locks
 # its row FOR NO KEY UPDATE as an other row (step 5), after the advisory lock of its set.
 DEFINITION_SHARE_STEP = 2.5
+# Packet 110 (ARCHITECTURE.md 4.5, P, DEC-52.16): the CF-10 job locks its `field_definition` row
+# FOR UPDATE at the same step, then its `field_change` row FOR UPDATE for the fencing check,
+# before the task rows of step 4.
+CHANGE_STEP = 2.75
 
 
 def _step(table: str, mode: str) -> float:
-    if table == "field_definition" and mode == "For Share":
+    if table == "field_definition" and mode in {"For Share", "For Update"}:
         return DEFINITION_SHARE_STEP
+    if table == "field_change":
+        return CHANGE_STEP
     return ROW_STEPS.get(table, OTHER_STEP)
 
 

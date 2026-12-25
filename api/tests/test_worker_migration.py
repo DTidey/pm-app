@@ -160,7 +160,7 @@ def _version(engine: Engine) -> Any:
 def test_upgrade_downgrade_upgrade(fresh_database: tuple[Config, Engine]) -> None:
     config, engine = fresh_database
     assert scalar(engine, PROCRASTINATE_OBJECTS) == 0
-    command.upgrade(config, "head")
+    command.upgrade(config, "0014")  # packet 110: head is 0015
     assert scalar(engine, PROCRASTINATE_OBJECTS) > 0
     execute(engine, "INSERT INTO outbox_relay_progress (consumer, last_pos) VALUES ('jobs', 0)")
     execute(
@@ -168,7 +168,7 @@ def test_upgrade_downgrade_upgrade(fresh_database: tuple[Config, Engine]) -> Non
     )
     command.downgrade(config, "0013")
     assert (scalar(engine, PROCRASTINATE_OBJECTS), scalar(engine, RELAY_TABLES)) == (0, 0)
-    command.upgrade(config, "head")
+    command.upgrade(config, "0014")
     assert _version(engine) == "0014"
     assert {table: _granted(engine, table) for table in EXPECTED_GRANTS} == EXPECTED_GRANTS
 
@@ -195,12 +195,12 @@ def test_injected_failure_rolls_back(
 
     monkeypatch.setattr(HeadMaintainer, "update_to_step", failing_update)
     with pytest.raises(InjectedFailure):
-        command.upgrade(config, "head")
+        command.upgrade(config, "0014")
     assert reached and reached[0] > 0  # the schema statements had run
     assert (scalar(engine, PROCRASTINATE_OBJECTS), scalar(engine, RELAY_TABLES)) == (0, 0)
     assert _version(engine) == "0013"
     monkeypatch.setattr(HeadMaintainer, "update_to_step", update_to_step)
-    command.upgrade(config, "head")
+    command.upgrade(config, "0014")  # packet 110: head is 0015
     assert _version(engine) == "0014"
     assert scalar(engine, RELAY_TABLES) == 2
 

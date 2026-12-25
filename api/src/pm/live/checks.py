@@ -11,6 +11,11 @@ re-check after an access change. It uses the policy functions of the REST reads 
 - an inbox: the actor's own ID and `authorize(inbox.use)` (AC-21).
 
 `permitted()` checks a whole batch with at most four queries (ARCHITECTURE.md 6.3, batch mode).
+
+Packet 110 (spec 065 section g, round 8, AC-27 rules 7 and 14): a frame of a CF-10 job names its
+changed tasks and their originating scope (`changed`, `change_scope`). It passes only when the
+recipient reads that scope and reads at least one of the tasks now. The OR rule of `old_scope`
+does not apply to it. The task part is one `EXISTS` query with the task IDs as one array.
 """
 
 from __future__ import annotations
@@ -19,7 +24,8 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import any_, bindparam, func, select
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.live.models import outbox
@@ -53,6 +59,10 @@ class Check:
     # Packet 081: a departure from this team board. The recipient must not read `task` on it
     # now. A reader of the task after a project-link move keeps the card on the team board
     off_team: uuid.UUID | None = None
+    # Packet 110: the tasks of a CF-10 frame and their scope when the job changed them. Both
+    # parts must pass: the scope, and current access to at least one of the tasks.
+    changed: tuple[uuid.UUID, ...] = ()
+    change_scope: Scope | None = None
 
 
 def topic_check(topic: Topic) -> Check:
@@ -148,6 +158,32 @@ async def _readable_scopes(
     return readable
 
 
+async def reads_any(connection: AsyncConnection, actor: Actor, ids: Sequence[uuid.UUID]) -> bool:
+    """Packet 110: one `EXISTS` over the tasks that the actor reads now, with `ids` as one array
+    parameter. It never falls back to a board check (spec 065 section g)."""
+    wanted = bindparam("changed", list(ids), type_=ARRAY(UUID(as_uuid=True)))
+    statement = visible_tasks(actor).with_only_columns(task.c.id).where(task.c.id == any_(wanted))
+    return bool(await connection.scalar(select(statement.exists())))
+
+
+async def changes_pass(
+    connection: AsyncConnection, items: Sequence[tuple[Actor, Check]]
+) -> list[bool]:
+    """Packet 110: the CF-10 part of each check, for an enabled actor. A check without `changed`
+    passes here."""
+    results: list[bool] = []
+    for actor, check in items:
+        if not check.changed:
+            results.append(True)
+            continue
+        scope = check.change_scope
+        scope_ok = scope is not None and bool(
+            (await _readable_scopes(connection, actor, {scope})) == {scope}
+        )
+        results.append(scope_ok and await reads_any(connection, actor, check.changed))
+    return results
+
+
 async def permitted(
     connection: AsyncConnection, actor: Actor | None, checks: Sequence[Check | None]
 ) -> list[bool]:
@@ -169,8 +205,13 @@ async def permitted(
         actor,
         {c.old_scope for c in present if c.old_scope and c.task not in tasks},
     )
+    changed = await changes_pass(
+        connection, [(actor, check) for check in checks if check is not None]
+    )
+    passes = iter(changed)
     return [
-        check is None or _passes(check, actor, tasks, boards, scopes, teams, placed)
+        check is None
+        or (next(passes) and _passes(check, actor, tasks, boards, scopes, teams, placed))
         for check in checks
     ]
 

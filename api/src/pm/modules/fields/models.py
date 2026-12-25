@@ -26,9 +26,11 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from pm.auth.models import metadata
 from pm.modules.fields.enums import (
+    ACTIVE_CHANGE_STATES,
     HELP_TEXT_MAX,
     KEY_PATTERN,
     LABEL_MAX,
+    ChangeState,
     FieldState,
     FieldType,
     RecordType,
@@ -98,4 +100,35 @@ field_definition = Table(
     CheckConstraint("jsonb_typeof(settings) = 'object'", name="ck_field_definition_settings"),
     UniqueConstraint("key", name="uq_field_definition_key"),
     Index("ix_field_definition_set", "tier", "record_type", "project_id", "state", "display_order"),
+)
+
+
+_ACTIVE = ", ".join(f"'{state.value}'" for state in ACTIVE_CHANGE_STATES)
+
+# Packet 110 (spec 065 sections g and i, migration 0015): one CF-10 change request and its state.
+# `runs` only rises (the budget across all job IDs). `job_attempt` fences the executions of one
+# job. `procrastinate_job_id` has no foreign key: a missing job is a state that the
+# reconciliation handles. `error` holds a safe reason code only (`ChangeError`).
+field_change = Table(
+    "field_change",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("field_id", UUID(as_uuid=True), ForeignKey("field_definition.id"), nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("request", JSONB, nullable=False),
+    Column("state", Text, nullable=False, server_default=ChangeState.PENDING_DISPATCH.value),
+    Column("runs", Integer, nullable=False, server_default=text("0")),
+    Column("job_attempt", Integer, nullable=False, server_default=text("0")),
+    Column("procrastinate_job_id", BigInteger, nullable=True),
+    _user("actor_id"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("error", Text, nullable=True),
+    # C (CF-10): one active change for each field. A second request gets 409.
+    Index(
+        "uq_field_change_active",
+        "field_id",
+        unique=True,
+        postgresql_where=text(f"state IN ({_ACTIVE})"),
+    ),
 )

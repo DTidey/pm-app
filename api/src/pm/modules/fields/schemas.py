@@ -17,6 +17,11 @@ from pm.modules.fields.enums import (
     DISPLAY_ORDER_MAX,
     HELP_TEXT_MAX,
     LABEL_MAX,
+    OPTION_ID_PATTERN,
+    Cardinality,
+    ChangeError,
+    ChangeKind,
+    ChangeState,
     FieldState,
     FieldType,
     RecordType,
@@ -73,8 +78,34 @@ class FieldEdit(_Strict):
         return self
 
 
+class FieldChangeView(_Strict):
+    """Packet 110 (spec 065 sections f and g): one CF-10 change of a field. `error` is a safe
+    reason code of a failed change. No actor, label or value."""
+
+    id: uuid.UUID
+    kind: ChangeKind
+    state: ChangeState
+    error: ChangeError | None
+
+
+class FieldConvert(_Strict):
+    """Packet 110 (CF-10): the new type. `cardinality: multiple` with `type: person` converts a
+    single person field to multiple people (CF-16)."""
+
+    type: FieldType
+    cardinality: Cardinality | None = None
+
+
+class OptionRemoval(_Strict):
+    """Packet 110 (CF-10): the option that takes the values of the removed option, or null for
+    empty. The key is required, so the mapping is always explicit."""
+
+    target_option_id: Annotated[str, Field(pattern=OPTION_ID_PATTERN)] | None
+
+
 class FieldView(_Strict):
-    """One definition (CF-04). `revision` is its `ETag`."""
+    """One definition (CF-04). `revision` is its `ETag`. Packet 110: `change` is the latest CF-10
+    change that is active or failed, else null."""
 
     id: uuid.UUID
     key: str
@@ -92,6 +123,7 @@ class FieldView(_Strict):
     show_on_cards: bool
     contributors_only: bool
     show_in_summary: bool
+    change: FieldChangeView | None = None
 
 
 class FieldList(_Strict):

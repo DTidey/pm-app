@@ -56,6 +56,7 @@ from pm.modules.fields.task_values import (
     record_value_activity,
     removal_expression,
     source_fields,
+    value_timeouts,
     values_expression,
 )
 from pm.modules.tasks.detail import read_detail
@@ -345,8 +346,13 @@ async def update_task(
 
         return work
 
+    timeouts = value_timeouts(body.custom_values)  # packet 110: a value write waits 2 s a lock
     try:
-        return await run_protected_write(engine, actor.user_id, {}, attempt(False))
+        return await run_protected_write(
+            engine, actor.user_id, {}, attempt(False), timeouts=timeouts
+        )
     except _AccessChangeNeeded:
         pass  # the shared transaction rolled back and wrote nothing
-    return await run_protected_write(engine, actor.user_id, {}, attempt(True), access_change=True)
+    return await run_protected_write(
+        engine, actor.user_id, {}, attempt(True), access_change=True, timeouts=timeouts
+    )

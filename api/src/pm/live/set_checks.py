@@ -34,6 +34,7 @@ from pm.live.checks import (
     Scope,
     _passes,
     batches,
+    changes_pass,
     task_teams,
     team_boards_readable,
     team_records,
@@ -246,14 +247,16 @@ async def permitted_many(
     team_boards = {actor: team_boards_readable(actor, teams) for actor in keys} if teams else {}
     placed = await task_teams(connection, departures) if departures else {}
     scoped = await _readable_old_scopes(connection, pairs, keys, readable, pacer)
+    changed = await _changes(connection, pairs, pacer)
     results: list[bool] = []
-    for actor, check in pairs:
+    for index, (actor, check) in enumerate(pairs):
         await pacer.step()
         results.append(
             check is None
             or (
                 actor is not None
                 and actor.enabled
+                and changed.get(index, True)
                 and _passes(
                     check,
                     actor,
@@ -266,6 +269,24 @@ async def permitted_many(
             )
         )
     return results
+
+
+async def _changes(
+    connection: AsyncConnection,
+    pairs: Sequence[tuple[Actor | None, Check | None]],
+    pacer: Pacer,
+) -> dict[int, bool]:
+    """Packet 110: the CF-10 part of each pair whose check names changed tasks. The loop takes a
+    step of `pacer` for each pair (packet 062)."""
+    wanted: list[tuple[int, Actor, Check]] = []
+    for index, (actor, check) in enumerate(pairs):
+        await pacer.step()
+        if check is not None and check.changed and actor is not None and actor.enabled:
+            wanted.append((index, actor, check))
+    if not wanted:
+        return {}
+    results = await changes_pass(connection, [(actor, check) for _i, actor, check in wanted])
+    return {index: ok for (index, _a, _c), ok in zip(wanted, results, strict=True)}
 
 
 async def _readable_old_scopes(
