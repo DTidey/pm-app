@@ -14,7 +14,7 @@
 
 - `web/src/boardFieldFilters.ts` (new): the types, the address and request parts, the removal rules, the summary and the page memory form.
 - `web/src/BoardFieldFilters.tsx` (new): the controls of the six filterable types. The person filter uses `PersonPicker`.
-- `web/src/useBoardFields.ts` (new): the offered fields of a board, with a purge reset and a reread.
+- `web/src/useBoardFields.ts` (new): the offered fields of a board, with a purge reset and a reread. A failed reread keeps the shown fields (round 4).
 - `web/src/useBoardFieldControls.tsx` (new, round 3): the custom field part of `BoardScreen`, moved out with no change of behaviour.
 - Round 3: `FieldFilter`, `useBoardFields`, `SortControl` and `useLiveBoard` split into smaller functions (AGENTS.md, functions of 50 lines or fewer).
 - `web/src/boardFieldUpkeep.ts` (new): the removal of an unavailable filter or sort after a field notice, a 422, an `invalid_reference` or a new field list.
@@ -78,6 +78,7 @@
 - The board checks `invalid_reference` against the field list only when the answer arrives. A field list that loads first is not checked again against a later `invalid_reference`. I3-19 (CF-10 conversion) makes this case reachable.
 - A checkbox filter with both values in the address shows "Any value" while the filter is active. Only Clear filters clears it.
 - `PersonPicker` renders a `role="status"` region for each person field, next to the board notice.
+- No test covers the live purge of a person filter or a person sort.
 - The 375 px scroll check and the axe scan in Playwright cover the team board only.
 
 - I3-19 (CF-10 conversion): a type change can change the board eligibility rule. That packet must check `_shows()`.
@@ -86,14 +87,12 @@
 
 ## Checks
 
-Round 2, on the round 2 commit:
+Round 4, after the merge of `origin/main` (`b62ef58`) and the field refresh fix:
 
 - `make lint`: pass.
-- `make test`: pytest 5162 passed. The build and the no-eval check pass.
-- Vitest in `make test`: 2 failures under a load average of about 14.
-  - `eslint-config.test.mjs` timed out (5 s limit). It timed out again alone at that load. It passed alone at a load average of 4.7 (6 passed).
-  - `BoardLive.test.tsx` failed one focus case. It passed alone (72 passed).
-- `make security`: pass.
+- `make test`: pass. pytest 5225 passed. Vitest 74 files and 1527 tests passed. The build and the no-eval check pass.
+- `make security`: pass (Bandit, pip-audit, npm audit in `web/` and `e2e/`).
 - `make changelog-check`: pass.
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 126 passed, 11 skipped.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 142 passed, also `field-filter-sort`.
 - `.github/scripts/validate_pr.py` with a fake event (base `origin/main`, head `HEAD`): pass.
+- `git merge-tree --write-tree origin/main HEAD`: no conflict.
