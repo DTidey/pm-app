@@ -267,6 +267,21 @@ test("AT-08 and AT-29: an administrator hides and unhides, and the record stays"
   expect(within(section).getByText(/^Last hidden by Ada Admin/)).toBeTruthy();
 });
 
+// Packet 123 (01 section 5, task comment row): an administrator reads a hidden comment. The screen
+// shows the time of the hide, not only the name. The comment was written at 09:30, hidden at 10:00
+test("AT-29.11: the screen shows the time of the hide to an administrator", async () => {
+  const hidden = comment("c1", { author: BEA, hidden: true, body: SECRET, moderation: MODERATION, revision: 2 });
+  stub({ [LIST]: () => list([hidden]) });
+  renderTask(ADMIN);
+  const section = await loaded();
+  const record = within(section).getByText(/^Hidden by Ada Admin/);
+  expect(record.textContent).toBe("Hidden by Ada Admin, 2026-12-22 10:00 UTC");
+  const time = record.querySelector("time");
+  expect(time?.getAttribute("dateTime")).toBe(MODERATION.hidden_at);
+  expect(time?.getAttribute("dateTime")).not.toBe(hidden.created_at);
+  expect(within(section).getByText(SECRET)).toBeTruthy();
+});
+
 // AT-29 (C): an ordinary reader gets the placeholder with the author and the time, never a body.
 // Adversarial: an answer that holds a body with `hidden: true` still shows no body
 test("AT-29: an ordinary reader sees the placeholder of a hidden comment", async () => {

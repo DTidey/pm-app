@@ -19,6 +19,10 @@ test("the fixture with eval fails lint when it is linted on purpose", async () =
   expect(ruleIds(results)).toEqual(["no-eval"]);
 });
 
+// Packet 125: a real ESLint pass over the whole tree, so its time grows with the code.
+// Measured 3.0-3.8 s alone and 3.0-5.8 s in the full suite (CI: 5.2 s). The default is 5 s.
+const WHOLE_TREE_TIMEOUT_MS = 30_000;
+
 test("the normal lint run ignores the fixture and finds no error", async () => {
   const eslint = new ESLint({ cwd: WEB });
   expect(await eslint.isPathIgnored(FIXTURE)).toBe(true);
@@ -27,7 +31,7 @@ test("the normal lint run ignores the fixture and finds no error", async () => {
     false,
   );
   expect(results.reduce((sum, result) => sum + result.errorCount, 0)).toBe(0);
-});
+}, WHOLE_TREE_TIMEOUT_MS);
 
 test.each([
   ["src/a.ts", 'export const run = (code: string): unknown => eval(code);', "no-eval"],

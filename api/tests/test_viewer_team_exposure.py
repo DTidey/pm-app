@@ -149,7 +149,8 @@ API_WRITE_ROUTES = {
     # Packet 031: Mark read and Mark all read. Viewers get 403 (test_inbox_api.py).
     "/api/v1/me/notifications/{notification_id}/read",
     "/api/v1/me/notifications/read-all",
-    # Packet 077: the comment writes. Viewers get 404 (test_comments_api.py). The comment add
+    # Packet 077: the comment writes. Viewers get 404 (test_comments_api.py for the add,
+    # test_i3_gap_comments_api.py for the edit, hide and unhide, packet 120). The comment add
     # shares its path with the discussion read above.
     "/api/v1/comments/{comment_id}",
     "/api/v1/comments/{comment_id}/hide",

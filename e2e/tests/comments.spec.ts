@@ -199,3 +199,49 @@ test("AT-31: the comment journey on a narrow screen", async ({ browser }) => {
   expect(wide, "the page scrolls sideways").toBe(false);
   await phone.context().close();
 });
+
+// Packet 123 (D-01, CO-01): the other direction of AT-09.7. The contributor adds a comment to a
+// task opened from the Platform team board. The owner opens the same task from the project board
+// and reads the same comment. Its own project and task, so it needs no data of the first case.
+test("AT-09.8: a comment added from the team board shows on the task opened from the project board", async ({ browser }) => {
+  const words = `Words from the team board ${RUN}`;
+  const title = `Team board comment ${RUN}`;
+  const owner = await signedIn(browser, USERS.owner);
+  const contributor = await signedIn(browser, USERS.contributor);
+  let ownProject = "";
+  let platform = "";
+
+  await test.step("the owner creates an organisation project with one Platform task", async () => {
+    const project = await write(owner, "/api/v1/projects", { name: `Team comments ${RUN}`, priority: "medium", visibility: "organisation" });
+    ownProject = String(project.id);
+    const teams = await openJson<{ items: { id: string; name: string }[] }>(owner, "/api/v1/teams?limit=200");
+    platform = teams.items.find((team) => team.name === "Platform")?.id ?? "";
+    expect(platform, "the team Platform").not.toBe("");
+    await write(owner, "/api/v1/tasks", { title, team_id: platform, project_id: ownProject });
+  });
+
+  await test.step("AT-09.8: the contributor adds a comment to the task opened from the team board", async () => {
+    await contributor.goto(`/teams/${platform}`);
+    await card(column(contributor, "To Do"), title).getByRole("link", { name: title }).click();
+    const section = discussion(contributor);
+    await expect(section.getByText("No comments yet.")).toBeVisible();
+    await section.getByRole("textbox", { name: "Add a comment" }).fill(words);
+    await section.getByRole("button", { name: "Add comment" }).click();
+    await expect(section.getByRole("status").filter({ hasText: "Comment added." })).toBeVisible();
+    await expect(section.getByRole("listitem").filter({ hasText: words })).toBeVisible();
+  });
+
+  await test.step("AT-09.8: the owner opens the task from the project board and reads the same comment", async () => {
+    await owner.goto(`/projects/${ownProject}`);
+    await card(column(owner, "To Do"), title).getByRole("link", { name: title }).click();
+    await expect(owner.getByRole("heading", { level: 2, name: new RegExp(`^${title} \\(T-\\d+\\)$`) })).toBeVisible();
+    const item = discussion(owner).getByRole("listitem").filter({ hasText: words });
+    await expect(item).toBeVisible();
+    await expect(item).toContainText("contributor");
+    await expect(discussion(owner).getByRole("listitem")).toHaveCount(1);
+  });
+
+  for (const page of [owner, contributor]) {
+    await page.context().close();
+  }
+});
