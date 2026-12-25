@@ -21,8 +21,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
+import psycopg
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from starlette.websockets import WebSocketDisconnect
 
@@ -156,7 +157,10 @@ async def hand_off(
             allowed = await _access_step(loop, connection, screen, len(frames), deadlines)
             if allowed is None:  # the step did not finish within the budget: nothing leaves
                 await transaction.rollback()
-                return Result(Outcome.FAILED, 0)
+                # Packet 111 (AT-89): the step ends at the earlier deadline. When that is the
+                # session deadline, the session ended, so the close is session_ended
+                ended = deadlines.guard <= deadlines.send
+                return Result(Outcome.GUARD if ended else Outcome.FAILED, 0)
             sender = _Sender(send, ready, stopping, screen, allowed)
             result = await sender.run(loop, frames, deadlines)
             if result.outcome in (Outcome.SENT, Outcome.STOPPED, Outcome.LATE):
@@ -192,6 +196,12 @@ async def _access_step(
             await connection.execute(SET_STATEMENT_TIMEOUT, {"value": "0"})
     except TimeoutError:
         return None
+    except OperationalError as error:
+        # Packet 111: the database bound (statement_timeout) can end the step before the loop
+        # bound does. It is the same budget, so it ends the step in the same way
+        if isinstance(error.orig, psycopg.errors.QueryCanceled):
+            return None
+        raise
     return allowed
 
 

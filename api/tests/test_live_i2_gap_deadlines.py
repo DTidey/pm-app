@@ -30,6 +30,7 @@ from live_support import (
     spy_sends,
 )
 from pm.auth.tokens import session_token_hash
+from pm.live import handoff as handoff_module
 from subscription_support import INTRANET, board, next_frame, running, subscribed, token_of
 from task_support import create_task
 
@@ -133,6 +134,52 @@ async def test_at89_2_idle_deadline_closes_while_event_frames_flow(
     events = _event_times(frames)
     assert len(events) >= 5
     assert max(events) > deadline - 1.0  # the event frames really ran up to the deadline
+    assert sends and max(sends) < deadline
+    assert deadline <= closed_at < deadline + 1.0
+
+
+class _SlowAccessQuery:
+    """Packet 111: the real screen of a hand-off, whose access query lasts until 0.1 seconds
+    after the session deadline, as a slow database does under load."""
+
+    def __init__(self, screen: Any, until: float) -> None:
+        self._screen, self._until = screen, until
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._screen, name)
+
+    async def permitted(self, connection: Any, count: int) -> Any:
+        await asyncio.sleep(max(0.0, self._until - asyncio.get_running_loop().time()))
+        return await self._screen.permitted(connection, count)
+
+
+def _slow_access_steps_at_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every access step that starts when the session deadline comes before the end of the send
+    budget still runs when the deadline passes."""
+    real_step = handoff_module._access_step
+
+    async def step(loop: Any, connection: Any, screen: Any, count: int, deadlines: Any) -> Any:
+        if deadlines.guard < deadlines.send:
+            screen = _SlowAccessQuery(screen, deadlines.guard + 0.1)
+        return await real_step(loop, connection, screen, count, deadlines)
+
+    monkeypatch.setattr(handoff_module, "_access_step", step)
+
+
+async def test_at89_2_access_step_across_the_idle_deadline_ends_the_session(
+    app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Packet 111 (AT-89.2): an event hand-off whose access check is still running at the idle
+    deadline. The session deadline ends the check, so the close is session_ended, not
+    unavailable, and no frame leaves after the deadline. Before packet 111 the hand-off closed
+    the connection with unavailable."""
+    sends = spy_sends(monkeypatch)
+    _slow_access_steps_at_the_deadline(monkeypatch)
+    token = await token_of(world, app, "contributor")
+    await set_idle_deadline(world.engine, token, _idle(app), DEADLINE_AFTER)
+    deadline = await deadline_epoch(world.engine, token, _idle(app))
+    frames, closed_at = await _run_to_close(app, world, url, token)
+    assert len(_event_times(frames)) >= 5
     assert sends and max(sends) < deadline
     assert deadline <= closed_at < deadline + 1.0
 
