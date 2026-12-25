@@ -1,12 +1,25 @@
 // Packet 024 AC14, AC15: the My tasks page (MY-01), its filters, paging and request rule.
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { setSessionToken } from "./api";
+import { App } from "./App";
+import { ORG_ACTIVE, fieldList, fieldOf } from "./fieldTestSupport";
 import { DEFAULT_MY_FILTERS, type MyTask } from "./myTasksApi";
 import { MyTasks } from "./MyTasks";
 import { useMyTasks } from "./useMyTasks";
-import { DATA, PLATFORM, PROJECT_ID, READ_TOKEN, callsTo, deferred, headersOf, json, stubApi } from "./testSupport";
+import {
+  CONTRIBUTOR,
+  DATA,
+  PLATFORM,
+  PROJECT_ID,
+  READ_TOKEN,
+  callsTo,
+  deferred,
+  headersOf,
+  json,
+  stubApi,
+} from "./testSupport";
 
 const LIST = "GET /api/v1/my-tasks?limit=50";
 const OPTIONS = "GET /api/v1/my-tasks/filter-options";
@@ -349,4 +362,34 @@ test("a pending Load more of an old filter does not block or clear the new one",
   await waitFor(() => expect(rows()).toEqual(["T-9", "T-8"]));
   expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+// Packet 123 (KX-11, DEC-24): My tasks has no sort control, also with organisation fields present
+// and with a custom field sort in the address. The field list answers two sortable organisation
+// fields. The page reads its own controls (state, origin, team and project), as the control.
+test("AT-97.41: My tasks offers no sort by a custom field", async () => {
+  const points = fieldOf({ key: "f_aaaa05", label: "Points", type: "number" });
+  const level = fieldOf({ key: "f_aaaa01", label: "Level", type: "single_select", settings: { options: [] } });
+  window.history.replaceState(null, "", "/my-tasks?sort=cf.f_aaaa05&dir=asc");
+  const fetchMock = stubApi({
+    "GET /api/v1/me": () => json(CONTRIBUTOR),
+    "GET /api/v1/projects?limit=200": () => json({ items: [], total: 0, next_cursor: null }),
+    [ORG_ACTIVE]: fieldList([points, level]),
+    [LIST]: () => json(pageOf([task(1)])),
+    [OPTIONS]: () => json(OPTION_BODY),
+  });
+  render(<App />);
+  await waitFor(() => expect(rows()).toEqual(["T-1"]));
+  const page = screen.getByRole("region", { name: "My tasks" });
+  expect(await within(page).findByRole("checkbox", { name: "Data" })).toBeTruthy();
+  const origin = within(page).getByLabelText("Work origin") as HTMLSelectElement;
+  expect([...origin.options].map((each) => each.textContent)).toEqual(["Any", "Project work", "Operational work"]);
+  expect(within(page).getAllByRole("combobox")).toEqual([origin]);
+  expect(within(page).queryByLabelText(/sort|direction/i)).toBeNull();
+  const offered = [...page.querySelectorAll("button, option, label, legend")].map((each) => each.textContent ?? "");
+  for (const name of ["Points", "Level", "Sort", "Direction"]) {
+    expect(offered.filter((text) => text.includes(name))).toEqual([]);
+  }
+  const reads = fetchMock.mock.calls.map(([input]) => String(input)).filter((path) => path.startsWith("/api/v1/my-tasks?"));
+  expect(reads).toEqual(["/api/v1/my-tasks?limit=50"]);
 });

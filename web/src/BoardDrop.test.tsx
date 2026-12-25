@@ -17,6 +17,7 @@ import { Board } from "./Board";
 import { CARD_DRAG_TYPE, STALE_DRAG } from "./boardDrag";
 import { MOVE_SAVED, REORDER_HIDDEN, SAVED_HIDDEN } from "./useBoard";
 import type { TaskCard } from "./boardApi";
+import { PROJECT_ACTIVE, fieldList, fieldOf } from "./fieldTestSupport";
 import {
   CONTRIBUTOR,
   PLATFORM,
@@ -212,6 +213,38 @@ test("a sorted drop in another column sends no drop position", async () => {
   );
   expect(bodyOf(callsTo(fetchMock, moveKey(T1))[0])).toEqual(MOVE_BODY);
   await waitFor(() => expect(callsTo(fetchMock, SORTED)).toHaveLength(2));
+});
+
+// Packet 123 (KX-11, R-024): a custom field sort turns drag-to-reorder in a column off. A drop on
+// a card of the same column sends nothing, and no card has the reorder controls. A drop in another
+// column still sends the move with no drop position, as the control.
+test("AT-97.36: a custom field sort turns drag-to-reorder in a column off", async () => {
+  const points = fieldOf({ key: "f_aaaa05", label: "Points", type: "number" });
+  const sorted = `${BOARD}&sort=cf.f_aaaa05&dir=asc`;
+  window.history.replaceState(null, "", `/projects/${PROJECT_ID}?sort=cf.f_aaaa05&dir=asc`);
+  const fetchMock = stubApi({
+    [PROJECT_ACTIVE]: fieldList([points]),
+    [sorted]: answers(board([T1, T2, P1, P2]), board([T2, P1, P2, MOVED])),
+    [moveKey(T1)]: () => json(MOVED),
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  expect(
+    await screen.findByText("Sorted by Points — drag to reorder is off. Cards with no value come last."),
+  ).toBeTruthy();
+  expect(cardItem("T-1").hasAttribute("draggable")).toBe(true);
+  expect(screen.queryAllByRole("group", { name: /^Reorder T-/ })).toHaveLength(0);
+  drag("T-2", cardItem("T-1"));
+  drag("T-12", cardItem("T-11"));
+  drag("T-1", region(/^To Do/));
+  await settle();
+  expect(posts(fetchMock)).toHaveLength(0);
+  expect(titlesIn(/^To Do/)).toEqual(["T-1", "T-2"]);
+  drag("T-1", cardItem("T-12"));
+  expect(await screen.findByText("T-1 moved to In Progress.")).toBeTruthy();
+  expect(posts(fetchMock)).toHaveLength(1);
+  expect(bodyOf(callsTo(fetchMock, moveKey(T1))[0])).toEqual(MOVE_BODY);
+  await waitFor(() => expect(callsTo(fetchMock, sorted)).toHaveLength(2));
 });
 
 // AC12 (one-request queue): while the move runs, nothing moves on screen and no card is

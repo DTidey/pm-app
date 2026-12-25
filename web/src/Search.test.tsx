@@ -1,9 +1,10 @@
 // Packet 037 AC9: the header search form and the search results page (FND-01, AC-21, KX-09).
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { setSessionToken } from "./api";
 import { App } from "./App";
+import { ORG_ACTIVE, fieldList, fieldOf } from "./fieldTestSupport";
 import { Search } from "./Search";
 import type { SearchProject, SearchTask } from "./searchApi";
 import {
@@ -399,4 +400,37 @@ test("long unbroken text on the search page wraps", async () => {
     const wraps = element?.classList.contains("search-term") || element?.closest(".search-results") !== null;
     expect(wraps).toBe(true);
   }
+});
+
+// Packet 123 (KX-11, DEC-24): the search page has no sort control, also with organisation fields
+// present. The field list answers two sortable organisation fields. The header form and the
+// results are the control: the page has its search box, its Search button and its result links.
+test("AT-97.42: the search page offers no sort by a custom field", async () => {
+  const points = fieldOf({ key: "f_aaaa05", label: "Points", type: "number" });
+  const level = fieldOf({ key: "f_aaaa01", label: "Level", type: "single_select", settings: { options: [] } });
+  window.history.replaceState(null, "", "/projects");
+  const fetchMock = signedIn(CONTRIBUTOR, {
+    [ORG_ACTIVE]: fieldList([points, level]),
+    [searchKey("T-104")]: () => json(pageOf([PROJECT, task(104)])),
+  });
+  render(<App />);
+  fireEvent.change(await screen.findByRole("searchbox", { name: "Search projects and tasks" }), {
+    target: { value: "T-104" },
+  });
+  fireEvent.submit(screen.getByRole("search"));
+  await waitFor(() => expect(ids()).toEqual(["P-104", "T-104"]));
+  const page = screen.getByRole("region", { name: "Search results" });
+  expect(within(page).getByRole("link", { name: "Task 104" })).toBeTruthy();
+  const form = screen.getByRole("search");
+  expect(within(form).getByRole("button", { name: "Search" })).toBeTruthy();
+  for (const area of [page, form]) {
+    expect(within(area).queryAllByRole("combobox")).toEqual([]);
+    expect(within(area).queryByLabelText(/sort|direction/i)).toBeNull();
+    const offered = [...area.querySelectorAll("button, option, label, legend")].map((each) => each.textContent ?? "");
+    for (const name of ["Points", "Level", "Sort", "Direction"]) {
+      expect(offered.filter((text) => text.includes(name))).toEqual([]);
+    }
+  }
+  const reads = fetchMock.mock.calls.map(([input]) => String(input)).filter((path) => path.startsWith("/api/v1/search?"));
+  expect(reads).toEqual(["/api/v1/search?q=T-104&limit=50"]);
 });

@@ -349,6 +349,70 @@ test("AT-122: the person editor picks a person and writes the ID with If-Match",
   expect(headersOf(call)["If-Match"]).toBe('"3"');
 });
 
+// Packet 123 (CF-16, DEC-28.3): the picker on the task page shows no email address. One person of
+// the answer carries an email anyway, so the screen must leave it out. The name and the team names
+// show, as the control, also in the chosen list after the choice.
+test("AT-122.15: the person picker on the task page shows no email address", async () => {
+  const field = fieldValue("person", "Reviewers", null);
+  const emails = ["grace@example.invalid", "ada@example.invalid"];
+  stubApi(routes({ task: task([field]) }, {
+    [`GET /api/v1/people?field_id=${field.field_id}&task_id=${TASK_ID}&q=a`]: () =>
+      json({
+        items: [
+          { ...GRACE, teams: ["Platform"] },
+          { ...ADA, teams: ["Data", "Platform"], email: emails[1] },
+        ],
+        next_cursor: null,
+      }),
+  }));
+  renderPage();
+  const form = await openEditor("Reviewers");
+  fireEvent.change(form.getByLabelText("Search people for Reviewers"), { target: { value: "a" } });
+  fireEvent.click(form.getByRole("button", { name: "Search" }));
+  expect(await form.findByRole("button", { name: "Choose Grace Hopper (Platform)" })).toBeTruthy();
+  expect(form.getByRole("button", { name: "Choose Ada Lovelace (Data, Platform)" })).toBeTruthy();
+  const noEmail = () => {
+    for (const email of [...emails, CONTRIBUTOR.email]) {
+      expect(document.body.innerHTML).not.toContain(email);
+    }
+    expect(document.body.textContent).not.toContain("@");
+  };
+  noEmail();
+  fireEvent.click(form.getByRole("button", { name: "Choose Ada Lovelace (Data, Platform)" }));
+  expect(await form.findByRole("button", { name: "Remove Ada Lovelace" })).toBeTruthy();
+  noEmail();
+});
+
+// Packet 123 (AC-25 rule 23, AC-22): the task page opens after a move from Intranet refresh (A) to
+// Research (B). The answer holds the organisation field only, and the activity holds the removal
+// entry. No label or value of the project field of A shows. The organisation field and the
+// removal entry show, as the control.
+test("AT-82.5: a task page opened after the move shows no value or label of a field of A", async () => {
+  const org = fieldValue("text", "Org code", "Stays");
+  const moved: Task = {
+    ...task([org], 5),
+    project: { id: "0190a000-0000-7000-8000-000000000082", display_id: "P-2", name: "Research" },
+  };
+  const removal = {
+    id: "0190e000-0000-7000-8000-000000000001",
+    occurred_at: "2026-12-24T10:00:00Z",
+    actor: ADA,
+    action: "task.custom_values_removed",
+    project: { id: PROJECT_ID, display_id: "P-1", name: null },
+  };
+  stubApi(routes({ task: moved }, {
+    [`GET /api/v1/tasks/${TASK_ID}/activity?limit=50`]: () => json({ items: [removal], total: 1, next_cursor: null }),
+  }));
+  renderPage();
+  await screen.findByRole("region", { name: "Fields" });
+  expect(await section().findByText("Stays")).toBeTruthy();
+  expect(section().getByText("Org code")).toBeTruthy();
+  expect(await screen.findByText(/Removed the values of the fields of a project you cannot see\./)).toBeTruthy();
+  for (const hidden of ["Intranet only", "Budget code", "Project value 7731", "Intranet refresh"]) {
+    expect(document.body.textContent).not.toContain(hidden);
+  }
+});
+
 // ---- Round 2: the purge paths through the live page (AC7, AT-107, CF-17) ----
 
 const SECRET = "Project value 7731";
