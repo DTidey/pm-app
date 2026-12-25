@@ -34,6 +34,12 @@
 // Packet 096 (I3-10, BK-01, BK-02, DEC-52.8): select mode on both boards. A writer selects up to
 // 100 loaded cards, previews a bulk action in the Dialog and confirms it. A purge or a denial
 // clears the selection and closes the Dialog (AC-29).
+//
+// Packet 109 (I3-17, CF-13, CF-15, KX-11): custom field filters in the filter bar and custom field
+// sorts in Sort by, on both boards. The address holds the `cf.<key>` values and the sort key. The
+// ranges stay in page memory with the text (DEC-29.5). A purge drops the offered fields, the
+// chosen names and the open pickers. `useBoardFieldUpkeep` removes a filter or a sort that the
+// board no longer offers, with a notice (AC-29 rule 3).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -55,6 +61,9 @@ import { BoardSelectMode, SelectToggle, useBoardBulk } from "./boardBulk";
 import type { Selection } from "./boardSelection";
 import { LOST_DRAG, useBoardDrag } from "./boardDrag";
 import { BoardFilterBar, type FilterOptions } from "./BoardFilterBar";
+import { hasUnreadFieldParams, hasUnreadFieldSort, rangesFromMemory, rangesMemory } from "./boardFieldFilters";
+import { ADDRESS_FILTER_REMOVED, SORT_RESET } from "./boardFieldUpkeep";
+import { useBoardFieldControls } from "./useBoardFieldControls";
 import { ProjectFields } from "./ProjectFields";
 import { useFieldAuthority } from "./useFieldAuthority";
 import {
@@ -136,6 +145,11 @@ function boardKey(target: BoardTarget): string {
   return target.kind === "project" ? target.id : `team:${target.id}`;
 }
 
+// Packet 109 (DEC-29.5): the key of the custom field ranges of a board in the text memory.
+function rangesKey(target: BoardTarget): string {
+  return `${boardKey(target)}#ranges`;
+}
+
 // Packet 076: true when the current history entry is a return to this board.
 function isReturn(target: BoardTarget): boolean {
   return target.kind === "project"
@@ -157,14 +171,37 @@ function returnState(target: BoardTarget, query: string, position: string): Retu
 
 // The filters of the address. The text comes back only on a return from the task page: "Back to
 // board" or the browser Back button. Both arrive on an entry with this board's state.
+// Packet 109: the custom field ranges come back by the same rule.
 function initialFilters(target: BoardTarget, memory: TextMemory): BoardFilters {
   const key = boardKey(target);
   const filters = parseFilters(window.location.search, target.kind);
-  const text = isReturn(target) ? (memory.get(key) ?? "") : "";
+  const returned = isReturn(target);
+  const text = returned ? (memory.get(key) ?? "") : "";
   if (text === "") {
     memory.delete(key);
   }
-  return { ...filters, text };
+  const ranges = returned ? rangesFromMemory(memory.get(rangesKey(target))) : {};
+  if (Object.keys(ranges).length === 0) {
+    memory.delete(rangesKey(target));
+    return { ...filters, text };
+  }
+  return { ...filters, text, fieldRanges: ranges };
+}
+
+// Packet 109: the text and the custom field ranges of the filters in page memory.
+function rememberFilters(target: BoardTarget, memory: TextMemory, filters: BoardFilters) {
+  const key = boardKey(target);
+  if (filters.text.trim() === "") {
+    memory.delete(key);
+  } else {
+    memory.set(key, filters.text);
+  }
+  const ranges = rangesMemory(filters);
+  if (ranges === "") {
+    memory.delete(rangesKey(target));
+  } else {
+    memory.set(rangesKey(target), ranges);
+  }
 }
 
 function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
@@ -230,6 +267,7 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
       setFormOpen(false);
       filterOptions.reset();
       bulk.clear(); // packet 096 (AC-29): no selected task and no preview stay after a denial
+      fields.purge();
     },
   };
   const [restore] = useState(() =>
@@ -279,8 +317,11 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
         setFormOpen(false);
         filterOptions.reset();
         bulk.clear();
+        fields.purge();
         board.purge();
       }),
+    // Packet 109: a card field change (`column.changed {fields}`) reads the offered fields again.
+    fieldsChanged: () => fields.refresh(),
   };
   const live = useLiveBoard(client, liveTopic(target), liveActions, shown !== null);
   const dragState = useLostDragNotice(result, board.dragState, setNotice);
@@ -293,14 +334,23 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
   };
   const changeFilters = (next: BoardFilters) => {
     replaceQuery(pageQuery(order, next));
-    if (next.text.trim() === "") {
-      memory.delete(key);
-    } else {
-      memory.set(key, next.text);
-    }
+    rememberFilters(target, memory, next);
     report("", "");
     setFilters(next);
   };
+  // Packet 109 (AC-29 rule 3, ARCHITECTURE.md 5.3): the offered fields, the field controls, and a
+  // filter or sort that the board no longer offers leaving with a notice.
+  const fields = useBoardFieldControls({
+    target, result, readable, onSignedOut, filters, order, onChange: changeFilters,
+    apply: (nextFilters, nextOrder, message) => {
+      replaceQuery(pageQuery(nextOrder, nextFilters));
+      rememberFilters(target, memory, nextFilters);
+      report(message, "");
+      setFilters(nextFilters);
+      setOrder(nextOrder);
+    },
+  });
+  useUnreadAddress(order, filters, report);
   // KX-07: the task page gets the sort and the filter keys. This board entry gets them too, so
   // the browser Back button is a return.
   const returnTo = returnState(target, pageQuery(order, filters), visit.key);
@@ -385,6 +435,7 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
               report("", "");
               void board.refresh("user");
               refreshOptions();
+              fields.refresh();
               if (target.kind === "team") {
                 setFormRefresh((count) => count + 1);
               }
@@ -393,7 +444,7 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
             Refresh
           </Button>
           {writer && result.kind === "ok" && <SelectToggle bulk={bulk} />}
-          {result.kind === "ok" && <SortControl order={order} onChange={changeOrder} />}
+          {result.kind === "ok" && <SortControl order={order} onChange={changeOrder} fields={fields.offered} />}
         </div>
       )}
       {result !== null && result.kind !== "signed-out" && (
@@ -404,7 +455,10 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
           options={options}
           open={filtersOpen}
           onToggle={() => setFiltersOpen((open) => !open)}
-        />
+          fieldNames={fields.fieldNames}
+        >
+          {fields.controls}
+        </BoardFilterBar>
       )}
       <p role="status">{notice}</p>
       {hidden !== null && (
@@ -470,6 +524,28 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
       )}
     </section>
   );
+}
+
+// Packet 109: an address with a `cf.` name or value that the board does not read loses it at once,
+// with a notice, so the address and the board agree. Round 2: a `cf.` sort that the board does not
+// read gives the manual order with the sort notice.
+function useUnreadAddress(
+  order: BoardOrder,
+  filters: BoardFilters,
+  report: (notice: string, alert: string) => void,
+) {
+  const first = useRef({ order, filters, report });
+  useEffect(() => {
+    const search = window.location.search;
+    const notices = [
+      ...(hasUnreadFieldParams(search) ? [ADDRESS_FILTER_REMOVED] : []),
+      ...(hasUnreadFieldSort(search) ? [SORT_RESET] : []),
+    ];
+    if (notices.length > 0) {
+      replaceQuery(pageQuery(first.current.order, first.current.filters));
+      first.current.report(notices.join(" "), "");
+    }
+  }, []);
 }
 
 // Packet 079 (KX-07): after the first load of a return applied the loaded counts, the page

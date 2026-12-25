@@ -255,6 +255,10 @@ test("subscription.closed purges the board at once and the reload shows the deni
     if (String(input) === `/api/v1/projects/${PROJECT_ID}`) {
       return json(projectSummary());
     }
+    // Packet 109: the field read of the filters and Sort by is no board read either.
+    if (String(input).startsWith("/api/v1/fields?")) {
+      return json({ items: [], card_field_keys: null });
+    }
     count += 1;
     if (String(input).endsWith("/board?done=recent") && count >= 3) {
       return gone.promise;

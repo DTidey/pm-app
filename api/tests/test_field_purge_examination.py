@@ -2,10 +2,12 @@
 
 Spec 065 section f, "Purges after a field or role change" (C, AC-29 rule 2, AC-27 rule 17): a
 field retirement sends `view.refetch` only to the open views that showed the field. A task page
-shows every active field of its task. Before I3-17 a board shows a field only on its cards: an
-organisation field with "show on cards", or a project custom field in `card_field_keys`. A team
-board never shows a project field (CF-06, AC-24 rule 7). A `contributors_only` change sends no
-control frame (AC-25 rule 8). AT-107 (field part), AT-57 (retire and restore).
+shows every active field of its task. Before I3-17 a board showed a field only on its cards: an
+organisation field with "show on cards", or a project custom field in `card_field_keys`. Packet
+109 (I3-17) adds the board filters and Sort by, so every type except long text is eligible on a
+board that offers the field. A team board never shows a project field (CF-06, AC-24 rule 7). A
+`contributors_only` change sends no control frame (AC-25 rule 8). AT-107 (field part), AT-57
+(retire and restore).
 
 Fixture: the contributor is a member of Platform. Platform has a team grant to Research pipeline.
 """
@@ -120,9 +122,10 @@ async def test_at107_retired_project_field_reaches_its_project_only(
     assert refetched(frames) == {"rp", "rb"}
 
 
-# AC8 adversarial: a Research field that is not in `card_field_keys` leaves the Research task
-# page only. The Research board did not show it before I3-17.
-async def test_retired_project_field_off_cards_spares_the_board(
+# Packet 109 AC9 (spec 065 round 7): a Research number field that is not in `card_field_keys`
+# is in the Research board filters and Sort by from I3-17 on. Its retirement now reaches the
+# Research board too. The team board never offers it (AC-24 rule 7).
+async def test_retired_project_field_off_cards_reaches_its_board(
     app: FastAPI, world: World, url: str
 ) -> None:
     admin = await world.browser(app, "admin")
@@ -131,14 +134,33 @@ async def test_retired_project_field_off_cards_spares_the_board(
     async with live_client(url, views["token"]) as client:
         await subscribed(client, "rp", task_topic(views["research"]["id"]))
         await subscribed(client, "rb", board(RESEARCH))
+        await subscribed(client, "ib", board(INTRANET))
+        await subscribed(client, "t", team(PLATFORM))
         await _retire(admin, other)
+        frames = await frames_for(client, EXAMINATION_SECONDS)
+    assert refetched(frames) == {"rp", "rb"}
+
+
+# Packet 109 AC9 adversarial: a Research long-text field that is not in `card_field_keys` is in
+# no board filter or Sort by, so it leaves the Research task page only.
+async def test_retired_project_long_text_off_cards_spares_the_board(
+    app: FastAPI, world: World, url: str
+) -> None:
+    admin = await world.browser(app, "admin")
+    notes = await field(admin, "long_text", RESEARCH, label="Research notes")
+    views = await _views(app, world)
+    async with live_client(url, views["token"]) as client:
+        await subscribed(client, "rp", task_topic(views["research"]["id"]))
+        await subscribed(client, "rb", board(RESEARCH))
+        await _retire(admin, notes)
         frames = await frames_for(client, EXAMINATION_SECONDS)
     assert refetched(frames) == {"rp"}
 
 
-# AC8 (spec 065 round 7, I3-15 half of the I3-17 test): a sortable organisation field with card
-# display off sends no control frame to a board before I3-17. The task page still gets one.
-async def test_sortable_field_off_cards_sends_no_board_control(
+# Packet 109 AC9 (spec 065 round 7, the I3-17 half of the I3-15 test): a sortable organisation
+# field with card display off sent no control frame to a board before I3-17. From I3-17 on, every
+# board offers it in Sort by, so the task page and both board kinds get one.
+async def test_sortable_field_off_cards_sends_board_control(
     app: FastAPI, world: World, url: str
 ) -> None:
     admin = await world.browser(app, "admin")
@@ -150,7 +172,23 @@ async def test_sortable_field_off_cards_sends_no_board_control(
         await subscribed(client, "t", team(PLATFORM))
         await _retire(admin, sortable)
         frames = await frames_for(client, EXAMINATION_SECONDS)
-    assert refetched(frames) == {"p"}
+    assert refetched(frames) == {"p", "b", "t"}
+
+
+# Packet 109 AC9 adversarial: a multi-select field is filterable but not sortable (CF-13, CF-15).
+# With card display off, its retirement still reaches every board, because the filters offer it.
+async def test_filter_only_field_off_cards_sends_board_control(
+    app: FastAPI, world: World, url: str
+) -> None:
+    admin = await world.browser(app, "admin")
+    tags = await field(admin, "multi_select", label="Tags")
+    token = await token_of(world, app, "contributor")
+    async with live_client(url, token) as client:
+        await subscribed(client, "b", board(RESEARCH))
+        await subscribed(client, "t", team(PLATFORM))
+        await _retire(admin, tags)
+        frames = await frames_for(client, EXAMINATION_SECONDS)
+    assert refetched(frames) == {"b", "t"}
 
 
 # AC8 (spec 065 named test): a retired long-text field with "show on cards" off sends no control

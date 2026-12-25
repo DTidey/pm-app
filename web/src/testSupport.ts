@@ -109,9 +109,16 @@ const COMMENT_LIST = /^GET \/api\/v1\/tasks\/[^/?]+\/comments\?limit=\d+$/;
 // "Project fields" control. A test that does not name the project route gets OWNER as the owner.
 const PROJECT_OWNER_READ = /^GET \/api\/v1\/projects\/([^/?]+)$/;
 
+// Packet 109: every readable board reads the fields of its filters and Sort by once. A test that
+// does not name the route gets no field.
+const BOARD_FIELD_READ = /^GET \/api\/v1\/fields\?record_type=task(&project_id=[^&]+)?&state=active$/;
+
 function defaultHandler(key: string): Handler | undefined {
   if (key === UNREAD_COUNT) {
     return () => json({ unread: 0 });
+  }
+  if (BOARD_FIELD_READ.test(key)) {
+    return () => json({ items: [], card_field_keys: null });
   }
   const project = PROJECT_OWNER_READ.exec(key);
   if (project !== null) {

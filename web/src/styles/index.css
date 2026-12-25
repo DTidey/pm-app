@@ -329,6 +329,13 @@
     gap: 0.375rem;
   }
 
+  /* Packet 109 (KX-09): a long field label in Sort by and the person filter never widen the page
+     of a phone. */
+  .sort-control select,
+  .filter-person {
+    max-width: 100%;
+  }
+
   .column-selector {
     max-width: 20rem;
   }

@@ -5,6 +5,9 @@
 // window starts at the first frame and does not restart, so a stream of frames cannot hold the
 // reloads past about 1 second (RT-01). After each `subscribed`, the board loads again: the server
 // sends events only after its subscribe snapshot, so nothing is missed (RT-07).
+//
+// Packet 109 (I3-17): a `column.changed` with the change `fields` (packet 102) also reads the
+// fields that the board offers in its filters and Sort by again, once for each window.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { LiveClient, LiveFrame, LiveSubscription } from "./live";
@@ -19,10 +22,57 @@ export interface LiveBoardActions {
   dropQueued: () => void;
   dropLive: () => void;
   liveLoad: () => unknown;
+  // Packet 109: the fields of the board filters and Sort by changed.
+  fieldsChanged?: () => void;
 }
 
 function isColumn(value: unknown): value is WorkflowState {
   return typeof value === "string" && (WORKFLOW_STATES as readonly string[]).includes(value);
+}
+
+// The 300 ms window of the board frames (C, DEC-31.4). It starts at the first frame and does not
+// restart. When it ends, the named columns and departed tasks go to `liveColumns`, and a `fields`
+// change reads the offered fields again (packet 109). Round 3 of packet 109: split out of
+// `useLiveBoard` with no change of behaviour.
+function frameWindow(latest: { current: LiveBoardActions }) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const columns = new Set<WorkflowState>();
+  const left = new Set<string>();
+  let fields = false;
+  const clear = () => {
+    fields = false;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    columns.clear();
+    left.clear();
+  };
+  const flush = () => {
+    timer = null;
+    const batch = [...columns];
+    const departed = [...left];
+    const fieldsChanged = fields;
+    columns.clear();
+    left.clear();
+    fields = false;
+    latest.current.liveColumns(batch, departed);
+    if (fieldsChanged) {
+      latest.current.fieldsChanged?.();
+    }
+  };
+  const onFrame = (frame: LiveFrame) => {
+    if (frame.type === "column.changed" && isColumn(frame.column)) {
+      columns.add(frame.column);
+      fields ||= frame.change === "fields";
+    } else if (frame.type === "task.left_board" && typeof frame.task_id === "string") {
+      left.add(frame.task_id);
+    } else {
+      return;
+    }
+    timer ??= setTimeout(flush, REFETCH_DEBOUNCE_MS);
+  };
+  return { clear, onFrame };
 }
 
 // Returns true while the board is live: the connection is open and the server confirmed the
@@ -46,35 +96,7 @@ export function useLiveBoard(
     if (client === null) {
       return undefined;
     }
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const columns = new Set<WorkflowState>();
-    const left = new Set<string>();
-    const clear = () => {
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
-      }
-      columns.clear();
-      left.clear();
-    };
-    const flush = () => {
-      timer = null;
-      const batch = [...columns];
-      const departed = [...left];
-      columns.clear();
-      left.clear();
-      latest.current.liveColumns(batch, departed);
-    };
-    const onFrame = (frame: LiveFrame) => {
-      if (frame.type === "column.changed" && isColumn(frame.column)) {
-        columns.add(frame.column);
-      } else if (frame.type === "task.left_board" && typeof frame.task_id === "string") {
-        left.add(frame.task_id);
-      } else {
-        return;
-      }
-      timer ??= setTimeout(flush, REFETCH_DEBOUNCE_MS);
-    };
+    const { clear, onFrame } = frameWindow(latest);
     const board = client.subscribe(topic, {
       frame: onFrame,
       // Round 3 (finding 5): the load carries the connection and access generations.

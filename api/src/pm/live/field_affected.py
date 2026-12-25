@@ -5,11 +5,13 @@ board cards hold field data, so the examination of `pm.live.access` sends `view.
 view that showed the field, and to no other view:
 - a task page shows every active field of its task: every organisation task field, and the
   project custom fields of the task's project
-- a board shows a field only where the field is eligible there. Before I3-17, a board has no
-  custom field filters and no Sort by, so only card display counts (spec 065, round 7):
-  - an organisation field with "show on cards" on: every project board and every team board
-  - a project custom field: its project board when `project.card_field_keys` holds its key.
-    Never a team board (CF-06, AC-24 rule 7).
+- a board shows a field only where the field is eligible there: on its cards, in its custom field
+  filters (CF-13) or in its Sort by (CF-15). Packet 109 (I3-17) adds the filters and Sort by, so
+  every type except long text is eligible on every board that offers the field (spec 065, round 7):
+  - an organisation field: every project board and every team board, unless it is a long-text
+    field with "show on cards" off
+  - a project custom field: its project board, unless it is a long-text field whose key
+    `project.card_field_keys` does not hold. Never a team board (CF-06, AC-24 rule 7).
 
 The `access.changed` payload of a retirement or a restore names the field and its "show on cards"
 flag at the change (`_bump()` in `pm.modules.fields.service`). The tier, the project and the key
@@ -35,6 +37,9 @@ from pm.modules.projects.models import project
 from pm.modules.tasks.models import task
 
 FIELD_KINDS = frozenset({"field.retired", "field.restored"})
+# Packet 109: a long-text field is neither filterable (CF-13) nor sortable (CF-15), so only card
+# display makes it eligible on a board. Every other type is filterable, sortable or both.
+OFF_BOARD_TYPES = frozenset({"long_text"})
 
 # A view and the index of its first change in the change list that every case shares
 Case = tuple[Topic, int]
@@ -45,6 +50,7 @@ class _Field:
     tier: str
     project_id: uuid.UUID | None
     key: str
+    type: str
 
 
 # A retirement or a restore: the field and its "show on cards" flag at the change
@@ -76,12 +82,13 @@ async def _column(
 def _shows(view: Topic, item: _Field, on_cards: bool, scope: Any) -> bool:
     """Whether the view showed the field. `scope` is the project of a task page's task, or the
     card field keys of a project board."""
+    offered = item.type not in OFF_BOARD_TYPES  # packet 109: in the filters or Sort by
     if item.tier == "organisation":
-        return view.kind is TopicKind.TASK or on_cards
+        return view.kind is TopicKind.TASK or on_cards or offered
     if view.kind is TopicKind.TASK:
         return bool(scope == item.project_id)
     if view.kind is TopicKind.PROJECT_BOARD:
-        return view.id == item.project_id and item.key in (scope or [])
+        return view.id == item.project_id and (offered or item.key in (scope or []))
     return False  # a team board never shows a project field
 
 
@@ -110,9 +117,14 @@ async def views_affected(
     ids = {change[0] for change in changes if change is not None}
     if not ids:
         return [False] * len(cases)
-    columns = [field_definition.c.tier, field_definition.c.project_id, field_definition.c.key]
+    columns = [
+        field_definition.c.tier,
+        field_definition.c.project_id,
+        field_definition.c.key,
+        field_definition.c.type,
+    ]
     rows = await _column(connection, field_definition.c.id, columns, ids)
-    fields = {fid: _Field(row.tier, row.project_id, row.key) for fid, row in rows.items()}
+    fields = {fid: _Field(row.tier, row.project_id, row.key, row.type) for fid, row in rows.items()}
     scopes = await _scopes(connection, cases, fields)
     return [
         any(

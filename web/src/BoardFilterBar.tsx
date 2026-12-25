@@ -6,7 +6,10 @@
 // Packet 076: a team board shows the project choices and the origin (Project or Operational work)
 // in place of the teams (KX-03, DEC-44.9). A chosen project shows the note that the project filter
 // excludes operational work.
-import { type FormEvent, useRef, useState } from "react";
+//
+// Packet 109 (I3-17, CF-13): the custom field filter controls come in as `children`, after the
+// standard filters. The summary names their fields from `fieldNames`.
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,6 +21,7 @@ import {
   type AssignmentMode,
   type BoardFilters,
   type BoardKind,
+  type FieldNames,
   NO_FILTERS,
   PROJECT_FILTER_NOTE,
   TEXT_MAX,
@@ -45,6 +49,9 @@ interface BoardFilterBarProps {
   onToggle: () => void;
   // Packet 076: the board kind decides the filters. A project board when absent.
   board?: BoardKind;
+  // Packet 109: the custom field filter controls and the names for their summary.
+  fieldNames?: FieldNames;
+  children?: ReactNode;
 }
 
 const MODES = Object.keys(ASSIGNMENT_LABELS) as AssignmentMode[];
@@ -54,7 +61,7 @@ function toggled(ids: string[], id: string, on: boolean): string[] {
 }
 
 export function BoardFilterBar(props: BoardFilterBarProps) {
-  const { filters, onChange, options, open, onToggle, board = "project" } = props;
+  const { filters, onChange, options, open, onToggle, board = "project", fieldNames, children } = props;
   const [text, setText] = useState(filters.text);
   // "Selected people" applies only with one person or more. Until then the select shows it.
   const [choosingPeople, setChoosingPeople] = useState(false);
@@ -86,7 +93,7 @@ export function BoardFilterBar(props: BoardFilterBarProps) {
   return (
     <div className="board-filters">
       <p className="filter-summary">
-        {filterSummary(filters, options.people, options.teams, options.projects)}
+        {filterSummary(filters, options.people, options.teams, options.projects, fieldNames ?? null)}
       </p>
       {(filters.projects ?? []).length > 0 && <p className="filter-note">{PROJECT_FILTER_NOTE}</p>}
       <div className="actions">
@@ -153,6 +160,7 @@ export function BoardFilterBar(props: BoardFilterBarProps) {
           ) : (
             <TeamBoardChoices filters={filters} onChange={onChange} options={options} />
           )}
+          {children}
           {options.failed && <p role="alert">The filter options could not be loaded.</p>}
         </div>
       )}
