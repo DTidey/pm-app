@@ -136,7 +136,7 @@ Other conditions that are not section 2.2 rules:
 
 - Increment 2 acceptance is open. `docs/reviews/increment-2-acceptance.md`, section 8, has open items. Packet 061 (DEC-50) answers them in parallel. This design does not depend on the answers. The build packets start when David says so.
 - ADR-0008 is Proposed (DEC-45.4). The CF-10 job is the first job that needs it. Decision 1 asks for the status change.
-- The catalogue questions Q3 and Q4 (`docs/acceptance/increment-2-catalogue.md`, section 10.1) touch team boards. AT-95.12–AT-95.14 and AT-130.11–AT-130.13 wait for them. Packet 061 answers them. "Acceptance mapping" lists the effect.
+- The catalogue questions Q3 and Q4 (`docs/acceptance/increment-2-catalogue.md`, section 10.1) touch team boards. Answered 2026-12-20, DEC-50.3 A and DEC-50.4 A: AT-130.11, AT-130.13, AT-95.12 and AT-95.13 are Increment 3 cases. AT-130.12 and AT-95.14 are Increment 4 cases. "Acceptance mapping" lists the effect.
 
 ## Current state on main
 
@@ -790,7 +790,7 @@ Main is at `0010`. The next free revisions, in build order:
 
 - C (04 section 5, page response): 95% of board, task-detail and My tasks loads within 2 seconds at the FIX-02 workload. The mix includes custom field sorts and range filters, deep pages, skewed data and dense custom fields.
 - C (04, write response): 95% of edits, comments and moves acknowledged within 1 second. A bulk action is not an ordinary edit. New: the target for a 100-task bulk action is 3 seconds, as a measurement goal only.
-- C (live update delivery, AT-130): the team board joins the AT-130 sample. Catalogue Q3 decides whether Increment 3 acceptance measures it (packet 061).
+- C (live update delivery, AT-130): the team board joins the AT-130 sample. Answered 2026-12-20, DEC-50.3 A: Increment 3 acceptance measures the team board and two-board samples.
 - New: I3-20 extends the FIX-02 generator with the custom field data of FIX-02 (C, FIX-02, DEC-16). For Increment 3 these are 50 active organisation task fields, 30 project fields on the largest board and one select field with 100 options. It measures the team board and the custom field sorts and filters.
 - P (ARCHITECTURE.md 5.2): the GIN index serves select, multi-select, person and checkbox filters. Range filters use the sort-key expression. Expression indexes come only after measurement.
 
@@ -847,7 +847,7 @@ Notes:
 - I3-01, I3-06 and I3-11 depend only on I3-00. They can run in parallel. I3-09 waits for I3-05 and I3-06.
 - Every revision number in this spec is a proposal. Numbers follow the merge order (the `0005` rule). For example, if I3-11 merges before I3-06, I3-11 takes `0011`.
 - I3-18 can start after Decision 1 and I3-11, in parallel with I3-12 to I3-17.
-- I3-21 can start early, but it needs the answers to Q3 and Q4. I3-23 runs after every feature and measurement packet.
+- I3-21 can start early, but it needs the answers to Q3 and Q4. Answered 2026-12-20, DEC-50.3 A and DEC-50.4 A. I3-23 runs after every feature and measurement packet.
 - If David chooses Decision 1 B or C, I3-18 changes. "Decisions for David" gives the effect.
 
 ## Acceptance mapping
@@ -881,7 +881,7 @@ Rules:
 | AC-23, AC-24, AC-25 | I3-11, I3-12 | Viewer and project/risk parts in Increment 4 |
 | AC-27 rules 7, 8, 10, 12 | I3-05, I3-06 | |
 | AC-29 (team board) | I3-05 | |
-| RT-01, RT-02 (team board) | I3-05 | Measured in AT-130 if Q3 says so |
+| RT-01, RT-02 (team board) | I3-05 | Measured in AT-130. Answered 2026-12-20, DEC-50.3 A |
 | RT-04 (comment notifications) | I3-08 | |
 | JOB-01 durable job (CF-10) | I3-18, I3-19 | Export parts in Increment 6 |
 
@@ -926,7 +926,7 @@ Acceptance tests and the parts that Increment 3 owns:
 | AT-87 | Hidden comment | I3-06 |
 | AT-92 | Team board part and its P part | I3-03, I3-05 |
 | AT-95 | Team board parts (bullets 1 to 3 and 7 on a team board) | I3-03 |
-| AT-95 | Bullet 5 comments and bullet 6 team change: regression tests in I3-06 and I3-09. The acceptance cases AT-95.12 to AT-95.14 wait for Q4 | I3-06, I3-09 |
+| AT-95 | Bullet 5 comments and bullet 6 team change: regression tests in I3-06 and I3-09. Answered 2026-12-20, DEC-50.4 A: the acceptance cases AT-95.12 and AT-95.13 are Increment 3 cases, and AT-95.14 (restore) is an Increment 4 case | I3-06, I3-09 |
 | AT-28 | Regression: a stale comment edit is rejected with the current comment | I3-06 |
 | AT-37 (P) | Regression: the comment body and field value boundaries, with no silent truncation | I3-06, I3-12 |
 | AT-65, AT-66 | Regression: reconnect refetch and the idle clock on a team board | I3-05 |
@@ -957,8 +957,7 @@ Cases with no packet in Increment 3:
 - AT-85: the project page. Increment 4.
 - AT-120: the planned increment is 4 (06 index). The Increment 3 packets enforce their LIF-03 rows, and I3-21 records the cases.
 - AT-123 and AT-79: the CSV and PDF parts. Increment 6.
-- AT-95.12 to AT-95.14 and AT-130.11 to AT-130.13: they wait for catalogue Q4 and Q3 (packet 061). If the answer places them in Increment 3, I3-05 and I3-20 take them.
-- AT-130 team board samples: no packet until David answers Q3.
+- AT-95.14 and AT-130.12: Increment 4. Answered 2026-12-20, DEC-50.4 A and DEC-50.3 A. AT-95.12, AT-95.13, AT-130.11 and AT-130.13 are Increment 3 cases. The Increment 3 catalogue (I3-21) records them.
 
 ## Decisions for David
 
@@ -1045,7 +1044,7 @@ Open items for the build packets (round 6). The design states the obligation. Th
 
 - Increment 2 acceptance is open. Packet 061 answers its items. A DEC-50 answer that changes a cited rule needs a change of this design in I3-00.
 - `docs/reviews/increment-2-acceptance.md`, section 8, items that this design touches. This packet does not answer them:
-  - item 1, catalogue Q3 (AT-130 samples on team boards) and Q4 (AT-95 comments and team change)
+  - item 1, catalogue Q3 (AT-130 samples on team boards) and Q4 (AT-95 comments and team change). Answered 2026-12-20, DEC-50.3 A and DEC-50.4 A
   - item 6, `run_notification_purge()`: I3-08 changes the notification module next to it
   - item 7, the session reconciliation cadence: I3-05 adds a topic to the same hub
   - item 12, the outbox lock wait on the central instance: the CF-10 job and bulk actions add writers
@@ -1164,3 +1163,4 @@ Cases for the build packets (New), at least three adversarial cases beyond the e
 - 2026-12-25 (packet 113): section g and its tests list now state the run-count rule as packet 110 built it, approved by David on 2026-12-25.
   - The reconciliation adds one run only when the last execution of the ended job did not claim (`job_attempt < attempts`). The test "obsolete completion then death of the newer attempt" then ends `done`.
   - A real job gets 3 executions on one job ID. So a worker killed on every claim ends `failed` after 3 claims on one job ID, not across two job IDs.
+- 2026-12-25 (packet 115): the statements that called catalogue Q3 and Q4 open now give the answers DEC-50.3 A and DEC-50.4 A (2026-12-20). They are in "Readiness", section j, the build plan notes, "Acceptance mapping" and "Risks and open items".
