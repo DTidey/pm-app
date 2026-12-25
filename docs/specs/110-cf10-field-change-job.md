@@ -172,11 +172,8 @@ Out of scope:
 
 ## Decision log
 
-- 2026-12-24: the reconciliation adds one run only when the last execution of the ended job did not claim (`job_attempt < attempts`).
-  - Spec 065 section g adds one run "for the run that ended without a completed claim".
-  - Its test "obsolete completion then death of the newer attempt" expects `done`.
-  - A run added for a claimed execution makes that test end `failed`. The log file gives the detail.
+- 2026-12-24: the reconciliation adds one run only when the last execution of the ended job did not claim (`job_attempt < attempts`). Spec 065 section g records this rule (packet 113). The log file gives the detail.
 - 2026-12-24: `0015` does not seed the `jobs` cursor. The packet 104 review asks for it, but the spec 065 row lists no data row. A seeded row also makes the `fixture-scale` command refuse a fresh database. The PR draft names it for the approver.
 - 2026-12-24 (round 2): `SIGSTOP` and the kill on every claim run with real worker processes. The other recovery cases run in the test process, with the job rows that a real worker leaves.
-- 2026-12-24 (round 2): a real job gets 3 executions (`RetryStrategy(max_attempts=2)` and the stalled-job rule). A worker killed on every claim therefore ends `failed` after 3 claims on one job ID, not two. The two-job-ID case needs a job replacement first.
+- 2026-12-24 (round 2): a real job gets 3 executions (`RetryStrategy(max_attempts=2)` and the stalled-job rule). A worker killed on every claim therefore ends `failed` after 3 claims on one job ID. Spec 065 section g records this rule (packet 113).
 - 2026-12-24: the conversion audit actions are `field.converted` and `field.option_removed`.
