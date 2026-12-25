@@ -24,6 +24,8 @@ changes the order of the frames that leave, and never counts toward a slow-clien
   not final: at hand-off, under the row lock, `BatchScreen` recomputes it from the changes that
   are still authorised. None: nothing leaves. One: its own `column.changed` leaves. Two or more:
   the `view.refetch` leaves.
+- packet 116: a retained check counts CHECK_BYTES, and a CF-10 check also 16 bytes for each task
+  ID that it holds (`TaskIds`). The ceiling and the fold then bound the memory of those checks.
 """
 
 from __future__ import annotations
@@ -42,7 +44,8 @@ QUEUE_BYTES = 1024 * 1024
 HARD_FRAMES = 2 * QUEUE_FRAMES  # New (rounds 2-4): the ceiling of pending weight before a fold
 HARD_BYTES = 2 * QUEUE_BYTES
 MAX_CHECKS_PER_FRAME = 64  # New (round 4): the checks that one frame retains
-CHECK_BYTES = 64  # round 4: the size that one retained check counts toward the byte ceiling
+CHECK_BYTES = 64  # round 4: the size that one retained check counts toward the byte ceiling.
+# Packet 116: a CF-10 check counts its task IDs on top (`check_bytes()`)
 # PM-88 C (finding 2): the ceiling keeps room for one topic-only `view.refetch` per subscription.
 # A `sub` has at most 64 characters, so that frame has fewer than 128 bytes.
 REFETCH_BYTES = 128
@@ -57,6 +60,11 @@ class Binding(StrEnum):
     SUBSCRIPTION = "subscription"  # `view.refetch`: its topic check, and its subscription open
     CLOSURE = "closure"  # `subscription.closed`: only while no later subscription uses its `sub`
     EVENT = "event"  # an event frame: its checks, and its subscription open or draining
+
+
+def check_bytes(check: Check) -> int:
+    """Packet 116: what one retained check counts toward the byte ceiling."""
+    return CHECK_BYTES + check.changed.nbytes
 
 
 @dataclass(eq=False, slots=True)
@@ -97,8 +105,13 @@ class Queued:
         return 1 if self.entries is not None else max(1, len(self.checks))
 
     @property
+    def check_cost(self) -> int:
+        """Packet 116: the bytes that the retained checks count."""
+        return sum(check_bytes(check) for check in self.checks)
+
+    @property
     def cost(self) -> int:
-        return self.size + CHECK_BYTES * len(self.checks)
+        return self.size + self.check_cost
 
     def fold_in(self, entries: list[tuple[Check, str]], revision: int) -> None:
         """Packet 081: add the changes of a team board frame to this team fold. Past the bound,
@@ -235,7 +248,7 @@ class OutQueue:
             and not queued.collapsed
             and queued.subscription is not None
         ]
-        for queued in sorted(refetches, key=lambda item: item.weight, reverse=True):
+        for queued in sorted(refetches, key=lambda item: item.check_cost, reverse=True):
             subscription = queued.subscription
             if subscription is None:  # the filter above keeps none of these
                 continue

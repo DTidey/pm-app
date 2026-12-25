@@ -175,6 +175,7 @@ Out of scope / non-goals:
 - Over the limit as a whole, the writer first screens the pending items. It drops the items whose binding fails and the items whose checks all fail. The screen takes no lock, because a drop is always safe. It has a bound of 1 second and fails closed with `unavailable`. A close request ends the wait for it at once (round 3, finding 7).
 - Round 3 (finding 5): the pending items have a ceiling of 1,000 or 2 MiB (New). Over the ceiling, a further pending item folds into one `view.refetch {sub}` of its subscription, with the checks of every folded item. The memory stays bounded, and the refetch leaves only when one of its checks passes. The ceiling never closes the connection.
 - Round 4 (finding 3): the ceiling counts each retained check: one unit, and 64 bytes. A frame retains at most 64 checks (New). At that bound, a folded refetch keeps only the check of its topic, and later checks add nothing.
+- Packet 116 amendment (2026-12-25): a CF-10 check also counts 16 bytes for each task ID that it names. Over the ceiling, the refetch with the largest check cost collapses first. The units, the 64 bytes and the ceiling do not change.
 
 ### Re-check and closure after an access change (AC-27 rules 17-20, spec 025 section d)
 - The access watcher starts an examination at these times:

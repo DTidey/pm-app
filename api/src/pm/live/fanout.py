@@ -28,7 +28,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from pm.live.checks import Check, Scope, topic_check
+from pm.live.checks import Check, Scope, TaskIds, topic_check
 from pm.live.enums import Change, EventType
 from pm.live.outbox import admissible
 from pm.live.protocol import frame
@@ -193,6 +193,7 @@ def _field_values(payload: Mapping[str, Any], watched: Watched) -> list[Outgoing
     for group in payload["groups"]:
         scope = _group_scope(group)
         tasks = tuple(uuid.UUID(task_id) for task_id in group["tasks"])
+        ids = TaskIds.of(tasks)  # packet 116: one compact copy that the board checks share
         column = str(group["column"])
         for task_id in tasks:
             scopes[task_id] = scope
@@ -204,7 +205,7 @@ def _field_values(payload: Mapping[str, Any], watched: Watched) -> list[Outgoing
         if scope.project_id is not None:
             topics.insert(0, Topic(TopicKind.PROJECT_BOARD, scope.project_id))
         for topic in topics:
-            check = _board_frame_check(topic, tasks, scope)
+            check = _board_frame_check(topic, ids, scope)
             outgoing.append(Outgoing(topic, column_frame, check))
     for topic in watched(TopicKind.TASK):
         scope_of = scopes.get(topic.id)
@@ -214,12 +215,12 @@ def _field_values(payload: Mapping[str, Any], watched: Watched) -> list[Outgoing
         def task_frame(sub: str, task_id: uuid.UUID = topic.id) -> str:
             return frame(EventType.TASK_CHANGED, sub=sub, task_id=str(task_id), change=change)
 
-        check = Check(changed=(topic.id,), change_scope=scope_of)
+        check = Check(changed=TaskIds.of((topic.id,)), change_scope=scope_of)
         outgoing.append(Outgoing(topic, task_frame, check))
     return outgoing
 
 
-def _board_frame_check(topic: Topic, tasks: tuple[uuid.UUID, ...], scope: Scope) -> Check:
+def _board_frame_check(topic: Topic, tasks: TaskIds, scope: Scope) -> Check:
     if topic.kind is TopicKind.TEAM_BOARD:
         return Check(team_board=topic.id, changed=tasks, change_scope=scope)
     return Check(board=topic.id, changed=tasks, change_scope=scope)

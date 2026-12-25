@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from access_support import World
 from admin_support import audit_rows
-from detail_support import INTRANET, new_task
+from detail_support import INTRANET, RESEARCH, new_task
 from field_change_support import (
     activity_count,
     change_row,
@@ -265,6 +265,26 @@ async def test_option_removal_requests(admin: Browser) -> None:
     assert (await remove_option(admin, field["id"], low, medium)).status == 202
 
 
+# AC2 (packet 116, review of #175): a malformed option ID is a request validation error, 422, and
+# starts no change. A well-formed ID that is not an option of the field stays a missing record
+@pytest.mark.parametrize(
+    "option_id", ["opt_ZZZZZZ", "opt_zzzzz", "opt_zzzzzzz", "low", "opt_iiiiii"]
+)
+async def test_malformed_option_id_rejected(
+    admin: Browser, owner: AsyncEngine, option_id: str
+) -> None:
+    field = await new_field(admin, "Level", "single_select", settings={"options": OPTIONS})
+    before = await highest_pos(owner)
+    result = await remove_option(admin, field["id"], option_id, None)
+    assert result.status == 422
+    assert [(error["loc"], error["type"]) for error in result.json()["detail"]] == [
+        (["path", "option_id"], "string_pattern_mismatch")
+    ]
+    assert await types_after(owner, before) == []
+    assert (await read_field(admin, field["id"])).json()["change"] is None
+    assert (await remove_option(admin, field["id"], "opt_zzzzzz", None)).status == 404
+
+
 # AC2 (admission, spec 065 sections f and g): one active change for each field. A second request
 # and every other change of the field get 409 `field_change_pending` until the change ends. The
 # field shows "Waiting for the worker" (`pending_dispatch`, `dispatched`). Another field accepts
@@ -343,3 +363,36 @@ async def test_adversarial_edit_while_waiting(
     assert (await read_field(admin, field["id"])).json()["type"] == "number"
     await dispatch_and_work(runtime, jobs_app)
     assert await values_of(owner, field["key"]) == {task: "7.25"}
+
+
+# AC3 (C, CF-10, spec 110 edge case, LIF-03 note): an organisation field change updates tasks in
+# every state. A task that is Done and archived in a Closed project, and a task of an archived
+# project, are both converted, each with its activity entry
+async def test_organisation_change_reaches_every_state(
+    admin: Browser, owner: AsyncEngine, runtime: AsyncEngine, jobs_app: App
+) -> None:
+    field = await new_field(admin, "Count", "number")
+    closed = await new_task(admin, project=RESEARCH, title="Closed")
+    in_archive = await new_task(admin, title="In an archived project")
+    await set_value(admin, closed["id"], field["key"], 3)
+    await set_value(admin, in_archive["id"], field["key"], 4.5)
+    async with owner.begin() as connection:
+        await connection.execute(
+            text("UPDATE task SET workflow_state = 'done', archived = true WHERE id = :id"),
+            {"id": closed["id"]},
+        )
+        await connection.execute(
+            text("UPDATE project SET lifecycle_status = 'completed' WHERE id = :id"),
+            {"id": RESEARCH},
+        )
+    await _archive(owner)
+    change = await _accepted(await convert(admin, field["id"], "text"))
+    await dispatch_and_work(runtime, jobs_app)
+    assert (await change_row(owner, change["id"]))["state"] == "done"
+    assert await values_of(owner, field["key"]) == {
+        closed["id"]: "3",
+        in_archive["id"]: "4.5",
+    }
+    for task in (closed["id"], in_archive["id"]):
+        assert await activity_count(owner, task, field["key"]) == 1 + 1  # the edit, the job
+    assert (await read_field(admin, field["id"])).json()["type"] == "text"
