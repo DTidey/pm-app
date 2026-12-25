@@ -4,7 +4,8 @@ The API process deletes outbox rows older than 24 hours, the notifications older
 (packet 031, NT-03) and the ended sessions (packet 027), at start-up and then every hour. The hub
 cursor is in memory and far ahead of a 24-hour-old row, so the purge never removes an event that
 the hub still has to read. Packet 104 (spec 025 section c, ARCHITECTURE.md 5.5): the purge also
-keeps every row after the cursor of the worker's jobs consumer.
+keeps every row after the cursor of the worker's jobs consumer. Packet 113: it keeps the
+`field.change_requested` row of every `field_change` that is still `pending_dispatch`.
 """
 
 from __future__ import annotations
@@ -13,13 +14,27 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
-from sqlalchemy import Interval, delete, exists, func, literal_column, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    Interval,
+    Text,
+    cast,
+    delete,
+    exists,
+    func,
+    literal_column,
+    or_,
+    select,
+)
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.sessions import SessionLimits, purge_ended_sessions
+from pm.live.enums import EventType
 from pm.live.models import outbox
 from pm.live.stats import LiveStats
+from pm.modules.fields.enums import ChangeState
+from pm.modules.fields.models import field_change
 from pm.modules.notifications.purge import purge_notifications
 from pm.worker.models import JOBS_CONSUMER, outbox_relay_progress
 
@@ -37,13 +52,27 @@ async def purge_outbox(connection: AsyncConnection) -> int:
 
     The jobs consumer exists once the worker created its cursor row. Until then, the 24-hour rule
     alone applies, as before the worker (P, spec 025 section c).
+
+    Packet 113: a `field.change_requested` row stays while its change is `pending_dispatch`. Only
+    the relay dispatches that change, from this row (spec 065 section g, step 2).
     """
     cutoff = func.now() - RETENTION
     jobs = outbox_relay_progress.c.consumer == JOBS_CONSUMER
     cursor = select(outbox_relay_progress.c.last_pos).where(jobs).scalar_subquery()
     passed = or_(~exists().where(jobs), outbox.c.pos <= cursor)
-    deleted = await connection.execute(delete(outbox).where(outbox.c.created_at < cutoff, passed))
+    statement = delete(outbox).where(outbox.c.created_at < cutoff, passed, ~_pending_request())
+    deleted = await connection.execute(statement)
     return deleted.rowcount
+
+
+def _pending_request() -> ColumnElement[bool]:
+    """The row is the request event of a `pending_dispatch` change. The IDs compare as text, so a
+    malformed `change_id` matches nothing and raises no cast error."""
+    return exists().where(
+        outbox.c.event_type == EventType.FIELD_CHANGE_REQUESTED.value,
+        field_change.c.state == ChangeState.PENDING_DISPATCH.value,
+        cast(field_change.c.id, Text) == outbox.c.payload["change_id"].astext,
+    )
 
 
 async def _run_purge(
