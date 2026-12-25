@@ -7,10 +7,12 @@ does. Packet 019 adds the read route (`reading.py`).
 from __future__ import annotations
 
 import datetime
+import json
 import uuid
 from typing import Any
 
-from sqlalchemy import ColumnElement
+from sqlalchemy import ColumnElement, Text, bindparam, cast, func, literal, select
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from pm.modules.activity.enums import ActivityAction, Audience
@@ -51,22 +53,31 @@ async def record_task_activities(
     action: ActivityAction,
     entries: list[tuple[uuid.UUID, uuid.UUID | None, dict[str, Any]]],
 ) -> None:
-    """Packet 110 (CF-10, CF-12): one task event for each `(task_id, project_id, details)` entry,
-    in one multi-row statement. The CF-10 job writes one event for each changed task."""
-    rows = [
-        {
-            "id": uuid.uuid7(),
-            "actor_id": actor_id,
-            "action": action.value,
-            "audience": Audience.TASK_READERS.value,
-            "task_id": task_id,
-            "project_id": project_id,
-            "details": details,
-        }
-        for task_id, project_id, details in entries
-    ]
-    if rows:
-        await connection.execute(activity.insert(), rows)
+    """Packet 110 (CF-10, CF-12): one task event for each `(task_id, project_id, details)` entry.
+    The CF-10 job writes one event for each changed task.
+
+    Packet 114: one `INSERT ... SELECT` over `unnest()` of the arrays. A list of parameter rows
+    ran as one single-row INSERT for each entry (psycopg `executemany`), 50,000 statements at
+    FIX-02 size. The details travel as JSON text, as the JSONB type would serialize them."""
+    if not entries:
+        return
+    uuids = ARRAY(UUID(as_uuid=True))
+    source = select(
+        func.unnest(bindparam("ids", [uuid.uuid7() for _ in entries], type_=uuids)),
+        literal(actor_id, UUID(as_uuid=True)),
+        literal(action.value, Text),
+        literal(Audience.TASK_READERS.value, Text),
+        func.unnest(bindparam("task_ids", [entry[0] for entry in entries], type_=uuids)),
+        func.unnest(bindparam("project_ids", [entry[1] for entry in entries], type_=uuids)),
+        cast(
+            func.unnest(
+                bindparam("details", [json.dumps(entry[2]) for entry in entries], ARRAY(Text))
+            ),
+            JSONB,
+        ),
+    )
+    columns = ["id", "actor_id", "action", "audience", "task_id", "project_id", "details"]
+    await connection.execute(activity.insert().from_select(columns, source))
 
 
 def created_details(team_id: uuid.UUID, project_id: uuid.UUID | None) -> dict[str, Any]:
