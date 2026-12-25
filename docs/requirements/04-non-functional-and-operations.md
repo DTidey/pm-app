@@ -148,6 +148,8 @@ C: Support hours are Monday–Friday, 09:00–17:00 Europe/London, excluding the
 
 DEC-15 and DEC-17 do not change the two-second page target and the one-second write target.
 
+C (DEC-55.8): The edit wait of a CF-10 job on a large field is an accepted deviation from the write response target in the table. A conversion or an option removal is a rare administrator action. On 50,000 tasks (FIX-02), an edit of an affected task waits up to about 5.7 seconds for the commit of the job (packet 114). The task page shows "Waiting for the worker" or "Applying the change", and the edit controls of the field are inactive (packet 117). Every other task edit keeps the one-second target. 07-decision-register, DEC-55.8, gives the measurements. (added 2026-12-25, DEC-55.8)
+
 ### 5.1 Backup and restore implementation
 
 C (DEC-31.5): the central database service provides the database backups, point-in-time recovery and database restore. The development team does not run database backups. Open item OI-11 records the evidence that the central service meets the confirmed RPO and RTO. This evidence includes a restore-test record before the pilot. (revised 2026-12-02, DEC-31.5)
@@ -341,6 +343,7 @@ OPS-02 automation option. Not adopted (DEC-31.3). (added 2026-12-02, OI-04) (rev
 | Sections 1–7 (DEC-31 marker part 5 of 7) | SES-01, OPS-02 and the parts that a selected DEC decides change from P to C. OPS-01 is C / P, because its note keeps P parts. The OPS-02 automation option is not adopted. OPS-03, OPS-04 and the live-update metric keep their P parts (DEC-31.4 scope note). Old text kept in "Superseded by DEC-31" notes | DEC-09, DEC-11, DEC-14, DEC-28, DEC-29, DEC-31 |
 | Sections 1.3, 2 and 5 (DEC-31 consistency pass, after parts 1–7) | Section 1.3: the identity and deployment settings have C, P and O parts, not "proposed" settings. Section 2: its status line names its O part. Live update delivery row: the write response sentence is C (DEC-11), as in 06 AT-130. OPS-01 note: the restart expiry of export files is C (DEC-29.2), as in 06 AT-133. Old text kept in "Superseded by DEC-31" notes | DEC-09, DEC-11, DEC-31 |
 | Sections 2, 5 and 7.2 (DEC-37, 2026-12-06) | The approver confirmed the DEC-31.4 scope note. OPS-03 and OPS-04 change from C / P to C. Each of their P bullets and sentences is C. The live-update metric in the live update delivery row is C, with its pass criterion and the diagnostics sentence. The section 2 and section 5 status lines name it as C. The OPS-04 pointer in section 2 is C. Resources and the definition of an active concurrent user stay P. Old text kept in "Superseded by DEC-37" notes | DEC-37.3 |
+| Section 5 (DEC-55, 2026-12-25) | A C (DEC-55.8) note after the table. The edit wait of a CF-10 job on a large field is an accepted deviation from the write response target. The write response row does not change. No marker changes | DEC-55.8 |
 
 ### STE-based (advisory) language pass, 2026-12-02
 
