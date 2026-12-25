@@ -22,9 +22,13 @@ const AUTHORITY: Record<FieldTier, string> = {
     "Only the project owner or a service administrator can change project fields. The fields of an archived project do not change.",
 };
 
+export const FIELD_CHANGE_PENDING = "This field is being changed. Try again when the change ends.";
+
 const CONFLICTS: Record<string, string> = {
   revision_conflict: "Someone else changed this field. Close this and open it again to see the current values.",
   field_not_promotable: "Only an active project field can be promoted.",
+  // Packet 117: a CF-10 change of the field runs (409 `field_change_pending`, packet 110).
+  field_change_pending: FIELD_CHANGE_PENDING,
 };
 
 function conflictText(problem: string | null, tier: FieldTier): string {

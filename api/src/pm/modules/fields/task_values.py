@@ -32,8 +32,15 @@ from pm.auth.models import user
 from pm.common.problems import ConflictError, field_key_not_available, field_value_not_valid
 from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import record_task_activity
-from pm.modules.fields.enums import FieldState, FieldType, RecordType, Tier
-from pm.modules.fields.models import field_definition
+from pm.modules.fields.enums import (
+    ACTIVE_CHANGE_STATES,
+    ChangeState,
+    FieldState,
+    FieldType,
+    RecordType,
+    Tier,
+)
+from pm.modules.fields.models import field_change, field_definition
 from pm.modules.fields.values import ValueNotValid, normalise
 from pm.modules.tasks.models import task
 from pm.modules.tasks.schemas import FieldValue, PersonRef
@@ -239,6 +246,7 @@ async def task_fields(connection: AsyncConnection, task_row: Any) -> list[FieldV
     rows = list(await connection.execute(statement))
     values = task_row.custom_values
     people = await _people(connection, rows, values)
+    changes = await _active_changes(connection, rows)
     return [
         FieldValue(
             field_id=row.id,
@@ -251,9 +259,26 @@ async def task_fields(connection: AsyncConnection, task_row: Any) -> list[FieldV
             display_order=row.display_order,
             value=values.get(row.key),
             people=_shown_people(row, values.get(row.key), people),
+            change_state=changes.get(row.id),
         )
         for row in rows
     ]
+
+
+async def _active_changes(
+    connection: AsyncConnection, rows: list[Any]
+) -> dict[uuid.UUID, ChangeState]:
+    """Packet 117: the state of the active CF-10 change of each field, in one query for all
+    fields of the task. `uq_field_change_active` allows one active change for each field."""
+    if not rows:
+        return {}
+    statement = select(field_change.c.field_id, field_change.c.state).where(
+        field_change.c.field_id.in_([row.id for row in rows]),
+        field_change.c.state.in_([state.value for state in ACTIVE_CHANGE_STATES]),
+    )
+    return {
+        found.field_id: ChangeState(found.state) for found in await connection.execute(statement)
+    }
 
 
 async def _people(

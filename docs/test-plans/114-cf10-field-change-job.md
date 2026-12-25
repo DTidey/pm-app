@@ -187,6 +187,13 @@ Each item needs an index change, a migration or a DEC. This packet does not make
 
 With items 1 and 4 the lab sum is still about 3.9 s: 0.53 s, 1.7 s, 1.42 s and 0.2 s. We expect that only batching (item 3) can reach 1,000 ms for 50,000 tasks.
 
+Outcome (accepted by David on 2026-12-25):
+
+- 2026-12-25 (packet 117): David chose item 5. The edit wait of the CF-10 job on large fields stays: 6,309 ms job time and 5,715 ms longest probe wait in this record.
+- Items 1, 2, 3 and 4 are not made.
+- The task page shows "Waiting for the worker" or "Applying the change" and disables the Set control of the field. The task page and the field list read again until the change ends.
+- A DEC entry for the deviation from 04 section 5 is to record.
+
 ## Commands
 
 ```bash

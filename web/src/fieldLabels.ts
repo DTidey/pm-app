@@ -2,6 +2,7 @@
 import type {
   FieldChange,
   FieldChangeError,
+  FieldChangeState,
   FieldDefinition,
   FieldTier,
   FieldType,
@@ -86,8 +87,19 @@ const CHANGE_ERRORS: Record<FieldChangeError, string> = {
 
 // True while the server refuses other changes of the field (409 `field_change_pending`).
 export function changeActive(field: FieldDefinition): boolean {
-  const state = field.change?.state;
-  return state === "pending_dispatch" || state === "dispatched" || state === "running";
+  return activeChangeText(field.change?.state) !== null;
+}
+
+// Packet 117: the words of an active change, the same on the field list and the task page. Null
+// for no change, a done or failed change, and an unknown state.
+export function activeChangeText(state: FieldChangeState | null | undefined): string | null {
+  if (state === "running") {
+    return "Applying the change";
+  }
+  if (state === "pending_dispatch" || state === "dispatched") {
+    return "Waiting for the worker";
+  }
+  return null;
 }
 
 // The status text of a change, or null when there is nothing to show.
@@ -95,11 +107,9 @@ export function changeStatus(change: FieldChange | null | undefined): string | n
   if (!change) {
     return null;
   }
-  if (change.state === "running") {
-    return "Applying the change";
-  }
-  if (change.state === "pending_dispatch" || change.state === "dispatched") {
-    return "Waiting for the worker";
+  const active = activeChangeText(change.state);
+  if (active !== null) {
+    return active;
   }
   if (change.state === "failed") {
     const reason = change.error ? CHANGE_ERRORS[change.error] : "No reason was recorded.";

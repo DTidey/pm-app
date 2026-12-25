@@ -8,10 +8,12 @@ import { Button } from "@/components/ui/button";
 import { type Interaction, type Me, type OnSignedOut, type SessionHandle, isCurrentSession } from "./api";
 import { type FieldAction, FieldActionDialog, type FieldActionKind } from "./FieldActionDialog";
 import { FieldForm } from "./FieldForm";
+import { changeActive } from "./fieldLabels";
 import { fieldFailureMessage } from "./fieldMessages";
 import { type FieldDefinition, type FieldSet, type FieldTier, type Send, loadFieldSet } from "./fieldsApi";
 import { FieldTable } from "./FieldTable";
 import { useApiData } from "./useApiData";
+import { useChangePoll } from "./useChangePoll";
 
 // One form at a time. Each panel has its own number, so a completion closes only its own panel.
 type Panel = { id: number } & ({ kind: "none" } | { kind: "create" } | { kind: "edit"; field: FieldDefinition });
@@ -28,6 +30,11 @@ export interface FieldManagerProps {
   extra?: (set: FieldSet, reload: (interaction: Interaction) => Promise<void>) => ReactNode;
   // The level of the list headings: under the screen heading (h2) or a section heading (h3).
   level?: 3 | 4;
+}
+
+// Packet 117: true while a row of the list shows a change in progress.
+function anyChangeActive(set: FieldSet): boolean {
+  return [...set.active, ...set.retired].some(changeActive);
 }
 
 const LIST_NAMES: Record<FieldTier, string> = { organisation: "organisation fields", project: "project fields" };
@@ -69,6 +76,7 @@ export function FieldManager(props: FieldManagerProps) {
   const load = useCallback((interaction: Interaction) => loadFieldSet(send, tier, projectId, interaction), [send, tier, projectId]);
   const { result, reload } = useApiData(load, onSignedOut);
   const panels = usePanels(reload);
+  useChangePoll(result?.kind === "ok" && anyChangeActive(result.data), () => reload("background"));
   const canPromote = tier === "project" && me.role === "service_administrator";
   return (
     <>

@@ -17,6 +17,7 @@ from pm.modules.fields.enums import (
     KEY_PATTERN,
     ORGANISATION_FIELDS_MAX,
     PROJECT_FIELDS_MAX,
+    ChangeState,
     FieldType,
     Tier,
 )
@@ -215,6 +216,10 @@ class FieldValue(_Strict):
     value: Any
     # Packet 094: the stored people of a person field in value order, null for the other types.
     people: list[PersonRef] | None
+    # Packet 117 (spec 065 section g): the state of an active CF-10 change of the field, so the
+    # task page shows it and holds the editor. Null when no change is active. A failed change is
+    # null too: its reason code stays on the field list of the defining authority.
+    change_state: ChangeState | None
 
 
 class TaskDetail(_Strict):
