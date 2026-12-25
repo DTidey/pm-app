@@ -679,8 +679,11 @@ test("a focused Move to button keeps the focus during a held live reload and aft
   changed(server.last, sub, "todo", "detail");
   await waitFor(() => expect(callsTo(fetchMock, column("todo"))).toHaveLength(1));
   expect(document.activeElement).toBe(button());
+  // Packet 119: the start of background work renders in a transition (packet 091), so it can
+  // commit after the read went out. The click must come after it.
+  await waitFor(() => expect(button().getAttribute("aria-disabled")).toBe("true"));
+  expect(document.activeElement).toBe(button());
   expect((button() as HTMLButtonElement).disabled).toBe(false);
-  expect(button().getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(button());
   held.resolve(json(page([two, { ...one, title: "Renamed" }], "todo")));
   await screen.findByText("Renamed");
