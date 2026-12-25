@@ -218,6 +218,11 @@ Proposed follow-up, not made here (a decision for David):
 - examine the plans of the value `UPDATE` and of the activity batches on a throwaway database. Then make them shorter inside the one transaction, and measure again
 - batching. CF-10 allows it "only if measurement shows a need". The C rule "all old or all new values" needs a DEC for any split.
 
+Outcome (accepted by David on 2026-12-25):
+
+- 2026-12-25 (packet 114): the activity entries became one statement. The job ran 6,309 ms, and the longest probe waited 5,715 ms. The result is still a miss.
+- 2026-12-25 (packet 117): David accepts the edit wait for this rare administrator action. Batching and the index change are not made. The task page shows "Waiting for the worker" or "Applying the change" and disables the Set control of the field. A DEC entry for the deviation from 04 section 5 is to record.
+
 ## Commands
 
 ```bash

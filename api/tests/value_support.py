@@ -30,6 +30,7 @@ VALUE_KEYS = {
     "display_order",
     "value",
     "people",  # packet 094 (CF-16, CF-08): null for the other types
+    "change_state",  # packet 117: the active CF-10 change state, else null
 }
 
 

@@ -4,6 +4,7 @@
 // choice. The move sends the token of the confirmed preview.
 import { type ApiResult, type Interaction, currentSession, requestJson } from "./api";
 import type { Person } from "./boardApi";
+import type { FieldChangeState } from "./fieldsApi";
 import type { Visibility, WorkflowState } from "./labels";
 
 export interface TaskDetail {
@@ -44,6 +45,9 @@ export interface FieldValue {
   // Packet 094 (CF-16, CF-08): the stored people of a person field, with the current name and
   // `active: false` for a suspended user. Null for the other types. Optional for older fixtures.
   people?: FieldPerson[] | null;
+  // Packet 117 (spec 065 section g): the state of an active CF-10 change of the field, else null.
+  // Optional for older fixtures.
+  change_state?: FieldChangeState | null;
 }
 
 // Packet 094: one stored person of a person field.

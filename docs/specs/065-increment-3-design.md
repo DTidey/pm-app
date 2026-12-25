@@ -706,6 +706,12 @@ Rejected alternative: a `kind` column and a `comment_id` column in `notification
 - New tests (I3-19): an attempt stopped with `SIGSTOP` while a second attempt runs, then resumed. Only one attempt changes values, and no outbox row comes from the obsolete one. An obsolete completion followed by the death of the newer attempt: the check replaces the job, and the field ends `done`. A worker killed on every claim ends `failed` after 3 claims on one job ID. A real job gets 3 executions: `RetryStrategy(max_attempts=2)` and the stalled-job rule. (revised 2026-12-25, packet 113) A scheduled retry in `todo` is not replaced. The first claim of a new job (`attempts` 0) succeeds. A death before the claim counts one run at reconciliation. A worker stops after the fencing check and the task locks. The database ends its session within the idle timeout, and a task edit then proceeds. A `pending_dispatch` row is not replaced. A missing job ends `failed`. A cancelled job ends `failed` and is not requeued. Three runs across two job IDs end `failed`.
 - P (ARCHITECTURE.md 5.2): open editors with an old `detail_revision` get a conflict on save. They never overwrite the converted value.
 - P (ARCHITECTURE.md 5.2): "At 50,000 tasks this takes seconds." C (CF-10): batching only if measurement shows a need.
+- New (accepted by David on 2026-12-25, packet 117): the measured edit wait of a CF-10 job on 50,000 tasks stays.
+  - Packet 112: the job ran 7,958 ms, and the longest edit probe waited 7,377 ms. Packet 114: 6,309 ms and 5,715 ms.
+  - The target is 95% of edits within 1,000 ms (C, 04 section 5, "Write response"). A conversion is a rare administrator action.
+  - Batching and a change of the GIN index `ix_task_custom_values` are not made.
+  - The task page shows "Waiting for the worker" or "Applying the change" next to the field value and disables its Set control. The task page and the field list read again until the change ends.
+  - The deviation from 04 section 5 needs a DEC entry. The approver is to record. The PR draft of packet 117 holds the draft text.
 
 **Live events of the job (Decision 14, recommended option A).**
 
@@ -1164,3 +1170,4 @@ Cases for the build packets (New), at least three adversarial cases beyond the e
   - The reconciliation adds one run only when the last execution of the ended job did not claim (`job_attempt < attempts`). The test "obsolete completion then death of the newer attempt" then ends `done`.
   - A real job gets 3 executions on one job ID. So a worker killed on every claim ends `failed` after 3 claims on one job ID, not across two job IDs.
 - 2026-12-25 (packet 115): the statements that called catalogue Q3 and Q4 open now give the answers DEC-50.3 A and DEC-50.4 A (2026-12-20). They are in "Readiness", section j, the build plan notes, "Acceptance mapping" and "Risks and open items".
+- 2026-12-25 (packet 117): section g records the CF-10 edit wait on large fields, accepted by David on 2026-12-25. The task read gives the active change state of each field, and the screens show it.

@@ -40,8 +40,9 @@ import { TaskAssignees } from "./TaskAssignees";
 import { TaskDiscussion } from "./TaskDiscussion";
 import type { TaskDetail as Task } from "./taskApi";
 import { TaskEditForm } from "./TaskEditForm";
-import { TaskFields } from "./TaskFields";
+import { TaskFields, fieldsChanging } from "./TaskFields";
 import { TaskProjectLink } from "./TaskProjectLink";
+import { useChangePoll } from "./useChangePoll";
 import { useLiveTask } from "./useLiveTask";
 import { type TaskPage, useTaskPage } from "./useTaskPage";
 
@@ -147,6 +148,9 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
     setEditing(false);
     report(EDITOR_CLOSED, "");
   }
+  // Packet 117: while a field change runs, read again until it ends (a failed change sends no
+  // live frame). The new value comes with the read that shows the end.
+  useChangePoll(task !== null && fieldsChanging(task), () => page.reload("background"));
   const dropWindow = useLiveTask(
     useLiveClient(),
     taskId,

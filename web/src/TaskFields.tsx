@@ -12,6 +12,10 @@
 // another tab, fieldPurge.ts) closes an open editor and discards its draft at once. So does a
 // reload that no longer holds the field, for example after a retirement. A write or a search
 // that started before a purge changes nothing (purge generation).
+//
+// Packet 117 (spec 065 section g): while a CF-10 change of a field is active, the field shows the
+// state words of the field list next to its value, and its Set and Save controls are disabled
+// with a reason. The page reads again on a timer until the change ends (TaskDetail).
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -19,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import type { ApiResult } from "./api";
 import { type Draft, EMPTY_TEXT, displayValue, draftOf, valueOf, valueRule } from "./customFields";
 import { FieldEditor } from "./FieldEditor";
+import { activeChangeText } from "./fieldLabels";
 import { useFieldPurges } from "./fieldPurge";
 import { type FieldValue, type TaskDetail, isTaskDetail, updateTask } from "./taskApi";
 import type { Guarded } from "./useTaskPage";
@@ -41,8 +46,37 @@ interface TaskFieldsProps {
   report: (notice: string, alert: string) => void;
 }
 
+export const FIELD_HELD = "You can set this field when the change ends.";
+
 function fieldId(field: FieldValue): string {
   return `field-${field.key}`;
+}
+
+// Packet 117: true while a field of the task has an active CF-10 change.
+export function fieldsChanging(task: TaskDetail): boolean {
+  return (task.custom_fields ?? []).some((field) => activeChangeText(field.change_state) !== null);
+}
+
+// The state words of an active change and, for a writer, why the controls are disabled. A
+// polite status region, as on the field list: a screen reader hears the change, and the focus
+// stays where it is.
+function ChangeNote({ field, writer }: { field: FieldValue; writer: boolean }) {
+  const text = activeChangeText(field.change_state);
+  if (text === null) {
+    return null;
+  }
+  return (
+    <>
+      <p className="field-change" role="status" id={`${fieldId(field)}-change`}>
+        {text}
+      </p>
+      {writer && (
+        <p className="field-help" id={`${fieldId(field)}-held`}>
+          {FIELD_HELD}
+        </p>
+      )}
+    </>
+  );
 }
 
 export function TaskFields({ task, writer, busy, csrfToken, request, write, report }: TaskFieldsProps) {
@@ -85,46 +119,68 @@ export function TaskFields({ task, writer, busy, csrfToken, request, write, repo
       <h3 id="fields-heading">Fields</h3>
       <dl>
         {fields.map((field) => (
-          <div key={field.key} className="task-field">
-            <dt id={`${fieldId(field)}-label`}>{field.label}</dt>
-            <dd>
-              {field.help_text && <p className="field-help">{field.help_text}</p>}
-              <p className="field-value">{displayValue(field, field.value, field.people) ?? EMPTY_TEXT}</p>
-              {writer && editing !== field.key && (
-                <Button
-                  variant="outline"
-                  size="xs"
-                  type="button"
-                  disabled={busy}
-                  aria-label={`Set ${field.label}`}
-                  onClick={() => {
-                    setNotice("");
-                    setEditing(field.key);
-                  }}
-                >
-                  Set
-                </Button>
-              )}
-              {writer && editing === field.key && (
-                <ValueForm
-                  key={field.key}
-                  task={task}
-                  field={field}
-                  busy={busy}
-                  csrfToken={csrfToken}
-                  request={request}
-                  write={write}
-                  onClose={(message) => {
-                    setEditing(null);
-                    setNotice(message);
-                  }}
-                />
-              )}
-            </dd>
-          </div>
+          <FieldItem
+            key={field.key}
+            field={field}
+            editing={editing === field.key}
+            onEdit={() => {
+              setNotice("");
+              setEditing(field.key);
+            }}
+            onClose={(message) => {
+              setEditing(null);
+              setNotice(message);
+            }}
+            task={task}
+            writer={writer}
+            busy={busy}
+            csrfToken={csrfToken}
+            request={request}
+            write={write}
+          />
         ))}
       </dl>
     </section>
+  );
+}
+
+interface FieldItemProps extends Omit<TaskFieldsProps, "report"> {
+  field: FieldValue;
+  editing: boolean;
+  onEdit: () => void;
+  onClose: (notice: string) => void;
+}
+
+// One field: its label, help text, value, the state of an active change and its editor.
+function FieldItem({ field, editing, onEdit, onClose, writer, busy, ...rest }: FieldItemProps) {
+  const held = activeChangeText(field.change_state) !== null;
+  const reason = held ? `${fieldId(field)}-change ${fieldId(field)}-held` : undefined;
+  return (
+    <div className="task-field">
+      <dt id={`${fieldId(field)}-label`}>{field.label}</dt>
+      <dd>
+        {field.help_text && <p className="field-help">{field.help_text}</p>}
+        <p className="field-value">{displayValue(field, field.value, field.people) ?? EMPTY_TEXT}</p>
+        <ChangeNote field={field} writer={writer} />
+        {writer && !editing && (
+          <Button
+            variant="outline"
+            size="xs"
+            type="button"
+            disabled={busy}
+            // Inactive, not disabled, while a change runs: a timed read then keeps the focus on it
+            // (packet 105), and Tab still reaches it with its reason
+            aria-disabled={held || undefined}
+            aria-describedby={reason}
+            aria-label={`Set ${field.label}`}
+            onClick={held ? undefined : onEdit}
+          >
+            Set
+          </Button>
+        )}
+        {writer && editing && <ValueForm {...rest} field={field} busy={busy} held={reason} onClose={onClose} />}
+      </dd>
+    </div>
   );
 }
 
@@ -153,13 +209,16 @@ interface ValueFormProps {
   task: TaskDetail;
   field: FieldValue;
   busy: boolean;
+  // Packet 117: the IDs of the change note while a change of the field is active, else undefined.
+  // An editor that opened before the change keeps its draft, and Save waits for the end.
+  held: string | undefined;
   csrfToken: () => string;
   request: Guarded;
   write: Guarded;
   onClose: (notice: string) => void;
 }
 
-function ValueForm({ task, field, busy, csrfToken, request, write, onClose }: ValueFormProps) {
+function ValueForm({ task, field, busy, held, csrfToken, request, write, onClose }: ValueFormProps) {
   // The detail revision that the editor opened with. A conflict replaces it, and the draft stays.
   const [revision, setRevision] = useState(task.detail_revision);
   const [draft, setDraft] = useState<Draft>(() => draftOf(field, field.value, field.people));
@@ -179,7 +238,7 @@ function ValueForm({ task, field, busy, csrfToken, request, write, onClose }: Va
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending) {
+    if (pending || held !== undefined) {
       return;
     }
     setPending(true);
@@ -225,7 +284,13 @@ function ValueForm({ task, field, busy, csrfToken, request, write, onClose }: Va
         </p>
       )}
       <div className="actions">
-        <Button type="submit" size="sm" disabled={pending || busy}>
+        <Button
+          type="submit"
+          size="sm"
+          disabled={pending || busy}
+          aria-disabled={held !== undefined || undefined}
+          aria-describedby={held}
+        >
           Save
         </Button>
         <Button variant="outline" size="sm" type="button" disabled={pending} onClick={() => onClose("")}>
