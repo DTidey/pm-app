@@ -5,7 +5,16 @@
 // jsdom keeps the focus on a disabled button, so the write checks read aria-disabled and the
 // native property. The browser checks are in e2e/tests/manual-m1-focus.spec.ts and the other
 // packet 063 focus cases.
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  getConfig,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { Board } from "./Board";
@@ -101,6 +110,61 @@ test("a Move to on the narrow view gives the focus to the column selector", asyn
   await screen.findByText(/^T-1 moved to Done\./);
   await waitFor(() => expect(document.activeElement?.id).toBe("board-column-choice"));
 });
+
+// Packet 119: presses Enter on a control in the microtask after the commit that shows `text`.
+// React runs the effects of a commit outside an event in a later task, so a key press can come
+// first. The commit of the board answer is outside act, as a fetch answer in the browser is.
+function pressInCommitOf(text: string, control: () => HTMLElement): Promise<void> {
+  const act = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  return getConfig().asyncWrapper(
+    () =>
+      new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (screen.queryByText(text) === null) {
+            return;
+          }
+          observer.disconnect();
+          act.IS_REACT_ACT_ENVIRONMENT = true;
+          try {
+            pressEnter(control());
+          } finally {
+            act.IS_REACT_ACT_ENVIRONMENT = false;
+          }
+          resolve();
+        });
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      }),
+  );
+}
+
+// Packet 119 (items 1 and 3): the effect of the commit before the key press runs late, with the
+// idle state of that render. The focus still goes to the moved card, or to the column selector.
+test.each([
+  ["wide", false, "blocked", "Blocked", () => titleLink("T-1")],
+  ["narrow", true, "done", "Done", () => document.getElementById("board-column-choice")],
+] as const)(
+  "a Move to pressed before the effects of the board answer still moves the focus (%s)",
+  async (_view, narrow, status, label, target) => {
+    stubViewport(narrow);
+    const moved = { ...T1, status, workflow_revision: 2 };
+    const held = deferred();
+    let cards = [T1, T2];
+    stubApi({ [BOARD]: () => json(board(cards)), [moveKey(T1)]: () => held.promise });
+    renderBoard();
+    let button: HTMLButtonElement | null = null;
+    await pressInCommitOf("T-1", () => (button = moveButton("T-1", label)));
+    expect(document.activeElement).toBe(button);
+    await waitFor(() => expect(button?.getAttribute("aria-disabled")).toBe("true"));
+    expect(document.activeElement).toBe(button);
+    cards = [moved, T2];
+    await act(async () => {
+      held.resolve(json(moved));
+    });
+    await screen.findByText(new RegExp(`^T-1 moved to ${label}\\.`));
+    await waitFor(() => expect(document.activeElement).toBe(target()));
+    expect(target()).not.toBeNull();
+  },
+);
 
 // Item 1: a keyboard reorder keeps the focus on the same button after the card moved.
 test("a keyboard reorder keeps the focus on its button after the card moved", async () => {

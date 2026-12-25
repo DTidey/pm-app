@@ -773,11 +773,17 @@ function focusAfterForm(buttons: (HTMLButtonElement | null)[]) {
 // removes the button with the card from its column. The focus then goes to the title link of the
 // card in its new column. When the board does not show the card, the focus goes to the column
 // selector of the narrow view, else to the board heading. Focus that the user moved stays.
+// Packet 119: React can run the effect of the commit before the key press after the press, with
+// the idle `busy` of that render. A keep acts only after a render that saw its write.
 function useCardFocus(busy: boolean): (cardId: string) => void {
-  const kept = useRef<{ element: HTMLElement; cardId: string } | null>(null);
+  const kept = useRef<{ element: HTMLElement; cardId: string; started: boolean } | null>(null);
   useEffect(() => {
     const keep = kept.current;
     if (keep === null) {
+      return;
+    }
+    keep.started ||= busy;
+    if (!keep.started) {
       return;
     }
     const active = document.activeElement;
@@ -801,7 +807,9 @@ function useCardFocus(busy: boolean): (cardId: string) => void {
   return useCallback((cardId: string) => {
     const active = document.activeElement;
     kept.current =
-      active instanceof HTMLElement && active.closest(".card-tools") !== null ? { element: active, cardId } : null;
+      active instanceof HTMLElement && active.closest(".card-tools") !== null
+        ? { element: active, cardId, started: false }
+        : null;
   }, []);
 }
 

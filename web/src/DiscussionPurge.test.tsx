@@ -333,6 +333,9 @@ test("AT-87: a task page loads no preview before its subscribed", async () => {
   connect(tab);
   expect(tab.purges.canShowDiscussion(TASK_ID)).toBe(true);
   const form = await openPreview(tab);
+  // Packet 119: `subscribed` reloads the task, and the choices load again for the new task load.
+  // The form can open between the two options answers, so the test waits for the preview.
+  expect(await within(form).findByText(SECRET)).toBeTruthy();
   expect(form.textContent).toContain(SECRET);
 });
 
