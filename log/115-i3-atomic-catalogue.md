@@ -24,3 +24,12 @@
 
 - Seven statements called Q3 or Q4 open. Each now gives the DEC-50.3 A or DEC-50.4 A answer of 2026-12-20. The build plan row I3-21 keeps "with the answers to Q3 and Q4" as a dependency, because it names no open state.
 - The AT-95 row of "Acceptance mapping" still names only the bullets 1 to 3 and 7 on a team board. The change is outside the Q3 and Q4 scope of this packet. The catalogue follows the index.
+
+## 2026-12-25: Review fixes
+
+- The drafts numbered their own open items. The integration renumbered section 13 but kept 7 old numbers, and 5 cells said "Refer to OPEN ITEMS". A check of all 16 references against section 13 fixed these 12.
+- The 12 question references of the catalogue match section 14. The spec, the test plan, this log and the PR draft cite no open item number.
+- AT-11.5 cited an AT-11 open item that section 13 did not hold. Item 32 adds it at the end, so the numbers of items 1 to 31 stay the same.
+- Items 1 to 8 of section 13 carry questions Q1 to Q7. Item 3 is Q2, so the range is 1 to 8, not 1 to 6.
+- The spec gets "Questions for David" with Q1 to Q7, as the brief asks. Section 14 of the catalogue keeps the facts and the options.
+- The heading of section 10 had no blank line before it. No other heading of the catalogue has this fault.

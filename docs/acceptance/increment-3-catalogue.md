@@ -200,7 +200,7 @@ Parent: C / P. Index: 3. Increment 3 part: all.
 
 Parent: C / P. Index: 2 (final in 7). Increment 3 part (DEC-47.7): the comment journey, with keyboard and simple-pointer alternatives. Also the C live-announcement rule and the P manual sessions with live updates, for the comment journey.
 
-DEC-47.7 (07, section 5.26) and 06, section 5.6, line 499, place the comment journey in Increment 3. The 06 index entry does not name Increment 3. Refer to OPEN ITEMS.
+DEC-47.7 (07, section 5.26) and 06, section 5.6, line 499, place the comment journey in Increment 3. The 06 index entry does not name Increment 3. Refer to open item 1.
 
 | ID | Basis | Setup | Action | Expected outcome | Source | Planned evidence | State |
 |---|---|---|---|---|---|---|---|
@@ -289,7 +289,7 @@ Two signed-in users are on the boards: A writes, and B watches the Platform team
 
 Parent: C. Index: 2 (comment notifications in 3). Increment 3 part: the comment notification (A comments on the task).
 
-AT-64 does not cover the NT-01 status-change notification (DEC-42.3). Refer to OPEN ITEMS.
+AT-64 does not cover the NT-01 status-change notification (DEC-42.3). Refer to open item 3.
 
 | ID | Basis | Setup | Action | Expected outcome | Source | Planned evidence | State |
 |---|---|---|---|---|---|---|---|
@@ -887,7 +887,7 @@ The watcher W is a Contributor member of Platform with no grant to restricted pr
 | AT-84.11 | C (AC-27, RT-01) | LIVE, G on the Platform team board, an R task of team Platform | Another user moves the R task to another column | G receives an invalidation event within about 1 second | AC-27, RT-01 | Gap. Partial: `api/tests/test_live_team_board.py::test_at84_create_edit_move` moves an organisation-project task with no time check | Not run |
 | AT-84.12 | C (AC-27, RT-01) | LIVE, G on the Platform team board, an R task of team Platform | Another user comments on the R task | G receives an invalidation event within about 1 second | AC-27 rule 10, RT-01 | `api/tests/test_live_board_comments.py::test_at84_comment_team_board` (bound 2 seconds) | Not run |
 | AT-84.13 | C (AC-27, DEC-29) | LIVE and WEB, G on the Platform team board | Another user creates, edits and moves an R task, and G refetches after each event | The refetch of G shows each change | AC-27, DEC-29, RT-02 | Gap. Partial: `e2e/tests/live-team-board.spec.ts` "the team board of user B follows the writes of user A live (AT-62, AT-83, AT-84, AT-86, AT-100)" shows the changes of an organisation-project task, not an R task | Not run |
-| AT-84.14 | C (AC-27, DEC-29) | LIVE and WEB, G on the Platform team board | Another user comments on an R task, and G refetches after the event | The refetch of G shows the change | AC-27, DEC-29 | Gap. Open item 3 | Not run |
+| AT-84.14 | C (AC-27, DEC-29) | LIVE and WEB, G on the Platform team board | Another user comments on an R task, and G refetches after the event | The refetch of G shows the change | AC-27, DEC-29 | Gap. Open item 8 | Not run |
 | AT-84.15 | C (AC-27 rule 6) | LIVE, W and G on the Platform team board | Another user creates, edits, moves and comments on tasks of team Platform | No event carries a field value | AC-27 rule 6, DEC-29 | `api/tests/test_live_team_board.py::test_at84_create_edit_move`, `api/tests/test_live_board_comments.py::test_at84_comment_team_board`, `e2e/tests/comment-notifications.spec.ts` "a comment on a restricted task reaches only granted board watchers (AT-84 comment case)" | Not run |
 
 ### AT-86 Operational task live events
@@ -902,7 +902,7 @@ Parent: C. Index: 2 (team board in 3). Increment 3 part: the team board departur
 | AT-86.7 | C (AC-27) | LIVE, the case of AT-86.4 | Reads the departure frame | The frame carries no destination team label | AC-27 rules 6 and 12 | `api/tests/test_live_team_board.py::test_at86_team_change_departure` | Not run |
 | AT-86.8 | C (AC-27) | LIVE, the case of AT-86.4 | Reads the departure frame | The frame carries no field value | AC-27 rule 6, DEC-29 | `api/tests/test_live_team_board.py::test_at86_team_change_departure` | Not run |
 | AT-86.9 | C (AC-27, AC-17) | LIVE, a Platform task of restricted project Private budget, a Platform Contributor without a grant on the Platform team board | An administrator changes the responsible team to Data | The Contributor receives no event that names the task | AC-27 rule 12, AC-17, AC-18 | `api/tests/test_live_team_board.py::test_team_change_unreadable_task_no_departure` | Not run |
-| AT-86.10 | C (AC-27, AC-17) | LIVE, a Platform Contributor member and an administrator on the Platform team board | The member leaves Platform, then the owner creates an operational task of team Platform | Only the administrator receives the event | AC-27 rule 8, AC-17 | `api/tests/test_live_team_board.py::test_operational_task_recipients`. Open item 4 | Not run |
+| AT-86.10 | C (AC-27, AC-17) | LIVE, a Platform Contributor member and an administrator on the Platform team board | The member leaves Platform, then the owner creates an operational task of team Platform | Only the administrator receives the event | AC-27 rule 8, AC-17 | `api/tests/test_live_team_board.py::test_operational_task_recipients`. Open item 22 | Not run |
 | AT-86.11 | C (AC-27, RT-02) | WEB, the team board with a stubbed live connection shows two cards | A `task.left_board` frame names one of them | The card leaves the team board | AC-27 rule 12, RT-02 | `web/src/TeamBoardLive.test.tsx` "task.left_board removes the card from the team board" | Not run |
 
 ### AT-87 Live events for a hidden comment and a withdrawn update
@@ -1024,7 +1024,7 @@ In AT-106.13 to AT-106.20, a Contributor of Platform reads three Research tasks 
 
 Parent: C. Index: 2 (team board in 3, grant removal and project page in 4). Increment 3 part: the team board part (R-014, DEC-37.11, DEC-45.15).
 
-Main has no grant route, so the cited tests take away project access through a membership removal. The Contributor reads Research pipeline (R) only through the Platform team grant. The Contributor is also a member of Data, so the Data team board stays readable. An administrator removes the Contributor from Platform. Open item 1 asks whether this trigger is valid for the Increment 3 part.
+Main has no grant route, so the cited tests take away project access through a membership removal. The Contributor reads Research pipeline (R) only through the Platform team grant. The Contributor is also a member of Data, so the Data team board stays readable. An administrator removes the Contributor from Platform. Open item 5 asks whether this trigger is valid for the Increment 3 part.
 
 | ID | Basis | Setup | Action | Expected outcome | Source | Planned evidence | State |
 |---|---|---|---|---|---|---|---|
@@ -1132,6 +1132,7 @@ Total: 51 parents and 548 child cases. Every parent maps to at least one child c
 | **Total** | **548** |
 
 A tester can check the counts with the commands in `docs/test-plans/115-i3-atomic-catalogue.md`.
+
 ## 10. Parts that a later increment covers
 
 These parts give no Increment 3 case. Each row names its later increment and the deciding source.
@@ -1193,7 +1194,7 @@ The catalogue invents no test for these cases. A later test packet or a decision
 | AT-09.5 | A read of the team board route after a drop on the project board | `test_drop_between_neighbours` reads the stored team order. The E2E case AT-09.6 covers the screen |
 | AT-09.8 | A comment added from the team board and read from the project board | `comments.spec.ts` covers the other direction only (AT-09.7) |
 | AT-10.1 | A read of the old team board after a team change | `test_team_change` reads the new board. `test_at86_team_change_departure` checks a live frame. The E2E case AT-10.2 covers the screen |
-| AT-11.5 | A project list count of a task with three assignees | No test reads `task_counts` for a task with several assignees. Refer to OPEN ITEMS |
+| AT-11.5 | A project list count of a task with three assignees | No test reads `task_counts` for a task with several assignees. Refer to open item 32 |
 | AT-29.11 | A screen check of the time of the hide | The Vitest test matches only "Hidden by Ada Admin" |
 | AT-38.14 | A Portfolio viewer request to the comment edit route | `test_viewer_team_exposure.py`, lines 152 and 153, say "Viewers get 404 (test_comments_api.py)", but that file has no such request |
 | AT-38.15 | Portfolio viewer requests to the hide and unhide routes | The same comment in `test_viewer_team_exposure.py` |
@@ -1258,7 +1259,7 @@ The catalogue invents no test for these cases. A later test packet or a decision
 | AT-84.10 | Time of an edit event for a granted watcher of R | No time check, frames can merge |
 | AT-84.11 | Time of a move event for a granted watcher of R | The move is of an organisation project, no time check |
 | AT-84.13 | The refetch of a granted watcher of R shows the change | The screen test uses an organisation project |
-| AT-84.14 | The refetch after a comment shows the change | Open item 3 |
+| AT-84.14 | The refetch after a comment shows the change | Open item 8 |
 | AT-86.5 | The live departure of an operational task on the old team board | Outbox row only |
 | AT-95.13 | A team change back to the first team, with the position on the first team board | `test_display_id_stays_after_team_change` changes the team back but checks no rank or order |
 | AT-95.27 | A Move to into a column that already holds cards on the team board | `test_move_goes_to_bottom_on_both_boards` compares the moved cards only |
@@ -1269,21 +1270,21 @@ The catalogue invents no test for these cases. A later test packet or a decision
 | AT-99.16 | Past, today and near due dates, with a notification read after the dates | `test_at99_value_change_notifies_nobody` uses one future date at write time |
 | AT-99.17 | A "Priority" change with no notification | The test changes a date field only |
 | AT-99.18 | A "Labels" change with no notification | The test changes a date field only |
-| AT-99.19 | A check that the fields are not a built-in due date, priority or labels | Main has no built-in task due date, priority or labels (OPEN ITEMS) |
+| AT-99.19 | A check that the fields are not a built-in due date, priority or labels | Main has no built-in task due date, priority or labels (open item 17) |
 | AT-100.5 | Equal refetches after the reconnect in the two runs | Frames only |
 | AT-104.4 | No frame for a rank maintenance of hidden cards | The repair test has no hidden card and no watcher |
 | AT-104.6 | Unchanged refetched order after a hidden insert and a hidden Move to bottom | The test inserts before the first read |
 | AT-104.7 | Unchanged refetched order after the rank maintenance | No test |
 | AT-104.9 | No rank in any team board answer | Board read and one reorder answer only |
-| AT-106.21 | The bulk team change against an owner transfer, transfer first, rejection | Packet 087 tests the grant removal and the downgrade only. Refer to OPEN ITEMS |
+| AT-106.21 | The bulk team change against an owner transfer, transfer first, rejection | Packet 087 tests the grant removal and the downgrade only. Refer to open item 4 |
 | AT-106.22 | The same, transfer first, nothing commits | The same |
 | AT-106.23 | The same, write first, the change stays | The same |
 | AT-106.24 | The same, write first, the next request is denied | The same |
 | AT-107.17 | The purge of caches and stored query data on a team board | Screen only |
 | AT-122.15 | A screen check that the picker shows no email | The Vitest stubs hold no email. The Playwright step does not check it |
 | AT-123.2 | A screen check of the CF-17 sentence in the move confirmation | `web/src/TaskProjectLink.tsx` renders it. The Vitest fixtures send `removed_fields: []` |
-| AT-130.11 | A measured sample of team board paints | Open item 6 |
-| AT-130.13 | A measured sample of changes that affect two boards | Open item 6 |
+| AT-130.11 | A measured sample of team board paints | Open item 7 |
+| AT-130.13 | A measured sample of changes that affect two boards | Open item 7 |
 
 ## 12. Manual cases
 
@@ -1299,7 +1300,7 @@ David runs these cases on the local stack and records the result. Every manual c
 
 ## 13. Open items
 
-These items are not answered here. The acceptance run (I3-23) or a later packet handles them. Items 1 to 6 also have a question in section 14.
+These items are not answered here. The acceptance run (I3-23) or a later packet handles them. Items 1 to 8 also have a question in section 14.
 
 1. AT-31: the 06 index entry is "2 (final in 7)". 06, section 5.6, and DEC-47.7 place the comment journey in Increment 3. This catalogue follows DEC-47.7 (Q1).
 2. Index entries without a later part: AT-57, AT-58, AT-59, AT-60, AT-70, AT-71 and AT-123 show "3" only. AT-97 shows "2 (custom fields in 3)" and AT-99 shows "3 (flags in 5)". Section 10 defers their project, risk/issue, report, CSV and PDF parts by TEST-01 (Q1).
@@ -1332,6 +1333,7 @@ These items are not answered here. The acceptance run (I3-23) or a later packet 
 29. AT-139.11, AT-139.13 and AT-139.15 cite `test_at139_sorted_team_drop_goes_to_bottom`. A sorted drag and Move to send the same request with no drop position, so one test proves both.
 30. A Playwright case passes only with a recorded `E2E` run on the acceptance commit (DEC-47.11). `make test` does not run Playwright.
 31. The evidence column cites tests on main at `db2de8c`. A packet that merges before the acceptance run can close a gap. The run then cites its test.
+32. AT-11: 06 says that the "project and relevant team totals" count the task once. It does not say which project total it means. It can be the column total of the project board or the task counts of the project list (AT-03, PR-03). Spec 065, section a, reads it as the column total. AT-11.2 and AT-11.5 give a case for each.
 
 ## 14. Questions for David
 

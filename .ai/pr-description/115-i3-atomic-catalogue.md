@@ -13,9 +13,10 @@
   - Rules, case IDs and setup codes. New IDs of a parent continue after its Increment 2 IDs. AT-95.12, AT-95.13, AT-130.11 and AT-130.13 keep their IDs (DEC-50.3, DEC-50.4).
   - The child cases of 25 parents of 06 and 26 parents of 03. AT-31 is a parent for its comment journey (DEC-47.7).
   - Section 8: six Increment 3 row items that no parent test names.
-  - Coverage tables, 38 deferred parts, 96 gaps, 5 manual cases, 31 open items and 7 questions for David.
+  - Coverage tables, 38 deferred parts, 96 gaps, 5 manual cases, 32 open items and 7 questions for David.
 - `docs/specs/065-increment-3-design.md`: seven Q3 and Q4 statements give the answers, plus one dated decision log line.
 - Packet documents: spec, test plan, this draft, `log/115-i3-atomic-catalogue.md` and the changelog fragment.
+- Review fixes: every open item reference of the catalogue matches section 13. Open item 32 holds the AT-11 total point that AT-11.5 cites. The spec lists Q1 to Q7 in "Questions for David".
 
 | Count | Value |
 |---|---|

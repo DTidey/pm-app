@@ -78,6 +78,18 @@ Out of scope / non-goals:
 - "Gap": no test on main proves the case. "Gap. Partial:" and "Gap. Contradicting:" name a test that proves less or asserts another result.
 - Every build packet is merged, so no case waits for an unmerged packet.
 
+## Questions for David
+
+The catalogue found these inconsistencies or open rules in 06, 03 and 07. Section 14 of `docs/acceptance/increment-3-catalogue.md` gives the facts and the options. Each answer needs a DEC.
+
+- Q1. Index entries do not name a later or an earlier part. AT-31 has a comment journey in Increment 3 (DEC-47.7). AT-57–AT-60, AT-70, AT-71, AT-97, AT-99 and AT-123 have parts in later increments. Recommendation: A, a DEC revises these index entries.
+- Q2. The status notification, bulk assignee replacement, retirement checklist, handover support and KX-07 position have no parent test. Recommendation: A, a DEC adds parent tests for them.
+- Q3. The AT-106 owner transfer in the bulk team change has no test and no deferral. Recommendation: A, a test-only packet adds the owner transfer with SQL, as the Increment 2 tests did.
+- Q4. AT-107 names a grant removal, which comes in Increment 4. The tests use a membership removal. Recommendation: A, a DEC states that the membership removal is the Increment 3 trigger.
+- Q5. 06 names FIX-01 data, but most cited tests write their own rows on the access fixture. Recommendation: A, a DEC accepts this for the Increment 3 cases.
+- Q6. No measurement on main samples the AT-130 team board and two-board changes. Recommendation: A, a measurement packet adds them, and the acceptance run measures AT-130.1 again.
+- Q7. The AT-84 comment case expects a visible change on a board, but a card shows no comment. Recommendation: A, a DEC states that the column invalidation and the refetch are the board outcome.
+
 ## Acceptance criteria
 
 - AC1: `docs/acceptance/increment-3-catalogue.md` exists. Its coverage tables list the 50 parents of the 06 index whose planned increment names 3, and AT-31 for its comment journey (DEC-47.7). Each parent maps to at least one child case.

@@ -29,7 +29,7 @@ This packet runs no acceptance test and records no result. The catalogue maps ev
 | AC4 | The catalogue check: each row of section 10 cites a DEC, TEST-01 or the 06 index | 38 rows, 0 problems |
 | AC5 | The catalogue check compares the gap table (section 11) and the manual table (section 12) with the case rows. Their IDs equal the Gap and Manual cases | 96 gaps, 5 manual cases, equal |
 | AC6 | The catalogue check reads each cited file at `db2de8c` with `git show`. It finds each pytest function (`def` or `async def`) and each Vitest or Playwright title | 443 pytest and 163 title references, 0 missing |
-| AC7 | Review of sections 8, 13 and 14 | 6 row items, 31 open items, 7 questions |
+| AC7 | Review of sections 8, 13 and 14 | 6 row items, 32 open items, 7 questions |
 | AC8 | `grep -n "Q3\|Q4" docs/specs/065-increment-3-design.md` | Each statement gives DEC-50.3 A or DEC-50.4 A, or names a dependency only (build plan row I3-21) |
 | AC9 | `git diff --name-only origin/main...HEAD`, the style check and `validate_pr.py` | Only packet files and spec 065. Refer to "Commands" |
 
