@@ -179,6 +179,27 @@ test("KX-07 usable position: an anchor that left the board gives the stored offs
   await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 1234, left: 0 }));
 });
 
+// AT-144.13 (KX-07, DEC-56.5, DEC-58.2): the team board case. The stored anchor card left the
+// board, so Back to board scrolls to the stored offset of 1234 px, once. The stored loaded count
+// is still restored.
+test("AT-144.13: an anchor that left the team board gives the stored offset", async () => {
+  const target: BoardTarget = { kind: "team", id: TEAM_ID };
+  returnTo(target);
+  const range = `GET ${base(target)}/columns/todo?done=recent&limit=120`;
+  const fetchMock = stubApi({
+    [`GET ${base(target)}?done=recent`]: () => json(firstPage(target)),
+    [range]: () => json(columnPage(TODO.slice(0, 120), "c-120")),
+  });
+  const gone = card(999, "todo").id;
+  renderTarget(target, stored({ todo: 120 }, { id: gone, top: 40 }, 1234));
+  const todo = await screen.findByRole("region", { name: "To Do (250)" });
+  await waitFor(() => expect(within(todo).getAllByRole("listitem")).toHaveLength(120));
+  expect(callsTo(fetchMock, range)).toHaveLength(1);
+  expect(document.querySelector(`[data-card-id="${gone}"]`)).toBeNull();
+  await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ top: 1234, left: 0 }));
+  expect(scrollTo).toHaveBeenCalledTimes(1);
+});
+
 // Adversarial: a reload has an empty store, and a key that the store does not hold restores
 // nothing. The board opens at the top with its first page.
 test.each([

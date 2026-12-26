@@ -161,6 +161,34 @@ test("AT-56: on a team board the project fields follow the project choice", asyn
   await screen.findByLabelText("Budget code");
 });
 
+// AT-145.8 (DEC-52.11, open item 14): the creator reads five task fields and can write two. The
+// server takes a value only for an active task field of the organisation or of the task's own
+// project (`_available` in `api/src/pm/modules/fields/task_values.py`, AC-25 rules 16 and 17).
+// So the creator cannot write a retired field or a field of another project. "More fields" shows
+// only the two fields that the creator can write, and the create sends no other key.
+test("AT-145.8: More fields shows only the task fields that the creator can write", async () => {
+  const retiredOrg = fieldOf({ label: "Old customer", state: "retired" });
+  const retiredProject = projectFieldOf({ label: "Old budget", state: "retired" });
+  const otherProject = fieldOf({ tier: "project", project_id: "0190a000-0000-7000-8000-0000000000ff", label: "Other budget" });
+  const { fetchMock, onCreated } = renderProjectForm({
+    [PROJECT_FIELDS]: list(ORG, retiredOrg, BUDGET, retiredProject, otherProject),
+  });
+  await fillRequired();
+  openMore();
+  await screen.findByLabelText("Budget code");
+  const labels = [...document.querySelectorAll(".more-fields label")].map((label) => label.textContent);
+  expect(labels).toEqual(["Customer", "Budget code"]);
+  for (const label of ["Old customer", "Old budget", "Other budget"]) {
+    expect(screen.queryByLabelText(label)).toBeNull();
+    expect(screen.queryByText(label)).toBeNull();
+  }
+  fireEvent.change(screen.getByLabelText("Customer"), { target: { value: "Finance" } });
+  fireEvent.change(screen.getByLabelText("Budget code"), { target: { value: "B-9" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(onCreated).toHaveBeenCalled());
+  expect(bodyOf(callsTo(fetchMock, CREATE)[0])).toHaveProperty("custom_values", { [ORG.key]: "Finance", [BUDGET.key]: "B-9" });
+});
+
 // AC4 adversarial: a failed field read shows a message, and Create still works without values.
 test("a failed field read keeps quick creation", async () => {
   const { fetchMock, onCreated } = renderProjectForm({ [PROJECT_FIELDS]: () => json({}, 500) });
