@@ -7,6 +7,7 @@
 | **Acceptance commit** | `9f15750` |
 | **Cases** | AT-31.1, AT-31.2, AT-31.4, AT-31.7, AT-136.1, AT-136.8, AT-136.9, AT-136.10 and AT-136.29 |
 | **Status** | Run by David Tidey on 2026-12-18, on `8eb6ac7`. M1, M2, M3, M5 and M8 pass. M4 is not run. M7 is not complete. M6 and M9 are deferred (DEC-50.8). Refer to "Results" |
+| **Rerun** | Packet 128, 2026-12-26: the M4 and M7 steps checked against `web/src/` on `9a86c0d`. Refer to "Screen reader rerun of M4 and of the M4 repeat of M7" |
 
 This script holds the manual cases of `docs/acceptance/increment-2-catalogue.md`. The session IDs M1 to M9 are the same as in `docs/reviews/live-acceptance-measurement.md`, section 8. DEC-47.7 puts the manual results in the packet 033 record.
 
@@ -81,6 +82,38 @@ Start: the set-up state. Make browser B 375 CSS pixels wide, or use the device m
 | 8 | Choose In Progress. On "Narrow check card", select "To Do" under "Move to". Choose To Do | "Narrow check card" is at the bottom of To Do | | |
 | 9 | On "Narrow check card", use "Up", then "Down", "Top" and "Bottom" | Each reorder works by keyboard. "Narrow check card" ends at the bottom of To Do | | |
 | 10 | Make browser B 1280 CSS pixels wide again | The board shows four columns. To Do holds the three set-up cards and "Narrow check card", in this order | | |
+
+## Screen reader rerun of M4 and of the M4 repeat of M7 (packet 128)
+
+AT-31.7 (M4) and AT-136.9 (the M4 repeat of M7) stay Manual pending on `9a86c0d`. David runs them on the demo with a screen reader. Packet 128 checked each control that M4 names against `web/src/` on `9a86c0d`. Each control exists. No step changes.
+
+Set-up for the rerun:
+1. Open `https://pm-demo.tidey.com` and pass Cloudflare Access with your own account. Select "Sign in", and sign in with the Dex login form.
+2. The demo must run `9a86c0d` or a later commit of main. Write the commit in the session fields.
+3. Browser A: sign in as `owner`. Browser B: sign in as `contributor`, with the screen reader on, for example NVDA on Windows 11. Write the name and version of the screen reader.
+4. If M1 to M3 do not run first, make the start state of M4 by hand on the board of "Website relaunch":
+   - To Do: "Agree the page list", "Write the style guide", "Manual check card" and "Narrow check card", in this order
+   - In Progress: "Build the page templates"
+   - Blocked: "Migrate the news archive".
+5. Use "Create task" (team Platform) for a missing card, and "Move to", "Top" and "Bottom" for the order. Other cards that earlier sessions left on the demo can stay in other columns. Write them in the notes.
+
+The board controls of M4, as `web/src/BoardCard.tsx` and `web/src/ReorderControls.tsx` name them:
+
+| Control | Visible text (pointer) | Accessible name (screen reader) |
+|---|---|---|
+| Move to | "To Do", "In Progress", "Blocked" or "Done" after "Move to:" | The button text, in the group "Move T-<n> to" |
+| Reorder | "Up", "Down", "Top" and "Bottom" after "Order:" | "Move T-<n> up", "Move T-<n> down", "Move T-<n> to top" and "Move T-<n> to bottom" |
+| Live state | "Live" or "Reconnecting." | Plain text, not a live region |
+
+On a wide screen with a pointer, the card tools show on hover and on focus within the card. They stay in the Tab order.
+
+Packet 105 (PR #170) changed the board after the sessions of 2026-12-18. Note what the screen reader says for each change:
+- While a Move to, a drop or a reorder waits, the card shows the chip "Saving." and has `aria-busy="true"`. The status region gets no pending text.
+- During that wait, the Move to and reorder buttons are inactive with `aria-disabled="true"`. The focused button keeps the focus. A screen reader can say "unavailable" or "dimmed".
+- After a keyboard reorder, the focus stays on the same reorder button. In step 4, that is "Down" of "Manual check card".
+- Each change of another user gives a new "Changed by <name>." node in the editor. Step 6 expects a new announcement.
+
+Write the results in the result fields of M4 and M7. If no screen reader is available, write "Not run" and the reason.
 
 ## M4. AT-31.7: screen reader with live announcements (P, UX-01, R-051)
 
