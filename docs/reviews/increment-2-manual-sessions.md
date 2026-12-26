@@ -6,7 +6,7 @@
 | **Packet** | 060 (`docs/specs/060-i2-acceptance-run.md`) |
 | **Acceptance commit** | `9f15750` |
 | **Cases** | AT-31.1, AT-31.2, AT-31.4, AT-31.7, AT-136.1, AT-136.8, AT-136.9, AT-136.10 and AT-136.29 |
-| **Status** | Run by David Tidey on 2026-12-18, on `8eb6ac7`. M1, M2, M3, M5 and M8 pass. M4 is not run. M7 is not complete. M6 and M9 are deferred (DEC-50.8). Refer to "Results" |
+| **Status** | Run by David Tidey on 2026-12-18, on `8eb6ac7`. M1, M2, M3, M5 and M8 pass. M6 and M9 are deferred (DEC-50.8). David Tidey ran M4, the M4 repeat of M7, and M8 again on 2026-12-26, on `a0fbc40`. M4, M7 and M8 pass (DEC-57.1). Refer to "Results" (revised 2026-12-26, DEC-57.1) Superseded by DEC-57.1: "M4 is not run. M7 is not complete." |
 | **Rerun** | Packet 128, 2026-12-26: the M4 and M7 steps checked against `web/src/` on `9a86c0d`. Refer to "Screen reader rerun of M4 and of the M4 repeat of M7" |
 
 This script holds the manual cases of `docs/acceptance/increment-2-catalogue.md`. The session IDs M1 to M9 are the same as in `docs/reviews/live-acceptance-measurement.md`, section 8. DEC-47.7 puts the manual results in the packet 033 record.
@@ -41,7 +41,7 @@ Reset R returns the board to the set-up state:
 | Date (YYYY-MM-DD) | 2026-12-18 |
 | Browser and version, browsers A, B and C | Microsoft Edge and Google Chrome. The versions are not recorded |
 | Device and operating system | Windows 11. The device is not recorded |
-| Screen reader and version (M4, M7) | None |
+| Screen reader and version (M4, M7) | None. The session of 2026-12-26 used Windows Narrator, version not recorded (DEC-57.1). Refer to "Results" |
 
 ## M1. AT-31.1: keyboard only (C, DEC-11, SC-08)
 
@@ -115,6 +115,8 @@ Packet 105 (PR #170) changed the board after the sessions of 2026-12-18. Note wh
 
 Write the results in the result fields of M4 and M7. If no screen reader is available, write "Not run" and the reason.
 
+Answer (2026-12-26, DEC-57.1): David Tidey ran the session on 2026-12-26, on `a0fbc40`. M4, the M4 repeat of M7 and M8 pass. "Results" gives the session data.
+
 ## M4. AT-31.7: screen reader with live announcements (P, UX-01, R-051)
 
 Start: the state that M3 leaves, with browser B 1280 CSS pixels wide, so that a drag between columns works. To Do reads "Agree the page list", "Write the style guide", "Manual check card" and "Narrow check card". Start a screen reader in browser B. Browser A makes the changes. Note what the screen reader says and where the focus is after each change of A.
@@ -128,6 +130,13 @@ Start: the state that M3 leaves, with browser B 1280 CSS pixels wide, so that a 
 | 5 | B opens the task page of "Build the page templates", selects "Edit" and types in the title. A selects "Blocked" under "Move to" on the same task | The text of B stays. The focus stays in the title field. The "Changed by" notice is announced politely | | |
 | 6 | A changes the title of the same task on its task page | The same outcome as step 5 | | |
 | 7 | B selects "Cancel". A and B do reset R | The board is in the set-up state, with "Narrow check card" below it in To Do | | |
+
+Result (2026-12-26, DEC-57.1): Pass.
+- Run by David Tidey on 2026-12-26, on the demo `https://pm-demo.tidey.com`. The demo runs commit `a0fbc40`.
+- Screen reader: Windows Narrator, the screen reader built into Windows 11. Its version is not recorded.
+- Browser: Microsoft Edge. Its version is not recorded. Operating system: Windows 11.
+- The session found no blocking accessibility fault.
+- The result gives one verdict for the session. It gives no result for each step. So the step table stays blank.
 
 ## M5. AT-136.1: the C items of the UX-01 checklist (C, KX-07, KX-09, DEC-47.7)
 
@@ -234,8 +243,8 @@ Start: the state that M5 leaves. Before M6, browser A creates the project "Usabi
 | ID | Case | Action | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|---|
 | M6 | AT-136.8 | Each first-time Contributor works alone in "Usability check". Each one creates a task, moves a card, reorders a card and finds a task by display ID | Each journey completes without help | Not run | No first-time Contributors were available as participants. Deferred with the four DEC-37.2 fields (DEC-50.8). 2026-12-18 |
-| M7 | AT-136.9 | Repeat M1, M2 and M4 while browser A changes the same board and task. Do reset R before each one. Use the project names "Keyboard check 2" and "Pointer check 2". To Do also holds "Narrow check card" (M3), below the set-up cards. So in M2 step 5, "Bottom" puts "Manual check card" fourth. Select "Up" once to return it to third | No session finds a blocking accessibility fault | Not complete | The M1 and M2 repeats pass. The M4 repeat is not run, because no screen reader was available. The case stays Manual pending. David Tidey, 2026-12-18, on `8eb6ac7`. Microsoft Edge and Google Chrome (versions not recorded), Windows 11, no screen reader |
-| M8 | AT-136.10 | Compare the project list, project form, board, task page, My tasks, search and the inbox with the shared components | The screens use the shared design-system components | Pass | David Tidey, 2026-12-18, on `8eb6ac7`. Microsoft Edge and Google Chrome (versions not recorded), Windows 11, no screen reader |
+| M7 | AT-136.9 | Repeat M1, M2 and M4 while browser A changes the same board and task. Do reset R before each one. Use the project names "Keyboard check 2" and "Pointer check 2". To Do also holds "Narrow check card" (M3), below the set-up cards. So in M2 step 5, "Bottom" puts "Manual check card" fourth. Select "Up" once to return it to third | No session finds a blocking accessibility fault | Pass | The M1 and M2 repeats pass. David Tidey, 2026-12-18, on `8eb6ac7`. Microsoft Edge and Google Chrome (versions not recorded), Windows 11, no screen reader. The M4 repeat passes. David Tidey, 2026-12-26, on `a0fbc40`, the demo `https://pm-demo.tidey.com`. Windows Narrator (version not recorded), Microsoft Edge (version not recorded), Windows 11. No blocking accessibility fault (DEC-57.1). (revised 2026-12-26, DEC-57.1) Superseded by DEC-57.1: result "Not complete", note "The M4 repeat is not run, because no screen reader was available. The case stays Manual pending." |
+| M8 | AT-136.10 | Compare the project list, project form, board, task page, My tasks, search and the inbox with the shared components | The screens use the shared design-system components | Pass | David Tidey, 2026-12-18, on `8eb6ac7`. Microsoft Edge and Google Chrome (versions not recorded), Windows 11, no screen reader. Pass again: David Tidey, 2026-12-26, on `a0fbc40`, the demo `https://pm-demo.tidey.com`. Windows Narrator (version not recorded), Microsoft Edge (version not recorded), Windows 11 (DEC-57.1) |
 
 M6 needs participants other than David. If no participant is available, write "Not run" and the reason.
 
@@ -258,14 +267,26 @@ Source: David Tidey, 2026-12-18. DEC-50.8 records the results.
 | M1 | AT-31.1 | Pass | |
 | M2 | AT-31.2 | Pass | |
 | M3 | AT-31.4 | Pass | |
-| M4 | AT-31.7 | Not run | No screen reader was available. The case stays Manual pending |
+| M4 | AT-31.7 | Pass | Run on 2026-12-26 (DEC-57.1). Refer to the session data after this table. (revised 2026-12-26, DEC-57.1) Superseded by DEC-57.1: result "Not run", note "No screen reader was available. The case stays Manual pending" |
 | M5 | AT-136.1 | Pass | The denied (403) rows are "Not reachable on the demo stack". DEC-50.20 plans the work that reaches them |
 | M6 | AT-136.8 | Not run | No first-time Contributors were available as participants. Deferred with the four DEC-37.2 fields (DEC-50.8) |
-| M7 | AT-136.9 | Not complete | The M1 and M2 repeats pass. The M4 repeat is not run, so the case stays Manual pending |
-| M8 | AT-136.10 | Pass | |
+| M7 | AT-136.9 | Pass | The M1 and M2 repeats pass (2026-12-18). The M4 repeat passes (2026-12-26, DEC-57.1). (revised 2026-12-26, DEC-57.1) Superseded by DEC-57.1: result "Not complete", note "The M1 and M2 repeats pass. The M4 repeat is not run, so the case stays Manual pending" |
+| M8 | AT-136.10 | Pass | Pass again on 2026-12-26 (DEC-57.1) |
 | M9 | AT-136.29 | Not run | M6 has no participants. Deferred with the four DEC-37.2 fields (DEC-50.8) |
 
+Session of 2026-12-26 (DEC-57.1): (added 2026-12-26, DEC-57.1)
+- David Tidey ran M4, the M4 repeat of M7, and M8 again.
+- Place: the demo `https://pm-demo.tidey.com`. The demo runs commit `a0fbc40`.
+- Screen reader: Windows Narrator, the screen reader built into Windows 11. Its version is not recorded.
+- Browser: Microsoft Edge. Its version is not recorded. Operating system: Windows 11.
+- Result: M4, the M4 repeat of M7 and M8 pass. The session found no blocking accessibility fault.
+- So AT-31.7 and AT-136.9 are Pass. AT-136.10 stays Pass.
+- Set-up step 2 of the screen reader rerun asks for `9a86c0d` or a later commit. `a0fbc40` is an ancestor of `9a86c0d`. The packets between them (120 to 125) change tests and documents only. They change no screen or control of M4 or M7.
+- The result gives one verdict for each session, not one for each step.
+
 The automated tests of packet 063 (`e2e/tests/manual-*.spec.ts`) do not replace the screen reader of M4 and M7 or the participants of M6 and M9. A later docs packet copies these results to `docs/reviews/live-acceptance-measurement.md`, section 8 (DEC-47.7).
+
+Packet 131 does not copy the M4, M7 and M8 results to that section 8. `tests/test_live_measurement_record.py` keeps its result fields empty. This record holds the results. (added 2026-12-26, DEC-57.1)
 
 ## Automated coverage (packet 063)
 
