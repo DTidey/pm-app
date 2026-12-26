@@ -4,7 +4,8 @@ It starts a throwaway e2e stack with the functions and the isolation rules of e2
 loads the FIX-02 profile (`fixture-scale`, packet 046) instead of `dev-seed`, gives the 30
 workload accounts new sessions, runs the AT-32 workload (api/tests/measure/workload.py) from this
 host, and runs the Playwright project `at130` (e2e/tests/measure/at130.spec.ts) for browsers A and
-B. It computes the AT-130 numbers with api/tests/measure/stats.py, keeps the result in
+B. Packet 126 adds a team board phase and a two-board phase (DEC-55.6). It computes the AT-130
+numbers with api/tests/measure/stats.py, keeps the result in
 e2e/test-results/<run id>/, and removes everything else that it created.
 
 Never part of `make test`, `make e2e-dev` or CI. The database is the run's own PostgreSQL 17 test
@@ -18,6 +19,7 @@ import asyncio
 import concurrent.futures
 import hashlib
 import http.client
+import itertools
 import json
 import math
 import os
@@ -29,6 +31,7 @@ import ssl
 import subprocess  # nosec B404 - fixed argument lists, no shell
 import sys
 import threading
+import urllib.parse
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -51,7 +54,8 @@ SUBJECT = re.compile(r"fix02-user-[0-9]{4}")
 CONTRIBUTORS = [f"fix02-user-{n:04d}" for n in range(6, 26)]
 VIEWERS = [f"fix02-user-{n:04d}" for n in range(56, 66)]
 SESSION_HOURS = 8
-KINDS = ("move", "reorder", "edit")
+KINDS = ("move", "reorder", "edit", "team-move", "team-reorder", "two-board-move")
+PACKET_033_KINDS = ("move", "reorder", "edit")
 MEASURE_TIMEOUT = 3600
 LARGEST = re.compile(r"^fixture-scale: largest board ([0-9a-f-]{36}) ", re.M)
 SAMPLE = re.compile(r"^(PM-MEASURE(?:-SAVED|-REFUSED|-PLAN|-FAILED-STEP)?) (\{.*\})$")
@@ -67,8 +71,22 @@ PLAN = (
     ("edit", "reconnect", 5),
     ("edit", "delayed-request", 3),
     ("edit", "delayed-response", 2),
+    # Packet 126: TEAM_PLAN and TWO_BOARD_PLAN
+    ("team-move", "normal", 60),
+    ("team-reorder", "normal", 30),
+    ("team-move", "reconnect", 5),
+    ("team-move", "delayed-request", 3),
+    ("team-move", "delayed-response", 2),
+    ("two-board-move", "normal", 90),
+    ("two-board-move", "reconnect", 5),
+    ("two-board-move", "delayed-request", 3),
+    ("two-board-move", "delayed-response", 2),
 )
 RESERVED_CARDS = 120  # the first To Do cards of the largest board: 70 moves need room
+# Packet 126: To Do cards of the largest board on the measured team board. 70 team moves and 100
+# two-board moves take one card each. The rest is room for the reorders.
+RESERVED_TEAM_CARDS = 200
+TEAM_PAGES = 5  # column pages of 200 cards at most, for the team cards
 # Finding 4: the fields of a per-change row. No token, cookie or CSRF value is one of them.
 ROW_FIELDS = (
     "key", "kind", "mode", "start", "ack", "paint", "interval_ms", "save_ms", "frame",
@@ -211,6 +229,132 @@ def board_readers(transport: HttpsTransport, tokens: Mapping[str, str], board: s
     return asyncio.run(every())
 
 
+# ---- packet 126: the team board ----
+
+
+async def _headers(transport: HttpsTransport, token: str) -> dict[str, str]:
+    me = await transport.send("GET", "/api/v1/me", token, headers=dict(workload.MARKER))
+    if me.status != 200:
+        raise harness.E2EError(f"GET /api/v1/me answered {me.status}")
+    return {workload.CSRF_HEADER: str(me.json()["csrf_token"]), **workload.MARKER}
+
+
+async def _read(transport: HttpsTransport, token: str, path: str) -> Any:
+    page = await transport.send("GET", path, token, headers=await _headers(transport, token))
+    if page.status != 200:
+        raise harness.E2EError(f"{path.split('?')[0]} answered {page.status}")
+    return page.json()
+
+
+def team_boards(
+    transport: HttpsTransport, tokens: Mapping[str, str], subjects: Sequence[str]
+) -> dict[str, set[str]]:
+    """The team boards that each account opens (AC-18: Contributor members)."""
+
+    async def every() -> list[Any]:
+        return await asyncio.gather(
+            *(_read(transport, tokens[s], "/api/v1/team-boards") for s in subjects)
+        )
+
+    found = asyncio.run(every())
+    return {s: {str(t["id"]) for t in f["items"]} for s, f in zip(subjects, found, strict=True)}
+
+
+def pick_pair(
+    readers: Sequence[str], boards: Mapping[str, set[str]]
+) -> tuple[str, str, list[str]] | None:
+    """The first pair of readers, in reader order, that opens a common team board, and those
+    team boards. A team board drop and a team board reorder of A need the team board (packet
+    044), and the page of B needs it too. The first two readers stay A and B when they share one."""
+    for a, b in itertools.combinations(readers, 2):
+        shared = sorted(boards[a] & boards[b])
+        if shared:
+            return a, b, shared
+    return None
+
+
+def pick_team(todo_counts: Mapping[str, int]) -> str | None:
+    """The team board with the most To Do cards of the largest board. A tie takes the lower ID."""
+    if not todo_counts or max(todo_counts.values()) == 0:
+        return None
+    return min(todo_counts, key=lambda team: (-todo_counts[team], team))
+
+
+def team_todo_path(team: str, board: str, limit: int, cursor: str | None = None) -> str:
+    path = f"/api/v1/teams/{team}/board/columns/todo?project={board}&limit={limit}"
+    return path if cursor is None else f"{path}&cursor={urllib.parse.quote(cursor, safe='')}"
+
+
+def team_todo_counts(
+    transport: HttpsTransport, token: str, teams: Sequence[str], board: str
+) -> dict[str, int]:
+    async def every() -> list[Any]:
+        paths = [team_todo_path(team, board, 1) for team in teams]
+        return await asyncio.gather(*(_read(transport, token, path) for path in paths))
+
+    return {t: int(page["total"]) for t, page in zip(teams, asyncio.run(every()), strict=True)}
+
+
+def team_cards(
+    transport: HttpsTransport, token: str, team: str, board: str, exclude: set[str]
+) -> list[str]:
+    """The first RESERVED_TEAM_CARDS To Do cards of the largest board on the team board, in team
+    board order, without the reserved project board cards. Only browser A changes them."""
+
+    async def read() -> list[str]:
+        found: list[str] = []
+        cursor: str | None = None
+        for _ in range(TEAM_PAGES):
+            page = await _read(transport, token, team_todo_path(team, board, 200, cursor))
+            found += [str(i["id"]) for i in page["items"] if str(i["id"]) not in exclude]
+            cursor = page["next_cursor"]
+            if len(found) >= RESERVED_TEAM_CARDS or cursor is None:
+                break
+        return found[:RESERVED_TEAM_CARDS]
+
+    return asyncio.run(read())
+
+
+def team_board_totals(transport: HttpsTransport, token: str, team: str) -> dict[str, int]:
+    """The column totals of the team board as browser B reads it (the board size of the run)."""
+    board = asyncio.run(_read(transport, token, f"/api/v1/teams/{team}/board?limit=1"))
+    return {str(column["status"]): int(column["total"]) for column in board["columns"]}
+
+
+@dataclass(frozen=True)
+class TeamSetup:
+    a: str
+    b: str
+    team: str
+    reserved: list[str]
+    totals: dict[str, int]
+    largest_board_todo: int
+
+
+def team_setup(
+    transport: HttpsTransport,
+    tokens: Mapping[str, str],
+    readers: Sequence[str],
+    board: str,
+    reserved: Sequence[str],
+) -> TeamSetup:
+    """Browsers A and B, the measured team board and its reserved cards. Refuse a run without a
+    team board that holds enough cards: the sample would miss its team board changes."""
+    pair = pick_pair(readers, team_boards(transport, tokens, readers))
+    if pair is None:
+        raise harness.E2EError("no two readers of the largest board open a common team board")
+    a, b, shared = pair
+    counts = team_todo_counts(transport, tokens[a], shared, board)
+    team = pick_team(counts)
+    if team is None:
+        raise harness.E2EError("no common team board shows To Do cards of the largest board")
+    cards = team_cards(transport, tokens[a], team, board, set(reserved))
+    if len(cards) < RESERVED_TEAM_CARDS:
+        raise harness.E2EError(f"only {len(cards)} team board cards to reserve on team {team}")
+    totals = team_board_totals(transport, tokens[b], team)
+    return TeamSetup(a, b, team, cards, totals, counts[team])
+
+
 # ---- results ----
 
 
@@ -341,6 +485,8 @@ def summarise(output: Mapping[str, list[dict[str, Any]]]) -> dict[str, Any]:
                 for m in ("normal", "reconnect", "delayed-request", "delayed-response")
             },
             "without_reconnects": series(lambda s: s["mode"] != "reconnect"),
+            # Packet 126: the kinds of the packet 033 sample, to compare with earlier runs.
+            "packet_033_kinds": series(lambda s: s["kind"] in PACKET_033_KINDS),
             "zero_ms": sum(1 for s in samples if s["paint"] is not None and s["paint"] < s["ack"]),
         },
         "reconnect_window": {
@@ -371,6 +517,14 @@ def summarise(output: Mapping[str, list[dict[str, Any]]]) -> dict[str, Any]:
         },
         "changes": rows(samples),
     }
+
+
+def log_kinds(output: Mapping[str, list[dict[str, Any]]]) -> None:
+    """Packet 126: one summary line for each kind of change (AT-130.11, AT-130.13)."""
+    samples = output["PM-MEASURE"]
+    for kind in KINDS:
+        values = [stats.live_interval(s["ack"], s["paint"]) for s in samples if s["kind"] == kind]
+        harness.log(f"kind {kind}: {stats.Summary.of(values).text()}")
 
 
 def server_lock_waits(stack_log: str) -> dict[str, Any]:
@@ -593,11 +747,13 @@ def measure(run: harness.Run, changes: int, external: External | None = None) ->
     readers = board_readers(transport, tokens, board)
     if len(readers) < 2:
         raise harness.E2EError(f"only {len(readers)} workload Contributors read the largest board")
-    a, b = readers[:2]
-    harness.log(f"browser A: {a}, browser B: {b}, largest board {board}")
-    reserved = reserved_cards(transport, tokens[a], board)
+    first = readers[0]  # the reserved cards are the first cards of the board for every reader
+    reserved = reserved_cards(transport, tokens[first], board)
     if len(reserved) < RESERVED_CARDS:
         raise harness.E2EError(f"only {len(reserved)} To Do cards to reserve on the largest board")
+    setup = team_setup(transport, tokens, readers, board, reserved)
+    a, b = setup.a, setup.b
+    harness.log(f"browser A: {a}, browser B: {b}, largest board {board}, team board {setup.team}")
     accounts = [
         workload.Account(s, s in CONTRIBUTORS, tokens[s], home=board if s in readers else None)
         for s in CONTRIBUTORS + VIEWERS
@@ -607,7 +763,7 @@ def measure(run: harness.Run, changes: int, external: External | None = None) ->
         transport,
         run.base_url,
         seed=46,
-        reserved=frozenset(reserved),
+        reserved=frozenset(reserved) | frozenset(setup.reserved),
         no_reorder=frozenset({board}),
     )
     thread = WorkloadThread(driver, accounts)
@@ -616,6 +772,7 @@ def measure(run: harness.Run, changes: int, external: External | None = None) ->
         env = {"PM_E2E_MEASURE": "at130", "PM_E2E_TOKEN_A": tokens[a], "PM_E2E_TOKEN_B": tokens[b]}
         env |= {"PM_E2E_BOARD": board, "PM_E2E_CHANGES": str(changes)}
         env["PM_E2E_RESERVED"] = ",".join(reserved)
+        env |= {"PM_E2E_TEAM": setup.team, "PM_E2E_TEAM_RESERVED": ",".join(setup.reserved)}
         # The delayed-response change fetches the answer in Node (route.fetch). Node then trusts
         # the throwaway CA of the run too. The certificate check stays on.
         env["NODE_EXTRA_CA_CERTS"] = "/run/pm-e2e/ca.pem"
@@ -637,6 +794,12 @@ def measure(run: harness.Run, changes: int, external: External | None = None) ->
         "accounts": {"a": a, "b": b, "workload": len(accounts), "board": board},
         "playwright_status": status,
         "reserved_cards": len(reserved),
+        "team_board": {
+            "team": setup.team,
+            "column_totals": setup.totals,
+            "largest_board_todo_cards": setup.largest_board_todo,
+            "reserved_cards": len(setup.reserved),
+        },
         "problems": problems,
         **verdict(summarise(output), problems),
         "workload": workload_summary(driver),
@@ -649,6 +812,7 @@ def measure(run: harness.Run, changes: int, external: External | None = None) ->
     out.write_text(json.dumps(result, indent=2), "utf-8")
     print(json.dumps(result, indent=2), flush=True)
     harness.log(f"result: {out}")
+    log_kinds(output)
     for problem in problems:
         harness.log(f"FAILED: {problem}")
     return exit_status(result)
