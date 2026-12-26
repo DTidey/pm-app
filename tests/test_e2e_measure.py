@@ -1,5 +1,7 @@
 """The AT-130 measurement runner and its Playwright project -- packet 033 (AC1-AC11, AC14, AC17).
 
+Packet 126 (AC1-AC7): the team board and two-board sample kinds, at the end of the file.
+
 These tests never start a stack. They check the functions of `e2e/run_measure.py`, that the
 measurement stays out of `make test`, `make e2e-dev` and CI, and the rules of the measure spec.
 `make measure-at130` runs the real measurement.
@@ -179,7 +181,7 @@ def _problems(measure, lines: list[str], status: int = 0) -> list[str]:  # noqa:
 def test_complete_sample_is_valid(measure) -> None:  # noqa: ANN001
     assert _problems(measure, _complete_output(measure)) == []
     assert measure.expected_plan(100)["move normal"] == 60
-    assert sum(measure.expected_plan(100).values()) == 200
+    assert sum(measure.expected_plan(100).values()) == 400  # packet 126: 100 team, 100 two-board
 
 
 # Finding 3 adversarial: an empty sample, a skipped test and a failed Playwright run fail
@@ -596,3 +598,193 @@ def test_env_file_holds_the_checked_url(measure, tmp_path) -> None:  # noqa: ANN
     assert [line for line in lines if line.startswith("PM_DATABASE_URL=")] == [
         f"PM_DATABASE_URL={external.url}"
     ]
+
+
+# ---- packet 126: team board and two-board samples ----
+
+TEAM_1, TEAM_2, TEAM_3 = "t-1", "t-2", "t-3"
+
+
+# Packet 126 AC2: the runner plans the new kinds with the mix of the project board plan
+def test_packet_126_plan(measure) -> None:  # noqa: ANN001
+    plan = measure.expected_plan(100)
+    team = {k: v for k, v in plan.items() if k.startswith("team-")}
+    two = {k: v for k, v in plan.items() if k.startswith("two-board-")}
+    assert team == {
+        "team-move normal": 60, "team-reorder normal": 30, "team-move reconnect": 5,
+        "team-move delayed-request": 3, "team-move delayed-response": 2,
+    }  # fmt: skip
+    assert two == {
+        "two-board-move normal": 90, "two-board-move reconnect": 5,
+        "two-board-move delayed-request": 3, "two-board-move delayed-response": 2,
+    }  # fmt: skip
+    # AC6: the packet 033 entries keep their counts
+    assert sum(v for k, v in plan.items() if k.split(" ")[0] in measure.PACKET_033_KINDS) == 200
+    # 70 team moves and 100 two-board moves take one reserved team card each
+    moves = sum(v for k, v in plan.items() if k.split(" ")[0] in ("team-move", "two-board-move"))
+    assert moves == 170 < measure.RESERVED_TEAM_CARDS
+    # the reconnect changes stay 5 percent of the whole sample, as in packet 033
+    assert sum(v for k, v in plan.items() if k.endswith(" reconnect")) * 20 == sum(plan.values())
+
+
+# Packet 126 AC2: the plan of the runner is the plan of the Playwright spec
+def test_packet_126_spec_plan_matches_the_runner(measure) -> None:  # noqa: ANN001
+    text = SPEC.read_text("utf-8")
+    for kind, mode, count in measure.PLAN:
+        assert f'["{kind}", "{mode}", {count}]' in text, (kind, mode)
+    assert "...BOARD_PLAN, ...TASK_PLAN, ...TEAM_PLAN, ...TWO_BOARD_PLAN" in text
+
+
+# Packet 126 AC3: each kind has its own series. The whole sample holds every kind (AT-130.1)
+def test_packet_126_summary_by_kind(measure) -> None:  # noqa: ANN001
+    lines = _complete_output(measure)
+    slow_team = [
+        line.replace('"paint": 1400.0', '"paint": 2900.0') if '"team-move"' in line else line
+        for line in lines
+    ]
+    result = _result(measure, slow_team)
+    live = result["live_interval"]
+    assert result["problems"] == []
+    assert set(live["by_kind"]) == set(measure.KINDS)
+    assert live["by_kind"]["team-move"]["max_ms"] == 1860.0
+    assert live["by_kind"]["two-board-move"]["count"] == 5
+    assert live["whole_sample"]["count"] == sum(measure.expected_plan(2).values())
+    assert live["packet_033_kinds"]["max_ms"] == 1260.0  # without the slow team moves
+    # AC6: the packet 033 fields stay
+    for name in ("whole_sample", "pass", "by_mode", "without_reconnects", "zero_ms"):
+        assert name in live, name
+    for kind in measure.PACKET_033_KINDS:
+        assert kind in live["by_kind"]
+
+
+# Packet 126 AC3: one log line for each kind
+def test_packet_126_kind_log_lines(measure, capsys) -> None:  # noqa: ANN001
+    measure.log_kinds(measure.parse_output(_complete_output(measure)))
+    out = capsys.readouterr().out
+    for kind in measure.KINDS:
+        assert f"kind {kind}: n=" in out, kind
+
+
+# Packet 126 AC4 adversarial: a two-board delayed response that painted late fails the sample
+def test_packet_126_late_two_board_delayed_response_fails(measure) -> None:  # noqa: ANN001
+    lines = [
+        line.replace('"paint": 1300.0', '"paint": 1900.0')
+        if '"two-board-move", "mode": "delayed-response"' in line
+        else line
+        for line in _complete_output(measure)
+    ]
+    assert "a delayed-response change did not paint before its acknowledgement" in _problems(
+        measure, lines
+    )
+
+
+# Packet 126 AC4 adversarial: a team reconnect change outside the window fails the sample
+def test_packet_126_team_reconnect_outside_the_window_fails(measure) -> None:  # noqa: ANN001
+    lines = [
+        line.replace('"closed": 990.0', '"closed": 1010.0')
+        if '"team-move", "mode": "reconnect"' in line
+        else line
+        for line in _complete_output(measure)
+    ]
+    problems = _problems(measure, lines)
+    assert any(p.startswith("reconnect changes saved outside") for p in problems), problems
+
+
+# Packet 126 AC4 adversarial: a missing two-board change fails, also when the rest is complete
+def test_packet_126_missing_two_board_change_fails(measure) -> None:  # noqa: ANN001
+    lines = _complete_output(measure)
+    index = next(i for i, line in enumerate(lines) if '"two-board-move"' in line)
+    del lines[index - 1 : index + 1]
+    problems = _problems(measure, lines)
+    assert any(p.startswith("two-board-move") and "planned" in p for p in problems), problems
+
+
+# Packet 126 AC5: the first readers that share a team board are A and B
+def test_packet_126_pick_pair(measure) -> None:  # noqa: ANN001
+    readers = ["r1", "r2", "r3"]
+    boards = {"r1": {TEAM_2, TEAM_1}, "r2": {TEAM_1, TEAM_2}, "r3": {TEAM_3}}
+    assert measure.pick_pair(readers, boards) == ("r1", "r2", [TEAM_1, TEAM_2])
+    boards = {"r1": {TEAM_1}, "r2": {TEAM_2}, "r3": {TEAM_1}}
+    assert measure.pick_pair(readers, boards) == ("r1", "r3", [TEAM_1])
+
+
+# Packet 126 AC5 adversarial: no shared team board, or one reader only, gives no pair
+def test_packet_126_no_shared_team_board(measure) -> None:  # noqa: ANN001
+    boards = {"r1": {TEAM_1}, "r2": {TEAM_2}, "r3": set()}
+    assert measure.pick_pair(["r1", "r2", "r3"], boards) is None
+    assert measure.pick_pair(["r1"], boards) is None
+
+
+# Packet 126 AC5: the team board with the most cards. A tie takes the lower ID. Zero gives none
+def test_packet_126_pick_team(measure) -> None:  # noqa: ANN001
+    assert measure.pick_team({TEAM_1: 40, TEAM_2: 380, TEAM_3: 12}) == TEAM_2
+    assert measure.pick_team({TEAM_3: 380, TEAM_2: 380}) == TEAM_2
+    assert measure.pick_team({TEAM_1: 0}) is None
+    assert measure.pick_team({}) is None
+
+
+# Packet 126 AC5 adversarial: the sealed cursor is one encoded query value
+def test_packet_126_cursor_is_encoded(measure) -> None:  # noqa: ANN001
+    path = measure.team_todo_path(TEAM_1, "b-1", 200, "a+b/c=&project=x")
+    assert path.endswith("&cursor=a%2Bb%2Fc%3D%26project%3Dx")
+    assert path.count("project=") == 1 and "%26project" in path
+    assert measure.team_todo_path(TEAM_1, "b-1", 1) == (
+        "/api/v1/teams/t-1/board/columns/todo?project=b-1&limit=1"
+    )
+
+
+# Packet 126 AC5: a team board without enough cards refuses the run before the browsers start
+def test_packet_126_team_setup_refuses_a_small_team_board(measure, monkeypatch) -> None:  # noqa: ANN001
+    monkeypatch.setattr(measure, "team_boards", lambda *_: {"r1": {TEAM_1}, "r2": {TEAM_1}})
+    monkeypatch.setattr(measure, "team_todo_counts", lambda *_: {TEAM_1: 90})
+    monkeypatch.setattr(measure, "team_cards", lambda *_: ["c"] * 90)
+    with pytest.raises(measure.harness.E2EError, match="only 90 team board cards"):
+        measure.team_setup(None, {"r1": "x", "r2": "y"}, ["r1", "r2"], "b-1", [])
+    monkeypatch.setattr(measure, "team_cards", lambda *_: ["c"] * 200)
+    monkeypatch.setattr(measure, "team_board_totals", lambda *_: {"todo": 800})
+    setup = measure.team_setup(None, {"r1": "x", "r2": "y"}, ["r1", "r2"], "b-1", [])
+    assert (setup.a, setup.b, setup.team, setup.largest_board_todo) == ("r1", "r2", TEAM_1, 90)
+
+
+# Packet 126 AC1: the spec measures the team board and the two-board changes on the pages of B
+def test_packet_126_spec_phases() -> None:
+    text = SPEC.read_text("utf-8")
+    assert 'drop: { board: "team", to: "top" }' in text
+    assert 'const body = { board: "team", column: "todo", to: "top" };' in text
+    assert '[watch(board, "left", { id }), watch(teamBoard, "moved", { id }, c, liveC)]' in text
+    assert "await b.goto(`/teams/${TEAM}`);" in text and "await c.goto(`/teams/${TEAM}`);" in text
+    # the later paint of the two pages, and a miss in one page is a miss
+    assert "Math.max(...(paints as number[]))" in text
+    assert "paints.some((paint) => paint === null) ? null" in text
+    assert "!TEAM || TEAM_RESERVED.size === 0" in text
+    # the packet 081 team board subscription of B uses a team board that B opens (AC-18)
+    assert "const teamTopic = `team-board:${TEAM}`;" in text and "first.team.id" not in text
+
+
+# Packet 126 AC1: the "left" check, run in Node on fixed views
+NODE_LEFT = """
+import { satisfied } from %s;
+const view = (todo, inProgress = []) => ({ todo, inProgress, heading: null });
+console.log(JSON.stringify([
+  satisfied("left", view(["b", "c"]), { id: "a" }),
+  satisfied("left", view(["b", "a"]), { id: "a" }),
+  satisfied("left", view([]), { id: "a" }),
+  satisfied("left", view(["b"], ["a"]), { id: "a" }),
+]));
+"""
+
+
+def test_packet_126_left_check_in_node() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is not installed")
+    module = (E2E / "tests/measure/predicates.mjs").as_uri()
+    result = subprocess.run(  # nosec B603 - fixed arguments
+        [node, "--input-type=module", "-e", NODE_LEFT % json.dumps(module)],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    # an empty To Do column during a load is not a departure
+    assert json.loads(result.stdout) == [True, False, False, True]

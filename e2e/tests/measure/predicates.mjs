@@ -13,6 +13,8 @@
 //   Progress and no longer in To Do. A card that only leaves To Do does not count.
 // - "top": A reordered the target to the top of To Do. It is the first card of To Do.
 // - "title": A saved this exact title. A title that only starts with it does not count.
+// - "left" (packet 126): A moved the target out of To Do, and B showed it there when the step
+//   armed the check. To Do still shows other cards, so an empty column during a load does not count.
 // The workload never writes the reserved cards and never reorders the measured board (spec 033).
 export function satisfied(check, view, target) {
   if (check === "moved") {
@@ -20,6 +22,9 @@ export function satisfied(check, view, target) {
   }
   if (check === "top") {
     return view.todo.length > 0 && view.todo[0] === target.id;
+  }
+  if (check === "left") {
+    return view.todo.length > 0 && !view.todo.includes(target.id);
   }
   if (check === "title") {
     if (view.heading === null || typeof target.title !== "string") return false;
