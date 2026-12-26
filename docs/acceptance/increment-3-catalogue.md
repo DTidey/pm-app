@@ -8,7 +8,7 @@
 | **Commit on main** | `db2de8c` (merge of PR #177, packet 113) |
 | **Decision** | DEC-52.16 (C): the approved Increment 3 plan of spec 065, with its row I3-21 |
 | **Status** | Catalogue only. Every case is Not run. The Increment 3 acceptance run (I3-23) runs the catalogue and records the results |
-| **Revision** | 2026-12-26, packet 127 (`docs/specs/127-i3-catalogue-new-parents.md`), DEC-55.2: section 8 holds the cases of AT-140 to AT-145. Their evidence cites main at `9a86c0d` (merge of PR #188). 2026-12-26, packet 130 (`docs/specs/130-i3-catalogue-dec-56-cases.md`), DEC-56: section 8 adds 41 cases to AT-140, AT-141, AT-143 and AT-144. Six AT-143 cases change from P to C. The added cases cite main at `572d242` (merge of PR #193) |
+| **Revision** | 2026-12-26, packet 127 (`docs/specs/127-i3-catalogue-new-parents.md`), DEC-55.2: section 8 holds the cases of AT-140 to AT-145. Their evidence cites main at `9a86c0d` (merge of PR #188). 2026-12-26, packet 130 (`docs/specs/130-i3-catalogue-dec-56-cases.md`), DEC-56: section 8 adds 41 cases to AT-140, AT-141, AT-143 and AT-144. Six AT-143 cases change from P to C. The added cases cite main at `572d242` (merge of PR #193). 2026-12-26, packet 133 (`docs/specs/133-i3-catalogue-dec-58-cases.md`), DEC-58: section 8 adds five cases to AT-141 and AT-144. They cite main at `a999ba5` (merge of PR #196) |
 
 ## 1. Purpose
 
@@ -53,7 +53,7 @@ This catalogue holds the atomic child cases of Increment 3. TEST-01 (C) asks for
 
 ### 2.4 Planned evidence
 
-- A pytest test on main at `db2de8c`: `file::test`. The cases of section 8 cite main at `9a86c0d` (packet 127). The cases that packet 130 adds cite main at `572d242`.
+- A pytest test on main at `db2de8c`: `file::test`. The cases of section 8 cite main at `9a86c0d` (packet 127). The cases that packet 130 adds cite main at `572d242`. The cases that packet 133 adds cite main at `a999ba5`.
 - A Vitest or Playwright test on main: the file and the test title in quotes. A title with `%s`, `%i` or `${...}` is a parametrised test. The case that it covers follows the title in brackets where necessary. A Playwright step follows its test title as "step" and the step title.
 - "Manual": a recorded manual session by David. The cell says what David must do. Section 12 lists every manual case.
 - "Gap": no test on main proves the case. "Gap. Partial:" or "Gap. Contradicting:" names a test that proves only a part, or that asserts another result. Section 11 lists every gap. This catalogue invents no test.
@@ -1049,7 +1049,8 @@ DEC-55.2 (C) adds the parent tests AT-140 to AT-145 for the Increment 3 items th
 - Each case comes only from the parent text in 06, section 5.15, and from the DEC text that the parent names.
 - "Content that the sources do not state (DEC-55.2)" in 07, section 5.34, lists the C rules that the parents do not restate. They give no case here. Open items 33 to 37 record them.
 - DEC-56 (C) adds the content of open items 33 to 37 to AT-140, AT-141, AT-143 and AT-144. Packet 130 derives its cases: AT-140.8, AT-141.12 to AT-141.46, AT-143.16 to AT-143.19 and AT-144.12. AT-143.1, AT-143.3, AT-143.5, AT-143.7, AT-143.8 and AT-143.15 are C by DEC-56.4.
-- The planned evidence of the cases of this section cites tests on main at `9a86c0d` (packet 127). The cases that packet 130 adds cite main at `572d242`. The other sections cite `db2de8c`.
+- DEC-58 (C) answers open items 38 to 40. Packet 133 derives its cases: AT-141.47 to AT-141.50 and AT-144.13.
+- The planned evidence of the cases of this section cites tests on main at `9a86c0d` (packet 127). The cases that packet 130 adds cite main at `572d242`. The cases that packet 133 adds cite main at `a999ba5`. The other sections cite `db2de8c`.
 - The Increment 3 cases can use the access fixture with the rows of each test (DEC-55.5).
 
 ### AT-140 Status-change notifications
@@ -1119,6 +1120,10 @@ Parent: C. Index: 3. Increment 3 part: all. Bulk archive of Done tasks is Increm
 | AT-141.44 | C (DEC-56.2) | ACC, an operational Platform task with `contributor` (X) as assignee. `stranger` (Y) is not a member of Platform | The owner runs a bulk assignee replacement of X with Y on the task | The service refuses the batch | AC-17, BK-02, DEC-56.2 | Gap | Not run |
 | AT-141.45 | C (DEC-56.2) | ACC, the task of AT-141.44. `suspended` (Y) is a suspended member of Platform | The owner runs a bulk assignee replacement of X with Y on the task | The service refuses the batch | AC-17, BK-02, DEC-56.2 | Gap | Not run |
 | AT-141.46 | C (DEC-56.2) | ACC | `viewer` asks for a bulk team change and a bulk assignee replacement, each as a preview and as a write | The service refuses each request | AC-02, BK-02, DEC-56.2 | `api/tests/test_bulk_api.py::test_viewer_forbidden` | Not run |
+| AT-141.47 | C (DEC-58.1) | ACC, the setup of AT-141.24, and a second batch with a task ID that does not exist in place of the Private budget task | `contributor` runs the bulk team change to Data on each batch | The two batches get the same answer | BK-02, DEC-56.2, DEC-58.1 | Gap. Partial: `api/tests/test_bulk_api.py::test_bk02_last_of_hundred_hidden` checks the answer to the change with the Private budget task (`422`, item reason `not_found`). It compares that answer with the preview of the batch with a missing task ID. It sends no bulk change with a missing task ID | Not run |
+| AT-141.48 | C (DEC-58.1) | ACC, an Intranet refresh task and a Private budget task, each with `admin` (X) as assignee. `contributor` cannot read Private budget. A second batch has a task ID that does not exist in place of the Private budget task | `contributor` runs a bulk assignee replacement that removes X, with no Y, on each batch | The two batches get the same answer | BK-02, DEC-56.2, DEC-58.1 | `api/tests/test_bulk_api.py::test_bk02_replacement_hidden` | Not run |
+| AT-141.49 | C (DEC-58.3) | ACC, a Platform task of Intranet refresh | The owner runs a bulk team change to Platform on the task | The bulk change writes no activity event for the task | BK-02, DEC-56.2, DEC-58.3 | Gap. Partial: `api/tests/test_bulk_api.py::test_team_change_of_unchanged_task` checks the answer, the task row and the revision. It does not read the activity entries | Not run |
+| AT-141.50 | C (DEC-58.3) | ACC, three Intranet refresh tasks. Two have `contributor` (X) as assignee. The third task does not have X | The owner runs a bulk assignee replacement of X with `stranger` (Y) on the three tasks | The bulk change writes no activity event for the third task | BK-02, DEC-56.2, DEC-58.3 | Gap. Partial: `api/tests/test_bulk_api.py::test_replacement_notifies_new_assignee` checks that the row of the third task does not change. It reads the activity entries of the first two tasks only | Not run |
 
 ### AT-142 Team retirement checklist
 
@@ -1189,6 +1194,7 @@ Parent: C. Index: 3. Increment 3 part: all.
 | AT-144.10 | C (DEC-52.15) | WEB and E2E, the setup of AT-144.5 | Opens a task from the board | The history state holds no task title | KX-07, DEC-52.15, DEC-29.5, AC-29 rule 10 | `web/src/BoardPosition.test.tsx` "KX-07 usable position: opening a task from the %s stores the position, not in the history state" (project board, team board), `e2e/tests/team-board-order.spec.ts` "KX-07 usable position: Back to board restores the loaded pages and the scroll position", step "Back to board link: 60 cards and the same place of card 55" | Not run |
 | AT-144.11 | C (DEC-52.15) | WEB and E2E, the setup of AT-144.7 | Opens the board with the return state | The page does not scroll to the stored offset | KX-07, DEC-52.15 | `web/src/BoardPosition.test.tsx` "KX-07 usable position: %s opens the board at the top" (an empty store), `e2e/tests/team-board-order.spec.ts` "KX-07 usable position: Back to board restores the loaded pages and the scroll position", step "a reload loses the position: the board opens at the top with one page" | Not run |
 | AT-144.12 | C (DEC-56.5) | WEB, a project board visit with a stored scroll offset of 1234 px and a stored anchor card that is no longer on the board | Returns to the board with Back to board | The page scrolls to the stored scroll offset of 1234 px | KX-07, DEC-52.15, DEC-56.5 | `web/src/BoardPosition.test.tsx` "KX-07 usable position: an anchor that left the board gives the stored offset" | Not run |
+| AT-144.13 | C (DEC-58.2) | WEB, a team board visit with a stored scroll offset of 1234 px and a stored anchor card that is no longer on the board | Returns to the board with Back to board | The page scrolls to the stored scroll offset of 1234 px | KX-07, DEC-52.15, DEC-56.5, DEC-58.2 | Gap | Not run |
 
 ### AT-145 Custom fields in the task create form
 
@@ -1242,12 +1248,12 @@ Parent: C. Index: 3. Increment 3 part: all. AT-56.1 to AT-56.6 test the same DEC
 | AT-130 | C | 2 (team board and two-board samples in 3, project page sample in 4, export running in 6, final in 7) | AT-130.11, AT-130.13 | 2 |
 | AT-139 | C | 2 (team board in 3) | AT-139.8–AT-139.17 | 10 |
 | AT-140 | C | 3 | AT-140.1–AT-140.8 | 8 |
-| AT-141 | C | 3 | AT-141.1–AT-141.46 | 46 |
+| AT-141 | C | 3 | AT-141.1–AT-141.50 | 50 |
 | AT-142 | C | 3 | AT-142.1–AT-142.18 | 18 |
 | AT-143 | C | 3 | AT-143.1–AT-143.19 | 19 |
-| AT-144 | C | 3 | AT-144.1–AT-144.12 | 12 |
+| AT-144 | C | 3 | AT-144.1–AT-144.13 | 13 |
 | AT-145 | C | 3 | AT-145.1–AT-145.13 | 13 |
-| **Total** | | **31 parents** | | **469** |
+| **Total** | | **31 parents** | | **474** |
 
 ### 9.2 Parents of the 03 access tests
 
@@ -1281,20 +1287,20 @@ Parent: C. Index: 3. Increment 3 part: all. AT-56.1 to AT-56.6 test the same DEC
 | AT-107 | C | 2 (team board in 3, grant removal and project page in 4) | AT-107.10–AT-107.20 | 11 |
 | **Total** | | **26 parents** | | **195** |
 
-Total: 57 parents and 664 child cases. Every parent maps to at least one child case. Every case has the state Not run.
+Total: 57 parents and 669 child cases. Every parent maps to at least one child case. Every case has the state Not run.
 
 ### 9.3 Basis and planned evidence
 
 | Kind | Count |
 |---|---|
-| Basis C | 628 |
+| Basis C | 633 |
 | Basis P | 36 |
-| Evidence: a test on main | 543 |
+| Evidence: a test on main | 544 |
 | Evidence: Manual (section 12) | 5 |
-| Evidence: Gap (section 11) | 116 |
-| **Total** | **664** |
+| Evidence: Gap (section 11) | 120 |
+| **Total** | **669** |
 
-A tester can check the counts with the commands in `docs/test-plans/115-i3-atomic-catalogue.md`. `docs/test-plans/130-i3-catalogue-dec-56-cases.md` gives the check for the 57 parents. Packet 127 added 75 cases to section 8: 69 C, 6 P, 63 with a test on main and 12 gaps. Packet 130 adds 41 cases: 41 C, 33 with a test on main and 8 gaps. It also changes six cases from P to C (DEC-56.4). Section 8 now holds 116 cases: 116 C, 96 with a test on main and 20 gaps.
+A tester can check the counts with the commands in `docs/test-plans/115-i3-atomic-catalogue.md`. `docs/test-plans/133-i3-catalogue-dec-58-cases.md` gives the check for the 57 parents. Packet 127 added 75 cases to section 8: 69 C, 6 P, 63 with a test on main and 12 gaps. Packet 130 adds 41 cases: 41 C, 33 with a test on main and 8 gaps. It also changes six cases from P to C (DEC-56.4). Packet 133 adds five cases (DEC-58): five C, one with a test on main and four gaps. Section 8 now holds 121 cases: 121 C, 97 with a test on main and 24 gaps.
 
 ## 10. Parts that a later increment covers
 
@@ -1465,10 +1471,14 @@ The catalogue invents no test for these cases. A later test packet or a decision
 | AT-141.43 | A bulk team change of an operational task by a Contributor who is a member of the new team | `test_bk02_denied_items` covers the refusal of a non-member only |
 | AT-141.44 | A bulk replacement on an operational task with a new assignee who is not a member of the team | `test_replacement_ineligible_person` uses a project task that the new assignee cannot read |
 | AT-141.45 | A bulk replacement on an operational task with a suspended member of the team as the new assignee | No bulk test has a suspended new assignee |
+| AT-141.47 | A bulk team change with a missing task ID, compared with the same change with a task that the actor cannot read | `test_bk02_last_of_hundred_hidden` compares the write with the hidden task against a preview with a missing task ID |
+| AT-141.49 | A read of the activity entries of a selected task after a bulk team change that does not change it | `test_team_change_of_unchanged_task` reads the task row and the revision only |
+| AT-141.50 | A read of the activity entries of the selected task without X after a bulk replacement | `test_replacement_notifies_new_assignee` reads the row of that task only |
 | AT-142.4 | An outstanding-tasks read with a task of a Planned project | No test reads it. Finance review and Private budget are Planned in the access fixture |
 | AT-142.9 | A retirement after the administrator moved the listed tasks to Done | The tests insert Done tasks with SQL or move the tasks to another team |
 | AT-142.18 | A retirement of Data while only Platform has an open task | `test_other_team_closed_project` keeps an open Data task, so the retirement is refused |
 | AT-143.13 | A check that the inactive-owner list offers no change control | The Vitest test checks the rows and that no transfer button exists, but no other change control |
+| AT-144.13 | A Back to board return on a team board with a stored anchor card that left the board | The anchor test of `web/src/BoardPosition.test.tsx` uses the project board only |
 | AT-145.8 | A create form check that "More fields" shows only the task fields that the creator can write | Open item 14 |
 
 ## 12. Manual cases
@@ -1524,9 +1534,9 @@ These items are not answered here. The acceptance run (I3-23) or a later packet 
 35. AT-143: bullet 1, "Inactive ownership/assignment cases pass", names no case content of its own. Bullets 2 to 4 give the cases. AT-143 also does not say who other than an administrator can read the inactive-owner list. `test_on02_list_for_administrators_only` refuses the other roles. Question D3 of spec 127 asks David about both points. DEC-56.3 (C) answers D3 with option A. Bullets 2 to 4 are the whole of bullet 1, and only an administrator can read the list. Closed by DEC-56.3 and packet 130: AT-143.16 is the case of the administrator-only read. Bullet 1 gives no case.
 36. AT-143: the cases use a suspended assignee, no assignee and a non-member of the team of an operational task. A Portfolio viewer assignee or owner counts as inactive only by the P eligibility sentence of ON-02, so it gives no C case. AT-143.1, AT-143.3, AT-143.5, AT-143.7, AT-143.8 and AT-143.15 also rest on that sentence, so they are P. `api/tests/test_needs_active_assignee.py` calls it P too. TK-03.P (C) states the eligibility of a new assignee only. Question D4 of spec 127 asks David about it. DEC-56.4 (C) answers D4 with option A. The eligibility sentence of ON-02 is C. A later catalogue round makes the six cases C and adds a Portfolio viewer case. Closed by DEC-56.4 and packet 130: the six cases are C. AT-143.17 is the Portfolio viewer assignee case, and AT-143.18 is the Portfolio viewer owner case. AT-143.19 is the case of an assignee who cannot read the task.
 37. AT-144: an anchor card that left the board. DEC-47.17 and DEC-52.15 do not state it, so AT-144 gives no case (DEC-55.2). `web/src/BoardPosition.test.tsx` "KX-07 usable position: an anchor that left the board gives the stored offset" covers it. Question D5 of spec 127 asks David whether a case follows. DEC-56.5 (C) answers D5 with option A. AT-144 states the outcome, and a later catalogue round adds the case. Closed by DEC-56.5 and packet 130: AT-144.12 is the case, on the project board. Open item 39 records the team board.
-38. AT-141: DEC-56.2 states that the errors are non-disclosing. It does not state what a non-disclosing answer is. AT-141.35 and AT-141.36 check only that the answer does not name the hidden task. `test_bk02_last_of_hundred_hidden` also checks that a hidden task gets the same answer as a missing task ID. That rule is the P sentence of 01, section 6.3: "Use consistent, non-disclosing responses for missing/inaccessible records." Question E1 of spec 130 asks David whether a case follows. DEC-58.1 (C) answers E1 with option A. In a bulk change, a task that the user cannot read gets the same answer as a task ID that does not exist. A later catalogue round adds the case.
-39. AT-144: DEC-56.5 does not name a board. The test on main uses the project board only, so AT-144.12 is a project board case. Question E2 of spec 130 asks David whether a team board case follows. DEC-58.2 (C) answers E2 with option A. DEC-56.5 applies to the project board and to the team board. A later catalogue round adds the team board case.
-40. AT-141: BK-02 commits "one activity event per changed task". It does not state that a selected task that does not change gets no activity event. `test_team_change_of_unchanged_task` reads the task row only. Question E3 of spec 130 asks David whether a case follows. DEC-58.3 (C) answers E3 with option A. A selected task that does not change gets no activity event. A later catalogue round adds the case.
+38. AT-141: DEC-56.2 states that the errors are non-disclosing. It does not state what a non-disclosing answer is. AT-141.35 and AT-141.36 check only that the answer does not name the hidden task. `test_bk02_last_of_hundred_hidden` also checks that a hidden task gets the same answer as a missing task ID. That rule is the P sentence of 01, section 6.3: "Use consistent, non-disclosing responses for missing/inaccessible records." Question E1 of spec 130 asks David whether a case follows. DEC-58.1 (C) answers E1 with option A. In a bulk change, a task that the user cannot read gets the same answer as a task ID that does not exist. A later catalogue round adds the case. Closed by DEC-58.1 and packet 133: AT-141.47 is the bulk team change case, and AT-141.48 is the bulk assignee replacement case. A preview case waits for the answer to item 1 of the approver items of packet 132.
+39. AT-144: DEC-56.5 does not name a board. The test on main uses the project board only, so AT-144.12 is a project board case. Question E2 of spec 130 asks David whether a team board case follows. DEC-58.2 (C) answers E2 with option A. DEC-56.5 applies to the project board and to the team board. A later catalogue round adds the team board case. Closed by DEC-58.2 and packet 133: AT-144.13 is the team board case. It is a gap.
+40. AT-141: BK-02 commits "one activity event per changed task". It does not state that a selected task that does not change gets no activity event. `test_team_change_of_unchanged_task` reads the task row only. Question E3 of spec 130 asks David whether a case follows. DEC-58.3 (C) answers E3 with option A. A selected task that does not change gets no activity event. A later catalogue round adds the case. Closed by DEC-58.3 and packet 133: AT-141.49 is the bulk team change case, and AT-141.50 is the bulk assignee replacement case. Both are gaps.
 
 ## 14. Questions for David
 
