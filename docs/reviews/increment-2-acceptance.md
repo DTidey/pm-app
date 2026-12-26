@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | **Document** | `docs/reviews/increment-2-acceptance.md` |
-| **Date** | 2026-12-24 (first version 2026-12-11, second version 2026-12-17) |
-| **Acceptance commit** | `66f6ed9` (merge of PR #160, packet 097). Second version: `9f15750` |
+| **Date** | 2026-12-24 (first version 2026-12-11, second version 2026-12-17). Rerun 2026-12-26 (packet 128) |
+| **Acceptance commit** | `66f6ed9` (merge of PR #160, packet 097). Second version: `9f15750`. Rerun of the open cases: `9a86c0d` (merge of PR #188), section 11 |
 | **Status** | Evidence for the approver. This record decides nothing |
 | **Approver** | David Tidey (DEC-37.1) |
-| **Run record** | `docs/reviews/increment-2-catalogue-run.md` (packets 060 and 098) |
+| **Run record** | `docs/reviews/increment-2-catalogue-run.md` (packets 060, 098 and 128) |
 
 ## 1. Purpose, scope and status
 
@@ -20,6 +20,8 @@ Packet 098 updates the record to the new acceptance commit `66f6ed9` (2026-12-24
 - It shows the state of each Increment 2 deliverable and of each acceptance test with an Increment 2 part.
 - It marks each gap of the earlier versions as closed, open or moved.
 - It lists the current items for the approver, and section 10 gives the decision that is open.
+
+Packet 128 reruns the 9 open cases of section 10 on the new acceptance commit `9a86c0d` (2026-12-26), as section 10.5, step 4, asks. Section 11 gives the result. Sections 1 to 9 keep the state on `66f6ed9`. Notes in sections 3.3, 8.3 and 10 point to section 11.
 
 This record decides nothing. It changes no requirement, marker, decision, test result or replacement gate.
 
@@ -192,6 +194,8 @@ The rule is not met yet. These 9 Increment 2 cases are not Pass and not Deferred
 | AT-18.4 | C (AC-15) | Gap | Packet 077 refuses a combined text and link update before the link check |
 
 Section 8 gives an item for each group. Section 10 gives the decision.
+
+Rerun on `9a86c0d` (packet 128): 428 Pass, 0 Fail, 2 Manual pending, 1 Gap and 4 Deferred of 435 Increment 2 cases. The rule is still not met. AT-31.7, AT-136.9 (Manual pending) and AT-136.11 (Gap) still block it. Section 11 gives the details.
 
 ## 4. Deferrals and conditions due at Increment 2 acceptance
 
@@ -455,6 +459,7 @@ The second version of this record gave items 1 to 15. DEC-50 answered them on 20
    - Facts: the sessions of 2026-12-18 ran on `8eb6ac7`. Packets 064 (design system), 073, 076, 082, 085, 091 and 096 changed the web screens after that commit. DEC-50.8 records the results. M8 (AT-136.10, the design-system item) has no automated check.
    - Options: A. David runs M4 and the M4 repeat of M7 with a screen reader (for example NVDA on Windows 11) on the acceptance commit. B. a DEC defers AT-31.7 and AT-136.9 with the four DEC-37.2 fields. An example gate is the moderated session of DEC-50.8 before the pilot, in Increment 7.
    - Recommendation: A, if a screen reader is available. The session is short, and it closes both cases. Repeat M8 in the same session, because packet 064 changed the design system after `8eb6ac7`. B only if no screen reader is available before the planned delivery.
+   - Update (rerun on `9a86c0d`, packet 128): both cases stay Manual pending. Packet 105 fixed the focus and announcement defects first. `docs/reviews/increment-2-manual-sessions.md` names the demo address and the changed board controls for the session. Section 11.4 gives the item.
 
 2. **The board shows no pending indicator (AT-136.2, AT-136.20, AT-136.24 and AT-136.3 Fail).**
    - Facts: AT-136.2, AT-136.20 and AT-136.24 are C (KX-07, DEC-03). KX-07 says "Show pending, saved, denied and conflict states". AT-136.3 is C (UX-01).
@@ -463,6 +468,7 @@ The second version of this record gave items 1 to 15. DEC-50 answered them on 20
    - Facts: DEC-50.7 does not select option C, a partial test as evidence. So turned-off buttons alone do not count.
    - Options: A. a small web packet adds a visible pending indicator on the board for Move to, drag drop and reorder. The failure state replaces it. The packet removes the four `test.fails` marks. B. a DEC defers the four cases with the four DEC-37.2 fields.
    - Recommendation: A. The cases are C and the work is built Increment 2 behaviour, so DEC-50.7 option B (a feature of a later increment) does not fit. The `test.fails` cases already define the expected result.
+   - Update (rerun on `9a86c0d`, packet 128): packet 105 (PR #170) applied option A. AT-136.2, AT-136.3, AT-136.20 and AT-136.24 pass on `9a86c0d`. Closed.
 
 3. **AT-136.11 has no measurement of the optimistic feedback target.**
    - Facts: AT-136.11 is P (UX-01, R-051). It measures the optimistic feedback time of the actions and devices that UX-01 names.
@@ -470,6 +476,7 @@ The second version of this record gave items 1 to 15. DEC-50 answered them on 20
    - Facts: the PR draft of packet 080 proposes a deferral until the board pending indicator exists. Then a Playwright measurement times each action from the input to the first frame with the feedback.
    - Options: A. the packet of item 2, option A, also adds the Playwright measurement. B. a DEC defers AT-136.11 with the four DEC-37.2 fields, until the board pending indicator exists.
    - Recommendation: A, together with item 2, option A. It closes the case with one packet. B if item 2 is deferred.
+   - Update (rerun on `9a86c0d`, packet 128): packet 105 added `e2e/tests/feedback-timing.spec.ts`. It measures Chromium only, at two sizes. AT-136.11 stays Gap with "Partial:". Section 11.4 gives the new item.
 
 4. **AT-137.12 needs a risk/issue record.**
    - Facts: AT-137.12 is C (FND-01). It searches for an `RI-` term and expects no risk/issue in the results.
@@ -493,6 +500,7 @@ The second version of this record gave items 1 to 15. DEC-50 answered them on 20
    - Facts: the local `make e2e-dev` and `make test` runs of packet 098 on `66f6ed9` give the results of the run record, section 2.
    - Options: A. David confirms both run results, as DEC-50.16 did for `9f15750`. B. a later run record reads them.
    - Recommendation: A. The `E2E` run is the acceptance evidence of DEC-47.11.
+   - Update (rerun on `9a86c0d`, packet 128): section 11.2 gives `CI` run 51923294016 and `E2E` run 51923294090 on `9a86c0d`.
 
 7. **Spec 063 found focus and announcement defects that no DEC answers.**
    - Facts: packet 063 (PR #117) automated the manual sessions. Spec 063, "Questions for David", items 1 to 5, lists defects that the manual run of 2026-12-18 did not report. No DEC answers them.
@@ -501,6 +509,7 @@ The second version of this record gave items 1 to 15. DEC-50 answered them on 20
    - Facts: the case outcomes stay Pass. AT-31.1 asks that the journey completes without a pointer, and AT-31.4 that each control works. The main checks pass, and DEC-50.8 records the manual passes. The defects are against steps of the manual script.
    - Options: A. a fix packet applies the recommendations of spec 063, items 1, 3, 4 and 5, and removes the `test.fixme` marks. B. a DEC accepts the defects for Increment 2. C. a DEC defers them with the four DEC-37.2 fields.
    - Recommendation: A, in the web packet of item 2. Item 1 and the board pending indicator touch the same `disabled` handling of the board. The screen reader session of item 1 then sees the fixed focus.
+   - Update (rerun on `9a86c0d`, packet 128): packet 105 applied option A. The 11 checks run with no `test.fixme` mark and pass on `9a86c0d`. Closed.
 
 ## 9. Follow-ups
 
@@ -532,7 +541,7 @@ This record changes no requirement, decision or test. A later packet can fix the
 | Risk/issue search | AT-137.12 | Gap | 4 |
 | Combined text and link update | AT-18.4 | Gap | 5 |
 
-DEC-54 (2026-12-24) answers items 4 and 5. DEC-54.1 defers AT-137.12 to Increment 4. DEC-54.2 states that the 422 refusal meets AT-18.4. The states in this table are the states of the run on `66f6ed9`.
+DEC-54 (2026-12-24) answers items 4 and 5. DEC-54.1 defers AT-137.12 to Increment 4. DEC-54.2 states that the 422 refusal meets AT-18.4. The states in this table are the states of the run on `66f6ed9`. Section 10.6 gives the state on `9a86c0d`.
 
 Section 8.3, item 7, is not a blocking case state. The spec 063 defects are against steps of the manual script, and DEC-50.8 records the manual passes. We recommend to fix them before the screen reader session.
 
@@ -555,3 +564,124 @@ A mix of A and B, in this order:
 4. A short rerun of the changed cases on the new commit, and David confirms the `E2E` and `CI` runs (item 6).
 
 Reason: the four Fail cases are C and built Increment 2 behaviour, so a deferral does not fit them. The other open cases need a session, a later feature or a reading of a changed rule. Option C leaves C cases without evidence, so this record does not recommend it.
+
+### 10.6 State after the rerun on `9a86c0d` (packet 128)
+Section 10.5 gave four steps. Their state on 2026-12-26:
+1. Done. DEC-54 (packet 106, PR #169) answered items 4 and 5.
+2. Done. Packet 105 (PR #170) added the board pending indicator and the AT-136.11 measurement, and fixed the spec 063 defects.
+3. Open. No screen reader session ran after 2026-12-18.
+4. Done by this rerun (section 11). The result of the `CI` and `E2E` runs on `9a86c0d` is in section 11.2.
+
+3 of the 435 Increment 2 cases still block the rule of section 10.1:
+
+| Group | Cases | State on `9a86c0d` | Section 11.4 item |
+|---|---|---|---|
+| Screen reader session | AT-31.7, AT-136.9 | Manual pending | 1 |
+| Optimistic feedback measurement in the other supported browsers | AT-136.11 | Gap | 2 |
+
+Section 11.4, item 3, is not a blocking case state. The AT-130.1 evidence is a run on an older commit, and the board paint path changed after it.
+
+The options of section 10.4 still apply to these 3 cases:
+- A. Close the cases first. David runs the screen reader session. The other browsers of AT-136.11 get a measurement.
+- B. A DEC defers each open case or part with the four DEC-37.2 fields. Then David accepts Increment 2 with the deferrals.
+- C. A DEC accepts Increment 2 with the open cases named.
+
+Recommendation: A for AT-31.7 and AT-136.9, and B for the other browsers of AT-136.11:
+1. David runs M4 and the M4 repeat of M7 on the demo with a screen reader, and M8 again. `docs/reviews/increment-2-manual-sessions.md` gives the steps. If no screen reader is available, a DEC defers AT-31.7 and AT-136.9 with the four DEC-37.2 fields.
+2. A DEC answers section 11.4, item 2.
+3. We recommend a quiet-host `make measure-at130` run on the acceptance commit before acceptance (section 11.4, item 3).
+4. David accepts or does not accept Increment 2 in a later DEC. This record decides nothing.
+
+Reason: AT-31.7 and AT-136.9 need only one short session. The Chromium samples of AT-136.11 are far below the target, but UX-01 names more browsers than the runner has. A deferral keeps that part visible with a gate.
+
+## 11. Rerun on `9a86c0d`
+
+### 11.1 Scope and commit
+- Packet 128 reran the 9 cases of section 10.2 on `9a86c0d` (merge of PR #188), on 2026-12-26. It also checked that every other cited test still passes.
+- The command `git log --merges 66f6ed9..9a86c0d` lists 29 PR merges, #161 to #189. They are packets 095, 098 to 125. Packets 105 and 106 change the state of Increment 2 cases. The others are records, tests and Increment 3 work.
+- The run record, sections 2.1, 4, 5, 6.4, 6.5 and 9, gives the details. Each changed row of its section 9 starts with "Rerun on `9a86c0d`" and keeps its `66f6ed9` text.
+
+### 11.2 Runs
+
+| Run | Result on `9a86c0d` |
+|---|---|
+| `flock /dev/shm/pm-e2e.lock make e2e-dev` | 143 passed, 0 failed and 0 skipped of 143 tests, in 13.6 minutes. The 11 former `test.fixme` checks of packet 063 ran and passed |
+| `UV_NO_SYNC=1 make test` | pytest 5,440 passed, 0 failed, in 26.3 minutes. Vitest 1,571 passed, 0 failed and no expected failure, in 80 files. The production build passed. "No eval or Function constructor in dist." |
+| `CI` run 51923294016 | Success. Job `test` completed at 2026-12-26 09:07:49 UTC. Read with the public GitHub REST API on 2026-12-26 |
+| `E2E` run 51923294090 | Success. Job `e2e` completed at 2026-12-26 08:57:30 UTC. Read with the public GitHub REST API on 2026-12-26 |
+
+### 11.3 The 9 cases
+
+| Case | Basis (catalogue) | State on `66f6ed9` | State on `9a86c0d` | Evidence on `9a86c0d` |
+|---|---|---|---|---|
+| AT-136.2 | C (KX-07, DEC-03) | Fail | Pass | `web/src/PendingFeedback.test.tsx`, row AT-136.2, with no `test.fails` mark. `web/src/BoardPending.test.tsx` on both boards (packet 105) |
+| AT-136.20 | C (KX-07, DEC-03) | Fail | Pass | The same test, row AT-136.20 (drag drop) (packet 105) |
+| AT-136.24 | C (KX-07, DEC-03) | Fail | Pass | The same test, row AT-136.24 (reorder) (packet 105) |
+| AT-136.3 | C (UX-01) | Fail | Pass | `web/src/PendingFeedback.test.tsx` "AT-136.3: a failed Move to replaces the pending indicator with the failure state", and the task-detail part (packet 105) |
+| AT-136.11 | P (UX-01, R-051) | Gap | Gap | Partial: `e2e/tests/feedback-timing.spec.ts`, Chromium only. All 40 samples meet 100 ms. The highest sample is 32.0 ms (task-detail Save, 375 CSS pixels) |
+| AT-137.12 | C (FND-01) | Gap | Deferred | DEC-54.1, with the four DEC-37.2 fields. Replacement gate: the Increment 4 packet that adds risk/issue records |
+| AT-18.4 | C (AC-15) | Gap | Pass | DEC-54.2. `api/tests/test_project_link_api.py::test_text_and_link_in_one_update` passes |
+| AT-31.7 | P (UX-01, R-051) | Manual pending | Manual pending | M4 needs a screen reader. The automated checks pass, and they do not replace the session (DEC-50.8) |
+| AT-136.9 | P (UX-01, R-051) | Manual pending | Manual pending | The M4 repeat of M7 needs a screen reader (DEC-50.8) |
+
+AT-136.11 samples in milliseconds, five for each action and size. Each sample is an upper bound, the second frame after the feedback showed:
+
+| Action | 1280 CSS pixels | Max | 375 CSS pixels | Max |
+|---|---|---|---|---|
+| Move to | 21.6, 27.9, 30.2, 26.5, 24.1 | 30.2 | 30.0, 22.1, 23.6, 28.1, 23.8 | 30.0 |
+| Drag drop | 27.3, 28.3, 27.3, 28.8, 27.7 | 28.8 | 25.6, 26.6, 26.0, 25.6, 26.8 | 26.8 |
+| Keyboard reorder | 27.3, 26.3, 26.4, 26.9, 26.8 | 27.3 | 20.8, 23.5, 17.2, 19.2, 19.8 | 23.5 |
+| Task-detail Save | 22.8, 26.9, 20.8, 23.5, 29.6 | 29.6 | 26.0, 31.4, 32.0, 23.2, 26.5 | 32.0 |
+
+### 11.4 Items for the approver
+
+1. **AT-31.7 and AT-136.9 wait for a screen reader session.**
+   - Facts: section 8.3, item 1, gives the facts on `66f6ed9`. They do not change.
+   - Facts: packet 105 fixed the spec 063 defects before the session. The automated checks of M4 and M7 pass on `9a86c0d`.
+   - Facts: `docs/reviews/increment-2-manual-sessions.md` now gives the demo address `https://pm-demo.tidey.com`, the start state of M4 and the accessible names of the board controls. Every control that M4 names exists on `9a86c0d`.
+   - Options: A. David runs the session on the demo. B. A DEC defers both cases with the four DEC-37.2 fields.
+   - Recommendation: A, with M8 again in the same session.
+
+2. **AT-136.11 is measured in Chromium only.**
+   - Facts: UX-01 (P) says: "This applies on the supported browsers and devices in 04-non-functional-and-operations." 04, section 6.2 (C), names Edge, Chrome, Firefox, Safari, Firefox ESR and mobile Safari and Chrome.
+   - Facts: `feedback-timing.spec.ts` runs in Chromium at 1280 and 375 CSS pixels. Packet 105 says that the runner has Chromium only. Edge and Chrome use the Chromium engine. Firefox and Safari are not timed.
+   - Facts: the catalogue lists AT-136.11 as MANUAL, "the actions and devices that UX-01 names". DEC-50.7 does not select a partial test as evidence. So the case stays Gap.
+   - Options: A. A DEC states that the Chromium measurement meets AT-136.11 for Increment 2. B. A DEC defers the Firefox and Safari part with the four DEC-37.2 fields. An example gate is the browser check of the pilot fleet, in Increment 7 (DEC-47.7). C. David times the four actions by hand in Firefox and Safari, for example with the performance panel of each browser.
+   - Recommendation: B. The case is P, and every Chromium sample is below a third of the target. A deferral keeps the browser part open with a gate.
+
+3. **The AT-130.1 evidence is a run on `c9395f6`.**
+   - Facts: DEC-50.18 names run `2570a4ac191e` on `c9395f6` as the acceptance evidence of AT-130.1. Packet 098 showed that `66f6ed9` has the same paint path.
+   - Facts: between `c9395f6` and `9a86c0d`, 11 packets change files of the board paint path or of the live hub. Packet 105 adds the card pending state to the board. The run record, section 6.5, lists them.
+   - Facts: the automated live board tests pass on `9a86c0d`. They do not measure the p95 of AT-130.
+   - Options: A. Hermes runs `make measure-at130` on a quiet host on the acceptance commit. B. David accepts the run on `c9395f6`, as DEC-50.18 names it.
+   - Recommendation: A. The run is short. It shows that the later board changes keep the p95 below one second.
+
+4. **GitHub run results.**
+   - Facts: section 11.2 gives `CI` run 51923294016 and `E2E` run 51923294090 on `9a86c0d`.
+   - Recommendation: David confirms both results, as DEC-50.16 did for `9f15750`.
+
+### 11.5 Counts on `9a86c0d`
+
+| State | Child cases on `9a86c0d` | On `66f6ed9` |
+|---|---|---|
+| Pass | 428 | 423 |
+| Fail | 0 | 4 |
+| Manual pending | 2 | 2 |
+| Gap | 1 | 3 |
+| Deferred | 4 | 3 |
+| **Increment 2 cases** | **435** | **435** |
+| Out of Increment 2 | 7 | 7 |
+
+Status of the Increment 2 parts of the 45 parent tests (section 2.2 rules):
+
+| Status | Count on `9a86c0d` | Count on `66f6ed9` | Tests that changed |
+|---|---|---|---|
+| Pass | 43 | 41 | AT-137 (Gap to Pass, with AT-137.12 Deferred) and AT-18 (Gap to Pass) |
+| Manual pending | 1 | 1 | none. AT-31 |
+| Gap | 1 | 2 | AT-136 (Fail to Gap, because AT-136.11 is Gap) |
+| Fail | 0 | 1 | |
+| Total | 45 | 45 | |
+
+Section 5, deliverable "Status control and drag": the board pending indicator exists on `9a86c0d` (packet 105). The four board pending cases pass. So the deliverable is Built on `9a86c0d`.
+
+GATE-I2 (section 3) and the conditions of section 4 do not change. Section 11.4, item 3, gives the question about the AT-130 evidence.

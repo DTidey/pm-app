@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Document** | `docs/reviews/increment-2-catalogue-run.md` |
-| **Packet** | 098 (`docs/specs/098-i2-acceptance-rerun.md`). First run: packet 060 |
-| **Date** | 2026-12-24 (first run 2026-12-17) |
-| **Acceptance commit** | `66f6ed9` (merge of PR #160, packet 097). First run: `9f15750` |
+| **Packet** | 098 (`docs/specs/098-i2-acceptance-rerun.md`). First run: packet 060. Rerun of the changed cases: packet 128 (`docs/specs/128-i2-acceptance-rerun.md`) |
+| **Date** | 2026-12-24 (first run 2026-12-17). Rerun 2026-12-26 |
+| **Acceptance commit** | `66f6ed9` (merge of PR #160, packet 097). First run: `9f15750`. Rerun: `9a86c0d` (merge of PR #188, packet 122) |
 | **Catalogue** | `docs/acceptance/increment-2-catalogue.md` (packet 050, evidence at `dfc61a1`) |
 | **Status** | Evidence for the approver. This record decides nothing |
 | **Approver** | David Tidey (DEC-37.1) |
@@ -19,6 +19,8 @@ This record holds the run of the atomic Increment 2 catalogue on one acceptance 
 - `docs/reviews/increment-2-acceptance.md` uses these results for the parent tests, the gates and the items for the approver.
 - This record decides nothing. It changes no requirement, marker, decision or test.
 - Packet 098 reruns the catalogue on `66f6ed9`. Every row of "Work before Increment 2 acceptance (DEC-50.21)" in 07-decision-register merged or ran. Section 4 keeps the counts of the first run on `9f15750` as a "before" column.
+- Packet 128 reruns the 9 cases that were not Pass and not Deferred on `66f6ed9`. It uses the new acceptance commit `9a86c0d` (review record, section 10.5, step 4). It also checks that every other cited test still passes. Section 2.1 gives the runs.
+- Each changed row of section 9 starts with "Rerun on `9a86c0d`". It keeps its `66f6ed9` text after "Before (`66f6ed9`):".
 
 ## 2. Acceptance commit and runs
 
@@ -48,6 +50,29 @@ The check scripts were scratch files of the job in `/dev/shm/p98`. They are not 
 
 The logs of the runs are in `/dev/shm/p98` on the run host: `test.log`, `e2e.log`, `pytest-collect.txt`, `vitest-list.json` and `pw-list.txt`. These logs were scratch files of the job, and they are not kept.
 
+### 2.1 Rerun on `9a86c0d` (packet 128, 2026-12-26)
+
+The worktree of packet 128 started from `9a86c0d` (merge of PR #188). Packet 128 changes no code and no test, so each run on the worktree is a run on `9a86c0d`. Every run used throwaway containers. No run connected to `pm_app_dev` or `pm_app_demo`.
+
+| Run | Command or source | Result on `9a86c0d` |
+|---|---|---|
+| Playwright smoke test | `flock /dev/shm/pm-e2e.lock make e2e-dev`, run first and without `make test` | 143 passed, 0 failed and 0 skipped of 143 tests in 47 files, in 13.6 minutes. Load average 2.45 near the start. The axe scans found 0 violations. Cleanup complete: no container, network, volume, image tag or folder of the run remained |
+| pytest, Vitest, web build and the no-eval check | `UV_NO_SYNC=1 make test`, run after `make e2e-dev` | pytest 5,440 passed, 0 failed, in 26.3 minutes. Vitest 1,571 passed, 0 failed and no expected failure, in 80 files. The production build passed. "No eval or Function constructor in dist." |
+| The AT-18.4 and AT-137.12 pytest tests alone | `uv run --no-sync pytest` with the two node IDs | 2 passed |
+| `CI` workflow run 51923294016 | GitHub, on `9a86c0d` (push) | Success. Job `test` completed at 2026-12-26 09:07:49 UTC. Read with the public GitHub REST API on 2026-12-26 |
+| `E2E` workflow run 51923294090 | GitHub, on `9a86c0d` (push) | Success. Job `e2e` completed at 2026-12-26 08:57:30 UTC. Read with the public GitHub REST API on 2026-12-26 |
+
+The test inventories of `9a86c0d` hold 5,440 pytest tests, 1,175 Vitest titles in 80 files and 143 Playwright tests in 47 files. The method of section 2 found every citation of section 9 in these inventories: 296 pytest, 152 Vitest and 75 Playwright citations. No cited test is renamed or moved.
+
+Regression check of the other Increment 2 cases:
+- Every test that section 9 cites as Pass evidence is present on `9a86c0d`.
+- `make e2e-dev` and `make test` report no failed test, so every cited test passed. The 11 former `test.fixme` checks of packet 063 ran and passed.
+- So each case that is Pass, Deferred or Manual pending on `66f6ed9` keeps its state on `9a86c0d`.
+- The manual results of DEC-50.8 ran on `8eb6ac7`. They count as recorded. Packet 128 did not repeat a manual session.
+- The AT-130 cases cite the quiet-host run of DEC-50.18 on `c9395f6`. Section 6.5 gives the files of the paint path that changed after that commit.
+
+The logs are in `/dev/shm/p128` on the run host: `e2e-dev.log`, `test.log`, `pytest-cases.log`, `pytest-collect.txt`, `vitest-list.json` and `pw-list.txt`. They are scratch files of the job, and they are not kept.
+
 ## 3. State values
 
 | State | Meaning |
@@ -71,18 +96,20 @@ Rules of this run:
 
 ### 4.1 Totals
 
-| State | Cases on `66f6ed9` | Cases on `9f15750` (before) |
-|---|---|---|
-| Pass | 423 | 321 |
-| Fail | 4 | 1 |
-| Manual pending | 2 | 9 |
-| Gap | 3 | 111 |
-| Deferred | 3 | 0 |
-| **Increment 2 cases** | **435** | **442** |
-| Out of Increment 2 | 7 | 0 |
-| **Catalogue cases** | **442** | **442** |
+| State | Cases on `9a86c0d` (rerun, packet 128) | Cases on `66f6ed9` | Cases on `9f15750` (before) |
+|---|---|---|---|
+| Pass | 428 | 423 | 321 |
+| Fail | 0 | 4 | 1 |
+| Manual pending | 2 | 2 | 9 |
+| Gap | 1 | 3 | 111 |
+| Deferred | 4 | 3 | 0 |
+| **Increment 2 cases** | **435** | **435** | **442** |
+| Out of Increment 2 | 7 | 7 | 0 |
+| **Catalogue cases** | **442** | **442** | **442** |
 
 The "before" column is the state of the first run on `9f15750`. It does not include the manual results of 2026-12-18 (DEC-50.8).
+
+The rerun on `9a86c0d` changes 7 cases. Section 6.4 lists them. The other 428 cases keep their state.
 
 ### 4.2 Counts per parent, Increment 2 parts only
 
@@ -137,21 +164,32 @@ The counts cover the Increment 2 child cases of each parent. TEST-01 reports a p
 | AT-111 | 7 | 0 | 0 | 0 | 0 | 7 | 1 | 4, 0, 0, 4 |
 | **Total** | **423** | **4** | **2** | **3** | **3** | **435** | **7** | **321, 1, 9, 111** |
 
+The table above gives the counts on `66f6ed9`. The rerun on `9a86c0d` changes three parents. The other parents keep their counts:
+
+| Parent | Pass | Fail | Manual pending | Gap | Deferred | Total | Changed cases |
+|---|---|---|---|---|---|---|---|
+| AT-136 | 25 | 0 | 1 | 1 | 2 | 29 | AT-136.2, AT-136.3, AT-136.20 and AT-136.24: Fail to Pass |
+| AT-137 | 12 | 0 | 0 | 0 | 1 | 13 | AT-137.12: Gap to Deferred |
+| AT-18 | 6 | 0 | 0 | 0 | 0 | 6 | AT-18.4: Gap to Pass |
+| **Total, all parents, on `9a86c0d`** | **428** | **0** | **2** | **1** | **4** | **435** | |
+
 ## 5. Cases that are not Pass
 
 ### 5.1 Fail, Manual pending and Gap
 
-| Case | State | Reason |
-|---|---|---|
-| AT-136.2 | Fail | The board shows no pending indicator while a Move to waits (KX-07). The `test.fails` case of packet 080 records it |
-| AT-136.20 | Fail | The same, for a drag drop |
-| AT-136.24 | Fail | The same, for a reorder |
-| AT-136.3 | Fail | The board has no pending indicator for the failure state to replace. The task-detail part passes |
-| AT-31.7 | Manual pending | Manual session M4 needs a screen reader. No screen reader was available (DEC-50.8). The `test.fixme` checks of spec 063, items 1 and 4, record known defects of steps 4 and 6 (section 5.3) |
-| AT-136.9 | Manual pending | The M4 repeat of manual session M7 needs a screen reader (DEC-50.8) |
-| AT-136.11 | Gap | No measurement of the optimistic feedback target. Three of the four board actions show no pending feedback to time. Packet 080 names it a deferral candidate |
-| AT-137.12 | Gap | Main has no risk/issue record, so no test shows that search leaves one out. Risks and issues come in Increment 4. Packet 078 names it a deferral candidate |
-| AT-18.4 | Gap | Changed rule. Packet 077 refuses every general update with a link change and a text change, with `422 link_with_detail_change`. The test proves the refusal, not the link check over the whole update |
+The "State" column gives the state on `66f6ed9`. The last column gives the state of the rerun on `9a86c0d` (packet 128).
+
+| Case | State | Reason | State on `9a86c0d` |
+|---|---|---|---|
+| AT-136.2 | Fail | The board shows no pending indicator while a Move to waits (KX-07). The `test.fails` case of packet 080 records it | Pass (packet 105) |
+| AT-136.20 | Fail | The same, for a drag drop | Pass (packet 105) |
+| AT-136.24 | Fail | The same, for a reorder | Pass (packet 105) |
+| AT-136.3 | Fail | The board has no pending indicator for the failure state to replace. The task-detail part passes | Pass (packet 105) |
+| AT-31.7 | Manual pending | Manual session M4 needs a screen reader. No screen reader was available (DEC-50.8). The `test.fixme` checks of spec 063, items 1 and 4, record known defects of steps 4 and 6 (section 5.3) | Manual pending. Packet 105 fixed items 1 and 4, and their checks pass |
+| AT-136.9 | Manual pending | The M4 repeat of manual session M7 needs a screen reader (DEC-50.8) | Manual pending |
+| AT-136.11 | Gap | No measurement of the optimistic feedback target. Three of the four board actions show no pending feedback to time. Packet 080 names it a deferral candidate | Gap. Partial: packet 105 measures Chromium only. The UX-01 target names all supported browsers |
+| AT-137.12 | Gap | Main has no risk/issue record, so no test shows that search leaves one out. Risks and issues come in Increment 4. Packet 078 names it a deferral candidate | Deferred (DEC-54.1) |
+| AT-18.4 | Gap | Changed rule. Packet 077 refuses every general update with a link change and a text change, with `422 link_with_detail_change`. The test proves the refusal, not the link check over the whole update | Pass (DEC-54.2) |
 
 ### 5.2 Deferred and Out of Increment 2
 
@@ -160,6 +198,7 @@ The counts cover the Increment 2 child cases of each parent. TEST-01 reports a p
 | AT-108.33 | Deferred | DEC-50.10. Replacement gate: the first packet that stores shared data in the browser |
 | AT-136.8 | Deferred | DEC-50.8 (M6). Replacement gate: a moderated session before the pilot, in Increment 7 |
 | AT-136.29 | Deferred | DEC-50.8 (M9). The same replacement gate |
+| AT-137.12 | Deferred (rerun on `9a86c0d`) | DEC-54.1. Replacement gate: the Increment 4 packet that adds risk/issue records. Increment 4 acceptance checks it |
 | AT-130.11, AT-130.12, AT-130.13 | Out of Increment 2 | DEC-50.3. Team board and two-board samples in Increment 3, project page sample in Increment 4 |
 | AT-95.12, AT-95.13, AT-95.14 | Out of Increment 2 | DEC-50.4. Comment and team-change parts in Increment 3, restore part in Increment 4 |
 | AT-111.8 | Out of Increment 2 | DEC-50.5. The refused downgrade writes no audit row, so the case does not exist |
@@ -178,6 +217,8 @@ Packet 063 (PR #117) automates the manual sessions. It found defects that the ma
 Spec 063, item 2 (the outline of a native date field), has no skipped test.
 
 The case outcomes stay as recorded. AT-31.1 asks that the journey completes without a pointer, and AT-31.4 that each control works. The main automated checks of M1 and M3 pass, and DEC-50.8 records the manual passes. The defects are against steps of the manual script. `docs/reviews/increment-2-acceptance.md`, section 8.3, item 7, gives the item.
+
+Rerun on `9a86c0d` (2026-12-26, packet 128): packet 105 (PR #170) fixed spec 063, items 1, 3, 4 and 5. It added the CSS rule of item 2. It removed the 11 `test.fixme` marks, with no change of their checks. `make e2e-dev` on `9a86c0d` runs the 11 checks and skips no test. Section 2.1 gives the result. Packet 105 also adds `e2e/tests/manual-m1-date-outline.spec.ts` for item 2.
 
 ## 6. Changes since the run on `9f15750`
 
@@ -215,6 +256,25 @@ The run of packet 080 lists AT-136.11 with no test. Packet 078 lists AT-137.12 w
 - No file under `web/src/`, `e2e/` or `api/src/pm/live/` changes. So the browser paint path and the live hub of the measurement do not change.
 - Packet 097 changes the board read service. With no custom field filter and no custom field sort, `resolve_fields()` returns at once and runs no query. The measurement uses neither.
 - The `live-acceptance-measurement.md` record, section 20, gives both quiet-host runs.
+
+### 6.4 Cases that changed state on `9a86c0d` (packet 128)
+
+| Source | From | To | Cases |
+|---|---|---|---|
+| Packet 105 (PR #170) | Fail | Pass | AT-136.2, AT-136.20, AT-136.24 and AT-136.3. The four `test.fails` marks are gone, and the unchanged tests pass |
+| DEC-54.1 (packet 106, PR #169) | Gap | Deferred | AT-137.12 |
+| DEC-54.2 (packet 106, PR #169) | Gap | Pass | AT-18.4 |
+
+Three of the 9 cases keep their state:
+- AT-31.7 and AT-136.9 stay Manual pending. No screen reader session ran after 2026-12-18.
+- AT-136.11 stays Gap. Packet 105 adds a measurement, but it covers Chromium only. The UX-01 target applies on the supported browsers and devices of 04, section 6.2. Section 9, AT-136, gives the numbers.
+
+### 6.5 The AT-130 run and the rerun commit
+
+- DEC-50.18 names the quiet-host run `2570a4ac191e` on `c9395f6` as the acceptance evidence of AT-130.1. Packet 128 does not run AT-130 again.
+- `git log c9395f6..9a86c0d` lists 11 packets that change files of the board paint path or of the live hub. The files are `web/src/useBoard.ts`, `Board.tsx`, `BoardCard.tsx`, `BoardColumn.tsx`, `useLiveBoard.ts` and files under `api/src/pm/live/`. The packets are 095, 100, 102, 104, 105, 107, 109, 110, 111, 113 and 116.
+- So the paint path of the AT-130 measurement is not the same on `9a86c0d`. The argument of section 6.3 does not apply to `9a86c0d`.
+- The state of the AT-130 cases does not change, because DEC-50.18 names the run. The review record, section 11, gives the item.
 
 ## 7. Parallel packets
 
@@ -334,7 +394,7 @@ Counts on `66f6ed9`: Pass 8, Manual pending 1. Total 9. On `9f15750`: Pass 5, Ma
 | AT-31.5 | The announcement does not move the focus of B | Pass | `web/src/BoardLive.test.tsx` "a live reload keeps the focus on a control that stays on the page", `web/src/BoardLive.test.tsx` "a focused Move to button keeps the focus during a held live reload and after it", `e2e/tests/live-board.spec.ts` "a move and a reorder of user A reach the board of user B with no reload (AT-62, AT-96)". E2E run 51535966591 and `make e2e-dev` on `66f6ed9`. Added by packet 029 (updated) |
 | AT-31.9 | The drag of B is not interrupted | Pass | `web/src/BoardLive.test.tsx` "a live reload waits while a drag runs, and runs after the drag ends", `web/src/BoardLive.test.tsx` "a drop sends its write first, and the held live reload goes after the write". Added by packet 029 (updated) |
 | AT-31.6 | The input of B is not interrupted | Pass | `web/src/TaskLive.test.tsx` "the editor keeps the draft and the focus, and shows Changed by with the current values", `e2e/tests/live-task.spec.ts` "changes of user W reach the open editor of user B with no reload (AT-62, AT-63)". E2E run 51535966591 and `make e2e-dev` on `66f6ed9`. Added by packet 030 (updated) |
-| AT-31.7 | No session finds an announcement that moves the focus or interrupts the input | Manual pending | Manual session M4 of `docs/reviews/increment-2-manual-sessions.md`. Not run, because no screen reader was available (DEC-50.8). One automated check passes. `e2e/tests/manual-m4-live.spec.ts` "M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never interrupt a drag and keep the typed text". It does not replace the screen reader session (DEC-50.8) |
+| AT-31.7 | No session finds an announcement that moves the focus or interrupts the input | Manual pending | Manual session M4 of `docs/reviews/increment-2-manual-sessions.md`. Not run, because no screen reader was available (DEC-50.8). One automated check passes. `e2e/tests/manual-m4-live.spec.ts` "M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never interrupt a drag and keep the typed text". It does not replace the screen reader session (DEC-50.8). Rerun on `9a86c0d` (2026-12-26, packet 128): still Manual pending. No screen reader session ran after 2026-12-18. Packet 105 (PR #170) fixed spec 063, items 1 and 4, and removed their `test.fixme` marks. These checks now pass in `make e2e-dev` on `9a86c0d`: `e2e/tests/manual-m4-announce.spec.ts` "a second change of the same user is announced again in the editor of B (AT-31.7 step 6)", `e2e/tests/manual-m4-reorder-focus.spec.ts` "Up, Down, Top and Bottom by keyboard keep the focus on the reorder control at 1280 CSS pixels (AT-31.4, AT-31.7)" and `e2e/tests/manual-m4-reorder-focus.spec.ts` "Up, Down, Top and Bottom by keyboard keep the focus on the reorder control at 375 CSS pixels (AT-31.4, AT-31.7)". They do not replace the screen reader session |
 
 ### AT-37 Field boundaries and pagination
 
@@ -564,12 +624,12 @@ Counts on `66f6ed9`: Pass 6. Total 6. On `9f15750`: Pass 3, Gap 3. Total 6.
 
 ### AT-136 Usability checklist and optimistic feedback
 
-Counts on `66f6ed9`: Pass 21, Fail 4, Manual pending 1, Gap 1, Deferred 2. Total 29. On `9f15750`: Pass 14, Manual pending 5, Gap 10. Total 29.
+Counts on `9a86c0d` (rerun, packet 128): Pass 25, Manual pending 1, Gap 1, Deferred 2. Total 29. On `66f6ed9`: Pass 21, Fail 4, Manual pending 1, Gap 1, Deferred 2. Total 29. On `9f15750`: Pass 14, Manual pending 5, Gap 10. Total 29.
 
 | Case | Expected outcome | State | Evidence on `66f6ed9` |
 |---|---|---|---|
 | AT-136.1 | The record holds a verdict, passed or failed, and evidence for each C item | Pass | Manual session M5 of `docs/reviews/increment-2-manual-sessions.md`, passed on `8eb6ac7` on 2026-12-18 (DEC-50.8). Automated checks of packet 063 (PR #117) pass. `e2e/tests/manual-m5-held.spec.ts` "M5 held requests (AT-136.1) › task page Save: Saving., Save and Cancel off, then Saved.". E2E run 51535966591 and `make e2e-dev` on `66f6ed9`. Packet 072 adds the real-denial (403) cells. `e2e/tests/manual-m5-real-denied.spec.ts` "M5 denied writes with the real 403 of the server (AT-136.1) › task page Save: You cannot edit this task.", `e2e/tests/manual-m5-real-denied.spec.ts` "M5 Create project, option D: the real 403 of POST /api/v1/projects after a role change (AT-136.1)", `api/tests/test_demo_fixture.py::test_kiosk_task_writes_are_denied`. Added by packet 072 (PR #123) (DEC-50.20). The stubbed drag test of `manual-m5-denied.spec.ts` failed once in the loaded full run and passed alone (section 2). The full run of review round 2 passed it. The `test.fixme` check of `manual-m5-conflict-values.spec.ts` records spec 063, item 5 (section 5.3) |
-| AT-136.2 | A visible pending indicator shows on the board | Fail | Fail. `web/src/PendingFeedback.test.tsx` "%s: a visible pending indicator shows on the board while %s waits", row AT-136.2 (Move to), is marked `test.fails`. The board shows no pending indicator while the move waits (KX-07). Packet 080 (PR #129) |
+| AT-136.2 | A visible pending indicator shows on the board | Pass | Rerun on `9a86c0d` (2026-12-26, packet 128): Pass. Packet 105 (PR #170) adds the board pending indicator and removes the `test.fails` mark. The unchanged test passes in `make test`: `web/src/PendingFeedback.test.tsx` "%s: a visible pending indicator shows on the board while %s waits", row AT-136.2 (Move to). Also `web/src/BoardPending.test.tsx` "%s board: Move to shows Saving. on the card while it waits, and the saved notice replaces it", on the project board and the team board. Before (`66f6ed9`): Fail. `web/src/PendingFeedback.test.tsx` "%s: a visible pending indicator shows on the board while %s waits", row AT-136.2 (Move to), is marked `test.fails`. The board shows no pending indicator while the move waits (KX-07). Packet 080 (PR #129) |
 | AT-136.12 | The form shows the pending text Saving. | Pass | `web/src/TaskDetail.test.tsx` "pending save" |
 | AT-136.13 | The form shows Saved. only after the server answers | Pass | `web/src/PendingFeedback.test.tsx` "AT-136.13: the task-detail form shows Saved. only after the server answers". Added by packet 080 (PR #129) |
 | AT-136.14 | The form shows the denied message | Pass | `web/src/TaskDetail.test.tsx` "denied save keeps the text" |
@@ -577,30 +637,30 @@ Counts on `66f6ed9`: Pass 21, Fail 4, Manual pending 1, Gap 1, Deferred 2. Total
 | AT-136.16 | The saved message shows only after the server answers | Pass | `web/src/PendingFeedback.test.tsx` "%s: the saved message of %s shows only after the server answers", row AT-136.16 (Move to). Added by packet 080 (PR #129) |
 | AT-136.17 | The board shows the denied message | Pass | `web/src/Board.test.tsx` "a move answered with %i shows its reason and reloads the board" (403) |
 | AT-136.18 | The board shows the conflict message | Pass | `web/src/Board.test.tsx` "409 shows the message, reloads, and the next move uses the new revision" |
-| AT-136.20 | A visible pending indicator shows on the board | Fail | Fail. `web/src/PendingFeedback.test.tsx` "%s: a visible pending indicator shows on the board while %s waits", row AT-136.20 (drag drop), is marked `test.fails`. The board shows no pending indicator while the drop waits (KX-07). Packet 080 (PR #129) |
+| AT-136.20 | A visible pending indicator shows on the board | Pass | Rerun on `9a86c0d` (2026-12-26, packet 128): Pass. Packet 105 (PR #170) removes the `test.fails` mark. The unchanged test passes in `make test`: `web/src/PendingFeedback.test.tsx` "%s: a visible pending indicator shows on the board while %s waits", row AT-136.20 (drag drop). Also `web/src/BoardPending.test.tsx` "%s board: a drop shows Saving. while it waits, and the 409 alert replaces it". Before (`66f6ed9`): Fail. `web/src/PendingFeedback.test.tsx` "%s: a visible pending indicator shows on the board while %s waits", row AT-136.20 (drag drop), is marked `test.fails`. The board shows no pending indicator while the drop waits (KX-07). Packet 080 (PR #129) |
 | AT-136.21 | The saved message shows only after the server answers | Pass | `web/src/PendingFeedback.test.tsx` "%s: the saved message of %s shows only after the server answers", row AT-136.21 (drag drop). Added by packet 080 (PR #129) |
 | AT-136.22 | The board shows the denied message | Pass | `web/src/BoardDrop.test.tsx` "a drop answered with %i %s restores the board" (403) |
 | AT-136.23 | The board shows the conflict message | Pass | `web/src/BoardDrop.test.tsx` "a drop answered with %i %s restores the board" (409) |
-| AT-136.24 | A visible pending indicator shows on the board | Fail | Fail. `web/src/PendingFeedback.test.tsx` "%s: a visible pending indicator shows on the board while %s waits", row AT-136.24 (reorder), is marked `test.fails`. The board shows no pending indicator while the reorder waits (KX-07). Packet 080 (PR #129) |
+| AT-136.24 | A visible pending indicator shows on the board | Pass | Rerun on `9a86c0d` (2026-12-26, packet 128): Pass. Packet 105 (PR #170) removes the `test.fails` mark. The unchanged test passes in `make test`: `web/src/PendingFeedback.test.tsx` "%s: a visible pending indicator shows on the board while %s waits", row AT-136.24 (reorder). Also `web/src/BoardPending.test.tsx` "%s board: a keyboard reorder shows Saving. while it waits, and the 403 alert replaces it". Before (`66f6ed9`): Fail. `web/src/PendingFeedback.test.tsx` "%s: a visible pending indicator shows on the board while %s waits", row AT-136.24 (reorder), is marked `test.fails`. The board shows no pending indicator while the reorder waits (KX-07). Packet 080 (PR #129) |
 | AT-136.25 | The saved message shows only after the server answers | Pass | `web/src/PendingFeedback.test.tsx` "%s: the saved message of %s shows only after the server answers", row AT-136.25 (reorder). Added by packet 080 (PR #129) |
 | AT-136.26 | The board shows the denied message | Pass | `web/src/BoardOrder.test.tsx` "a reorder answered with %i shows its reason and reloads the column" (403) |
 | AT-136.27 | The board shows the conflict message | Pass | `web/src/BoardOrder.test.tsx` "a 409 shows the reload notice and reloads the column" |
 | AT-136.28 | The pending text Saving. no longer shows | Pass | `web/src/PendingFeedback.test.tsx` "AT-136.28, AT-136.3: a task-detail Save answered with %i replaces Saving. with the failure". Added by packet 080 (PR #129) |
-| AT-136.3 | The failure state replaces the pending feedback | Fail | Fail. Board part: `web/src/PendingFeedback.test.tsx` "AT-136.3: a failed Move to replaces the pending indicator with the failure state" is marked `test.fails`. The board has no pending indicator to replace. Task-detail part passes: `web/src/PendingFeedback.test.tsx` "AT-136.28, AT-136.3: a task-detail Save answered with %i replaces Saving. with the failure". Packet 080 (PR #129) |
+| AT-136.3 | The failure state replaces the pending feedback | Pass | Rerun on `9a86c0d` (2026-12-26, packet 128): Pass. Packet 105 (PR #170) removes the `test.fails` mark. Both parts pass in `make test`. Board part: `web/src/PendingFeedback.test.tsx` "AT-136.3: a failed Move to replaces the pending indicator with the failure state". Also `web/src/BoardPending.test.tsx` "%s board: a Move to that fails on the network ends the pending state". Task-detail part: `web/src/PendingFeedback.test.tsx` "AT-136.28, AT-136.3: a task-detail Save answered with %i replaces Saving. with the failure". Before (`66f6ed9`): Fail. Board part: `web/src/PendingFeedback.test.tsx` "AT-136.3: a failed Move to replaces the pending indicator with the failure state" is marked `test.fails`. The board has no pending indicator to replace. Task-detail part passes: `web/src/PendingFeedback.test.tsx` "AT-136.28, AT-136.3: a task-detail Save answered with %i replaces Saving. with the failure". Packet 080 (PR #129) |
 | AT-136.4 | The column shows the empty-column text | Pass | `web/src/BoardNarrow.test.tsx` "an empty column and a filtered empty column have different text on the narrow view" |
 | AT-136.19 | The column shows a no-match text that differs from the empty-column text | Pass | `web/src/BoardNarrow.test.tsx` "an empty column and a filtered empty column have different text on the narrow view" |
 | AT-136.5 | The denied message shows | Pass | `web/src/BoardNarrow.test.tsx` "a board answered with %i on the narrow view has its message and no selector" (403) |
 | AT-136.6 | The loading-failure message shows | Pass | `web/src/BoardNarrow.test.tsx` "a board answered with %i on the narrow view has its message and no selector" (500) |
 | AT-136.7 | The failure offers Try again | Pass | `web/src/Search.test.tsx` "a failure offers Try again" |
 | AT-136.8 | Each moderated core journey completes without help | Deferred | Deferred (DEC-50.8). Manual session M6 of `docs/reviews/increment-2-manual-sessions.md`. Replacement gate: a moderated session before the pilot, in Increment 7 |
-| AT-136.9 | No session finds a blocking accessibility fault with live updates | Manual pending | Manual session M7 of `docs/reviews/increment-2-manual-sessions.md`. The M1 and M2 repeats passed on `8eb6ac7` on 2026-12-18. The M4 repeat is not run, because no screen reader was available (DEC-50.8). Two automated checks pass. `e2e/tests/manual-m1-keyboard.spec.ts` "M7 (AT-136.9): the M1 journey by keyboard while user A changes the same board and task", `e2e/tests/manual-m2-pointer.spec.ts` "M7 (AT-136.9): the M2 journey by clicks while user A changes the same board and task". They do not replace the screen reader session |
+| AT-136.9 | No session finds a blocking accessibility fault with live updates | Manual pending | Rerun on `9a86c0d` (2026-12-26, packet 128): still Manual pending. The M4 repeat of M7 needs a screen reader, and no session ran after 2026-12-18. The three automated checks pass in `make e2e-dev` on `9a86c0d`: `e2e/tests/manual-m1-keyboard.spec.ts` "M7 (AT-136.9): the M1 journey by keyboard while user A changes the same board and task", `e2e/tests/manual-m2-pointer.spec.ts` "M7 (AT-136.9): the M2 journey by clicks while user A changes the same board and task" and `e2e/tests/manual-m4-live.spec.ts` "M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never interrupt a drag and keep the typed text". They do not replace the screen reader session (DEC-50.8). Before (`66f6ed9`): Manual session M7 of `docs/reviews/increment-2-manual-sessions.md`. The M1 and M2 repeats passed on `8eb6ac7` on 2026-12-18. The M4 repeat is not run, because no screen reader was available (DEC-50.8). Two automated checks pass. `e2e/tests/manual-m1-keyboard.spec.ts` "M7 (AT-136.9): the M1 journey by keyboard while user A changes the same board and task", `e2e/tests/manual-m2-pointer.spec.ts` "M7 (AT-136.9): the M2 journey by clicks while user A changes the same board and task". They do not replace the screen reader session |
 | AT-136.10 | The screens of the journeys follow the design-system item | Pass | Manual session M8 of `docs/reviews/increment-2-manual-sessions.md`, passed on `8eb6ac7` on 2026-12-18 (DEC-50.8) |
 | AT-136.29 | The record states the number of participants | Deferred | Deferred (DEC-50.8). Manual session M9 of `docs/reviews/increment-2-manual-sessions.md`. Replacement gate: a moderated session before the pilot, in Increment 7 |
-| AT-136.11 | The result meets the optimistic feedback target | Gap | Gap. No test. Packet 080 (PR #129) names it a deferral candidate: three of the four board actions show no pending feedback to time. No DEC defers it |
+| AT-136.11 | The result meets the optimistic feedback target | Gap | Rerun on `9a86c0d` (2026-12-26, packet 128): Gap. Partial: packet 105 (PR #170) adds `e2e/tests/feedback-timing.spec.ts`. Its four tests pass in `make e2e-dev` on `9a86c0d`: `e2e/tests/feedback-timing.spec.ts` "AT-136.11: Move to, drag drop and keyboard reorder show pending feedback within 100 ms at 1280 CSS pixels", the same test at 375 CSS pixels, and `e2e/tests/feedback-timing.spec.ts` "AT-136.11: the task-detail Save shows Saving. within 100 ms at 1280 CSS pixels" and at 375 CSS pixels. Five samples for each action and size, in Chromium. Each sample is an upper bound, the second frame after the feedback showed. Highest sample of each action: Move to 30.2 ms (1280) and 30.0 ms (375). Drag drop 28.8 ms and 26.8 ms. Keyboard reorder 27.3 ms and 23.5 ms. Task-detail Save 29.6 ms and 32.0 ms. Every one of the 40 samples meets the UX-01 target of 100 ms. The result covers Chromium only. UX-01 applies the target "on the supported browsers and devices" of 04, section 6.2: Edge, Chrome, Firefox, Safari, Firefox ESR and mobile Safari and Chrome. A partial test is no evidence (DEC-50.7). No DEC defers the other browsers. The catalogue lists the case as MANUAL. The review record, section 11.4, gives the item. Before (`66f6ed9`): Gap. No test. Packet 080 (PR #129) names it a deferral candidate: three of the four board actions show no pending feedback to time. No DEC defers it |
 
 ### AT-137 Display-ID lookup and CSV identifier
 
-Counts on `66f6ed9`: Pass 12, Gap 1. Total 13. On `9f15750`: Pass 11, Gap 2. Total 13.
+Counts on `9a86c0d` (rerun, packet 128): Pass 12, Deferred 1. Total 13. On `66f6ed9`: Pass 12, Gap 1. Total 13. On `9f15750`: Pass 11, Gap 2. Total 13.
 
 | Case | Expected outcome | State | Evidence on `66f6ed9` |
 |---|---|---|---|
@@ -612,7 +672,7 @@ Counts on `66f6ed9`: Pass 12, Gap 1. Total 13. On `9f15750`: Pass 11, Gap 2. Tot
 | AT-137.4 | The results hold the task and project numbers and the title or name matches | Pass | `api/tests/test_search_api.py::test_number_alone_order` |
 | AT-137.11 | The results are in the FND-01 order | Pass | `api/tests/test_search_api.py::test_number_alone_order` |
 | AT-137.5 | Records whose title holds the term as text match | Pass | `api/tests/test_search_api.py::test_text_and_ri_terms` |
-| AT-137.12 | No risk/issue is in the results | Gap | Gap. Partial: `api/tests/test_search_api.py::test_text_and_ri_terms` shows the text matches, but main has no risk/issue record to leave out. Packet 078 (PR #127) names it a deferral candidate (risks and issues come in Increment 4). No DEC defers it |
+| AT-137.12 | No risk/issue is in the results | Deferred | Rerun on `9a86c0d` (2026-12-26, packet 128): Deferred (DEC-54.1). Owner David Tidey. Reason: no risk/issue record exists before Increment 4. Replacement gate: the Increment 4 packet that adds risk/issue records runs AT-137.12, and Increment 4 acceptance checks it. A deferral is not automatic acceptance (DEC-37.2). Before (`66f6ed9`): Gap. Partial: `api/tests/test_search_api.py::test_text_and_ri_terms` shows the text matches, but main has no risk/issue record to leave out. Packet 078 (PR #127) names it a deferral candidate (risks and issues come in Increment 4). No DEC defers it |
 | AT-137.6 | The canonical ID matches nothing | Pass | `api/tests/test_search_api.py::test_canonical_id_not_a_term`, `api/tests/test_search_terms.py::test_uuid_term_matches_nothing` |
 | AT-137.7 | The two responses are the same | Pass | `api/tests/test_search_api.py::test_missing_and_hidden_same_body` |
 | AT-137.8 | No field shows a sequence position or how many numbers were issued | Pass | `api/tests/test_search_api.py::test_no_sequence_disclosure` |
@@ -674,7 +734,7 @@ Counts on `66f6ed9`: Pass 5. Total 5. On `9f15750`: Pass 5. Total 5.
 
 ### AT-18 Permitted project-link change
 
-Counts on `66f6ed9`: Pass 5, Gap 1. Total 6. On `9f15750`: Pass 6. Total 6.
+Counts on `9a86c0d` (rerun, packet 128): Pass 6. Total 6. On `66f6ed9`: Pass 5, Gap 1. Total 6. On `9f15750`: Pass 6. Total 6.
 
 | Case | Expected outcome | State | Evidence on `66f6ed9` |
 |---|---|---|---|
@@ -683,7 +743,7 @@ Counts on `66f6ed9`: Pass 5, Gap 1. Total 6. On `9f15750`: Pass 6. Total 6.
 | AT-18.2 | The read is denied, because destination visibility applies | Pass | `api/tests/test_project_link_api.py::test_destination_visibility_applies` |
 | AT-18.6 | The read succeeds | Pass | `api/tests/test_project_link_api.py::test_destination_visibility_applies` |
 | AT-18.3 | The same authorisation answers as the link endpoint apply | Pass | `api/tests/test_project_link_api.py::test_general_update_same_answers` |
-| AT-18.4 | The link check applies to the whole update | Gap | Gap. Changed rule: packet 077 (PR #131, spec 065, round 3) refuses every general update with a link change and a text change. The answer is `422 link_with_detail_change`, before the link check. `api/tests/test_project_link_api.py::test_text_and_link_in_one_update` now proves this refusal for a Contributor and for the owner, and that nothing commits. It no longer proves that the link check applies to the whole update. `docs/reviews/increment-2-acceptance.md`, section 8, gives the item (updated) |
+| AT-18.4 | The link check applies to the whole update | Pass | Rerun on `9a86c0d` (2026-12-26, packet 128): Pass. DEC-54.2 states that the `422 link_with_detail_change` refusal meets AT-18.4, because no text change commits without the link check. The cited test passes in `make test` on `9a86c0d`, alone and in the full run: `api/tests/test_project_link_api.py::test_text_and_link_in_one_update`. It asserts the 422 for a Contributor and for the owner, and that nothing commits (updated). Before (`66f6ed9`): Gap. Changed rule: packet 077 (PR #131, spec 065, round 3) refuses every general update with a link change and a text change. The answer is `422 link_with_detail_change`, before the link check. `api/tests/test_project_link_api.py::test_text_and_link_in_one_update` now proves this refusal for a Contributor and for the owner, and that nothing commits. It no longer proves that the link check applies to the whole update. `docs/reviews/increment-2-acceptance.md`, section 8, gives the item (updated) |
 
 ### AT-22 Viewer at first admission
 
