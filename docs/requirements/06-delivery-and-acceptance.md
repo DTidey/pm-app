@@ -19,7 +19,7 @@ This document defines how the first release is delivered and how it is accepted.
 - every acceptance test that is not an access test (AT-01–AT-13, AT-25–AT-37, AT-40, AT-42, AT-44–AT-69, AT-93–AT-99, AT-120–AT-145) (revised 2026-12-02, R-044) (revised 2026-12-25, DEC-55) Superseded by DEC-55: "AT-120–AT-139"
 - an index of all acceptance tests, including the access tests that live in 03-access-control.
 
-The requirement-status legend (C confirmed, P proposed, O open) is in 00-overview. Decisions DEC-01–DEC-55 and open items OI-01–OI-08 are in 07-decision-register. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26) (revised 2026-12-05, DEC-35) Superseded by DEC-35: "Decisions DEC-01–DEC-26" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "Decisions DEC-01–DEC-35" (revised 2026-12-06, DEC-37) Superseded by DEC-37: "Decisions DEC-01–DEC-36" (revised 2026-12-06, DEC-38) Superseded by DEC-38: "Decisions DEC-01–DEC-37" (revised 2026-12-06, DEC-39) Superseded by DEC-39: "Decisions DEC-01–DEC-38" (revised 2026-12-07, DEC-40) Superseded by DEC-40: "Decisions DEC-01–DEC-39" (revised 2026-12-07, DEC-41) Superseded by DEC-41: "Decisions DEC-01–DEC-40" (revised 2026-12-07, DEC-42) (revised 2026-12-07, DEC-43) Superseded by DEC-42 and DEC-43: "Decisions DEC-01–DEC-41" (revised 2026-12-08, DEC-44) Superseded by DEC-44: "Decisions DEC-01–DEC-43" (revised 2026-12-08, DEC-45) Superseded by DEC-45: "Decisions DEC-01–DEC-44" (revised 2026-12-09, DEC-46) Superseded by DEC-46: "Decisions DEC-01–DEC-45" (revised 2026-12-11, DEC-47) Superseded by DEC-47: "Decisions DEC-01–DEC-46" (revised 2026-12-20, DEC-52) Superseded by DEC-52: "Decisions DEC-01–DEC-47" (revised 2026-12-25, DEC-55) Superseded by DEC-55: "Decisions DEC-01–DEC-52"
+The requirement-status legend (C confirmed, P proposed, O open) is in 00-overview. Decisions DEC-01–DEC-56 and open items OI-01–OI-08 are in 07-decision-register. OI-01, OI-02, OI-03, OI-06, OI-07 and OI-08 are closed by DEC-20–DEC-26. (revised 2026-12-02, DEC-20–DEC-26) (revised 2026-12-05, DEC-35) Superseded by DEC-35: "Decisions DEC-01–DEC-26" (revised 2026-12-05, DEC-36) Superseded by DEC-36: "Decisions DEC-01–DEC-35" (revised 2026-12-06, DEC-37) Superseded by DEC-37: "Decisions DEC-01–DEC-36" (revised 2026-12-06, DEC-38) Superseded by DEC-38: "Decisions DEC-01–DEC-37" (revised 2026-12-06, DEC-39) Superseded by DEC-39: "Decisions DEC-01–DEC-38" (revised 2026-12-07, DEC-40) Superseded by DEC-40: "Decisions DEC-01–DEC-39" (revised 2026-12-07, DEC-41) Superseded by DEC-41: "Decisions DEC-01–DEC-40" (revised 2026-12-07, DEC-42) (revised 2026-12-07, DEC-43) Superseded by DEC-42 and DEC-43: "Decisions DEC-01–DEC-41" (revised 2026-12-08, DEC-44) Superseded by DEC-44: "Decisions DEC-01–DEC-43" (revised 2026-12-08, DEC-45) Superseded by DEC-45: "Decisions DEC-01–DEC-44" (revised 2026-12-09, DEC-46) Superseded by DEC-46: "Decisions DEC-01–DEC-45" (revised 2026-12-11, DEC-47) Superseded by DEC-47: "Decisions DEC-01–DEC-46" (revised 2026-12-20, DEC-52) Superseded by DEC-52: "Decisions DEC-01–DEC-47" (revised 2026-12-25, DEC-55) Superseded by DEC-55: "Decisions DEC-01–DEC-52" (revised 2026-12-26, DEC-56) Superseded by DEC-56: "Decisions DEC-01–DEC-55"
 
 Decisions DEC-27 and DEC-28 and accepted risk AR-01 are also in 07-decision-register. Version 0.3 applies the independent review of 2 December 2026. Each change is marked with its finding number (R-nnn). (revised 2026-12-02, DEC-28)
 
@@ -993,18 +993,32 @@ Superseded by DEC-30 (DEC-30.2 drops Redis, so the steps for operation without R
 
 C (DEC-55.2): These tests are parent aliases for items of the Increment 3 row of section 2.3 and of DECs that no earlier acceptance test names. They are C. Their planned increment is 3. Each test takes its text only from the Increment 3 row and from the DECs that it names. A later catalogue round derives their child cases (TEST-01). The Increment 3 cases can use the access fixture with the rows of each test (DEC-55.5). (added 2026-12-25, DEC-55)
 
-**AT-140  C. Status-change notifications (NT-01, DEC-42.3).** (added 2026-12-25, DEC-55.2)
+C (DEC-56): DEC-56 adds rules from NT-01, BK-01, BK-02, AC-02, AC-08, AC-17, ON-02 and the KX-07 return test to AT-140, AT-141, AT-143 and AT-144. Each added bullet names its source. (added 2026-12-26, DEC-56)
+
+**AT-140  C. Status-change notifications (NT-01, DEC-42.3).** (added 2026-12-25, DEC-55.2) (revised 2026-12-26, DEC-56.1)
 - C (DEC-42.3): A workflow-state change of a task notifies the current assignees of the task. The Increment 3 row names this as "comment/status notification completion".
 - C (Increment 3 row): Selected notifications respect current access. A current assignee who cannot read the task gets no notification.
 - AT-64 holds the comment notification part of DEC-42.3 ("2 (comment notifications in 3)").
+- C (NT-01, DEC-56.1): The notification omits the actor. An assignee who changes the workflow state gets no notification of that change. (added 2026-12-26, DEC-56.1)
 
-**AT-141  C. Bulk assignee replacement and team change (BK-01, DEC-52.5, DEC-52.6).** (added 2026-12-25, DEC-55.2)
+**AT-141  C. Bulk assignee replacement and team change (BK-01, DEC-52.5, DEC-52.6).** (added 2026-12-25, DEC-55.2) (revised 2026-12-26, DEC-56.2)
 - C (DEC-52.6): A bulk assignee replacement replaces person X with person Y on each selected task. The other assignees stay.
 - C (DEC-52.6): A bulk assignee replacement can remove X instead. The other assignees stay.
 - C (DEC-52.5): A bulk team change changes the responsible team of each selected task.
 - C (DEC-53.1): LIF-03 refuses the bulk team change of a task of a Completed, Cancelled or archived project, for every role.
 - Bulk archive of Done tasks is not part of this test. It comes in Increment 4 (DEC-52.5).
 - AT-106 holds the bulk team change under a concurrent revocation.
+- C (BK-01, DEC-56.2): A bulk action takes at most 100 explicit selected task IDs. (added 2026-12-26, DEC-56.2)
+- C (BK-01, DEC-56.2): Before confirmation, the service shows the action, the selected count and the resulting team or assignees. (added 2026-12-26, DEC-56.2)
+- C (BK-02, DEC-56.2): The service rechecks current visibility, per-action permission, destination eligibility, lifecycle and revision for every selected task within one atomic transaction. (added 2026-12-26, DEC-56.2)
+- C (BK-02, DEC-56.2): One stale, denied or invalid item prevents the whole batch. (added 2026-12-26, DEC-56.2)
+- C (BK-02, DEC-56.2): The errors are non-disclosing. (added 2026-12-26, DEC-56.2)
+- C (BK-02, DEC-56.2): The service commits one activity event for each changed task. (added 2026-12-26, DEC-56.2)
+- C (BK-02, AC-08, DEC-56.2): BK-02 rechecks the per-action permission of each selected task. DEC-56.2 reads it as the permission of the single change. (added 2026-12-26, DEC-56.2)
+- C (AC-08, DEC-56.2): "Any Contributor/administrator who can view the task can edit it or change workflow state, regardless of assignment or team." (added 2026-12-26, DEC-56.2)
+- C (AC-08, AC-15, AC-17, AC-19, DEC-56.2): "The project-link exception in AC-15 overrides ordinary task editing. The lifecycle rules in AC-19 (C / P) and the operational transfer rules in AC-17 (C) also apply." (added 2026-12-26, DEC-56.2)
+- C (AC-17, DEC-56.2): "Creating or re-teaming operational work requires destination-team membership or administrator authority. Newly selected operational assignees must be enabled eligible members of that team." (added 2026-12-26, DEC-56.2)
+- C (AC-02, DEC-56.2): The service refuses the whole batch for a Portfolio viewer. AC-02 gives a Portfolio viewer "No business-data writes". `test_viewer_forbidden` checks the refusal on main. (added 2026-12-26, DEC-56.2)
 
 **AT-142  C. Team retirement checklist (DEC-41.1, DEC-53.1).** (added 2026-12-25, DEC-55.2)
 - C (DEC-41.1): The service refuses to retire a team while the team has outstanding work (`409 team_has_outstanding_work`).
@@ -1015,18 +1029,24 @@ C (DEC-55.2): These tests are parent aliases for items of the Increment 3 row of
 - C (DEC-53.1): An operational task and a task of an Open project still block the retirement.
 - C (DEC-53.1): A project that reopens after the retirement makes its tasks count again.
 
-**AT-143  C. Owner and assignee handover support (ON-02, ON-03, DEC-52.9).** (added 2026-12-25, DEC-55.2)
+**AT-143  C. Owner and assignee handover support (ON-02, ON-03, DEC-52.9).** (added 2026-12-25, DEC-55.2) (revised 2026-12-26, DEC-56.3, DEC-56.4)
 - C (Increment 3 row): Inactive ownership/assignment cases pass.
+- C (DEC-56.3): The next three bullets give the whole content of the bullet above: the card flag, the board filter value and the administrator list. It adds no case of its own. (added 2026-12-26, DEC-56.3)
 - C (DEC-52.9): A board card shows the `needs_active_assignee` flag when its task meets the condition of ON-03.
 - C (DEC-52.9): The board filter offers the `needs_active_assignee` value.
 - C (DEC-52.9): An administrator has a read-only list of projects with an inactive owner.
+- C (DEC-52.9, DEC-56.3): Only an administrator can read this list. Other roles cannot read it. (added 2026-12-26, DEC-56.3)
+- C (ON-02, DEC-56.4): Eligibility means an unsuspended Contributor/administrator who can currently read the task, with team membership where required for operational work. (added 2026-12-26, DEC-56.4)
+- C (ON-02, ON-03, DEC-56.4): A Portfolio viewer is not an eligible assignee. A task that is not Done and has only Portfolio viewers as assignees meets the condition of ON-03. (added 2026-12-26, DEC-56.4)
+- C (ON-02, DEC-56.4): A project owner with the Portfolio viewer role is role-ineligible. The administrator list holds the project. (added 2026-12-26, DEC-56.4)
 - C (DEC-52.9): Owner transfer stays in Increment 4 (AT-19).
 
-**AT-144  C. KX-07 usable position on Back to board (KX-07, DEC-47.17, DEC-52.15).** (added 2026-12-25, DEC-55.2)
+**AT-144  C. KX-07 usable position on Back to board (KX-07, DEC-47.17, DEC-52.15).** (added 2026-12-25, DEC-55.2) (revised 2026-12-26, DEC-56.5)
 - C (DEC-47.17): Back to board restores the usable position of KX-07, that is the scroll position and the loaded pages.
 - C (DEC-52.15): A session-bound memory store in the tab holds the loaded counts, the anchor card IDs and the scroll offset.
 - C (DEC-52.15): The history state keeps only its C content (DEC-29.5, AC-29 rule 10).
 - C (DEC-52.15): A reload loses the position.
+- C (DEC-56.5): When the anchor card has left the board, Back to board scrolls the page to the stored scroll offset. (added 2026-12-26, DEC-56.5)
 
 **AT-145  C. Custom fields in the task create form (KX-06, CF-05, DEC-52.11).** (added 2026-12-25, DEC-55.2)
 - C (DEC-52.11): The create form shows the custom fields of tasks in a "More fields" section. The section is closed by default.
@@ -1153,6 +1173,7 @@ The §12 "Proposed quality requirements" are in 04-non-functional-and-operations
 | Sections 1 and 2.3 | DEC-52 (2026-12-20). Section 1: the range of decisions is DEC-01–DEC-52. DEC-48–DEC-51 changed no text of this document. Section 2.3: the Increment 4 row names bulk archive of Done tasks (BK-01, DEC-52.5). The Increment 3 row does not change. The acceptance test text does not change. AT-56 keeps its named check (DEC-52.11). No marker changes. Old text kept in a "Superseded by DEC-52" note | DEC-52 |
 | Section 5.2 | DEC-50 (2026-12-20), applied by packet 074. Section 5.2: each test of 03-access-control shows its planned increment (DEC-50.1). The AT-70–AT-90 and AT-100–AT-111 rows split into one row for each test. AT-130 shows its team board and two-board samples in Increment 3 and its project page sample in Increment 4 (DEC-50.3). AT-95 shows its comment and team-change parts in Increment 3 and its restore part in Increment 4 (DEC-50.4). AT-130.11–AT-130.13 and AT-95.12–AT-95.14 are not Increment 2 cases. Section 1 keeps DEC-01–DEC-52. The acceptance test text does not change. No marker changes. Old text kept in "Superseded by DEC-50.1", "Superseded by DEC-50.3" and "Superseded by DEC-50.4" notes | DEC-50.1, DEC-50.3, DEC-50.4 |
 | Sections 1, 2.3, 4, 5.2 and 5.15 | DEC-55 (2026-12-25). Section 1: the range of decisions is DEC-01–DEC-55, and the tests of this document run to AT-145. Section 2.3: the Increment 3 row names AT-140–AT-145 (DEC-55.2). Section 4: TEST-01 names AT-140–AT-145 as parent aliases. Section 5.2: ten index entries name their later parts (DEC-55.1), and AT-140–AT-145 are added (DEC-55.2). Section 5.15: new, with AT-140–AT-145. The text of the other acceptance tests does not change. No marker changes. Old text kept in "Superseded by DEC-55" and "Superseded by DEC-55.1" notes | DEC-55 |
+| Sections 1 and 5.15 | DEC-56 (2026-12-26). Section 1: the range of decisions is DEC-01–DEC-56. Section 5.15: a C (DEC-56) note. AT-140 states that the notification omits the actor (DEC-56.1). AT-141 states the BK-01 limit and summary, the BK-02 rules and the roles (DEC-56.2). AT-143 states the whole content of its first bullet and the administrator-only read (DEC-56.3). It also states the C eligibility meaning and the Portfolio viewer outcome (DEC-56.4). AT-144 states the anchor card that left the board (DEC-56.5). No existing bullet changes. The index does not change. No marker changes. Old text kept in a "Superseded by DEC-56" note | DEC-56 |
 
 ### 6.3 Added requirements
 
