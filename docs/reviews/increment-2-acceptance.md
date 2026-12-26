@@ -5,7 +5,7 @@
 | **Document** | `docs/reviews/increment-2-acceptance.md` |
 | **Date** | 2026-12-24 (first version 2026-12-11, second version 2026-12-17). Rerun 2026-12-26 (packet 128) |
 | **Acceptance commit** | `66f6ed9` (merge of PR #160, packet 097). Second version: `9f15750`. Rerun of the open cases: `9a86c0d` (merge of PR #188), section 11 |
-| **Status** | Evidence for the approver. This record decides nothing |
+| **Status** | Evidence for the approver. This record decides nothing. David Tidey accepted Increment 2 on 2026-12-26 (DEC-57.5). Section 12 gives the answers (revised 2026-12-26, DEC-57) |
 | **Approver** | David Tidey (DEC-37.1) |
 | **Run record** | `docs/reviews/increment-2-catalogue-run.md` (packets 060, 098 and 128) |
 
@@ -22,6 +22,8 @@ Packet 098 updates the record to the new acceptance commit `66f6ed9` (2026-12-24
 - It lists the current items for the approver, and section 10 gives the decision that is open.
 
 Packet 128 reruns the 9 open cases of section 10 on the new acceptance commit `9a86c0d` (2026-12-26), as section 10.5, step 4, asks. Section 11 gives the result. Sections 1 to 9 keep the state on `66f6ed9`. Notes in sections 3.3, 8.3 and 10 point to section 11.
+
+Packet 131 adds section 12 (2026-12-26). It gives the answers of DEC-57 to the items of section 11.4, the acceptance of Increment 2 and the counts after DEC-57. (added 2026-12-26, DEC-57)
 
 This record decides nothing. It changes no requirement, marker, decision, test result or replacement gate.
 
@@ -685,3 +687,76 @@ Status of the Increment 2 parts of the 45 parent tests (section 2.2 rules):
 Section 5, deliverable "Status control and drag": the board pending indicator exists on `9a86c0d` (packet 105). The four board pending cases pass. So the deliverable is Built on `9a86c0d`.
 
 GATE-I2 (section 3) and the conditions of section 4 do not change. Section 11.4, item 3, gives the question about the AT-130 evidence.
+
+## 12. Approver answers and acceptance (DEC-57)
+
+DEC-57 (07-decision-register, section 5.36) records the answers of David Tidey of 2026-12-26. This section gives them. Sections 10 and 11 keep the run results on `9a86c0d`. (added 2026-12-26, DEC-57)
+
+### 12.1 Answers to the items of section 11.4
+
+1. **AT-31.7 and AT-136.9 wait for a screen reader session.**
+   - Answer (2026-12-26, DEC-57.1): A. David Tidey ran M4, the M4 repeat of M7, and M8 again on 2026-12-26.
+   - Place: the demo `https://pm-demo.tidey.com`. The demo runs commit `a0fbc40`.
+   - Tools: Windows Narrator, the screen reader built into Windows 11, in Microsoft Edge, on Windows 11. The versions are not recorded.
+   - Result: M4, the M4 repeat of M7 and M8 pass. The session found no blocking accessibility fault.
+   - So AT-31.7 and AT-136.9 are Pass. AT-136.10 (M8) stays Pass.
+   - Facts: `a0fbc40` (merge of PR #183, packet 118) is an ancestor of `9a86c0d`. `git log --oneline a0fbc40..9a86c0d` lists the merges of packets 120 to 125.
+   - Facts: packets 120, 121, 122, 123 and 125 change test files only. Packet 124 records DEC-55 in documents and two doc tests. No screen or control that M4 or M7 uses changes between the two commits.
+   - `docs/reviews/increment-2-manual-sessions.md` holds the results.
+
+2. **AT-136.11 is measured in Chromium only.**
+   - Answer (2026-12-26, DEC-57.2): B. A DEC defers the Firefox and Safari part with the four DEC-37.2 fields.
+   - Owner: David Tidey.
+   - Reason: the E2E runner has Chromium only. All 40 Chromium samples meet 100 ms (highest 32.0 ms), and the case is P. Edge and Chrome use the Chromium engine.
+   - Impact: the four actions are not timed in Firefox and Safari for Increment 2.
+   - Replacement gate: the browser check of the pilot fleet in Increment 7 (DEC-47.7).
+   - AT-136.11 is Deferred, with its Chromium part measured. A deferral is not automatic acceptance (DEC-37.2).
+
+3. **The AT-130.1 evidence is a run on `c9395f6`.**
+   - Answer (2026-12-26, DEC-57.3): B. David Tidey accepts run `2570a4ac191e` on `c9395f6` as the AT-130.1 acceptance evidence, as DEC-50.18 names it.
+   - No new measurement run follows. The recommendation of a quiet-host `make measure-at130` run is not selected.
+
+4. **GitHub run results.**
+   - Answer (2026-12-26, DEC-57.4): confirmed. David Tidey confirms `CI` run 51923294016 and `E2E` run 51923294090 on `9a86c0d`. Both completed with success.
+   - DEC-50.16 did the same for `9f15750`.
+
+### 12.2 Increment 2 acceptance
+
+Answer (2026-12-26, DEC-57.5): accepted. David Tidey accepts Increment 2 on 2026-12-26 under 06, section 2.1, "Feature acceptance" (TEST-01).
+
+- The evidence is the rerun on `9a86c0d` (section 11) and the session of DEC-57.1.
+- The deferrals of the close-out are AT-137.12 (DEC-54.1) and the Firefox and Safari part of AT-136.11 (DEC-57.2). Each deferral keeps its replacement gate open.
+- The earlier deferrals AT-108.33 (DEC-50.10), AT-136.8 and AT-136.29 (DEC-50.8) also keep their replacement gates.
+- A deferral is not automatic acceptance (DEC-37.2).
+- By DEC-37.16, packets 012 and 013 (the demo slice) now count as Increment 2 delivery.
+- The steps of section 10.6 are done. Step 3 of its recommendation, the quiet-host AT-130 run, is not selected (DEC-57.3).
+
+### 12.3 Counts after DEC-57
+
+The counts come from the case states of the run record, section 9, with the answers of DEC-57.1 and DEC-57.2.
+
+| State | Child cases after DEC-57 | On `9a86c0d` (section 11.5) |
+|---|---|---|
+| Pass | 430 | 428 |
+| Fail | 0 | 0 |
+| Manual pending | 0 | 2 |
+| Gap | 0 | 1 |
+| Deferred | 5 | 4 |
+| **Increment 2 cases** | **435** | **435** |
+| Out of Increment 2 | 7 | 7 |
+
+- AT-31.7 and AT-136.9 change from Manual pending to Pass (DEC-57.1).
+- AT-136.11 changes from Gap to Deferred (DEC-57.2).
+- The 5 Deferred cases are AT-108.33, AT-136.8, AT-136.29, AT-137.12 and AT-136.11. Each has the four DEC-37.2 fields.
+
+Status of the Increment 2 parts of the 45 parent tests (section 2.2 rules):
+
+| Status | Count after DEC-57 | Count on `9a86c0d` | Tests that changed |
+|---|---|---|---|
+| Pass | 45 | 43 | AT-31 (Manual pending to Pass) and AT-136 (Gap to Pass, with AT-136.8, AT-136.11 and AT-136.29 Deferred) |
+| Manual pending | 0 | 1 | |
+| Gap | 0 | 1 | |
+| Fail | 0 | 0 | |
+| Total | 45 | 45 | |
+
+No Increment 2 case is Fail, Manual pending or Gap. DEC-57.5 accepts Increment 2 with the 5 Deferred cases. GATE-I2 (section 3) and the conditions of section 4 do not change.
