@@ -8,7 +8,7 @@
 | **Commit on main** | `db2de8c` (merge of PR #177, packet 113) |
 | **Decision** | DEC-52.16 (C): the approved Increment 3 plan of spec 065, with its row I3-21 |
 | **Status** | Catalogue only. Every case is Not run. The Increment 3 acceptance run (I3-23) runs the catalogue and records the results |
-| **Revision** | 2026-12-26, packet 127 (`docs/specs/127-i3-catalogue-new-parents.md`), DEC-55.2: section 8 holds the cases of AT-140 to AT-145. Their evidence cites main at `9a86c0d` (merge of PR #188) |
+| **Revision** | 2026-12-26, packet 127 (`docs/specs/127-i3-catalogue-new-parents.md`), DEC-55.2: section 8 holds the cases of AT-140 to AT-145. Their evidence cites main at `9a86c0d` (merge of PR #188). 2026-12-26, packet 130 (`docs/specs/130-i3-catalogue-dec-56-cases.md`), DEC-56: section 8 adds 41 cases to AT-140, AT-141, AT-143 and AT-144. Six AT-143 cases change from P to C. The added cases cite main at `572d242` (merge of PR #193) |
 
 ## 1. Purpose
 
@@ -53,7 +53,7 @@ This catalogue holds the atomic child cases of Increment 3. TEST-01 (C) asks for
 
 ### 2.4 Planned evidence
 
-- A pytest test on main at `db2de8c`: `file::test`. The cases of section 8 cite main at `9a86c0d` (packet 127).
+- A pytest test on main at `db2de8c`: `file::test`. The cases of section 8 cite main at `9a86c0d` (packet 127). The cases that packet 130 adds cite main at `572d242`.
 - A Vitest or Playwright test on main: the file and the test title in quotes. A title with `%s`, `%i` or `${...}` is a parametrised test. The case that it covers follows the title in brackets where necessary. A Playwright step follows its test title as "step" and the step title.
 - "Manual": a recorded manual session by David. The cell says what David must do. Section 12 lists every manual case.
 - "Gap": no test on main proves the case. "Gap. Partial:" or "Gap. Contradicting:" names a test that proves only a part, or that asserts another result. Section 11 lists every gap. This catalogue invents no test.
@@ -1048,7 +1048,8 @@ DEC-55.2 (C) adds the parent tests AT-140 to AT-145 for the Increment 3 items th
 
 - Each case comes only from the parent text in 06, section 5.15, and from the DEC text that the parent names.
 - "Content that the sources do not state (DEC-55.2)" in 07, section 5.34, lists the C rules that the parents do not restate. They give no case here. Open items 33 to 37 record them.
-- The planned evidence of the cases of this section cites tests on main at `9a86c0d` (packet 127). The other sections cite `db2de8c`.
+- DEC-56 (C) adds the content of open items 33 to 37 to AT-140, AT-141, AT-143 and AT-144. Packet 130 derives its cases: AT-140.8, AT-141.12 to AT-141.46, AT-143.16 to AT-143.19 and AT-144.12. AT-143.1, AT-143.3, AT-143.5, AT-143.7, AT-143.8 and AT-143.15 are C by DEC-56.4.
+- The planned evidence of the cases of this section cites tests on main at `9a86c0d` (packet 127). The cases that packet 130 adds cite main at `572d242`. The other sections cite `db2de8c`.
 - The Increment 3 cases can use the access fixture with the rows of each test (DEC-55.5).
 
 ### AT-140 Status-change notifications
@@ -1064,6 +1065,7 @@ Parent: C. Index: 3. Increment 3 part: all. The comment notification part of DEC
 | AT-140.5 | C (Increment 3 row) | ACC, a task with `contributor` and `admin` as assignees. `contributor` is then suspended | The owner moves the task to Blocked | `contributor` gets no status notification | NT-01, 06 section 2.3 (Increment 3 row), DEC-42.3, OPS-02 | `api/tests/test_task_notifications.py::test_ineligible_assignee_not_notified` (the `suspended` change) | Not run |
 | AT-140.6 | C (DEC-42.3) | WEB, an inbox answer with a status notification to Blocked | Opens the inbox | The inbox lists the status notification | NT-01, DEC-42.3 | `web/src/Inbox.test.tsx` "labels the status and comment kinds (NT-01, AT-64)" | Not run |
 | AT-140.7 | C (DEC-42.3) | ACC, the setup of AT-140.1 | The owner moves the task to Blocked | `admin` gets a status notification of the change | NT-01, DEC-42.3 | `api/tests/test_task_notifications.py::test_nt01_status_notifies_assignees_not_actor` | Not run |
+| AT-140.8 | C (DEC-56.1) | ACC, the setup of AT-140.1 | The owner moves the task to Blocked | The owner gets no status notification of the change | NT-01, DEC-42.3, DEC-56.1 | `api/tests/test_task_notifications.py::test_nt01_status_notifies_assignees_not_actor` | Not run |
 
 ### AT-141 Bulk assignee replacement and team change
 
@@ -1082,6 +1084,41 @@ Parent: C. Index: 3. Increment 3 part: all. Bulk archive of Done tasks is Increm
 | AT-141.9 | C (DEC-53.1) | ACC, a task of a Completed project that is not archived, which the acting Contributor reads | The Contributor runs a bulk team change on the task | The service refuses the team change of the task | LIF-03, DEC-53.1 | Gap. Partial: `api/tests/test_bulk_api.py::test_bk02_replacement_denied` (`closed-project`) refuses a replacement, not a team change | Not run |
 | AT-141.10 | C (DEC-53.1) | ACC, a task of a Cancelled project that is not archived, which the acting Contributor reads | The Contributor runs a bulk team change on the task | The service refuses the team change of the task | LIF-03, DEC-53.1 | Gap | Not run |
 | AT-141.11 | C (DEC-53.1) | ACC, a Platform task of Old pilot, which is Completed and archived | The owner runs a bulk team change to Data on the task | The service refuses the team change of the task | LIF-03, DEC-53.1 | `api/tests/test_bulk_api.py::test_bk02_denied_items` | Not run |
+| AT-141.12 | C (DEC-56.2) | ACC, 100 Platform tasks of Intranet refresh | The owner runs a bulk team change to Data on the 100 tasks | The service accepts the batch | BK-01, DEC-56.2 | `api/tests/test_bulk_api.py::test_bk01_hundred_ids` | Not run |
+| AT-141.13 | C (DEC-56.2) | ACC, 101 task IDs | The owner asks for a bulk team change to Data on the 101 tasks, as a preview and as a write | The service refuses each request | BK-01, DEC-56.2 | `api/tests/test_bulk_api.py::test_bk01_body_refused` (`101-ids`, `101-writes`) | Not run |
+| AT-141.14 | C (DEC-56.2) | ACC, one task ID and a board filter in place of explicit task IDs | The owner asks for the preview of a bulk team change with the filter | The service refuses the request | BK-01, DEC-56.2 | `api/tests/test_bulk_api.py::test_bk01_body_refused` (`filter`) | Not run |
+| AT-141.15 | C (DEC-56.2) | WEB, a project board with 101 cards in select mode, with 100 cards selected | Selects card 101 | The screen does not let the user select card 101 | BK-01, DEC-56.2 | `web/src/BoardSelect.test.tsx` "bk01 the selection holds at most 100 cards, and leaving select mode clears it" | Not run |
+| AT-141.16 | C (DEC-56.2) | ACC, two Platform tasks of Intranet refresh | The owner asks for the preview of a bulk team change to Data on the two tasks | The preview states the action, a team change | BK-01, DEC-56.2 | `api/tests/test_bulk_api.py::test_preview_team_change_changes_nothing` | Not run |
+| AT-141.17 | C (DEC-56.2) | ACC, the setup of AT-141.16 | The owner asks for the preview of a bulk team change to Data on the two tasks | The preview gives the selected count, 2 | BK-01, DEC-56.2 | `api/tests/test_bulk_api.py::test_preview_team_change_changes_nothing` | Not run |
+| AT-141.18 | C (DEC-56.2) | ACC, the setup of AT-141.16 | The owner asks for the preview of a bulk team change to Data on the two tasks | The preview gives Data as the resulting team of each task | BK-01, DEC-56.2 | `api/tests/test_bulk_api.py::test_preview_team_change_changes_nothing` | Not run |
+| AT-141.19 | C (DEC-56.2) | ACC, an Intranet refresh task with `contributor` (X) as its only assignee | The owner asks for the preview of a bulk assignee replacement of X with `stranger` (Y) | The preview gives Y as the resulting assignee of the task | BK-01, DEC-52.6, DEC-56.2 | `api/tests/test_bulk_api.py::test_preview_replacement_shows_assignees` | Not run |
+| AT-141.20 | C (DEC-56.2) | WEB, a project board with two selected cards and the action Change team to Data | Selects Preview | The dialog shows the selected count | BK-01, DEC-56.2 | `web/src/BoardSelect.test.tsx` "bk02 preview then confirm sends the selected IDs and the preview revisions" | Not run |
+| AT-141.21 | C (DEC-56.2) | WEB, the setup of AT-141.20 | Selects Preview | The dialog shows Data as the resulting team | BK-01, DEC-56.2 | `web/src/BoardSelect.test.tsx` "bk02 preview then confirm sends the selected IDs and the preview revisions" | Not run |
+| AT-141.22 | C (DEC-56.2) | WEB, a project board with one selected card that has Ada as assignee, and the action Replace assignee of Ada with Bea | Selects Preview | The dialog shows Bea as the resulting assignee | BK-01, DEC-52.6, DEC-56.2 | `web/src/BoardSelect.test.tsx` "bk02 cancel closes the dialog and sends no write" | Not run |
+| AT-141.23 | C (DEC-56.2) | WEB, the setup of AT-141.20 | Selects Preview | The dialog shows the action | BK-01, DEC-56.2 | Gap | Not run |
+| AT-141.24 | C (DEC-56.2) | ACC, 99 Platform tasks of Intranet refresh and one Platform task of Private budget, which `contributor` cannot read | `contributor` runs a bulk team change to Data on the 100 tasks | The service refuses the batch | BK-02, DEC-56.2 | `api/tests/test_bulk_api.py::test_bk02_last_of_hundred_hidden` | Not run |
+| AT-141.25 | C (DEC-56.2) | ACC, an operational Platform task. The owner is not a member of Data | The owner runs a bulk team change to Data on the task | The service refuses the batch | BK-02, AC-17, DEC-56.2 | `api/tests/test_bulk_api.py::test_bk02_denied_items` | Not run |
+| AT-141.26 | C (DEC-56.2) | ACC, a Platform task of Intranet refresh. Legacy is a retired team | An administrator runs a bulk team change to Legacy on the task | The service refuses the batch | BK-02, DEC-56.2 | `api/tests/test_bulk_api.py::test_destination_team_refused` (`retired`) | Not run |
+| AT-141.27 | C (DEC-56.2) | ACC, an Intranet refresh task and a Private budget task, each with `admin` (X) as assignee. `contributor` (Y) cannot read Private budget | The owner runs a bulk assignee replacement of X with Y on the two tasks | The service refuses the batch | BK-02, TK-03.P, DEC-56.2 | `api/tests/test_bulk_api.py::test_replacement_ineligible_person` | Not run |
+| AT-141.28 | C (DEC-56.2) | ACC, an archived Platform task of Intranet refresh | The owner runs a bulk team change to Data on the task | The service refuses the batch | BK-02, AC-19, DEC-56.2 | `api/tests/test_bulk_api.py::test_bk02_denied_items` | Not run |
+| AT-141.29 | C (DEC-56.2) | ACC, two Platform tasks of Intranet refresh. The owner asks for the preview of a bulk team change to Data, then moves the second task to In Progress | The owner confirms the bulk team change with the revisions of the preview | The service refuses the batch | BK-02, DEC-56.2 | `api/tests/test_bulk_api.py::test_bk02_stale_after_preview` | Not run |
+| AT-141.30 | C (DEC-56.2) | ACC, the setup of AT-141.29 | The owner confirms the bulk team change with the revisions of the preview | The first task keeps its team | BK-02, DEC-56.2 | `api/tests/test_bulk_api.py::test_bk02_stale_after_preview` | Not run |
+| AT-141.31 | C (DEC-56.2) | ACC, a Platform task of Intranet refresh, and the tasks of AT-141.25 and AT-141.28 | The owner runs a bulk team change to Data on the three tasks | The Intranet refresh task keeps its team | BK-02, DEC-56.2 | `api/tests/test_bulk_api.py::test_bk02_denied_items` | Not run |
+| AT-141.32 | C (DEC-56.2) | ACC, the setup of AT-141.27 | The owner runs a bulk assignee replacement of X with Y on the two tasks | The Intranet refresh task keeps X as its assignee | BK-02, TK-03.P, DEC-56.2 | Gap. Partial: `api/tests/test_bulk_api.py::test_replacement_ineligible_person` checks the answer and the notifications, not the stored assignees | Not run |
+| AT-141.33 | C (DEC-56.2) | ACC, two Platform tasks of Intranet refresh with `contributor` as assignee. The batch fails after it changed the first task | The owner runs a bulk team change to Data on the two tasks | No selected task changes | BK-02, DEC-56.2 | `api/tests/test_bulk_api.py::test_bk02_partial_failure_changes_nothing` (`change_team`) | Not run |
+| AT-141.34 | C (DEC-56.2) | ACC, the tasks of AT-141.33. The batch fails after it changed the first task | The owner runs a bulk assignee replacement of `contributor` with `stranger` on the two tasks | No selected task changes | BK-02, DEC-56.2 | `api/tests/test_bulk_api.py::test_bk02_partial_failure_changes_nothing` (`replace_assignee`) | Not run |
+| AT-141.35 | C (DEC-56.2) | ACC, the setup of AT-141.24 | `contributor` runs the bulk team change to Data on the 100 tasks | The answer names neither the Private budget task nor its project | BK-02, DEC-56.2 | `api/tests/test_bulk_api.py::test_bk02_last_of_hundred_hidden` | Not run |
+| AT-141.36 | C (DEC-56.2) | WEB, three selected cards. The preview answer refuses the first card as not found and the third card as denied | Selects Preview | The message does not name the first card | BK-02, DEC-56.2 | `web/src/BoardSelect.test.tsx` "bk02 a rejected preview counts a not_found item and never names it" | Not run |
+| AT-141.37 | C (DEC-56.2) | ACC, three Platform tasks of Intranet refresh | The owner runs a bulk team change to Data on the three tasks | Each task has one activity event of the team change | BK-02, DEC-56.2 | `api/tests/test_bulk_api.py::test_team_change_of_three_tasks` | Not run |
+| AT-141.38 | C (DEC-56.2) | ACC, two Intranet refresh tasks with `contributor` (X) as assignee | The owner runs a bulk assignee replacement of X with `stranger` (Y) on the two tasks | Each task has one activity event of the replacement | BK-02, DEC-52.6, DEC-56.2 | Gap. Partial: `api/tests/test_bulk_api.py::test_replacement_notifies_new_assignee` checks the last activity entry of each task, not the number of entries | Not run |
+| AT-141.39 | C (DEC-56.2) | ACC, three Platform tasks of Intranet refresh, an organisation project. `stranger` is a Contributor with no team membership and no assignment | `stranger` runs a bulk team change to Data on the three tasks | The responsible team of each task is Data | AC-08, BK-02, DEC-56.2 | Gap | Not run |
+| AT-141.40 | C (DEC-56.2) | ACC, three Platform tasks of Research pipeline. `contributor` reads them through the Platform grant and is not an assignee | `contributor` runs a bulk team change to Data on the three tasks | The responsible team of each task is Data | AC-08, BK-02, DEC-56.2 | Gap. Partial: `api/tests/test_bulk_concurrency.py::test_at106_bulk_team_change_grant_removal` (`bulk`) checks this change, with a concurrent grant removal after the write | Not run |
+| AT-141.41 | C (DEC-56.2) | ACC, Platform tasks of Intranet refresh, Research pipeline and Private budget | An administrator runs a bulk team change to Data on the three tasks | The service accepts the batch | AC-08, BK-02, DEC-56.2 | `api/tests/test_bulk_live.py::test_departures_only_for_readable_tasks` | Not run |
+| AT-141.42 | C (DEC-56.2) | ACC, a To Do and an In Progress operational Data task. `admin` is not a member of Platform | An administrator runs a bulk team change to Platform on the two tasks | The service accepts the batch | AC-17, BK-02, DEC-56.2 | `api/tests/test_bulk_api.py::test_retirement_checklist` | Not run |
+| AT-141.43 | C (DEC-56.2) | ACC, an operational Platform task. `contributor` is a member of Platform and of Data | `contributor` runs a bulk team change to Data on the task | The service accepts the batch | AC-17, BK-02, DEC-56.2 | Gap | Not run |
+| AT-141.44 | C (DEC-56.2) | ACC, an operational Platform task with `contributor` (X) as assignee. `stranger` (Y) is not a member of Platform | The owner runs a bulk assignee replacement of X with Y on the task | The service refuses the batch | AC-17, BK-02, DEC-56.2 | Gap | Not run |
+| AT-141.45 | C (DEC-56.2) | ACC, the task of AT-141.44. `suspended` (Y) is a suspended member of Platform | The owner runs a bulk assignee replacement of X with Y on the task | The service refuses the batch | AC-17, BK-02, DEC-56.2 | Gap | Not run |
+| AT-141.46 | C (DEC-56.2) | ACC | `viewer` asks for a bulk team change and a bulk assignee replacement, each as a preview and as a write | The service refuses each request | AC-02, BK-02, DEC-56.2 | `api/tests/test_bulk_api.py::test_viewer_forbidden` | Not run |
 
 ### AT-142 Team retirement checklist
 
@@ -1110,25 +1147,29 @@ Parent: C. Index: 3. Increment 3 part: all. "Open project" means a project that 
 
 ### AT-143 Owner and assignee handover support
 
-Parent: C / P. Index: 3. Increment 3 part: all, except owner transfer (section 10). The condition of the flag comes from ON-03: state not Done and no stored assignee currently eligible. Bullet 1 of the parent, "Inactive ownership/assignment cases pass", gives no case of its own (open item 35).
+Parent: C. Index: 3. Increment 3 part: all, except owner transfer (section 10). The condition of the flag comes from ON-03: state not Done and no stored assignee currently eligible. Bullet 1 of the parent, "Inactive ownership/assignment cases pass", gives no case of its own (DEC-56.3). DEC-56.4 makes the eligibility sentence of ON-02 C, so every case of AT-143 is C.
 
 | ID | Basis | Setup | Action | Expected outcome | Source | Planned evidence | State |
 |---|---|---|---|---|---|---|---|
-| AT-143.1 | P (ON-02 eligibility sentence, open item 36) | ACC, a To Do task of Intranet refresh whose only assignee is suspended | The owner reads the project board | The card of the task shows the `needs_active_assignee` flag | ON-02, ON-03, DEC-52.9 | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_on_project_board` | Not run |
+| AT-143.1 | C (DEC-56.4) | ACC, a To Do task of Intranet refresh whose only assignee is suspended | The owner reads the project board | The card of the task shows the `needs_active_assignee` flag | ON-02, ON-03, DEC-52.9 | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_on_project_board` | Not run |
 | AT-143.2 | C (DEC-52.9) | ACC, a To Do task of Intranet refresh with no assignee | The owner reads the project board | The card of the task shows the `needs_active_assignee` flag | ON-03, DEC-52.9 | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_on_project_board` | Not run |
-| AT-143.3 | P (ON-02 eligibility sentence, open item 36) | ACC, a To Do task of Intranet refresh with a suspended assignee and `contributor` as assignees | The owner reads the project board | The card of the task does not show the flag | ON-02, ON-03, DEC-52.9 | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_on_project_board` | Not run |
+| AT-143.3 | C (DEC-56.4) | ACC, a To Do task of Intranet refresh with a suspended assignee and `contributor` as assignees | The owner reads the project board | The card of the task does not show the flag | ON-02, ON-03, DEC-52.9 | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_on_project_board` | Not run |
 | AT-143.4 | C (DEC-52.9) | ACC, a Done task of Intranet refresh with no assignee | The owner reads the project board with Done set to all | The card of the task does not show the flag | ON-03, DEC-52.9 | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_on_project_board` | Not run |
-| AT-143.5 | P (ON-02 eligibility sentence, open item 36) | ACC, an operational Platform task whose only assignee is `stranger`, who is not a member of Platform | The owner reads the operational cards of the Platform team board | The card of the task shows the `needs_active_assignee` flag | ON-02, ON-03, DEC-52.9, AC-17 | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_operational_needs_membership` | Not run |
+| AT-143.5 | C (DEC-56.4) | ACC, an operational Platform task whose only assignee is `stranger`, who is not a member of Platform | The owner reads the operational cards of the Platform team board | The card of the task shows the `needs_active_assignee` flag | ON-02, ON-03, DEC-52.9, AC-17 | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_operational_needs_membership` | Not run |
 | AT-143.6 | C (DEC-52.9) | WEB, a board answer with one flagged card and one card without the flag. The screen shows the flag as "Needs an active assignee" | Opens the board | The flagged card shows the `needs_active_assignee` flag | ON-03, DEC-52.9 | `web/src/BoardSelect.test.tsx` "on03 the card shows the handover flag" | Not run |
-| AT-143.7 | P (ON-02 eligibility sentence, open item 36) | ACC, the tasks of AT-143.1 to AT-143.4 and a task with an eligible assignee | The owner reads the project board with the filter value `needs_active` | The board holds only the cards with the flag | ON-02, ON-03, DEC-52.9 | `api/tests/test_needs_active_assignee.py::test_on02_filter_needs_active_on_project_board` | Not run |
-| AT-143.8 | P (ON-02 eligibility sentence, open item 36) | ACC, the same tasks, and an operational Platform task with `contributor` as assignee | `contributor` reads the Platform team board with the filter value `needs_active` | The board holds the flagged cards | ON-02, ON-03, DEC-52.9 | `api/tests/test_needs_active_assignee.py::test_on02_filter_needs_active_on_team_board` | Not run |
+| AT-143.7 | C (DEC-56.4) | ACC, the tasks of AT-143.1 to AT-143.4 and a task with an eligible assignee | The owner reads the project board with the filter value `needs_active` | The board holds only the cards with the flag | ON-02, ON-03, DEC-52.9 | `api/tests/test_needs_active_assignee.py::test_on02_filter_needs_active_on_project_board` | Not run |
+| AT-143.8 | C (DEC-56.4) | ACC, the same tasks, and an operational Platform task with `contributor` as assignee | `contributor` reads the Platform team board with the filter value `needs_active` | The board holds the flagged cards | ON-02, ON-03, DEC-52.9 | `api/tests/test_needs_active_assignee.py::test_on02_filter_needs_active_on_team_board` | Not run |
 | AT-143.9 | C (DEC-52.9) | WEB, a project board | Opens the filters and selects the filter value "Needs an active assignee" (option `needs_active`) | The board shows only the flagged card | ON-03, DEC-52.9 | `web/src/BoardSelect.test.tsx` "on02 the filter value goes to the API and to the address". The test mocks the filtered answer. AT-143.7 proves the server filter | Not run |
 | AT-143.10 | C (DEC-52.9) | ACC, Intranet refresh and Old pilot owned by a suspended Contributor | An administrator reads the list of projects with an inactive owner | The list holds both projects of the suspended owner | ON-02, DEC-52.9 | `api/tests/test_inactive_owner_projects.py::test_on02_list_names_suspended_and_viewer_owners` | Not run |
 | AT-143.11 | C (DEC-52.9) | ACC, every project owned by an enabled Contributor or an administrator | An administrator reads the list of projects with an inactive owner | The list is empty | ON-02, DEC-52.9, AC-04 | `api/tests/test_inactive_owner_projects.py::test_on02_list_excludes_enabled_contributor_owners` | Not run |
 | AT-143.12 | C (DEC-52.9) | WEB, a users page answer with two projects that have an inactive owner | An administrator opens the projects with an inactive owner | The screen lists both projects | ON-02, DEC-52.9 | `web/src/AdminRetireTeam.test.tsx` "on02 the users page lists the projects with an inactive owner, read-only" | Not run |
 | AT-143.13 | C (DEC-52.9) | WEB, the list of AT-143.12 | Looks for a control on the list | The list offers no control that changes a project or its owner | ON-02, DEC-52.9 | Gap. Partial: `web/src/AdminRetireTeam.test.tsx` "on02 the users page lists the projects with an inactive owner, read-only" checks the rows and that no transfer button exists, but no other change control | Not run |
 | AT-143.14 | C (DEC-52.9) | WEB, the setup of AT-143.6 | Opens the board | The card without the flag does not show the `needs_active_assignee` flag | ON-03, DEC-52.9 | `web/src/BoardSelect.test.tsx` "on03 the card shows the handover flag" | Not run |
-| AT-143.15 | P (ON-02 eligibility sentence, open item 36) | ACC, the setup of AT-143.8 | `contributor` reads the Platform team board with the filter value `needs_active` | The board holds no card of a task with an eligible assignee | ON-02, ON-03, DEC-52.9 | `api/tests/test_needs_active_assignee.py::test_on02_filter_needs_active_on_team_board` | Not run |
+| AT-143.15 | C (DEC-56.4) | ACC, the setup of AT-143.8 | `contributor` reads the Platform team board with the filter value `needs_active` | The board holds no card of a task with an eligible assignee | ON-02, ON-03, DEC-52.9 | `api/tests/test_needs_active_assignee.py::test_on02_filter_needs_active_on_team_board` | Not run |
+| AT-143.16 | C (DEC-56.3) | ACC, Intranet refresh owned by a suspended Contributor | `owner`, `contributor` and `viewer` each read the list of projects with an inactive owner | The service refuses each read | ON-02, DEC-52.9, DEC-56.3 | `api/tests/test_inactive_owner_projects.py::test_on02_list_for_administrators_only` | Not run |
+| AT-143.17 | C (DEC-56.4) | ACC, a To Do task of Intranet refresh whose only assignee is `viewer`, a Portfolio viewer | The owner reads the project board | The card of the task shows the `needs_active_assignee` flag | ON-02, ON-03, DEC-52.9, DEC-56.4 | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_on_project_board` | Not run |
+| AT-143.18 | C (DEC-56.4) | ACC, Research pipeline owned by `outsider`, an enabled Portfolio viewer | An administrator reads the list of projects with an inactive owner | The list holds Research pipeline | ON-02, DEC-52.9, DEC-56.4 | `api/tests/test_inactive_owner_projects.py::test_on02_list_names_suspended_and_viewer_owners` | Not run |
+| AT-143.19 | C (DEC-56.4) | ACC, a To Do task of Private budget whose only assignee is `contributor`, who cannot read Private budget | The owner reads the project board | The card of the task shows the `needs_active_assignee` flag | ON-02, ON-03, DEC-52.9, DEC-56.4 | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_follows_project_access` | Not run |
 
 ### AT-144 KX-07 usable position on Back to board
 
@@ -1147,6 +1188,7 @@ Parent: C. Index: 3. Increment 3 part: all.
 | AT-144.9 | C (DEC-52.15) | WEB, the setup of AT-144.5 | Opens a task from the board | The session-bound memory store holds the scroll offset | KX-07, DEC-52.15 | `web/src/BoardPosition.test.tsx` "KX-07 usable position: opening a task from the %s stores the position, not in the history state" (project board, team board) | Not run |
 | AT-144.10 | C (DEC-52.15) | WEB and E2E, the setup of AT-144.5 | Opens a task from the board | The history state holds no task title | KX-07, DEC-52.15, DEC-29.5, AC-29 rule 10 | `web/src/BoardPosition.test.tsx` "KX-07 usable position: opening a task from the %s stores the position, not in the history state" (project board, team board), `e2e/tests/team-board-order.spec.ts` "KX-07 usable position: Back to board restores the loaded pages and the scroll position", step "Back to board link: 60 cards and the same place of card 55" | Not run |
 | AT-144.11 | C (DEC-52.15) | WEB and E2E, the setup of AT-144.7 | Opens the board with the return state | The page does not scroll to the stored offset | KX-07, DEC-52.15 | `web/src/BoardPosition.test.tsx` "KX-07 usable position: %s opens the board at the top" (an empty store), `e2e/tests/team-board-order.spec.ts` "KX-07 usable position: Back to board restores the loaded pages and the scroll position", step "a reload loses the position: the board opens at the top with one page" | Not run |
+| AT-144.12 | C (DEC-56.5) | WEB, a project board visit with a stored scroll offset of 1234 px and a stored anchor card that is no longer on the board | Returns to the board with Back to board | The page scrolls to the stored scroll offset of 1234 px | KX-07, DEC-52.15, DEC-56.5 | `web/src/BoardPosition.test.tsx` "KX-07 usable position: an anchor that left the board gives the stored offset" | Not run |
 
 ### AT-145 Custom fields in the task create form
 
@@ -1199,13 +1241,13 @@ Parent: C. Index: 3. Increment 3 part: all. AT-56.1 to AT-56.6 test the same DEC
 | AT-123 | C | 3 | AT-123.1–AT-123.17 | 17 |
 | AT-130 | C | 2 (team board and two-board samples in 3, project page sample in 4, export running in 6, final in 7) | AT-130.11, AT-130.13 | 2 |
 | AT-139 | C | 2 (team board in 3) | AT-139.8–AT-139.17 | 10 |
-| AT-140 | C | 3 | AT-140.1–AT-140.7 | 7 |
-| AT-141 | C | 3 | AT-141.1–AT-141.11 | 11 |
+| AT-140 | C | 3 | AT-140.1–AT-140.8 | 8 |
+| AT-141 | C | 3 | AT-141.1–AT-141.46 | 46 |
 | AT-142 | C | 3 | AT-142.1–AT-142.18 | 18 |
-| AT-143 | C / P | 3 | AT-143.1–AT-143.15 | 15 |
-| AT-144 | C | 3 | AT-144.1–AT-144.11 | 11 |
+| AT-143 | C | 3 | AT-143.1–AT-143.19 | 19 |
+| AT-144 | C | 3 | AT-144.1–AT-144.12 | 12 |
 | AT-145 | C | 3 | AT-145.1–AT-145.13 | 13 |
-| **Total** | | **31 parents** | | **428** |
+| **Total** | | **31 parents** | | **469** |
 
 ### 9.2 Parents of the 03 access tests
 
@@ -1239,20 +1281,20 @@ Parent: C. Index: 3. Increment 3 part: all. AT-56.1 to AT-56.6 test the same DEC
 | AT-107 | C | 2 (team board in 3, grant removal and project page in 4) | AT-107.10–AT-107.20 | 11 |
 | **Total** | | **26 parents** | | **195** |
 
-Total: 57 parents and 623 child cases. Every parent maps to at least one child case. Every case has the state Not run.
+Total: 57 parents and 664 child cases. Every parent maps to at least one child case. Every case has the state Not run.
 
 ### 9.3 Basis and planned evidence
 
 | Kind | Count |
 |---|---|
-| Basis C | 581 |
-| Basis P | 42 |
-| Evidence: a test on main | 510 |
+| Basis C | 628 |
+| Basis P | 36 |
+| Evidence: a test on main | 543 |
 | Evidence: Manual (section 12) | 5 |
-| Evidence: Gap (section 11) | 108 |
-| **Total** | **623** |
+| Evidence: Gap (section 11) | 116 |
+| **Total** | **664** |
 
-A tester can check the counts with the commands in `docs/test-plans/115-i3-atomic-catalogue.md`. `docs/test-plans/127-i3-catalogue-new-parents.md` gives the check for the 57 parents. The cases of section 8 add 75 cases: 69 C, 6 P, 63 with a test on main and 12 gaps.
+A tester can check the counts with the commands in `docs/test-plans/115-i3-atomic-catalogue.md`. `docs/test-plans/130-i3-catalogue-dec-56-cases.md` gives the check for the 57 parents. Packet 127 added 75 cases to section 8: 69 C, 6 P, 63 with a test on main and 12 gaps. Packet 130 adds 41 cases: 41 C, 33 with a test on main and 8 gaps. It also changes six cases from P to C (DEC-56.4). Section 8 now holds 116 cases: 116 C, 96 with a test on main and 20 gaps.
 
 ## 10. Parts that a later increment covers
 
@@ -1415,6 +1457,14 @@ The catalogue invents no test for these cases. A later test packet or a decision
 | AT-141.7 | A bulk team change of a task of a Cancelled project, by an administrator | The bulk tests use Completed projects only |
 | AT-141.9 | A bulk team change of a task of a Completed project, by a Contributor | `test_bk02_replacement_denied` (`closed-project`) sends a replacement |
 | AT-141.10 | A bulk team change of a task of a Cancelled project, by a Contributor | No test |
+| AT-141.23 | A screen check that the confirmation dialog shows the action | `web/src/BulkDialog.tsx` shows the action as the dialog title. No test reads it |
+| AT-141.32 | A read of the stored assignees of the other task after a batch with an invalid new assignee | `test_replacement_ineligible_person` checks the answer and the notifications only |
+| AT-141.38 | The number of activity entries of each task after a bulk replacement | `test_replacement_notifies_new_assignee` checks the last entry of each task only |
+| AT-141.39 | A bulk team change by a Contributor with no team membership and no assignment | The bulk write tests act as the owner, `contributor` or the administrator. The owner and `contributor` are members of Platform |
+| AT-141.40 | A bulk team change by a Contributor who is not an assignee, with no concurrent change | `test_at106_bulk_team_change_grant_removal` (`bulk`) removes the grant after the write |
+| AT-141.43 | A bulk team change of an operational task by a Contributor who is a member of the new team | `test_bk02_denied_items` covers the refusal of a non-member only |
+| AT-141.44 | A bulk replacement on an operational task with a new assignee who is not a member of the team | `test_replacement_ineligible_person` uses a project task that the new assignee cannot read |
+| AT-141.45 | A bulk replacement on an operational task with a suspended member of the team as the new assignee | No bulk test has a suspended new assignee |
 | AT-142.4 | An outstanding-tasks read with a task of a Planned project | No test reads it. Finance review and Private budget are Planned in the access fixture |
 | AT-142.9 | A retirement after the administrator moved the listed tasks to Done | The tests insert Done tasks with SQL or move the tasks to another team |
 | AT-142.18 | A retirement of Data while only Platform has an open task | `test_other_team_closed_project` keeps an open Data task, so the retirement is refused |
@@ -1469,11 +1519,14 @@ These items are not answered here. The acceptance run (I3-23) or a later packet 
 30. A Playwright case passes only with a recorded `E2E` run on the acceptance commit (DEC-47.11). `make test` does not run Playwright.
 31. The evidence column cites tests on main at `db2de8c`. A packet that merges before the acceptance run can close a gap. The run then cites its test.
 32. AT-11: 06 says that the "project and relevant team totals" count the task once. It does not say which project total it means. It can be the column total of the project board or the task counts of the project list (AT-03, PR-03). Spec 065, section a, reads it as the column total. AT-11.2 and AT-11.5 give a case for each.
-33. AT-140: NT-01 omits the actor from the notification. DEC-42.3 and the Increment 3 row do not state it, so AT-140 gives no case for it (DEC-55.2). `test_nt01_status_notifies_assignees_not_actor` checks it. Question D1 of spec 127 asks David whether a case follows. DEC-56.1 (C) answers D1 with option A. AT-140 states the omission, and a later catalogue round adds the case.
-34. AT-141: BK-01 and BK-02 hold the limit of 100 selected IDs and the summary before confirmation. They also hold the recheck in one atomic transaction, the non-disclosing errors and one activity event for each changed task. AT-141 does not restate them, and it does not name the roles that can run a bulk action (DEC-55.2). AT-141.6 to AT-141.11 assume the administrator and the Contributor. A DEC answer to D2 can change the set. Tests on main cover them, for example `test_bk01_hundred_ids` and `test_bk02_partial_failure_changes_nothing`. Question D2 of spec 127 asks David whether cases follow. DEC-56.2 (C) answers D2 with option A. AT-141 states these rules and the roles, and a later catalogue round adds the cases.
-35. AT-143: bullet 1, "Inactive ownership/assignment cases pass", names no case content of its own. Bullets 2 to 4 give the cases. AT-143 also does not say who other than an administrator can read the inactive-owner list. `test_on02_list_for_administrators_only` refuses the other roles. Question D3 of spec 127 asks David about both points. DEC-56.3 (C) answers D3 with option A. Bullets 2 to 4 are the whole of bullet 1, and only an administrator can read the list.
-36. AT-143: the cases use a suspended assignee, no assignee and a non-member of the team of an operational task. A Portfolio viewer assignee or owner counts as inactive only by the P eligibility sentence of ON-02, so it gives no C case. AT-143.1, AT-143.3, AT-143.5, AT-143.7, AT-143.8 and AT-143.15 also rest on that sentence, so they are P. `api/tests/test_needs_active_assignee.py` calls it P too. TK-03.P (C) states the eligibility of a new assignee only. Question D4 of spec 127 asks David about it. DEC-56.4 (C) answers D4 with option A. The eligibility sentence of ON-02 is C. A later catalogue round makes the six cases C and adds a Portfolio viewer case.
-37. AT-144: an anchor card that left the board. DEC-47.17 and DEC-52.15 do not state it, so AT-144 gives no case (DEC-55.2). `web/src/BoardPosition.test.tsx` "KX-07 usable position: an anchor that left the board gives the stored offset" covers it. Question D5 of spec 127 asks David whether a case follows. DEC-56.5 (C) answers D5 with option A. AT-144 states the outcome, and a later catalogue round adds the case.
+33. AT-140: NT-01 omits the actor from the notification. DEC-42.3 and the Increment 3 row do not state it, so AT-140 gives no case for it (DEC-55.2). `test_nt01_status_notifies_assignees_not_actor` checks it. Question D1 of spec 127 asks David whether a case follows. DEC-56.1 (C) answers D1 with option A. AT-140 states the omission, and a later catalogue round adds the case. Closed by DEC-56.1 and packet 130: AT-140.8 is the case.
+34. AT-141: BK-01 and BK-02 hold the limit of 100 selected IDs and the summary before confirmation. They also hold the recheck in one atomic transaction, the non-disclosing errors and one activity event for each changed task. AT-141 does not restate them, and it does not name the roles that can run a bulk action (DEC-55.2). AT-141.6 to AT-141.11 assume the administrator and the Contributor. A DEC answer to D2 can change the set. Tests on main cover them, for example `test_bk01_hundred_ids` and `test_bk02_partial_failure_changes_nothing`. Question D2 of spec 127 asks David whether cases follow. DEC-56.2 (C) answers D2 with option A. AT-141 states these rules and the roles, and a later catalogue round adds the cases. Closed by DEC-56.2 and packet 130: AT-141.12 to AT-141.46 are the cases. The roles are the Contributor and the administrator who can view the task (AC-08), so the set of AT-141.6 to AT-141.11 does not change. AT-141.46 refuses a Portfolio viewer (AC-02). Open items 38 and 40 record the points that DEC-56.2 does not state.
+35. AT-143: bullet 1, "Inactive ownership/assignment cases pass", names no case content of its own. Bullets 2 to 4 give the cases. AT-143 also does not say who other than an administrator can read the inactive-owner list. `test_on02_list_for_administrators_only` refuses the other roles. Question D3 of spec 127 asks David about both points. DEC-56.3 (C) answers D3 with option A. Bullets 2 to 4 are the whole of bullet 1, and only an administrator can read the list. Closed by DEC-56.3 and packet 130: AT-143.16 is the case of the administrator-only read. Bullet 1 gives no case.
+36. AT-143: the cases use a suspended assignee, no assignee and a non-member of the team of an operational task. A Portfolio viewer assignee or owner counts as inactive only by the P eligibility sentence of ON-02, so it gives no C case. AT-143.1, AT-143.3, AT-143.5, AT-143.7, AT-143.8 and AT-143.15 also rest on that sentence, so they are P. `api/tests/test_needs_active_assignee.py` calls it P too. TK-03.P (C) states the eligibility of a new assignee only. Question D4 of spec 127 asks David about it. DEC-56.4 (C) answers D4 with option A. The eligibility sentence of ON-02 is C. A later catalogue round makes the six cases C and adds a Portfolio viewer case. Closed by DEC-56.4 and packet 130: the six cases are C. AT-143.17 is the Portfolio viewer assignee case, and AT-143.18 is the Portfolio viewer owner case. AT-143.19 is the case of an assignee who cannot read the task.
+37. AT-144: an anchor card that left the board. DEC-47.17 and DEC-52.15 do not state it, so AT-144 gives no case (DEC-55.2). `web/src/BoardPosition.test.tsx` "KX-07 usable position: an anchor that left the board gives the stored offset" covers it. Question D5 of spec 127 asks David whether a case follows. DEC-56.5 (C) answers D5 with option A. AT-144 states the outcome, and a later catalogue round adds the case. Closed by DEC-56.5 and packet 130: AT-144.12 is the case, on the project board. Open item 39 records the team board.
+38. AT-141: DEC-56.2 states that the errors are non-disclosing. It does not state what a non-disclosing answer is. AT-141.35 and AT-141.36 check only that the answer does not name the hidden task. `test_bk02_last_of_hundred_hidden` also checks that a hidden task gets the same answer as a missing task ID. That rule is the P sentence of 01, section 6.3: "Use consistent, non-disclosing responses for missing/inaccessible records." Question E1 of spec 130 asks David whether a case follows.
+39. AT-144: DEC-56.5 does not name a board. The test on main uses the project board only, so AT-144.12 is a project board case. Question E2 of spec 130 asks David whether a team board case follows.
+40. AT-141: BK-02 commits "one activity event per changed task". It does not state that a selected task that does not change gets no activity event. `test_team_change_of_unchanged_task` reads the task row only. Question E3 of spec 130 asks David whether a case follows.
 
 ## 14. Questions for David
 
