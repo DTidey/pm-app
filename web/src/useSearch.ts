@@ -56,6 +56,10 @@ export function useSearch(term: string, onSignedOut: OnSignedOut): SearchData {
   const reload = useCallback(
     async (interaction: Interaction) => {
       const load = ++loads.current;
+      // Packet 139: no page of an earlier answer stays held while the reload runs.
+      shown.current = null;
+      moreFor.current = null;
+      shownSession.current = null;
       setResult(null);
       const session = currentSession();
       const answer = await request(() => inSession(session, () => searchRecords(term, null, interaction)));

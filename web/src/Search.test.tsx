@@ -1,5 +1,5 @@
 // Packet 037 AC9: the header search form and the search results page (FND-01, AC-21, KX-09).
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { setSessionToken } from "./api";
@@ -7,6 +7,7 @@ import { App } from "./App";
 import { ORG_ACTIVE, fieldList, fieldOf } from "./fieldTestSupport";
 import { Search } from "./Search";
 import type { SearchProject, SearchTask } from "./searchApi";
+import { useSearch } from "./useSearch";
 import {
   CONTRIBUTOR,
   DATA,
@@ -433,4 +434,71 @@ test("AT-97.42: the search page offers no sort by a custom field", async () => {
   }
   const reads = fetchMock.mock.calls.map(([input]) => String(input)).filter((path) => path.startsWith("/api/v1/search?"));
   expect(reads).toEqual(["/api/v1/search?q=T-104&limit=50"]);
+});
+
+// Packet 139 (DEC-29.5, AC-29 rule 9): once a reload starts, no page of the earlier answer stays
+// held. Load more then sends nothing, and the reload answer alone fills the page.
+test("a reload drops the shown page at once, so Load more sends nothing", async () => {
+  const reload = deferred();
+  const fetchMock = stubApi({
+    [searchKey("zephyr")]: () => json(pageOf([PROJECT, task(1)], 3, "next-1")),
+    [searchKey("zephyr", "next-1")]: () => json(pageOf([task(2)], 3, null)),
+  });
+  const { result } = renderHook(() => useSearch("zephyr", vi.fn()));
+  await waitFor(() => expect(result.current.result?.kind).toBe("ok"));
+  fetchMock.mockImplementationOnce(() => reload.promise);
+  let pending: Promise<void> = Promise.resolve();
+  act(() => {
+    pending = result.current.reload("user");
+  });
+  expect(result.current.result).toBeNull();
+  await act(async () => {
+    await result.current.loadMore();
+  });
+  expect(callsTo(fetchMock, searchKey("zephyr", "next-1"))).toHaveLength(0);
+  expect(result.current.result).toBeNull();
+  expect(result.current.loadingMore).toBe(false);
+  await act(async () => {
+    reload.resolve(json(pageOf([task(7)], 1, null)));
+    await pending;
+  });
+  expect(result.current.result).toEqual({ kind: "ok", data: pageOf([task(7)], 1, null) });
+});
+
+// Packet 139: a Load more answer that arrives after a reload started changes nothing, and no item
+// of the old page comes back with the reload answer.
+test("a late Load more answer from before a reload changes nothing", async () => {
+  const more = deferred();
+  const reload = deferred();
+  const fetchMock = stubApi({
+    [searchKey("zephyr")]: () => json(pageOf([PROJECT, task(1)], 3, "next-1")),
+    [searchKey("zephyr", "next-1")]: () => more.promise,
+  });
+  const { result } = renderHook(() => useSearch("zephyr", vi.fn()));
+  await waitFor(() => expect(result.current.result?.kind).toBe("ok"));
+  let moreDone: Promise<void> = Promise.resolve();
+  act(() => {
+    moreDone = result.current.loadMore();
+  });
+  expect(result.current.loadingMore).toBe(true);
+  fetchMock.mockImplementationOnce(() => reload.promise);
+  let pending: Promise<void> = Promise.resolve();
+  act(() => {
+    pending = result.current.reload("user");
+  });
+  await act(async () => {
+    more.resolve(json(pageOf([task(2)], 3, null)));
+    await moreDone;
+  });
+  expect(result.current.result).toBeNull();
+  await act(async () => {
+    await result.current.loadMore();
+  });
+  expect(callsTo(fetchMock, searchKey("zephyr", "next-1"))).toHaveLength(1);
+  await act(async () => {
+    reload.resolve(json(pageOf([task(7)], 1, null)));
+    await pending;
+  });
+  expect(result.current.result).toEqual({ kind: "ok", data: pageOf([task(7)], 1, null) });
+  expect(result.current.loadingMore).toBe(false);
 });
