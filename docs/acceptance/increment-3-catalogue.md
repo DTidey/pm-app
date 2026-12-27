@@ -1332,7 +1332,7 @@ Packet 137 changes 15 cells. Its cells cite main at `288bd97`. `docs/test-plans/
 
 - AT-60.8 cites `test_job_entries_removal_to_empty` of packet 114. That it proves exactly one new activity entry is confirmed by David Tidey, 2026-12-27.
 - AT-107.17 cites the test of packet 137 that reads the stored query data of both tabs (spec 136, G1, option A).
-- The AT-107.17 reading is confirmed by David Tidey, 2026-12-27: "Both tabs handle the control" ends when the reloads answer. A later packet clears `seenResult` in `useBoardFieldUpkeep` on the purge (open item 42).
+- The AT-107.17 reading is confirmed by David Tidey, 2026-12-27: "Both tabs handle the control" ends when the reloads answer. Packet 138 clears `seenResult` in `useBoardFieldUpkeep` on the purge (open item 42). The AT-107.17 test directly after the control is a normal assertion.
 - AT-84.8 and AT-84.13 record the answer to G2 of spec 136 (option A). Their evidence does not change.
 - AT-71.6, AT-71.8, AT-71.10, AT-84.9 to AT-84.11, AT-84.14, AT-104.4, AT-104.7, AT-130.11 and AT-130.13 record the confirmed readings of packet 136. Their evidence does not change.
 - Before packet 137: 671 cases, 635 C, 36 P, 664 with a test on main, 5 manual and 2 gaps.
@@ -1394,7 +1394,7 @@ AT-101 is whole in Increment 3. DEC-45, build-plan condition 3, gives it to the 
 
 The catalogue invents no test for these cases. A later test packet or a decision closes each one, before or during the Increment 3 acceptance run.
 
-After packet 137, no case is a gap. Packet 137 removed the last two rows, AT-60.8 and AT-107.17. Their evidence readings are confirmed by David Tidey, 2026-12-27. AT-107.17 counts as evidenced after the reloads. A later packet clears `seenResult` in `useBoardFieldUpkeep` on the purge.
+After packet 137, no case is a gap. Packet 137 removed the last two rows, AT-60.8 and AT-107.17. Their evidence readings are confirmed by David Tidey, 2026-12-27. AT-107.17 counts as evidenced after the reloads. Packet 138 clears `seenResult` in `useBoardFieldUpkeep` on the purge. The AT-107.17 test directly after the control is a normal assertion.
 
 ## 12. Manual cases
 
