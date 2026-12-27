@@ -234,6 +234,39 @@ test("bk02 preview then confirm sends the selected IDs and the preview revisions
   expect(within(bar).getByText("0 selected")).toBeTruthy();
 });
 
+// AT-141.23 (BK-01, DEC-56.2): the setup of AT-141.20, two selected cards and Change team to
+// Data. After Preview, the dialog shows the action as its title and accessible name. A
+// replacement preview shows its own action, so the title follows the action of the preview.
+test("AT-141.23: the confirmation dialog shows the action", async () => {
+  const [one, two] = [card(1, "todo"), card(2, "in_progress")];
+  stubApi({
+    [BOARD]: () => json(board([{ ...one, assignees: [ADA] }, two])),
+    [PREVIEW]: answers(result([item(one), item(two)]), result([item(one, { assignees: [BEA] })], "replace_assignee")),
+    ...CHOICES,
+  });
+  renderBoard();
+  await screen.findByText("T-2");
+  const bar = await selectMode();
+  pick("T-1");
+  pick("T-2");
+  await chooseTeam(bar, "Data");
+  fireEvent.click(within(bar).getByRole("button", { name: "Preview" }));
+  const dialog = await screen.findByRole("dialog", { name: "Change team" });
+  expect(within(dialog).getByRole("heading", { name: "Change team" })).toBeTruthy();
+  expect(within(dialog).getByText("2 selected. 2 will change.")).toBeTruthy();
+  expect(within(dialog).queryByText("Replace assignee")).toBeNull();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  pick("T-2");
+  fireEvent.change(within(bar).getByLabelText("Action"), { target: { value: "replace_assignee" } });
+  fireEvent.change(within(bar).getByLabelText("Person to remove"), { target: { value: ADA.id } });
+  await within(bar).findByRole("option", { name: "Bea Builder" });
+  fireEvent.change(within(bar).getByLabelText("Person to add"), { target: { value: BEA.id } });
+  fireEvent.click(within(bar).getByRole("button", { name: "Preview" }));
+  const replace = await screen.findByRole("dialog", { name: "Replace assignee" });
+  expect(within(replace).queryByText("Change team")).toBeNull();
+});
+
 test("bk02 cancel closes the dialog and sends no write", async () => {
   const one = card(1, "todo");
   const fetchMock = stubApi({

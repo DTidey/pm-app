@@ -202,3 +202,34 @@ test("on02 the users page lists the projects with an inactive owner, read-only",
   // Read-only: no transfer action
   expect(screen.queryByRole("button", { name: /transfer/i })).toBeNull();
 });
+
+// AT-143.13 (ON-02, DEC-52.9): the list of AT-143.12 offers no control of any kind. It has no
+// button, link, form field, menu or editable cell, so nothing on it changes a project or its
+// owner. The users table of the same page keeps its own controls.
+test("AT-143.13: the inactive-owner list offers no control that changes a project or its owner", async () => {
+  const owner = adminUser(5, "Sam Suspended", { suspended: true });
+  const project = (n: number, name: string) => ({
+    id: `0190e000-0000-7000-8000-00000000000${n}`,
+    display_id: `P-${n}`,
+    name,
+    lifecycle_status: "active",
+    archived: false,
+    owner: { id: owner.id, name: "Sam Suspended" },
+    owner_state: "suspended",
+  });
+  stubApi({
+    [USERS]: () => json(page([owner])),
+    [INACTIVE]: () => json(page([project(3, "Website"), project(4, "Intranet")])),
+  });
+  render(<AdminUsers me={ADMIN} navigate={vi.fn()} onSignedOut={vi.fn()} onSessionChanged={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Show the projects" }));
+  const section = screen.getByRole("region", { name: "Projects with an inactive owner" });
+  expect((await within(section).findAllByRole("row")).slice(1)).toHaveLength(2);
+  for (const role of ["button", "link", "textbox", "checkbox", "combobox", "radio", "switch", "menu", "menuitem", "spinbutton", "slider"]) {
+    expect(within(section).queryAllByRole(role)).toEqual([]);
+  }
+  const controls = section.querySelectorAll("button, a, input, select, textarea, form, [contenteditable], [onclick]");
+  expect([...controls]).toEqual([]);
+  // Positive control: the users table outside the list has its controls.
+  expect(screen.getAllByRole("button").length).toBeGreaterThan(0);
+});
