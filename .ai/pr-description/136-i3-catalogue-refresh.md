@@ -38,7 +38,7 @@ Acceptance criteria:
 - [x] AC1: each case of the gap test packets 120, 121, 122, 123, 126 and 135 cites its test on main at `7fcc30c` when the test exists and asserts the full expected outcome. Otherwise it keeps "Gap. Partial:" with the new test. No setup, action, expected outcome, basis, source or state of an existing case changes.
 - [x] AC2: section 8 holds AT-141.51 and AT-141.52, one DEC-59.3 preview case for each bulk action. Each case has the eight fields of section 2.3 and the state Not run. Each evidence cell names a test on main that asserts the outcome, or says "Gap" or "Gap. Partial:".
 - [x] AC3: AT-141.48 records that David Tidey accepted `test_bk02_replacement_hidden` as its evidence on 2026-12-26 (spec 133, F2, answer A). Open item 38 closes F1 and F2.
-- [x] AC4: AT-145.8 cites the packet 135 test. The PR draft asks the approver about the meaning of "can write" in DEC-52.11. Open item 14 stays open for the reading.
+- [x] AC4: AT-145.8 cites the packet 135 test and records the confirmation of David Tidey of the meaning of "can write" in DEC-52.11 (2026-12-27). Open item 14 is closed by this confirmation.
 - [x] AC5: section 9 gives 57 parents and 671 child cases: 635 C, 36 P, 664 with a test on main, 5 manual and 2 gaps. Section 11 lists exactly the 2 gaps. Section 13 notes the answered open items.
 - [x] AC6: the packet changes no file under `docs/requirements/`, `docs/reviews/`, `docs/adr/`, `api/`, `web/`, `e2e/`, `tests/` or `.github/`.
 
@@ -46,16 +46,16 @@ Acceptance criteria:
 
 - `docs/acceptance/increment-3-catalogue.md`:
   - 119 evidence cells cite the gap tests at `7fcc30c`. 118 cases change from a gap to a test on main. AT-107.17 keeps "Gap. Partial:" with the new test.
-  - Section 8: AT-141.51 and AT-141.52. AT-141.48 records the F2 answer. AT-145.8 names the reading of "can write".
+  - Section 8: AT-141.51 and AT-141.52. AT-141.48 records the F2 answer. AT-145.8 records the confirmation of David Tidey of the "can write" reading (2026-12-27).
   - Header revision row, section 2.4 and the section 8 introduction: packet 136 and `7fcc30c`.
   - Section 9: the AT-141 row, the totals and a packet 136 note with the refreshed cases by packet.
   - Section 11: 118 rows removed. The AT-107.17 row names what is still missing.
-  - Section 13: notes at open items 4, 7, 8, 14, 26, 27, 31 and 38.
+  - Section 13: notes at open items 4, 7, 8, 26, 27, 31 and 38. Open item 14 is closed by the confirmation of David Tidey of 2026-12-27.
 - New: `docs/specs/136-i3-catalogue-refresh.md`, `docs/test-plans/136-i3-catalogue-refresh.md`, this PR draft, `docs/changelog/unreleased/136-i3-catalogue-refresh.md` and `log/136-i3-catalogue-refresh.md`.
 
 ## Tests
 
-No test changes. The test plan holds the catalogue check script, adapted from test plan 133, and a row comparison script.
+No test changes. The packet has a test plan because `validate_pr.py` counts `log/*.md` as code and then requires the test plan of the linked spec, as for packet 133. The test plan holds the catalogue check script, adapted from test plan 133, and a row comparison script.
 
 - The check script reads each cited test at its commit. The packet 136 cells use `7fcc30c`.
 - The row comparison proves that only evidence cells change.
@@ -65,9 +65,8 @@ No test changes. The test plan holds the catalogue check script, adapted from te
 
 Questions for David (spec, "Questions for David"):
 
-- G1. AT-145.8, the meaning of "can write" in DEC-52.11. Packet 135 asks the same question. Does "can write" mean an active task field of the organisation or of the chosen project? The field list carries no write flag. The packet 135 test uses the rule of the server for a create value (`_available` in `api/src/pm/modules/fields/task_values.py`). Recommendation: A, confirm this reading. Open item 14 stays open until the answer.
-- G2. AT-107.17, the stored query data. The packet 122 test checks the rendered views and every storage write of both tabs. It reads no stored query data directly, and its `caches.open` check cannot fail. Options: A. a later test packet reads the stored query data. B. accept the present evidence. Recommendation: A.
-- G3. AT-84.8 and AT-84.13 name LIVE and WEB. The packet 122 tests prove the counts and the refetch through the API, and the catalogue cites them as full evidence. Options: A. accept the API read as the outcome. B. a later test packet adds a screen check, and the cases become partial gaps. Recommendation: A, because the screen shows the values of that read.
+- G1. AT-107.17, the stored query data. The packet 122 test checks the rendered views and every storage write of both tabs. It reads no stored query data directly, and its `caches.open` check cannot fail. Options: A. a later test packet reads the stored query data. B. accept the present evidence. Recommendation: A.
+- G2. AT-84.8 and AT-84.13 name LIVE and WEB. The packet 122 tests prove the counts and the refetch through the API, and the catalogue cites them as full evidence. Options: A. accept the API read as the outcome. B. a later test packet adds a screen check, and the cases become partial gaps. Recommendation: A, because the screen shows the values of that read.
 
 Readings to confirm:
 
@@ -80,8 +79,8 @@ Readings to confirm:
 ## Not in this PR (Follow-ups)
 
 - AT-60.8: a later catalogue packet can cite `api/tests/test_field_change_activity.py::test_job_entries_removal_to_empty` (packet 114). It is outside the packets of this round.
-- AT-107.17: a test that reads the stored query data, if David chooses option A of G2.
-- The answers to G1 to G3 and to the approver items of packets 120 to 123, 126 and 135.
+- AT-107.17: a test that reads the stored query data, if David chooses option A of G1.
+- The answers to G1 and G2 and to the approver items of packets 120 to 123, 126 and 135.
 - The Increment 3 acceptance run with the refreshed evidence and the two new cases.
 
 ## Checks
@@ -97,3 +96,11 @@ All checks ran with `UV_NO_SYNC=1` and `PYTHONPATH=api/src`. Host load average a
 - `make changelog-check`: 72 fragment files and the Unreleased section pass.
 - `.github/scripts/validate_pr.py` with a fake event (base `origin/main`, head `HEAD`): "PR validation passed."
 - `make security` and `make e2e-dev` did not run. The packet changes documents only.
+
+Round 2 (review of `ccabd87`). The round 2 commit records the "can write" confirmation and closes open item 14. These checks ran again:
+
+- Catalogue check script of test plan 136: the same counts, `problems: 0`. Row comparison: the same result, no problem.
+- `make lint`: pass.
+- `make test`: pytest 5474 passed in 24 minutes 19 seconds. Vitest 1575 passed in 80 files. The web build and the no-eval check pass. Host load average at the start: 0.86.
+- `make changelog-check`: 72 fragment files and the Unreleased section pass.
+- `.github/scripts/validate_pr.py` with a fake event (base `origin/main`, head `HEAD`): "PR validation passed."

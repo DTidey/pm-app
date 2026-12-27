@@ -7,13 +7,13 @@
 - Parametrised tests cite the parameter ID after the test, as the catalogue already does (`test_validation` (`blank`)). The check script matches a test name only inside the backticks, so a bracket inside the backticks hides the reference from it.
 - AT-08.6 cites `test_only_author_edits` (`owner`). The test also runs with `admin`, who is not another Contributor.
 - AT-84.9 to AT-84.11: the bound is `RT01_SECONDS`, 2 seconds. AT-84.12 already cites a test with this bound, and open item 10 makes AT-130 the time measure. So these cases count as proved, with "(bound 2 seconds)" in the cell.
-- AT-84.8 and AT-84.13 name LIVE and WEB. The new tests prove the counts and the refetch through the API. The old gap notes asked for "a read after the reconnect" and for an R task, which the tests add. The screen shows the values of that read. Question G3 asks David to confirm.
+- AT-84.8 and AT-84.13 name LIVE and WEB. The new tests prove the counts and the refetch through the API. The old gap notes asked for "a read after the reconnect" and for an R task, which the tests add. The screen shows the values of that read. Question G2 asks David to confirm.
 - AT-84.14 is proved under DEC-55.7 (answer A of Q7). The cell names DEC-55.7.
 - AT-104.4 and AT-104.7: main has no scheduled rank maintenance. The setup of AT-104.4 already names "hidden ranks that start a rank repair", so the repair test proves both cases.
-- AT-107.17 stays "Gap. Partial:". The packet 122 test checks the rendered views and every storage write of both tabs. It reads no stored query data, and its `caches.open` check cannot fail. Question G2.
+- AT-107.17 stays "Gap. Partial:". The packet 122 test checks the rendered views and every storage write of both tabs. It reads no stored query data, and its `caches.open` check cannot fail. Question G1.
 - AT-130.11 and AT-130.13: DEC-55.6 names the AT-130 tool, measured again with the new samples, as their evidence. The cells cite the Playwright test and its step. The runner fails a run when a planned change is missing (`test_packet_126_missing_two_board_change_fails`). The shared-host run of packet 126 has no verdict. The quiet-host run of the acceptance run gives the result.
 - AT-60.8 stays a gap. Packet 114 proves it (`test_job_entries_removal_to_empty`), and the acceptance run record cites that test. Packet 114 is not one of the packets of this round, so open item 31 names it as a follow-up.
-- AT-145.8 cites the packet 135 test. The reading of "can write" goes to the approver (question G1). Open item 14 stays open for it.
+- AT-145.8 cites the packet 135 test. Round 2 records the confirmation of the "can write" reading (see below).
 
 ## 2026-12-27: DEC-59.3 preview cases
 
@@ -25,3 +25,10 @@
 ## 2026-12-27: test plan
 
 - The job brief says "test plan (not for a docs-only packet)". `validate_pr.py` counts the log file as code, so it requires the test plan of the linked spec. Packet 133 has a test plan for the same reason. This packet adds one.
+
+## 2026-12-27: round 2, the "can write" reading of AT-145.8
+
+- The review of `ccabd87` states that David Tidey confirmed the "can write" reading of DEC-52.11 on 2026-12-27. Packet 135 asked the question.
+- The round 1 brief asked this packet to repeat the question for the approver. The round 2 instruction is the source of the confirmation.
+- AT-145.8 records the confirmation next to its evidence. Open item 14 is closed by it.
+- The approver questions G2 and G3 of round 1 are now G1 and G2.

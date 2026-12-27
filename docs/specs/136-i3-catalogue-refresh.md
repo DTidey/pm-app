@@ -23,7 +23,7 @@ This packet changes documents only. A spec is necessary, because `validate_pr.py
 |---|---|---|---|
 | TEST-01 | C | 06-delivery-and-acceptance, section 4 | Refreshes the planned evidence of the atomic child cases. Adds two child cases of AT-141 |
 | AT-141 | C | 06-delivery-and-acceptance, section 5.15 | Two preview cases: a hidden task gets the same preview answer as a missing task ID (BK-01, BK-02, DEC-58.1, DEC-59.3) |
-| AT-145 | C | 06-delivery-and-acceptance, section 5.15 | AT-145.8 cites the packet 135 test. The meaning of "can write" in DEC-52.11 goes to the approver |
+| AT-145 | C | 06-delivery-and-acceptance, section 5.15 | AT-145.8 cites the packet 135 test. The catalogue records the confirmation of David Tidey of the meaning of "can write" in DEC-52.11 (2026-12-27) |
 | BK-01, BK-02 | C | 01-work-management | The source of the preview cases. Their rule text does not change |
 | DEC-59.3 | C | 07-decision-register, section 5.38 | The catalogue round for the preview of a bulk change. No change to the register |
 
@@ -62,15 +62,14 @@ Out of scope / non-goals:
 - DEC-59.3: one preview case for each bulk action whose write case DEC-58.1 added (AT-141.47, AT-141.48).
 
 ## Questions for David
-- G1. AT-145.8, the meaning of "can write" in DEC-52.11. The field list carries no write flag. The packet 135 test reads a writable field as an active task field of the organisation or of the chosen project (`_available` in `api/src/pm/modules/fields/task_values.py`). Options: A. confirm this reading. B. another reading, and a later test packet follows. Recommendation: A, because it is the rule of the server for a create value.
-- G2. AT-107.17, the stored query data. Options: A. a later test packet reads the stored query data of both tabs. B. accept the rendered views and the storage writes as the evidence. Recommendation: A, because the case names the stored query data.
-- G3. AT-84.8 and AT-84.13 cite API reads for a LIVE and WEB setup. Options: A. accept the API read as the outcome. B. a later test packet adds a screen check. Recommendation: A, because the screen shows the values of that read.
+- G1. AT-107.17, the stored query data. Options: A. a later test packet reads the stored query data of both tabs. B. accept the rendered views and the storage writes as the evidence. Recommendation: A, because the case names the stored query data.
+- G2. AT-84.8 and AT-84.13 cite API reads for a LIVE and WEB setup. Options: A. accept the API read as the outcome. B. a later test packet adds a screen check. Recommendation: A, because the screen shows the values of that read.
 
 ## Acceptance criteria
 - AC1: each case of the gap test packets 120, 121, 122, 123, 126 and 135 cites its test on main at `7fcc30c` when the test exists and asserts the full expected outcome. Otherwise it keeps "Gap. Partial:" with the new test. No setup, action, expected outcome, basis, source or state of an existing case changes.
 - AC2: section 8 holds AT-141.51 and AT-141.52, one DEC-59.3 preview case for each bulk action. Each case has the eight fields of section 2.3 and the state Not run. Each evidence cell names a test on main that asserts the outcome, or says "Gap" or "Gap. Partial:".
 - AC3: AT-141.48 records that David Tidey accepted `test_bk02_replacement_hidden` as its evidence on 2026-12-26 (spec 133, F2, answer A). Open item 38 closes F1 and F2.
-- AC4: AT-145.8 cites the packet 135 test. The PR draft asks the approver about the meaning of "can write" in DEC-52.11. Open item 14 stays open for the reading.
+- AC4: AT-145.8 cites the packet 135 test and records the confirmation of David Tidey of the meaning of "can write" in DEC-52.11 (2026-12-27). Open item 14 is closed by this confirmation.
 - AC5: section 9 gives 57 parents and 671 child cases: 635 C, 36 P, 664 with a test on main, 5 manual and 2 gaps. Section 11 lists exactly the 2 gaps. Section 13 notes the answered open items.
 - AC6: the packet changes no file under `docs/requirements/`, `docs/reviews/`, `docs/adr/`, `api/`, `web/`, `e2e/`, `tests/` or `.github/`.
 
@@ -98,6 +97,7 @@ Out of scope / non-goals:
 
 ## Decision log
 - 2026-12-27: the refreshed cells and the new cases cite main at `7fcc30c`. The other cells keep their commits.
-- 2026-12-27: AT-107.17 stays a partial gap. The test reads no stored query data. Question G2.
+- 2026-12-27: AT-107.17 stays a partial gap. The test reads no stored query data. Question G1.
+- 2026-12-27 (round 2): David Tidey confirmed the "can write" reading of AT-145.8 on 2026-12-27. The catalogue records it, and open item 14 is closed.
 - 2026-12-27: AT-130.11 and AT-130.13 cite the AT-130 tool, as DEC-55.6 states.
 - 2026-12-27: AT-60.8 stays a gap. Packet 114 is outside the gap test packets of this round.
