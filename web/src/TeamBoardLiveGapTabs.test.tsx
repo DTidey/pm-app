@@ -309,16 +309,12 @@ test("AT-107.17: a direct read finds no R card or value in the views, the stored
   expect(await caches.rCached()).toEqual([]);
 });
 
-// Packet 137, expected to fail (AT-107.17, AC-29 rule 9): after the purge, the team board of each
-// tab keeps the last R board answer in the `seenResult` ref of `useBoardFieldUpkeep`
-// (boardFieldUpkeep.ts) until the reload answers. The purge sets the `result` state to null, and
-// the ref keeps its old answer. The views show no R value. The case outcome holds after the
-// reload (the test above, which also runs the controls of this setup). This "at once" check is
-// stricter than AC-29 rule 2 (refetch, then remove). The main AT-107.17 test above guards the
-// shared setup: it runs the same server and tabs with every control, so a broken setup fails that
-// test, not only this one. David Tidey confirmed on 2026-12-27 that a later packet clears the ref
-// on the purge. That packet turns this test into a normal assertion.
-test.fails("AT-107.17 (expected to fail: the board keeps the R answer in a ref until the reload answers): the stored query data of both tabs hold no R value at once", async () => {
+// Packet 137 found (AT-107.17, AC-29 rules 3 and 9) that the team board of each tab kept the last
+// R board answer in the `seenResult` ref of `useBoardFieldUpkeep` (boardFieldUpkeep.ts) until the
+// reload answered. Packet 138 clears the ref on the purge, so this "at once" check is a normal
+// assertion. The main AT-107.17 test above guards the shared setup: it runs the same server and
+// tabs with every control, so a broken setup fails that test, not only this one.
+test("AT-107.17: the stored query data of both tabs hold no R value at once", async () => {
   const r = server();
   const { tabs, fakes, container } = await twoTabs(r);
   lose(r, fakes);
