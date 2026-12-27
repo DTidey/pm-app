@@ -137,6 +137,14 @@ export function useBoardFieldUpkeep(
   const seenResult = useRef<ApiResult<BoardView> | null>(null);
   const seenFields = useRef<FieldDefinition[] | null>(null);
   useEffect(() => {
+    // Packet 138 (AC-29 rules 3 and 9): only the purge sets the answer or the fields back to null,
+    // so the refs drop the purged values at once. A reload brings a new object, examined as before.
+    if (result === null) {
+      seenResult.current = null;
+    }
+    if (fields === null) {
+      seenFields.current = null;
+    }
     const change: Change = { filters: latest.current.filters, order: latest.current.order, notices: [] };
     if (result !== null && result !== seenResult.current) {
       const waits = result.kind === "invalid-reference" && fields === null;
