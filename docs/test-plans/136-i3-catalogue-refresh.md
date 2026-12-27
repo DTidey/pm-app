@@ -5,7 +5,7 @@
 
 ## Scope
 
-This packet changes documents only. The checks are a catalogue check script, a row comparison, a read of each cited test, the repository checks, the PR validator and the changelog check. The packet runs no acceptance case and records no result.
+This packet changes documents only. The checks of the catalogue are a check script, a row comparison and a read of each cited test. The other checks are the repository checks, the PR validator and the changelog check. The packet runs no acceptance case and records no result.
 
 ## Mapping to the acceptance tests of 06
 
@@ -166,6 +166,7 @@ P136 = {  # the cells that packet 136 changes or adds
     "AT-141.44",
     "AT-141.45",
     "AT-141.47",
+    "AT-141.48",
     "AT-141.49",
     "AT-141.50",
     "AT-141.51",
@@ -296,7 +297,7 @@ sys.exit(1 if problems else 0)
 
 ## Row comparison
 
-Run it from the repository root with `python3 -I`. Expected output: 120 changed evidence cells, the added cases AT-141.51 and AT-141.52, and no problem. The 120 cells are the 119 refreshed cases and the F2 note of AT-141.48.
+Run it from the repository root with `python3 -I`. Expected output: 120 changed evidence cells, the added cases AT-141.51 and AT-141.52, and no problem. The 120 cells are the 119 refreshed cases and the F2 note of AT-141.48. AT-141.48 is in the packet 136 set of the check script, so its test is read at `7fcc30c`.
 
 ```python
 """Compare case rows of origin/main and the working tree: only the evidence cell may change."""

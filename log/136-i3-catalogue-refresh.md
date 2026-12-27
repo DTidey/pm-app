@@ -32,3 +32,10 @@
 - The round 1 brief asked this packet to repeat the question for the approver. The round 2 instruction is the source of the confirmation.
 - AT-145.8 records the confirmation next to its evidence. Open item 14 is closed by it.
 - The approver questions G2 and G3 of round 1 are now G1 and G2.
+
+## 2026-12-27: round 3, section 13 and the AT-141.48 commit
+
+- Every section 13 item that names a case was compared with the current case rows.
+- Items 4, 7, 14, 22, 26, 27, 38, 39 and 40 stated the evidence before packet 136 in the present tense. Each now names the earlier state, and the packet 136 evidence where it changed.
+- The other items make no statement about evidence that the case rows contradict.
+- AT-141.48: the F2 note changes its cell, so the cell cites main at `7fcc30c`. The check script of test plan 136 reads its test at `7fcc30c`.

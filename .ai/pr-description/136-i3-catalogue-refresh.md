@@ -35,27 +35,28 @@ Security review disposition: no meaningful security impact. The packet changes n
 
 Acceptance criteria:
 
-- [x] AC1: each case of the gap test packets 120, 121, 122, 123, 126 and 135 cites its test on main at `7fcc30c` when the test exists and asserts the full expected outcome. Otherwise it keeps "Gap. Partial:" with the new test. No setup, action, expected outcome, basis, source or state of an existing case changes.
+- [x] AC1: each case of the gap test packets 120, 121, 122, 123, 126 and 135 cites its test on main at `7fcc30c`. The test must exist and assert the full expected outcome. Otherwise the case keeps "Gap. Partial:" with the new test. No setup, action, expected outcome, basis, source or state of an existing case changes.
 - [x] AC2: section 8 holds AT-141.51 and AT-141.52, one DEC-59.3 preview case for each bulk action. Each case has the eight fields of section 2.3 and the state Not run. Each evidence cell names a test on main that asserts the outcome, or says "Gap" or "Gap. Partial:".
 - [x] AC3: AT-141.48 records that David Tidey accepted `test_bk02_replacement_hidden` as its evidence on 2026-12-26 (spec 133, F2, answer A). Open item 38 closes F1 and F2.
 - [x] AC4: AT-145.8 cites the packet 135 test and records the confirmation of David Tidey of the meaning of "can write" in DEC-52.11 (2026-12-27). Open item 14 is closed by this confirmation.
-- [x] AC5: section 9 gives 57 parents and 671 child cases: 635 C, 36 P, 664 with a test on main, 5 manual and 2 gaps. Section 11 lists exactly the 2 gaps. Section 13 notes the answered open items.
+- [x] AC5: section 9 gives 57 parents and 671 child cases. They are 635 C and 36 P, with 664 tests on main, 5 manual and 2 gaps. Section 11 lists exactly the 2 gaps. Section 13 notes the answered open items.
 - [x] AC6: the packet changes no file under `docs/requirements/`, `docs/reviews/`, `docs/adr/`, `api/`, `web/`, `e2e/`, `tests/` or `.github/`.
 
 ## Changes
 
 - `docs/acceptance/increment-3-catalogue.md`:
-  - 119 evidence cells cite the gap tests at `7fcc30c`. 118 cases change from a gap to a test on main. AT-107.17 keeps "Gap. Partial:" with the new test.
+  - 120 evidence cells change, all at `7fcc30c`: the 119 refreshed cases and the F2 note of AT-141.48.
+  - 118 cases change from a gap to a test on main. AT-107.17 keeps "Gap. Partial:" with the new test.
   - Section 8: AT-141.51 and AT-141.52. AT-141.48 records the F2 answer. AT-145.8 records the confirmation of David Tidey of the "can write" reading (2026-12-27).
   - Header revision row, section 2.4 and the section 8 introduction: packet 136 and `7fcc30c`.
   - Section 9: the AT-141 row, the totals and a packet 136 note with the refreshed cases by packet.
   - Section 11: 118 rows removed. The AT-107.17 row names what is still missing.
-  - Section 13: notes at open items 4, 7, 8, 26, 27, 31 and 38. Open item 14 is closed by the confirmation of David Tidey of 2026-12-27.
+  - Section 13: notes at open items 4, 7, 8, 22, 26, 27, 31, 38, 39 and 40. Each note states the evidence before and after packet 136. Open item 14 is closed by the confirmation of David Tidey of 2026-12-27.
 - New: `docs/specs/136-i3-catalogue-refresh.md`, `docs/test-plans/136-i3-catalogue-refresh.md`, this PR draft, `docs/changelog/unreleased/136-i3-catalogue-refresh.md` and `log/136-i3-catalogue-refresh.md`.
 
 ## Tests
 
-No test changes. The packet has a test plan because `validate_pr.py` counts `log/*.md` as code and then requires the test plan of the linked spec, as for packet 133. The test plan holds the catalogue check script, adapted from test plan 133, and a row comparison script.
+No test changes. The packet has a test plan because `validate_pr.py` counts `log/*.md` as code. The validator then requires the test plan of the linked spec, as for packet 133. The test plan holds the catalogue check script, adapted from test plan 133, and a row comparison script.
 
 - The check script reads each cited test at its commit. The packet 136 cells use `7fcc30c`.
 - The row comparison proves that only evidence cells change.
@@ -102,5 +103,14 @@ Round 2 (review of `ccabd87`). The round 2 commit records the "can write" confir
 - Catalogue check script of test plan 136: the same counts, `problems: 0`. Row comparison: the same result, no problem.
 - `make lint`: pass.
 - `make test`: pytest 5474 passed in 24 minutes 19 seconds. Vitest 1575 passed in 80 files. The web build and the no-eval check pass. Host load average at the start: 0.86.
+- `make changelog-check`: 72 fragment files and the Unreleased section pass.
+- `.github/scripts/validate_pr.py` with a fake event (base `origin/main`, head `HEAD`): "PR validation passed."
+
+Round 3 (review of `347b3d8`). The round 3 commit aligns open items 4, 7, 14, 22, 26, 27, 38, 39 and 40 with the case rows. It moves the AT-141.48 cell to `7fcc30c` and splits long sentences. These checks ran again:
+
+- Catalogue check script of test plan 136, with AT-141.48 in the packet 136 set: the same counts, `problems: 0`.
+- Row comparison: 120 changed evidence cells, the added cases AT-141.51 and AT-141.52, no problem.
+- `make lint`: pass.
+- `make test`: pytest 5474 passed in 24 minutes 23 seconds. Vitest 1575 passed in 80 files. The web build and the no-eval check pass. Host load average at the start: 1.29.
 - `make changelog-check`: 72 fragment files and the Unreleased section pass.
 - `.github/scripts/validate_pr.py` with a fake event (base `origin/main`, head `HEAD`): "PR validation passed."

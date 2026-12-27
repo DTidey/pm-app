@@ -66,11 +66,11 @@ Out of scope / non-goals:
 - G2. AT-84.8 and AT-84.13 cite API reads for a LIVE and WEB setup. Options: A. accept the API read as the outcome. B. a later test packet adds a screen check. Recommendation: A, because the screen shows the values of that read.
 
 ## Acceptance criteria
-- AC1: each case of the gap test packets 120, 121, 122, 123, 126 and 135 cites its test on main at `7fcc30c` when the test exists and asserts the full expected outcome. Otherwise it keeps "Gap. Partial:" with the new test. No setup, action, expected outcome, basis, source or state of an existing case changes.
+- AC1: each case of the gap test packets 120, 121, 122, 123, 126 and 135 cites its test on main at `7fcc30c`. The test must exist and assert the full expected outcome. Otherwise the case keeps "Gap. Partial:" with the new test. No setup, action, expected outcome, basis, source or state of an existing case changes.
 - AC2: section 8 holds AT-141.51 and AT-141.52, one DEC-59.3 preview case for each bulk action. Each case has the eight fields of section 2.3 and the state Not run. Each evidence cell names a test on main that asserts the outcome, or says "Gap" or "Gap. Partial:".
 - AC3: AT-141.48 records that David Tidey accepted `test_bk02_replacement_hidden` as its evidence on 2026-12-26 (spec 133, F2, answer A). Open item 38 closes F1 and F2.
 - AC4: AT-145.8 cites the packet 135 test and records the confirmation of David Tidey of the meaning of "can write" in DEC-52.11 (2026-12-27). Open item 14 is closed by this confirmation.
-- AC5: section 9 gives 57 parents and 671 child cases: 635 C, 36 P, 664 with a test on main, 5 manual and 2 gaps. Section 11 lists exactly the 2 gaps. Section 13 notes the answered open items.
+- AC5: section 9 gives 57 parents and 671 child cases. They are 635 C and 36 P, with 664 tests on main, 5 manual and 2 gaps. Section 11 lists exactly the 2 gaps. Section 13 notes the answered open items.
 - AC6: the packet changes no file under `docs/requirements/`, `docs/reviews/`, `docs/adr/`, `api/`, `web/`, `e2e/`, `tests/` or `.github/`.
 
 ## Security considerations
