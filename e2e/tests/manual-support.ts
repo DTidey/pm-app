@@ -368,20 +368,56 @@ export async function watchBoardFrames(context: BrowserContext): Promise<() => n
 export type Settle = (since: number) => Promise<void>;
 
 // A signed-in page whose board frames and board reads the test watches. `settle(since)` waits
-// until the board reloaded after a frame that came after `since`, and is idle.
+// until the board reloaded after a frame that came after `since`, and is idle. `quiet()` waits
+// for a quiet board (packet 143).
 export async function settledPage(
   browser: Browser,
   person: SyntheticUser,
   viewport = WIDE,
   setup?: (context: BrowserContext) => Promise<void>,
-): Promise<{ context: BrowserContext; page: Page; settle: Settle }> {
+): Promise<{ context: BrowserContext; page: Page; settle: Settle; quiet: () => Promise<void> }> {
   let lastFrame: () => number = () => 0;
   const signed = await signedInPage(browser, person, viewport, async (context) => {
     lastFrame = await watchBoardFrames(context);
     await setup?.(context);
   });
   const reads = recordBoardReads(signed.page);
-  return { ...signed, settle: (since) => settleAfterWrite(signed.page, () => lastFrame(), reads, since) };
+  return {
+    ...signed,
+    settle: (since) => settleAfterWrite(signed.page, () => lastFrame(), reads, since),
+    quiet: () => waitQuiet(signed.page, () => lastFrame(), reads),
+  };
+}
+
+// Packet 143: `waitIdle` sees only a reload that runs. A board frame starts its reload 300 ms
+// later (useLiveBoard.ts), so an idle board can still have a reload due. A quiet board had no
+// board frame and no board read for one second, and is idle.
+export async function waitQuiet(page: Page, lastFrame: () => number, reads: BoardReads): Promise<void> {
+  const quiet = () => Date.now() - Math.max(lastFrame(), reads.last());
+  await expect.poll(quiet, { message: "a quiet board" }).toBeGreaterThanOrEqual(1_000);
+  await waitIdle(page);
+}
+
+// Packet 143: click a control that sends one write, and return the request. A click during a
+// background reload does nothing (packet 029). Then no request goes, and the test clicks again
+// on a quiet board, at most `tries` times. A sent request is never clicked again.
+export async function clickUntilSent(
+  page: Page,
+  control: Locator,
+  matches: (request: Request) => boolean,
+  quiet: () => Promise<void>,
+  tries = 3,
+): Promise<Request> {
+  for (let attempt = 1; ; attempt += 1) {
+    const sent = page.waitForRequest(matches, { timeout: 3_000 }).catch(() => null);
+    await control.click();
+    const found = await sent;
+    if (found !== null) {
+      return found;
+    }
+    expect(attempt, "clicks that sent no request").toBeLessThan(tries);
+    await quiet();
+  }
 }
 
 // After a write of the page itself: its own board frame comes back, and 300 ms later the board

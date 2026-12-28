@@ -73,15 +73,35 @@ function inboxLink(page: Page, count: number) {
 // it at once, as a network that blocks WebSocket. The state counts the confirmed user
 // subscriptions and the `notifications.changed` frames.
 // `confirmed` runs when the server confirms a user subscription, before the page gets the frame.
+// Packet 143: `open` counts the confirmed subscriptions of the sockets that are still open. A page
+// that navigates closes its socket, and its old confirmation still counts in `confirmed`.
 async function watchLive(context: BrowserContext, blocked: () => boolean, confirmed: () => void = () => undefined) {
-  const state = { confirmed: 0, frames: 0 };
+  const state = { confirmed: 0, frames: 0, open: 0 };
   await context.routeWebSocket(/\/api\/v1\/live$/, (route) => {
     if (blocked()) {
       void route.close({ code: 1011, reason: "blocked by the test" });
       return;
     }
     let userSub = "";
+    let subscribed = false;
     const server = route.connectToServer();
+    const ended = () => {
+      if (subscribed) {
+        subscribed = false;
+        state.open -= 1;
+      }
+    };
+    // A close handler turns off the default forwarding, so each handler forwards the close. The
+    // close to the server goes through a client socket, which can send only 1000 and 3000 to 4999.
+    route.onClose((code, reason) => {
+      ended();
+      const sendable = code === 1000 || (code !== undefined && code >= 3000 && code <= 4999);
+      void server.close(sendable ? { code, reason } : {}).catch(() => undefined);
+    });
+    server.onClose((code, reason) => {
+      ended();
+      void route.close({ code, reason }).catch(() => undefined);
+    });
     route.onMessage((message) => {
       const sent = JSON.parse(String(message)) as { type?: string; sub?: string; topic?: string };
       if (sent.type === "subscribe" && String(sent.topic).startsWith("user:")) {
@@ -93,6 +113,10 @@ async function watchLive(context: BrowserContext, blocked: () => boolean, confir
       const frame = JSON.parse(String(message)) as { type?: string; sub?: string };
       if (frame.sub === userSub && frame.type === "subscribed") {
         state.confirmed += 1;
+        if (!subscribed) {
+          subscribed = true;
+          state.open += 1;
+        }
         confirmed();
       }
       if (frame.sub === userSub && frame.type === "notifications.changed") {
@@ -174,12 +198,17 @@ test("an assignment reaches the open inbox and the count of B live (AT-64.1, AT-
     await expect(inboxTab.getByRole("heading", { level: 2, name: "Inbox" })).toBeVisible();
     await otherTab.goto("/");
     await expect(otherTab.getByRole("link", { name: /^Inbox/ })).toBeVisible();
-    await expect.poll(() => live.confirmed, { message: "the user subscriptions of B" }).toBeGreaterThanOrEqual(2);
+    // Packet 143: the subscriptions of the two open pages. The socket of the sign-in page closed.
+    await expect.poll(() => live.open, { message: "the user subscriptions of the two tabs of B" }).toBe(2);
     await markPage(inboxTab);
     await markPage(otherTab);
     return (await openJson<{ id: string }>(inboxTab, "/api/v1/me")).id;
   });
-  const before = await unread(otherTab);
+  // Packet 143: the label reads "Inbox" until the first count loads, so the count before the
+  // assignment comes from the server, and both tabs must show it first.
+  const before = (await openJson<{ unread: number }>(otherTab, COUNT_PATH)).unread;
+  await expect(inboxLink(inboxTab, before)).toBeVisible();
+  await expect(inboxLink(otherTab, before)).toBeVisible();
 
   await test.step("A assigns B: the inbox row and both counts update with no reload", async () => {
     await assign(a, taskId, contributorId);
