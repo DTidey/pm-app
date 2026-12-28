@@ -60,7 +60,7 @@ Rules of this run:
 
 - 06, 03 and 07 decide each expected outcome. A test that proves less gives a Gap, never a Pass.
 - A case fails when one run on the acceptance commit fails. A failed test runs again alone once, and the row gives both results.
-- A manual case keeps Manual pending. Its partial automated check does not make it Pass.
+- A manual case keeps Manual pending until its session passes. Its partial automated check does not make it Pass.
 - The Gap rows keep the text of the catalogue, so the reader sees what is missing.
 - "(updated)" after the evidence marks a case whose evidence differs from the catalogue.
 - No case is Deferred. Catalogue section 10 holds the parts of later increments. They give no case, and no DEC defers an Increment 3 case.
@@ -69,11 +69,13 @@ Rules of this run:
 
 ### 4.1 Totals
 
-| State | Cases on `c702e18` |
+David Tidey ran the five manual cases on `733ab54`, a later commit of main than the acceptance commit, as the session script allows.
+
+| State | Cases on `c702e18` (five manual cases on `733ab54`) |
 |---|---|
-| Pass | 448 |
+| Pass | 453 |
 | Fail | 0 |
-| Manual pending | 5 |
+| Manual pending | 0 |
 | Gap | 95 |
 | Deferred | 0 |
 | **Total** | **548** |
@@ -92,11 +94,11 @@ Pass cases that rest on a reading for David (`docs/reviews/increment-3-acceptanc
 
 | Section of the catalogue | Parents | Pass | Fail | Manual pending | Gap | Deferred | Total |
 |---|---|---|---|---|---|---|---|
-| 4. Core workflow and team board | 10 | 84 | 0 | 5 | 9 | 0 | 98 |
+| 4. Core workflow and team board | 10 | 89 | 0 | 0 | 9 | 0 | 98 |
 | 5. Real-time | 3 | 9 | 0 | 0 | 13 | 0 | 22 |
 | 6. Custom fields | 12 | 206 | 0 | 0 | 27 | 0 | 233 |
 | 7. Access (03) | 26 | 149 | 0 | 0 | 46 | 0 | 195 |
-| **Total** | **51** | **448** | **0** | **5** | **95** | **0** | **548** |
+| **Total** | **51** | **453** | **0** | **0** | **95** | **0** | **548** |
 
 ### 4.3 Counts per parent, Increment 3 parts only
 
@@ -111,7 +113,7 @@ The counts cover the Increment 3 child cases of each parent. TEST-01 reports a p
 | AT-10 | 4 | 8 | 0 | 0 | 1 | 0 | 9 |
 | AT-11 | 4 | 4 | 0 | 0 | 1 | 0 | 5 |
 | AT-29 | 4 | 10 | 0 | 0 | 1 | 0 | 11 |
-| AT-31 | 4 | 3 | 0 | 5 | 0 | 0 | 8 |
+| AT-31 | 4 | 8 | 0 | 0 | 0 | 0 | 8 |
 | AT-95 | 4 | 16 | 0 | 0 | 2 | 0 | 18 |
 | AT-139 | 4 | 10 | 0 | 0 | 0 | 0 | 10 |
 | AT-62 | 5 | 7 | 0 | 0 | 10 | 0 | 17 |
@@ -168,13 +170,15 @@ No case fails. Three tests failed outside the cited evidence. Section 2 gives ea
 
 ### 5.2 Manual pending
 
-| Case | Session | Partial automated check |
-|---|---|---|
-| AT-31.10 | S1 | `e2e/tests/comments.spec.ts` adds the comment and opens the edit by keyboard, but clicks "Save comment" |
-| AT-31.11 | S2 | The Playwright journey clicks Hide and Unhide. The Vitest test presses Enter in jsdom, not in a browser |
-| AT-31.12 | S3 | None |
-| AT-31.13 | S4 | The Playwright journey clicks Hide and Unhide in Chromium |
-| AT-31.17 | S5 | The Vitest test checks the focus and the draft, not the speech |
+No case is Manual pending. David Tidey ran sessions S1 to S5 of `docs/reviews/increment-3-manual-sessions.md` on 2026-12-28 on `733ab54`. Each session passed:
+
+| Case | Session | Result | Partial automated check |
+|---|---|---|---|
+| AT-31.10 | S1 | Pass | `e2e/tests/comments.spec.ts` adds the comment and opens the edit by keyboard, but clicks "Save comment" |
+| AT-31.11 | S2 | Pass | The Playwright journey clicks Hide and Unhide. The Vitest test presses Enter in jsdom, not in a browser |
+| AT-31.12 | S3 | Pass | None |
+| AT-31.13 | S4 | Pass | The Playwright journey clicks Hide and Unhide in Chromium |
+| AT-31.17 | S5 | Pass | The Vitest test checks the focus and the draft, not the speech |
 
 ### 5.3 Gap
 
@@ -324,18 +328,18 @@ Counts on `c702e18`: Pass 10, Gap 1. Total 11.
 
 ### AT-31 Responsive and accessible journeys
 
-Counts on `c702e18`: Pass 3, Manual pending 5. Total 8.
+Counts on `c702e18`, with the manual cases on `733ab54`: Pass 8. Total 8.
 
 | Case | Expected outcome | State | Evidence on `c702e18` |
 |---|---|---|---|
-| AT-31.10 | The journey completes without a pointer | Manual pending | Session S1 of `docs/reviews/increment-3-manual-sessions.md`. Partial: `e2e/tests/comments.spec.ts` "AT-08, AT-09, AT-29, AT-31: the comment journey of each role" adds the comment and opens the edit by keyboard, but clicks "Save comment" |
-| AT-31.11 | The journey completes without a pointer | Manual pending | Session S2 of `docs/reviews/increment-3-manual-sessions.md`. Partial: the Playwright journey clicks Hide and Unhide. `web/src/TaskDiscussion.test.tsx` "AT-08 and AT-29: an administrator hides and unhides, and the record stays" presses Enter in jsdom, not in a browser |
-| AT-31.12 | The journey completes without a drag | Manual pending | Session S3 of `docs/reviews/increment-3-manual-sessions.md` |
-| AT-31.13 | The journey completes without a drag | Manual pending | Session S4 of `docs/reviews/increment-3-manual-sessions.md`. Partial: the Playwright journey of AT-31.10 clicks Hide and Unhide in Chromium |
+| AT-31.10 | The journey completes without a pointer | Pass | Session S1 of `docs/reviews/increment-3-manual-sessions.md`, run by David Tidey on 2026-12-28 on `733ab54`. Partial: `e2e/tests/comments.spec.ts` "AT-08, AT-09, AT-29, AT-31: the comment journey of each role" adds the comment and opens the edit by keyboard, but clicks "Save comment" |
+| AT-31.11 | The journey completes without a pointer | Pass | Session S2 of `docs/reviews/increment-3-manual-sessions.md`, run by David Tidey on 2026-12-28 on `733ab54`. Partial: the Playwright journey clicks Hide and Unhide. The Vitest test `web/src/TaskDiscussion.test.tsx` "AT-08 and AT-29: an administrator hides and unhides, and the record stays" presses Enter in jsdom, not in a browser |
+| AT-31.12 | The journey completes without a drag | Pass | Session S3 of `docs/reviews/increment-3-manual-sessions.md`, run by David Tidey on 2026-12-28 on `733ab54` |
+| AT-31.13 | The journey completes without a drag | Pass | Session S4 of `docs/reviews/increment-3-manual-sessions.md`, run by David Tidey on 2026-12-28 on `733ab54`. Partial: the Playwright journey of AT-31.10 clicks Hide and Unhide in Chromium |
 | AT-31.14 | The focus of B stays in the comment box | Pass | `web/src/TaskDiscussion.test.tsx` "AT-87: a comments frame refetches and keeps the draft and focus" |
 | AT-31.15 | The draft of B stays in the comment box | Pass | `web/src/TaskDiscussion.test.tsx` "AT-87: a comments frame refetches and keeps the draft and focus" |
 | AT-31.16 | The edit text of B stays | Pass | `web/src/TaskDiscussion.test.tsx` "an open edit survives a refetch and closes when its comment is hidden" |
-| AT-31.17 | No session finds an announcement that moves the focus or interrupts the input | Manual pending | Session S5 of `docs/reviews/increment-3-manual-sessions.md`. Partial: `web/src/TaskDiscussion.test.tsx` "AT-87: a comments frame refetches and keeps the draft and focus" checks the focus and the draft, not the speech |
+| AT-31.17 | No session finds an announcement that moves the focus or interrupts the input | Pass | Session S5 of `docs/reviews/increment-3-manual-sessions.md`, run by David Tidey on 2026-12-28 on `733ab54`. Partial: `web/src/TaskDiscussion.test.tsx` "AT-87: a comments frame refetches and keeps the draft and focus" checks the focus and the draft, not the speech |
 
 ### AT-95 Manual reorder and per-board order
 

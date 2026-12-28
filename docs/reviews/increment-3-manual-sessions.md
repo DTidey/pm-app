@@ -6,9 +6,9 @@
 | **Packet** | 118 (`docs/specs/118-i3-acceptance-run.md`) |
 | **Acceptance commit** | `c702e18` |
 | **Cases** | AT-31.10, AT-31.11, AT-31.12, AT-31.13 and AT-31.17 (catalogue section 12) |
-| **Status** | Not run. David Tidey runs the sessions and fills in the result fields |
+| **Status** | Run on 2026-12-28 by David Tidey. All five sessions pass |
 
-This script holds every manual case of `docs/acceptance/increment-3-catalogue.md`, section 12. The run record `docs/reviews/increment-3-catalogue-run.md` shows these cases as "Manual pending". A later docs packet copies the results into the run record.
+This script holds every manual case of `docs/acceptance/increment-3-catalogue.md`, section 12. The run record `docs/reviews/increment-3-catalogue-run.md` copies these results (packet 140).
 
 The catalogue names the local stack. This script uses the demo, because David runs the sessions there. The demo must run the acceptance commit `c702e18` or a later commit of main. Write the commit in the session fields.
 
@@ -40,11 +40,11 @@ The comment controls, as `web/src/TaskDiscussion.tsx`, `web/src/CommentForm.tsx`
 
 | Session field | Value |
 |---|---|
-| Date (YYYY-MM-DD) | |
-| Commit on the demo | |
-| Browser and version, browsers A and B | |
-| Device and operating system | |
-| Screen reader and version (S5) | |
+| Date (YYYY-MM-DD) | 2026-12-28 |
+| Commit on the demo | `733ab54` |
+| Browser and version, browsers A and B | Browser A: Microsoft Edge 159.0.4402.78. Browser B: Microsoft Edge 159.0.4402.78 |
+| Device and operating system | Two Windows 11 machines |
+| Screen reader and version (S5) | NVDA 2026.3.3 |
 
 ## S1. AT-31.10: comment journey, keyboard only, Contributor (C, DEC-11, SC-08)
 
@@ -52,9 +52,9 @@ In browser B, do not use the pointer. Use only Tab, Shift+Tab, Enter and Space.
 
 | Step | Action | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|
-| 1 | Move to the box "Add a comment". Type "Keyboard comment". Activate "Add comment" | The comment "Keyboard comment" shows in the list with the author and the time. The focus returns to the box "Add a comment" and stays visible | | |
-| 2 | On the comment "Keyboard comment", move to "Edit" (accessible name "Edit the comment of <author>, <time>") and activate it | The box "Edit comment" opens with the text "Keyboard comment". The focus is in the box | | |
-| 3 | Change the text to "Keyboard comment, edited". Activate "Save comment" | The comment shows "Keyboard comment, edited" and the "Edited" marker. The focus stays visible | | |
+| 1 | Move to the box "Add a comment". Type "Keyboard comment". Activate "Add comment" | The comment "Keyboard comment" shows in the list with the author and the time. The focus returns to the box "Add a comment" and stays visible | Pass | Run by David Tidey, 2026-12-28. No notes. |
+| 2 | On the comment "Keyboard comment", move to "Edit" (accessible name "Edit the comment of <author>, <time>") and activate it | The box "Edit comment" opens with the text "Keyboard comment". The focus is in the box | Pass | Run by David Tidey, 2026-12-28. No notes. |
+| 3 | Change the text to "Keyboard comment, edited". Activate "Save comment" | The comment shows "Keyboard comment, edited" and the "Edited" marker. The focus stays visible | Pass | Run by David Tidey, 2026-12-28. No notes. |
 
 ## S2. AT-31.11: hide and unhide, keyboard only, administrator (C, DEC-11, SC-08)
 
@@ -62,8 +62,8 @@ In browser A, use only the keys of S1. Refresh the task page first, so it shows 
 
 | Step | Action | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|
-| 1 | On the comment "Keyboard comment, edited", move to "Hide" (accessible name "Hide the comment of <author>, <time>") and activate it | The comment stays in the list with the "Hidden" marker and "Hidden by", with the name and the time | | |
-| 2 | On the same comment, move to "Unhide" (accessible name "Unhide the comment of <author>, <time>") and activate it | The "Hidden" marker goes. The comment shows "Last hidden by", with the name and the time | | |
+| 1 | On the comment "Keyboard comment, edited", move to "Hide" (accessible name "Hide the comment of <author>, <time>") and activate it | The comment stays in the list with the "Hidden" marker and "Hidden by", with the name and the time | Pass | Run by David Tidey, 2026-12-28. No notes. |
+| 2 | On the same comment, move to "Unhide" (accessible name "Unhide the comment of <author>, <time>") and activate it | The "Hidden" marker goes. The comment shows "Last hidden by", with the name and the time | Pass | Run by David Tidey, 2026-12-28. No notes. |
 
 ## S3. AT-31.12: comment journey, simple pointer, Contributor (C, DEC-11, SC-08, KX-10)
 
@@ -71,8 +71,8 @@ In browser B, select every control with one click of a mouse or a touchpad. Do n
 
 | Step | Action | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|
-| 1 | Click the box "Add a comment". Type "Pointer comment". Click "Add comment" | The comment "Pointer comment" shows in the list, with no drag | | |
-| 2 | On the comment "Pointer comment", click "Edit" (accessible name "Edit the comment of <author>, <time>"). In the box "Edit comment", change the text to "Pointer comment, edited". Click "Save comment" | The comment shows "Pointer comment, edited" and the "Edited" marker, with no drag | | |
+| 1 | Click the box "Add a comment". Type "Pointer comment". Click "Add comment" | The comment "Pointer comment" shows in the list, with no drag | Pass | Run by David Tidey, 2026-12-28. No notes. |
+| 2 | On the comment "Pointer comment", click "Edit" (accessible name "Edit the comment of <author>, <time>"). In the box "Edit comment", change the text to "Pointer comment, edited". Click "Save comment" | The comment shows "Pointer comment, edited" and the "Edited" marker, with no drag | Pass | Run by David Tidey, 2026-12-28. No notes. |
 
 ## S4. AT-31.13: hide and unhide, simple pointer, administrator (C, DEC-11, SC-08, KX-10)
 
@@ -80,8 +80,8 @@ In browser A, use single clicks only. Refresh the task page first, so it shows t
 
 | Step | Action | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|
-| 1 | On the comment "Pointer comment, edited", click "Hide" (accessible name "Hide the comment of <author>, <time>") | The comment shows the "Hidden" marker, with no drag | | |
-| 2 | On the same comment, click "Unhide" (accessible name "Unhide the comment of <author>, <time>") | The "Hidden" marker goes, with no drag | | |
+| 1 | On the comment "Pointer comment, edited", click "Hide" (accessible name "Hide the comment of <author>, <time>") | The comment shows the "Hidden" marker, with no drag | Pass | Run by David Tidey, 2026-12-28. No notes. |
+| 2 | On the same comment, click "Unhide" (accessible name "Unhide the comment of <author>, <time>") | The "Hidden" marker goes, with no drag | Pass | Run by David Tidey, 2026-12-28. No notes. |
 
 ## S5. AT-31.17: screen reader and live announcements (P, UX-01, R-051)
 
@@ -95,26 +95,26 @@ In each run, B edits its own comment "Pointer comment, edited" of S3. After run 
 
 | Step | Action | Expected outcome | Result | Evidence or notes |
 |---|---|---|---|---|
-| 1 | In B, on the own comment of S3, activate "Edit" (accessible name "Edit the comment of <author>, <time>"). In the box "Edit comment", replace the text with "Edit during run <n>". Do not save | The box "Edit comment" holds "Edit during run <n>" | | |
-| 2 | In A, add the comment "Live comment <n>" | In B, the focus and the typed text stay in the box "Edit comment". No announcement moves the focus or interrupts the input | | |
-| 3 | In A, on the comment "Live comment <n>", activate "Hide" (accessible name "Hide the comment of <author>, <time>") | The same outcome as step 2 | | |
-| 4 | In A, on the comment "Live comment <n>", activate "Unhide" (accessible name "Unhide the comment of <author>, <time>") | The same outcome as step 2 | | |
-| 5 | In B, activate "Save comment" | The own comment shows "Edit during run <n>" and the "Edited" marker | | |
+| 1 | In B, on the own comment of S3, activate "Edit" (accessible name "Edit the comment of <author>, <time>"). In the box "Edit comment", replace the text with "Edit during run <n>". Do not save | The box "Edit comment" holds "Edit during run <n>" | Pass | Run by David Tidey, 2026-12-28. No notes. |
+| 2 | In A, add the comment "Live comment <n>" | In B, the focus and the typed text stay in the box "Edit comment". No announcement moves the focus or interrupts the input | Pass | Run by David Tidey, 2026-12-28. No notes. |
+| 3 | In A, on the comment "Live comment <n>", activate "Hide" (accessible name "Hide the comment of <author>, <time>") | The same outcome as step 2 | Pass | Run by David Tidey, 2026-12-28. No notes. |
+| 4 | In A, on the comment "Live comment <n>", activate "Unhide" (accessible name "Unhide the comment of <author>, <time>") | The same outcome as step 2 | Pass | Run by David Tidey, 2026-12-28. No notes. |
+| 5 | In B, activate "Save comment" | The own comment shows "Edit during run <n>" and the "Edited" marker | Pass | Run by David Tidey, 2026-12-28. No notes. |
 
 | Run | Result | Notes |
 |---|---|---|
-| NVDA and keyboard | | |
-| Keyboard only | | |
-| Pointer only | | |
+| NVDA and keyboard | Pass | Run by David Tidey, 2026-12-28. No notes. David reported no announcement that moved the focus or interrupted the input. David gave no speech text. |
+| Keyboard only | Pass | Run by David Tidey, 2026-12-28. No notes. |
+| Pointer only | Pass | Run by David Tidey, 2026-12-28. No notes. |
 
 ## Results
 
 | Session | Case | Result | Notes |
 |---|---|---|---|
-| S1 | AT-31.10 | | |
-| S2 | AT-31.11 | | |
-| S3 | AT-31.12 | | |
-| S4 | AT-31.13 | | |
-| S5 | AT-31.17 | | |
+| S1 | AT-31.10 | Pass | Run by David Tidey, 2026-12-28. No notes. |
+| S2 | AT-31.11 | Pass | Run by David Tidey, 2026-12-28. No notes. |
+| S3 | AT-31.12 | Pass | Run by David Tidey, 2026-12-28. No notes. |
+| S4 | AT-31.13 | Pass | Run by David Tidey, 2026-12-28. No notes. |
+| S5 | AT-31.17 | Pass | Runs 1, 2 and 3 pass. Run by David Tidey, 2026-12-28. No notes. David reported no announcement that moved the focus or interrupted the input. David gave no speech text. |
 
 The Playwright test `e2e/tests/comments.spec.ts` "AT-08, AT-09, AT-29, AT-31: the comment journey of each role" covers a part of S1 and S2 in Chromium. It does not replace these sessions. No automated test checks the speech of S5.
