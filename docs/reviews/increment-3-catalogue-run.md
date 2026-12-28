@@ -5,7 +5,8 @@
 | **Document** | `docs/reviews/increment-3-catalogue-run.md` |
 | **Packet** | 118 (`docs/specs/118-i3-acceptance-run.md`), build plan row I3-23 of spec 065 |
 | **Date** | 2026-12-25 |
-| **Acceptance commit** | `c702e18` (merge of PR #180, packet 114) |
+| **Acceptance commit** | `c702e18` (merge of PR #180, packet 114), the first run (sections 2 to 9) |
+| **Rerun** | `ac06552` (merge of PR #204, packet 140), 2026-12-28, packet 141 (`docs/specs/141-i3-acceptance-rerun.md`), section 10 |
 | **Catalogue** | `docs/acceptance/increment-3-catalogue.md` (packet 115, evidence at `db2de8c`) |
 | **Status** | Evidence for the approver. This record decides nothing |
 | **Approver** | David Tidey (DEC-37.1) |
@@ -21,6 +22,8 @@ This record holds the run of the atomic Increment 3 catalogue on one acceptance 
 - The catalogue file does not change. Spec 115 does not allow a later packet to edit it, so its header status line also stays unchanged.
 
 ## 2. Acceptance commit and runs
+
+Sections 2 to 9 give the first run, on `c702e18`. Section 10 gives the rerun on `ac06552` (packet 141).
 
 The worktree of packet 118 started from `c702e18`. Packet 118 changes no code and no test, so each run on the worktree is a run on `c702e18`. Every run used throwaway containers. No run connected to `pm_app_dev` or `pm_app_demo`.
 
@@ -1119,3 +1122,465 @@ Counts on `c702e18`: Pass 10, Gap 1. Total 11.
 | AT-107.18 | The drag is cancelled, and the drop moves nothing | Pass | `e2e/tests/live-team-board.spec.ts` "AT-107: a lost project purges the team board and the editor in both tabs, and cancels the drag" |
 | AT-107.19 | The editor shows no R data | Pass | `e2e/tests/live-team-board.spec.ts` "AT-107: a lost project purges the team board and the editor in both tabs, and cancels the drag" |
 | AT-107.20 | The Contributor receives no purge control | Pass | `api/tests/test_live_team_board.py::test_unaffected_team_board_no_refetch` |
+
+## 10. Rerun on `ac06552`
+
+Packet 141 (`docs/specs/141-i3-acceptance-rerun.md`) added this section on 2026-12-28. Sections 1 to 9 give the first run, on `c702e18`. They stay unchanged.
+
+### 10.1 Commit and scope
+
+- The acceptance commit of the rerun is `ac06552`, the merge of PR #204 (packet 140).
+- The command `git log --first-parent --oneline c702e18..ac06552` lists 24 merges, PRs #181 to #204. They are packets 117 to 140.
+- The rerun runs the current catalogue. In the same range, 9 packets changed it: 127, 129, 130, 132, 133 and 136 to 139. It holds 671 child cases of 57 parents. Section 8 of the catalogue holds the 123 cases of AT-140 to AT-145 (DEC-55.2).
+- The worktree of packet 141 started from `ac06552`. The packet adds only Markdown files, so each run on the worktree is a run on `ac06552`.
+- Every run used throwaway containers. No run connected to `pm_app_dev` or `pm_app_demo`.
+- The state values and rules of section 3 apply, with one added value: `E2E` evidence open (section 10.4).
+
+### 10.2 Runs
+
+| Run | Command or source | Result on `ac06552` |
+|---|---|---|
+| pytest | `UV_NO_SYNC=1 make test`, with a JUnit report, from 19:05 UTC | 5,474 passed, 0 failed, 0 skipped and 0 errors, in 26.2 minutes |
+| Vitest | `make test` | 1,584 passed, 0 failed, in 81 files |
+| Web build and the no-eval check | `make test` | The production build passed. "No eval or Function constructor in dist." `make test` ended with exit code 0 |
+| Playwright smoke test | `flock /dev/shm/pm-e2e.lock make e2e-dev`, in parallel with `make test`, from 19:05 UTC | 143 passed, 0 failed, 0 skipped of 143 tests, in 13.4 minutes. "Cleanup: no container, network, volume, image tag or folder of the run remains." `make e2e-clean` did not run |
+| Load average | `uptime` before and after the runs | 2.1 at the start. Up to 7.4 during the runs. 3.0 when Playwright ended and 6.9 when `make test` ended. Other jobs ran on the host at the same time |
+| Manual sessions | `docs/reviews/increment-3-manual-sessions.md` | S1 to S5 passed, run by David Tidey on 2026-12-28 on `733ab54` (packet 140). `git diff --stat 733ab54 ac06552 -- api web e2e tests` gives no output. So no code or test changed between the two commits |
+| `CI` workflow run 52363998563 | GitHub, push to `main` on `ac06552`, read with the public REST API at about 19:35 UTC | Completed, conclusion success. Job `test` ran from 19:01:25 to 19:29:11 UTC |
+| `E2E` workflow run 52363998527 | GitHub, push to `main` on `ac06552`, read with the public REST API at about 19:35 UTC | Completed, conclusion failure. Job `e2e` ran from 19:01:24 to 19:19:15 UTC. The step "Browser smoke test" failed with exit code 2. Run attempt 1. Section 10.7 gives the facts |
+| AT-130 tool, shared host | `flock /dev/shm/pm-e2e.lock make measure-at130`, after `make test` and `make e2e-dev`, from 19:33 UTC | Run `5f11366f10ce`, evidence only. Playwright status 0, no problem, a valid sample. Whole sample: 400 changes, p95 781.5 ms, 0 misses, pass. Load average 5.0 at the start and 2.3 at the end. Other jobs can run on the host, so this is not a quiet-host run. Section 10.7 gives the numbers |
+
+No test failed in a local run on `ac06552`. So no test ran alone again. The `E2E` run failed (section 10.7). Its log needs a sign-in, so this packet did not read the failed test or run it alone.
+
+### 10.3 Inventories and citations
+
+- The test inventories of `ac06552` hold 5,474 pytest tests, 1,188 Vitest titles in 81 files and 143 Playwright tests in 47 files.
+- The list of `make e2e-dev` does not hold `e2e/tests/measure/at130.spec.ts`. Its list with `PM_E2E_MEASURE=at130` holds the one AT-130 test.
+- A script read the 666 cases that cite a test. It found 756 citations of 371 distinct tests. The distinct tests are 260 pytest tests, 94 Vitest titles and 17 Playwright tests.
+- Every cited test is in the inventories. No cited test was renamed or moved after its catalogue cell. Every case cites the test name of the catalogue.
+- Three quoted phrases in the evidence cells are not test titles. They are "Both tabs handle the control" (AT-107.17) and "can write" (AT-145.8, twice). Each is a reading note. The same cell also cites a real title, and the inventory holds it.
+- The command `git diff --stat 288bd97 ac06552 -- api web/src e2e tests` shows the changes after the last catalogue cells. It lists 6 files of 3 packets:
+  - Packet 137 added `web/src/queryDataTestSupport.ts` and changed `web/src/TeamBoardLiveGapTabs.test.tsx`.
+  - Packet 138 changed `web/src/boardFieldUpkeep.ts`, `web/src/boardFieldUpkeep.test.tsx` and `web/src/TeamBoardLiveGapTabs.test.tsx`.
+  - Packet 139 changed `web/src/useSearch.ts` and `web/src/Search.test.tsx`.
+  - AT-107.17 cites the title of `web/src/TeamBoardLiveGapTabs.test.tsx` that packet 137 gave it. The catalogue cell names it. Packet 138 made the expected-fail test of the file a normal assertion.
+  - AT-97.42 cites `web/src/Search.test.tsx` "AT-97.42: the search page offers no sort by a custom field". Packet 139 added two tests to the file. The cited test keeps its title.
+- The method of section 2 applies, with one change. The parse script also reads catalogue section 8, the cases of AT-140 to AT-145. The scripts and logs are scratch files in `/dev/shm/p141` on the run host. They are not kept.
+
+### 10.4 Totals
+
+The state values of section 3 have no value for one situation of this rerun. A Playwright case cites the local `make e2e-dev` run and the `E2E` run (DEC-47.11). On `ac06552`, every cited Playwright test passed in the local run. The `E2E` run failed, and the failed test is not known. So these cases are neither Pass nor Fail. This record shows them as "`E2E` evidence open". It does not guess their state.
+
+| State | Cases on `ac06552` | Cases on `c702e18` (section 4.1) |
+|---|---|---|
+| Pass | 608 | 453 |
+| Fail | 0 | 0 |
+| Manual pending | 0 | 0 |
+| Gap | 2 | 95 |
+| Deferred | 0 | 0 |
+| `E2E` evidence open | 61 | Not used |
+| **Total** | **671** | **548** |
+
+- The 61 cases with the `E2E` evidence open cite a Playwright test. 40 of them cite only Playwright tests. 21 also cite pytest or Vitest tests, and those passed.
+- If the failed test of the `E2E` run is not cited, the 61 cases are Pass: 669 Pass and 2 Gap. If a cited test failed, its cases are Fail until a run shows the cause.
+- The five manual cases are Pass from the sessions on `733ab54`, as on `c702e18`.
+- Of the 95 Gap cases of `c702e18`, 91 are Pass and 2 have the `E2E` evidence open. AT-130.11 and AT-130.13 stay Gap (section 10.7).
+- The 123 cases of catalogue section 8 are new. 114 are Pass, and 9 have the `E2E` evidence open.
+- No case is Deferred. No DEC defers an Increment 3 case.
+- The 18 Pass cases of section 4.1 that rest on a reading for David stay Pass. David has not answered the seven items yet (`docs/reviews/increment-3-acceptance.md`, section 11).
+
+### 10.5 Counts per catalogue section
+
+| Section of the catalogue | Parents | Pass | Fail | Manual pending | Gap | Deferred | `E2E` evidence open | Total |
+|---|---|---|---|---|---|---|---|---|
+| 4. Core workflow and team board | 10 | 83 | 0 | 0 | 0 | 0 | 15 | 98 |
+| 5. Real-time | 3 | 13 | 0 | 0 | 2 | 0 | 7 | 22 |
+| 6. Custom fields | 12 | 219 | 0 | 0 | 0 | 0 | 14 | 233 |
+| 7. Access (03) | 26 | 179 | 0 | 0 | 0 | 0 | 16 | 195 |
+| 8. Increment 3 items of DEC-55.2 | 6 | 114 | 0 | 0 | 0 | 0 | 9 | 123 |
+| **Total** | **57** | **608** | **0** | **0** | **2** | **0** | **61** | **671** |
+
+### 10.6 Counts per parent, Increment 3 parts only
+
+The rule of section 4.3 applies. 32 of the 57 parents have every Increment 3 case Pass. 24 parents have only Pass cases and cases with the `E2E` evidence open. AT-130 has 2 Gap cases.
+
+| Parent | Section | Pass | Fail | Manual pending | Gap | Deferred | `E2E` evidence open | Total | Pass on `c702e18` |
+|---|---|---|---|---|---|---|---|---|---|
+| AT-04 | 4 | 8 | 0 | 0 | 0 | 0 | 2 | 10 | 9 of 10 |
+| AT-06 | 4 | 4 | 0 | 0 | 0 | 0 | 0 | 4 | 4 of 4 |
+| AT-08 | 4 | 15 | 0 | 0 | 0 | 0 | 0 | 15 | 14 of 15 |
+| AT-09 | 4 | 4 | 0 | 0 | 0 | 0 | 4 | 8 | 6 of 8 |
+| AT-10 | 4 | 5 | 0 | 0 | 0 | 0 | 4 | 9 | 8 of 9 |
+| AT-11 | 4 | 5 | 0 | 0 | 0 | 0 | 0 | 5 | 4 of 5 |
+| AT-29 | 4 | 11 | 0 | 0 | 0 | 0 | 0 | 11 | 10 of 11 |
+| AT-31 | 4 | 8 | 0 | 0 | 0 | 0 | 0 | 8 | 8 of 8 |
+| AT-95 | 4 | 15 | 0 | 0 | 0 | 0 | 3 | 18 | 16 of 18 |
+| AT-139 | 4 | 8 | 0 | 0 | 0 | 0 | 2 | 10 | 10 of 10 |
+| AT-62 | 5 | 12 | 0 | 0 | 0 | 0 | 5 | 17 | 7 of 17 |
+| AT-64 | 5 | 1 | 0 | 0 | 0 | 0 | 2 | 3 | 2 of 3 |
+| AT-130 | 5 | 0 | 0 | 0 | 2 | 0 | 0 | 2 | 0 of 2 |
+| AT-54 | 6 | 9 | 0 | 0 | 0 | 0 | 2 | 11 | 11 of 11 |
+| AT-55 | 6 | 43 | 0 | 0 | 0 | 0 | 1 | 44 | 42 of 44 |
+| AT-56 | 6 | 10 | 0 | 0 | 0 | 0 | 3 | 13 | 13 of 13 |
+| AT-57 | 6 | 12 | 0 | 0 | 0 | 0 | 1 | 13 | 12 of 13 |
+| AT-58 | 6 | 16 | 0 | 0 | 0 | 0 | 0 | 16 | 11 of 16 |
+| AT-59 | 6 | 7 | 0 | 0 | 0 | 0 | 0 | 7 | 5 of 7 |
+| AT-60 | 6 | 20 | 0 | 0 | 0 | 0 | 0 | 20 | 15 of 20 |
+| AT-61 | 6 | 19 | 0 | 0 | 0 | 0 | 3 | 22 | 20 of 22 |
+| AT-97 | 6 | 26 | 0 | 0 | 0 | 0 | 3 | 29 | 26 of 29 |
+| AT-99 | 6 | 19 | 0 | 0 | 0 | 0 | 0 | 19 | 14 of 19 |
+| AT-122 | 6 | 21 | 0 | 0 | 0 | 0 | 1 | 22 | 21 of 22 |
+| AT-123 | 6 | 17 | 0 | 0 | 0 | 0 | 0 | 17 | 16 of 17 |
+| AT-15 | 7 | 6 | 0 | 0 | 0 | 0 | 0 | 6 | 6 of 6 |
+| AT-16 | 7 | 7 | 0 | 0 | 0 | 0 | 1 | 8 | 8 of 8 |
+| AT-18 | 7 | 2 | 0 | 0 | 0 | 0 | 0 | 2 | 2 of 2 |
+| AT-38 | 7 | 5 | 0 | 0 | 0 | 0 | 0 | 5 | 3 of 5 |
+| AT-41 | 7 | 6 | 0 | 0 | 0 | 0 | 1 | 7 | 6 of 7 |
+| AT-70 | 7 | 10 | 0 | 0 | 0 | 0 | 0 | 10 | 10 of 10 |
+| AT-71 | 7 | 10 | 0 | 0 | 0 | 0 | 0 | 10 | 7 of 10 |
+| AT-72 | 7 | 11 | 0 | 0 | 0 | 0 | 0 | 11 | 7 of 11 |
+| AT-73 | 7 | 6 | 0 | 0 | 0 | 0 | 0 | 6 | 2 of 6 |
+| AT-75 | 7 | 4 | 0 | 0 | 0 | 0 | 0 | 4 | 3 of 4 |
+| AT-78 | 7 | 5 | 0 | 0 | 0 | 0 | 0 | 5 | 5 of 5 |
+| AT-79 | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 7 | 0 of 7 |
+| AT-80 | 7 | 6 | 0 | 0 | 0 | 0 | 0 | 6 | 6 of 6 |
+| AT-81 | 7 | 5 | 0 | 0 | 0 | 0 | 0 | 5 | 5 of 5 |
+| AT-82 | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 7 | 1 of 7 |
+| AT-83 | 7 | 2 | 0 | 0 | 0 | 0 | 0 | 2 | 2 of 2 |
+| AT-84 | 7 | 12 | 0 | 0 | 0 | 0 | 3 | 15 | 8 of 15 |
+| AT-86 | 7 | 8 | 0 | 0 | 0 | 0 | 0 | 8 | 7 of 8 |
+| AT-87 | 7 | 4 | 0 | 0 | 0 | 0 | 1 | 5 | 5 of 5 |
+| AT-92 | 7 | 12 | 0 | 0 | 0 | 0 | 0 | 12 | 12 of 12 |
+| AT-100 | 7 | 3 | 0 | 0 | 0 | 0 | 0 | 3 | 2 of 3 |
+| AT-101 | 7 | 6 | 0 | 0 | 0 | 0 | 6 | 12 | 12 of 12 |
+| AT-104 | 7 | 10 | 0 | 0 | 0 | 0 | 0 | 10 | 6 of 10 |
+| AT-105 | 7 | 6 | 0 | 0 | 0 | 0 | 0 | 6 | 6 of 6 |
+| AT-106 | 7 | 12 | 0 | 0 | 0 | 0 | 0 | 12 | 8 of 12 |
+| AT-107 | 7 | 7 | 0 | 0 | 0 | 0 | 4 | 11 | 10 of 11 |
+| AT-140 | 8 | 8 | 0 | 0 | 0 | 0 | 0 | 8 | Not in the catalogue |
+| AT-141 | 8 | 51 | 0 | 0 | 0 | 0 | 1 | 52 | Not in the catalogue |
+| AT-142 | 8 | 17 | 0 | 0 | 0 | 0 | 1 | 18 | Not in the catalogue |
+| AT-143 | 8 | 19 | 0 | 0 | 0 | 0 | 0 | 19 | Not in the catalogue |
+| AT-144 | 8 | 8 | 0 | 0 | 0 | 0 | 5 | 13 | Not in the catalogue |
+| AT-145 | 8 | 11 | 0 | 0 | 0 | 0 | 2 | 13 | Not in the catalogue |
+| **Total** | | **608** | **0** | **0** | **2** | **0** | **61** | **671** | **453 of 548** |
+
+### 10.7 Cases that are not Pass
+
+| Case | State | Reason |
+|---|---|---|
+| AT-130.11 | Gap | The evidence is the quiet-host run of `make measure-at130` on the acceptance commit (catalogue open item 7, confirmed by David Tidey on 2026-12-27). `make test` and `make e2e-dev` do not run it. Other jobs ran on the host during this packet, so no run of this packet is a quiet-host run. The unit test of the tool plan passes |
+| AT-130.13 | Gap | The same reason. The unit test of the check for a missing two-board change passes |
+| 61 cases, section 10.8 and 10.9 | `E2E` evidence open | `E2E` run 52363998527 on `ac06552` failed in its step "Browser smoke test", with exit code 2. The one check annotation says only "Process completed with exit code 2." The job log needs a sign-in, so this packet did not read it. The run has one artifact, `e2e-failure-52363998527-1`. It also needs a sign-in. The local run passed all 143 tests |
+
+Facts about the `E2E` run:
+
+- The `E2E` run 52179645385 on `733ab54` completed with success. The command `git diff --stat 733ab54 ac06552` lists only the 7 Markdown files of packet 140. So the two runs used the same code, tests and workflow.
+- Section 11.8 of `docs/reviews/increment-3-acceptance.md` asks David how to close the `E2E` evidence.
+
+For information, the shared-host run `5f11366f10ce` of `make measure-at130` on `ac06552` gives these numbers. It is not the quiet-host run that the two cases need. The result file is `e2e/test-results/5f11366f10ce/at130-result.json` in the worktree of packet 141, and it is not kept.
+
+| Kind | Samples | p50 (ms) | p95 (ms) | Maximum (ms) | Misses |
+|---|---|---|---|---|---|
+| move (project board) | 70 | 547.3 | 2,603.1 | 3,727.9 | 0 |
+| reorder (project board) | 30 | 483.1 | 513.7 | 518.2 | 0 |
+| edit (task page) | 100 | 334.8 | 395.8 | 4,917.5 | 0 |
+| team-move (AT-130.11) | 70 | 534.7 | 3,238.8 | 4,344.9 | 0 |
+| team-reorder (AT-130.11) | 30 | 468.3 | 489.7 | 493.4 | 0 |
+| two-board-move (AT-130.13) | 100 | 572.8 | 781.5 | 4,690.9 | 0 |
+| Whole sample (AT-130.1) | 400 | 511.4 | 781.5 | 4,917.5 | 0 |
+
+- Completeness: 400 changes saved, 400 in the sample, none missing, no write refused. The 20 planned reconnect changes all saved inside their reconnect window.
+- The runner reported no problem. The two-board delayed-response problem of packet 126 did not occur.
+- Save time: p95 139.3 ms of 400 changes, pass.
+- The workload: 3,692 requests in 580.1 seconds. The write response p95 was 65.9 ms. The longest outbox lock wait was 9.4 ms.
+- So the sample holds team board changes and changes that affect two boards.
+
+### 10.8 Cases of the first run that changed state or evidence
+
+Dated note: 2026-12-28, packet 141. The table lists the 146 cases of the first run whose state or catalogue evidence changed on `ac06552`. The catalogue gives the full evidence cell. The five AT-31 manual cases keep their state and their session evidence, so the table does not list them. Packets 120 to 123, 126, 135, 136 and 137 closed the gaps (catalogue section 9.3).
+
+- 91 cases change from Gap to Pass.
+- 2 cases change from Gap to `E2E` evidence open.
+- 50 cases change from Pass to `E2E` evidence open, because of the `E2E` run (section 10.7).
+- AT-60.8 stays Pass. Packet 137 changed its catalogue cell. The cited test does not change.
+- AT-130.11 and AT-130.13 stay Gap. Packet 136 changed their catalogue cells to cite the tool of packet 126.
+
+| Case | State on `c702e18` | State on `ac06552` | Cited tests on `ac06552` |
+|---|---|---|---|
+| AT-04.8 | Pass | `E2E` evidence open | `e2e/tests/team-board.spec.ts` "AT-04, AT-06, AT-09, AT-10: contributor works on the Platform and Data team boards". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-04.9 | Pass | `E2E` evidence open | `e2e/tests/team-board.spec.ts` "AT-04, AT-06, AT-09, AT-10: contributor works on the Platform and Data team boards". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-04.10 | Gap | Pass | `web/src/Board.test.tsx` "AT-04.10: the project board shows the cards of both teams" |
+| AT-08.6 | Gap | Pass | `api/tests/test_comments_api.py::test_only_author_edits` |
+| AT-09.4 | Pass | `E2E` evidence open | `e2e/tests/team-board.spec.ts` "AT-04, AT-06, AT-09, AT-10: contributor works on the Platform and Data team boards". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-09.5 | Gap | Pass | `api/tests/test_i3_gap_boards_api.py::test_at09_5_project_drop_shows_on_team_board_read` |
+| AT-09.6 | Pass | `E2E` evidence open | `e2e/tests/team-board.spec.ts` "AT-04, AT-06, AT-09, AT-10: contributor works on the Platform and Data team boards". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-09.7 | Pass | `E2E` evidence open | `e2e/tests/comments.spec.ts` "AT-08, AT-09, AT-29, AT-31: the comment journey of each role". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-09.8 | Gap | `E2E` evidence open | `e2e/tests/comments.spec.ts` "AT-09.8: a comment added from the team board shows on the task opened from the project board". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-10.1 | Gap | Pass | `api/tests/test_i3_gap_boards_api.py::test_at10_1_old_team_board_does_not_show_task` |
+| AT-10.2 | Pass | `E2E` evidence open | `e2e/tests/team-board.spec.ts` "AT-04, AT-06, AT-09, AT-10: contributor works on the Platform and Data team boards". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-10.4 | Pass | `E2E` evidence open | `e2e/tests/team-board.spec.ts` "AT-04, AT-06, AT-09, AT-10: contributor works on the Platform and Data team boards". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-10.6 | Pass | `E2E` evidence open | `e2e/tests/team-board.spec.ts` "AT-04, AT-06, AT-09, AT-10: contributor works on the Platform and Data team boards". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-10.8 | Pass | `E2E` evidence open | `e2e/tests/team-board.spec.ts` "AT-04, AT-06, AT-09, AT-10: contributor works on the Platform and Data team boards". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-11.5 | Gap | Pass | `api/tests/test_i3_gap_boards_api.py::test_at11_5_project_list_counts_shared_task_once` |
+| AT-29.11 | Gap | Pass | `web/src/TaskDiscussion.test.tsx` "AT-29.11: the screen shows the time of the hide to an administrator" |
+| AT-95.13 | Gap | Pass | `api/tests/test_i3_gap_boards_api.py::test_at95_13_team_change_back_goes_to_bottom` |
+| AT-95.17 | Pass | `E2E` evidence open | `e2e/tests/team-board-order.spec.ts` "AT-95, AT-139: drag, drop position and the keyboard reorder controls on the team board". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-95.23 | Pass | `E2E` evidence open | `e2e/tests/team-board-order.spec.ts` "AT-95, AT-139: drag, drop position and the keyboard reorder controls on the team board". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-95.26 | Pass | `E2E` evidence open | `e2e/tests/team-board-order.spec.ts` "AT-95, AT-139: drag, drop position and the keyboard reorder controls on the team board". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-95.27 | Gap | Pass | `api/tests/test_i3_gap_boards_api.py::test_at95_27_move_to_goes_below_existing_team_cards` |
+| AT-139.9 | Pass | `E2E` evidence open | `e2e/tests/team-board-order.spec.ts` "AT-95, AT-139: drag, drop position and the keyboard reorder controls on the team board". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-139.16 | Pass | `E2E` evidence open | `e2e/tests/team-board-order.spec.ts` "AT-95, AT-139: drag, drop position and the keyboard reorder controls on the team board". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-62.21 | Pass | `E2E` evidence open | `e2e/tests/live-team-board.spec.ts` "the team board of user B follows the writes of user A live (AT-62, AT-83, AT-84, AT-86, AT-100)". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-62.22 | Pass | `E2E` evidence open | `e2e/tests/live-team-board.spec.ts` "the team board of user B follows the writes of user A live (AT-62, AT-83, AT-84, AT-86, AT-100)". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-62.23 | Pass | `E2E` evidence open | `e2e/tests/live-team-board.spec.ts` "the team board of user B follows the writes of user A live (AT-62, AT-83, AT-84, AT-86, AT-100)". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-62.24 | Gap | Pass | `api/tests/test_live_i3_gap_team_board.py::test_at62_24_assignee_change_reaches_team_board`, `web/src/TeamBoardLiveGap.test.tsx` "AT-62.24: the team board card of B shows the assignees that A set, without a manual refresh" |
+| AT-62.25 | Gap | Pass | `api/tests/test_live_i3_gap_team_board.py::test_at62_25_team_change_arrives_on_data_board`, `web/src/TeamBoardLiveGap.test.tsx` "AT-62.25: a card whose team A changes to Data shows on the Data team board of B, without a manual refresh" |
+| AT-62.28 | Pass | `E2E` evidence open | `e2e/tests/live-team-board.spec.ts` "the team board of user B follows the writes of user A live (AT-62, AT-83, AT-84, AT-86, AT-100)". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-62.29 | Gap | Pass | `web/src/TeamBoardLiveGap.test.tsx` "AT-62.29: the dragged team board card of B does not move when A moves it, until B drops it" |
+| AT-62.30 | Gap | Pass | `web/src/TeamBoardLiveGap.test.tsx` "AT-62.30: the dragged team board card of B does not move when A moves other cards, until B drops it" |
+| AT-62.31 | Gap | Pass | `api/tests/test_live_i3_gap_team_board.py::test_at62_31_32_drop_after_live_move_conflicts`, `web/src/TeamBoardLiveGap.test.tsx` "AT-62.31, AT-62.32: a team board drop after a live move of the dragged card gets the CON-01 conflict and does not save" |
+| AT-62.32 | Gap | Pass | `api/tests/test_live_i3_gap_team_board.py::test_at62_31_32_drop_after_live_move_conflicts`, `web/src/TeamBoardLiveGap.test.tsx` "AT-62.31, AT-62.32: a team board drop after a live move of the dragged card gets the CON-01 conflict and does not save" |
+| AT-62.33 | Gap | Pass | `api/tests/test_live_i3_gap_team_board.py::test_at62_33_drop_after_live_moves_of_other_cards_saves`, `web/src/TeamBoardLiveGap.test.tsx` "AT-62.33: a team board drop after live moves of other cards saves" |
+| AT-62.34 | Gap | Pass | `web/src/TeamBoardLiveGap.test.tsx` "AT-62.34, AT-62.35: a task that no longer matches the team board filter leaves the board of B with a short notice" |
+| AT-62.35 | Gap | Pass | `web/src/TeamBoardLiveGap.test.tsx` "AT-62.34, AT-62.35: a task that no longer matches the team board filter leaves the board of B with a short notice" |
+| AT-62.36 | Pass | `E2E` evidence open | `e2e/tests/live-team-board.spec.ts` "the team board of user B follows the writes of user A live (AT-62, AT-83, AT-84, AT-86, AT-100)". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-62.37 | Gap | Pass | `web/src/TeamBoardLiveGap.test.tsx` "AT-62.37: when the connection of B drops, the team board indicator shows Reconnecting with the time of the last update received" |
+| AT-64.14 | Pass | `E2E` evidence open | `e2e/tests/comment-notifications.spec.ts` "comment and status notifications reach the open inbox of B live (AT-64 comment part, NT-01)". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-64.15 | Gap | `E2E` evidence open | `e2e/tests/comment-notifications.spec.ts` "comment and status notifications reach the open inbox of B live (AT-64 comment part, NT-01)". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-130.11 | Gap | Gap | Gap. Partial: `tests/test_e2e_measure.py::test_packet_126_plan` passes. It checks the plan of the tool, not a sample. No quiet-host run of `make measure-at130` (`e2e/tests/measure/at130.spec.ts`) ran on `ac06552` |
+| AT-130.13 | Gap | Gap | Gap. Partial: `tests/test_e2e_measure.py::test_packet_126_missing_two_board_change_fails` passes. It checks the check of the tool, not a sample. No quiet-host run of `make measure-at130` (`e2e/tests/measure/at130.spec.ts`) ran on `ac06552` |
+| AT-54.2 | Pass | `E2E` evidence open | `web/src/AdminFields.test.tsx` "AT-54: Create sends a text field with the CSRF token and no key, then reloads the list", `e2e/tests/field-admin.spec.ts` "AT-54, AT-57: an administrator creates, edits, retires and restores an organisation field". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-54.5 | Pass | `E2E` evidence open | `web/src/ProjectFields.test.tsx` "AT-54: the owner creates a project field. The body names the project and has no Show on cards", `e2e/tests/field-admin.spec.ts` "AT-54, AT-61: the owner creates a project field and an administrator promotes it". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-55.10 | Pass | `E2E` evidence open | `web/src/TaskFields.test.tsx` "AT-55: the $type editor writes its value with If-Match", `web/src/TaskFields.test.tsx` "AT-122: the person editor picks a person and writes the ID with If-Match", `e2e/tests/task-card-fields.spec.ts` "AT-55, AT-56, AT-122: edit fields on the task page, pick a person, and see a card field". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-55.23 | Gap | Pass | `api/tests/test_i3_gap_field_values.py::test_at55_23_number_below_lower_limit_refused` |
+| AT-55.35 | Gap | Pass | `api/tests/test_i3_gap_field_values.py::test_at55_35_html_text_stored_unchanged` |
+| AT-56.2 | Pass | `E2E` evidence open | `web/src/MoreFields.test.tsx` "AT-56: More fields is closed by default and quick creation sends no value", `e2e/tests/task-card-fields.spec.ts` "AT-55, AT-56, AT-122: edit fields on the task page, pick a person, and see a card field". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-56.3 | Pass | `E2E` evidence open | `web/src/MoreFields.test.tsx` "AT-56: More fields is closed by default and quick creation sends no value", `e2e/tests/task-card-fields.spec.ts` "AT-55, AT-56, AT-122: edit fields on the task page, pick a person, and see a card field". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-56.7 | Pass | `E2E` evidence open | `api/tests/test_card_values_api.py::test_at56_shown_fields_on_every_read`, `web/src/BoardCardFields.test.tsx` "AT-56: a project board card shows its card field values", `e2e/tests/task-card-fields.spec.ts` "AT-55, AT-56, AT-122: edit fields on the task page, pick a person, and see a card field". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-57.10 | Gap | Pass | `api/tests/test_i3_gap_field_values.py::test_at57_10_restore_shows_same_value_on_task` |
+| AT-57.12 | Pass | `E2E` evidence open | `api/tests/test_fields_api.py::test_at70_at60_administrator_changes_are_audited`, `web/src/AdminFields.test.tsx` "AT-57: Restore sends the restore of the retired field", `e2e/tests/field-admin.spec.ts` "AT-54, AT-57: an administrator creates, edits, retires and restores an organisation field". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-58.7 | Gap | Pass | `api/tests/test_i3_gap_field_values.py::test_at58_7_option_rename_shows_new_label_everywhere` |
+| AT-58.8 | Gap | Pass | `api/tests/test_i3_gap_field_values.py::test_at58_8_option_rename_keeps_stored_values` |
+| AT-58.12 | Gap | Pass | `api/tests/test_i3_gap_field_job.py::test_at58_12_late_worker_after_purge_applies_mapping` |
+| AT-58.13 | Gap | Pass | `api/tests/test_i3_gap_field_job.py::test_at58_13_failed_job_after_some_tasks_keeps_old_values` |
+| AT-58.14 | Gap | Pass | `api/tests/test_i3_gap_field_job.py::test_at58_14_read_during_open_job_is_all_old_or_all_new` |
+| AT-59.5 | Gap | Pass | `api/tests/test_i3_gap_field_values.py::test_at59_5_retired_project_fields_do_not_count` |
+| AT-59.7 | Gap | Pass | `api/tests/test_i3_gap_field_values.py::test_at59_7_project_restore_at_limit_refused` |
+| AT-60.4 | Gap | Pass | `api/tests/test_i3_gap_field_values.py::test_at60_4_long_text_edit_holds_no_old_text` |
+| AT-60.8 | Pass | Pass | `api/tests/test_field_change_activity.py::test_job_entries_removal_to_empty` |
+| AT-60.16 | Gap | Pass | `api/tests/test_i3_gap_field_values.py::test_at60_16_17_18_owner_project_field_changes_audited` |
+| AT-60.17 | Gap | Pass | `api/tests/test_i3_gap_field_values.py::test_at60_16_17_18_owner_project_field_changes_audited` |
+| AT-60.18 | Gap | Pass | `api/tests/test_i3_gap_field_values.py::test_at60_16_17_18_owner_project_field_changes_audited` |
+| AT-60.20 | Gap | Pass | `api/tests/test_i3_gap_field_job.py::test_at60_20_type_conversion_audited` |
+| AT-61.4 | Pass | `E2E` evidence open | `e2e/tests/field-filter-sort.spec.ts` "AT-61, AT-97, AT-99: custom field filters and sorts on the project board and the team board". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-61.7 | Gap | Pass | `web/src/BoardFieldFilters.test.tsx` "AT-61.7: the filter bar has no control for the URL field" |
+| AT-61.12 | Pass | `E2E` evidence open | `e2e/tests/field-filter-sort.spec.ts` "AT-61, AT-97, AT-99: custom field filters and sorts on the project board and the team board". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-61.19 | Pass | `E2E` evidence open | `e2e/tests/field-admin.spec.ts` "AT-54, AT-61: the owner creates a project field and an administrator promotes it". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-61.22 | Gap | Pass | `api/tests/test_i3_gap_field_values.py::test_at61_22_promoted_field_shows_value_in_detail` |
+| AT-97.18 | Pass | `E2E` evidence open | `e2e/tests/field-filter-sort.spec.ts` "AT-61, AT-97, AT-99: custom field filters and sorts on the project board and the team board". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-97.33 | Pass | `E2E` evidence open | `e2e/tests/field-filter-sort.spec.ts` "AT-61, AT-97, AT-99: custom field filters and sorts on the project board and the team board". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-97.36 | Gap | Pass | `web/src/BoardDrop.test.tsx` "AT-97.36: a custom field sort turns drag-to-reorder in a column off" |
+| AT-97.38 | Pass | `E2E` evidence open | `e2e/tests/field-filter-sort.spec.ts` "AT-61, AT-97, AT-99: custom field filters and sorts on the project board and the team board". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-97.41 | Gap | Pass | `web/src/MyTasks.test.tsx` "AT-97.41: My tasks offers no sort by a custom field" |
+| AT-97.42 | Gap | Pass | `web/src/Search.test.tsx` "AT-97.42: the search page offers no sort by a custom field" |
+| AT-99.15 | Gap | Pass | `api/tests/test_i3_gap_due_dates.py::test_at99_15_at99_16_passed_due_dates_create_no_reminder` |
+| AT-99.16 | Gap | Pass | `api/tests/test_i3_gap_due_dates.py::test_at99_15_at99_16_passed_due_dates_create_no_reminder` |
+| AT-99.17 | Gap | Pass | `api/tests/test_i3_gap_field_values.py::test_at99_17_priority_change_notifies_nobody` |
+| AT-99.18 | Gap | Pass | `api/tests/test_i3_gap_field_values.py::test_at99_18_labels_change_notifies_nobody` |
+| AT-99.19 | Gap | Pass | `api/tests/test_i3_gap_due_dates.py::test_at99_19_values_only_as_custom_fields` |
+| AT-122.15 | Gap | Pass | `web/src/TaskFields.test.tsx` "AT-122.15: the person picker on the task page shows no email address" |
+| AT-122.19 | Pass | `E2E` evidence open | `e2e/tests/task-card-fields.spec.ts` "AT-55, AT-56, AT-122: edit fields on the task page, pick a person, and see a card field". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-123.2 | Gap | Pass | `web/src/TaskProjectLink.test.tsx` "AT-123.2: the move confirmation states that the move removes the values of the named P1 fields" |
+| AT-16.15 | Pass | `E2E` evidence open | `e2e/tests/live-team-board.spec.ts` "the team board of user B follows the writes of user A live (AT-62, AT-83, AT-84, AT-86, AT-100)". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-38.14 | Gap | Pass | `api/tests/test_i3_gap_comments_api.py::test_at38_14_viewer_comment_edit_denied` |
+| AT-38.15 | Gap | Pass | `api/tests/test_i3_gap_comments_api.py::test_at38_15_viewer_hide_and_unhide_denied` |
+| AT-41.17 | Gap | Pass | `api/tests/test_i3_gap_comments_api.py::test_at41_17_viewer_preview_page_is_missing_task` |
+| AT-41.18 | Pass | `E2E` evidence open | `e2e/tests/comments.spec.ts` "AT-08, AT-09, AT-29, AT-31: the comment journey of each role". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-71.6 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at71_6_non_owner_restore_denied` |
+| AT-71.8 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at71_8_10_former_owner_restore_denied` |
+| AT-71.10 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at71_8_10_former_owner_restore_denied` |
+| AT-72.5 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at72_5_field_list_hides_private_budget` |
+| AT-72.9 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at72_9_team_column_page_same_as_unknown_key` |
+| AT-72.10 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at72_10_search_same_as_unknown_key` |
+| AT-72.11 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at72_11_search_shows_no_label_or_option` |
+| AT-73.1 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at73_1_2_non_member_sets_values` |
+| AT-73.2 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at73_1_2_non_member_sets_values` |
+| AT-73.4 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at73_4_viewer_project_value_edit_denied` |
+| AT-73.6 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at73_6_restricted_task_with_values_is_missing` |
+| AT-75.4 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at75_4_other_project_key_keeps_title` |
+| AT-79.1 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at79_1_3_non_member_gets_missing_task` |
+| AT-79.2 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at79_1_3_non_member_gets_missing_task` |
+| AT-79.3 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at79_1_3_non_member_gets_missing_task` |
+| AT-79.4 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at79_4_7_member_and_administrator_values` |
+| AT-79.5 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at79_4_7_member_and_administrator_values` |
+| AT-79.6 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at79_4_7_member_and_administrator_values` |
+| AT-79.7 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at79_4_7_member_and_administrator_values` |
+| AT-82.1 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at82_1_2_task_read_after_move` |
+| AT-82.2 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at82_1_2_task_read_after_move` |
+| AT-82.3 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at82_3_4_activity_after_move` |
+| AT-82.4 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at82_3_4_activity_after_move` |
+| AT-82.5 | Gap | Pass | `web/src/TaskFields.test.tsx` "AT-82.5: a task page opened after the move shows no value or label of a field of A" |
+| AT-82.7 | Gap | Pass | `api/tests/test_i3_gap_fields_api.py::test_at82_7_audit_denied_after_move` |
+| AT-84.4 | Gap | Pass | `api/tests/test_live_i3_gap_team_board.py::test_at84_4_restricted_move_gives_w_nothing` |
+| AT-84.5 | Pass | `E2E` evidence open | `e2e/tests/live-team-board.spec.ts` "the team board of user B follows the writes of user A live (AT-62, AT-83, AT-84, AT-86, AT-100)". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-84.7 | Pass | `E2E` evidence open | `e2e/tests/comment-notifications.spec.ts` "a comment on a restricted task reaches only granted board watchers (AT-84 comment case)". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-84.8 | Gap | Pass | `api/tests/test_live_i3_gap_team_board.py::test_at84_8_reconnect_refetch_keeps_w_counts` |
+| AT-84.9 | Gap | Pass | `api/tests/test_live_i3_gap_team_board.py::test_at84_9_10_11_13_granted_watcher_follows_restricted_task` |
+| AT-84.10 | Gap | Pass | `api/tests/test_live_i3_gap_team_board.py::test_at84_9_10_11_13_granted_watcher_follows_restricted_task` |
+| AT-84.11 | Gap | Pass | `api/tests/test_live_i3_gap_team_board.py::test_at84_9_10_11_13_granted_watcher_follows_restricted_task` |
+| AT-84.13 | Gap | Pass | `api/tests/test_live_i3_gap_team_board.py::test_at84_9_10_11_13_granted_watcher_follows_restricted_task` |
+| AT-84.14 | Gap | Pass | `api/tests/test_live_i3_gap_team_board.py::test_at84_14_comment_invalidation_refetch_and_task_page`, `web/src/TeamBoardLiveGap.test.tsx` "AT-84.14: a comments frame on the team board reloads the column once, and the card shows no comment count" |
+| AT-84.15 | Pass | `E2E` evidence open | `api/tests/test_live_team_board.py::test_at84_create_edit_move`, `api/tests/test_live_board_comments.py::test_at84_comment_team_board`, `e2e/tests/comment-notifications.spec.ts` "a comment on a restricted task reaches only granted board watchers (AT-84 comment case)". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-86.5 | Gap | Pass | `api/tests/test_live_i3_gap_team_board.py::test_at86_5_operational_task_departure` |
+| AT-87.4 | Pass | `E2E` evidence open | `e2e/tests/comments.spec.ts` "AT-08, AT-09, AT-29, AT-31: the comment journey of each role". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-100.5 | Gap | Pass | `api/tests/test_live_i3_gap_team_board.py::test_at100_5_team_board_refetches_match` |
+| AT-101.5 | Pass | `E2E` evidence open | `e2e/tests/at101-left-board.spec.ts` "AT-101: task T leaves the team board of four watchers, and watcher 5 sees nothing of it". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-101.6 | Pass | `E2E` evidence open | `web/src/TeamBoardLive.test.tsx` "AT-101: task.left_board of an unloaded card reloads the column with a next page", `e2e/tests/at101-left-board.spec.ts` "AT-101: task T leaves the team board of four watchers, and watcher 5 sees nothing of it". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-101.7 | Pass | `E2E` evidence open | `api/tests/test_live_at101.py::test_at101_project_link_case`, `e2e/tests/at101-left-board.spec.ts` "AT-101: task T leaves the team board of four watchers, and watcher 5 sees nothing of it". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-101.10 | Pass | `E2E` evidence open | `api/tests/test_live_at101.py::test_at101_project_link_case`, `e2e/tests/at101-left-board.spec.ts` "AT-101: task T leaves the team board of four watchers, and watcher 5 sees nothing of it". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-101.11 | Pass | `E2E` evidence open | `api/tests/test_live_at101.py::test_at101_project_link_case`, `e2e/tests/at101-left-board.spec.ts` "AT-101: task T leaves the team board of four watchers, and watcher 5 sees nothing of it". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-101.12 | Pass | `E2E` evidence open | `api/tests/test_live_at101.py::test_at101_project_link_case`, `e2e/tests/at101-left-board.spec.ts` "AT-101: task T leaves the team board of four watchers, and watcher 5 sees nothing of it". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-104.4 | Gap | Pass | `api/tests/test_i3_gap_hidden_ranks.py::test_at104_4_7_rank_repair_by_hidden_write` |
+| AT-104.6 | Gap | Pass | `api/tests/test_i3_gap_hidden_ranks.py::test_at104_6_hidden_insert_and_bottom_move_leave_r1_order` |
+| AT-104.7 | Gap | Pass | `api/tests/test_i3_gap_hidden_ranks.py::test_at104_4_7_rank_repair_by_hidden_write` |
+| AT-104.9 | Gap | Pass | `api/tests/test_i3_gap_hidden_ranks.py::test_at104_9_no_answer_contains_a_rank` |
+| AT-106.21 | Gap | Pass | `api/tests/test_i3_gap_bulk_api.py::test_at106_21_22_owner_transfer_first_rejects_bulk` |
+| AT-106.22 | Gap | Pass | `api/tests/test_i3_gap_bulk_api.py::test_at106_21_22_owner_transfer_first_rejects_bulk` |
+| AT-106.23 | Gap | Pass | `api/tests/test_i3_gap_bulk_api.py::test_at106_23_24_bulk_first_stays_then_denied` |
+| AT-106.24 | Gap | Pass | `api/tests/test_i3_gap_bulk_api.py::test_at106_23_24_bulk_first_stays_then_denied` |
+| AT-107.15 | Pass | `E2E` evidence open | `e2e/tests/live-team-board.spec.ts` "AT-107: a lost project purges the team board and the editor in both tabs, and cancels the drag". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-107.16 | Pass | `E2E` evidence open | `e2e/tests/live-team-board.spec.ts` "AT-107: a lost project purges the team board and the editor in both tabs, and cancels the drag". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-107.17 | Gap | Pass | `web/src/TeamBoardLiveGapTabs.test.tsx` "AT-107.17: a direct read finds no R card or value in the views, the stored query data or the browser storage and caches of either tab", `web/src/TeamBoardLiveGapTabs.test.tsx` "Both tabs handle the control" |
+| AT-107.18 | Pass | `E2E` evidence open | `e2e/tests/live-team-board.spec.ts` "AT-107: a lost project purges the team board and the editor in both tabs, and cancels the drag". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-107.19 | Pass | `E2E` evidence open | `e2e/tests/live-team-board.spec.ts` "AT-107: a lost project purges the team board and the editor in both tabs, and cancels the drag". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+
+### 10.9 New cases of catalogue section 8
+
+Dated note: 2026-12-28, packet 141. Packets 127, 130, 133 and 136 added these 123 cases. Every cited test passed in the local runs. 114 cases are Pass. 9 cases cite a Playwright test, so their `E2E` evidence is open (section 10.7).
+
+| Case | State on `ac06552` | Cited tests on `ac06552` |
+|---|---|---|
+| AT-140.1 | Pass | `api/tests/test_task_notifications.py::test_nt01_status_notifies_assignees_not_actor` |
+| AT-140.2 | Pass | `api/tests/test_i3_gap_section8_api.py::test_at140_2_removed_assignee_gets_no_status_notification` |
+| AT-140.3 | Pass | `api/tests/test_task_notifications.py::test_assignee_without_access_not_notified` |
+| AT-140.4 | Pass | `api/tests/test_task_notifications.py::test_operational_member_left_not_notified` |
+| AT-140.5 | Pass | `api/tests/test_task_notifications.py::test_ineligible_assignee_not_notified` |
+| AT-140.6 | Pass | `web/src/Inbox.test.tsx` "labels the status and comment kinds (NT-01, AT-64)" |
+| AT-140.7 | Pass | `api/tests/test_task_notifications.py::test_nt01_status_notifies_assignees_not_actor` |
+| AT-140.8 | Pass | `api/tests/test_task_notifications.py::test_nt01_status_notifies_assignees_not_actor` |
+| AT-141.1 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_1_replacement_stores_y_in_place_of_x` |
+| AT-141.2 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_2_4_replacement_keeps_third_assignee` |
+| AT-141.3 | `E2E` evidence open | `e2e/tests/bulk-selection.spec.ts` "BK-01, BK-02, DEC-52.6, ON-03: select mode on the project board removes a person". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-141.4 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_2_4_replacement_keeps_third_assignee` |
+| AT-141.5 | Pass | `api/tests/test_bulk_api.py::test_team_change_of_three_tasks` |
+| AT-141.6 | Pass | `api/tests/test_bulk_api.py::test_bk02_denied_closed_project` |
+| AT-141.7 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_7_9_10_closed_project_team_change_refused` |
+| AT-141.8 | Pass | `api/tests/test_retire_closed_projects.py::test_open_tasks_still_block` |
+| AT-141.9 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_7_9_10_closed_project_team_change_refused` |
+| AT-141.10 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_7_9_10_closed_project_team_change_refused` |
+| AT-141.11 | Pass | `api/tests/test_bulk_api.py::test_bk02_denied_items` |
+| AT-141.12 | Pass | `api/tests/test_bulk_api.py::test_bk01_hundred_ids` |
+| AT-141.13 | Pass | `api/tests/test_bulk_api.py::test_bk01_body_refused` |
+| AT-141.14 | Pass | `api/tests/test_bulk_api.py::test_bk01_body_refused` |
+| AT-141.15 | Pass | `web/src/BoardSelect.test.tsx` "bk01 the selection holds at most 100 cards, and leaving select mode clears it" |
+| AT-141.16 | Pass | `api/tests/test_bulk_api.py::test_preview_team_change_changes_nothing` |
+| AT-141.17 | Pass | `api/tests/test_bulk_api.py::test_preview_team_change_changes_nothing` |
+| AT-141.18 | Pass | `api/tests/test_bulk_api.py::test_preview_team_change_changes_nothing` |
+| AT-141.19 | Pass | `api/tests/test_bulk_api.py::test_preview_replacement_shows_assignees` |
+| AT-141.20 | Pass | `web/src/BoardSelect.test.tsx` "bk02 preview then confirm sends the selected IDs and the preview revisions" |
+| AT-141.21 | Pass | `web/src/BoardSelect.test.tsx` "bk02 preview then confirm sends the selected IDs and the preview revisions" |
+| AT-141.22 | Pass | `web/src/BoardSelect.test.tsx` "bk02 cancel closes the dialog and sends no write" |
+| AT-141.23 | Pass | `web/src/BoardSelect.test.tsx` "AT-141.23: the confirmation dialog shows the action" |
+| AT-141.24 | Pass | `api/tests/test_bulk_api.py::test_bk02_last_of_hundred_hidden` |
+| AT-141.25 | Pass | `api/tests/test_bulk_api.py::test_bk02_denied_items` |
+| AT-141.26 | Pass | `api/tests/test_bulk_api.py::test_destination_team_refused` |
+| AT-141.27 | Pass | `api/tests/test_bulk_api.py::test_replacement_ineligible_person` |
+| AT-141.28 | Pass | `api/tests/test_bulk_api.py::test_bk02_denied_items` |
+| AT-141.29 | Pass | `api/tests/test_bulk_api.py::test_bk02_stale_after_preview` |
+| AT-141.30 | Pass | `api/tests/test_bulk_api.py::test_bk02_stale_after_preview` |
+| AT-141.31 | Pass | `api/tests/test_bulk_api.py::test_bk02_denied_items` |
+| AT-141.32 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_32_refused_replacement_keeps_x` |
+| AT-141.33 | Pass | `api/tests/test_bulk_api.py::test_bk02_partial_failure_changes_nothing` |
+| AT-141.34 | Pass | `api/tests/test_bulk_api.py::test_bk02_partial_failure_changes_nothing` |
+| AT-141.35 | Pass | `api/tests/test_bulk_api.py::test_bk02_last_of_hundred_hidden` |
+| AT-141.36 | Pass | `web/src/BoardSelect.test.tsx` "bk02 a rejected preview counts a not_found item and never names it" |
+| AT-141.37 | Pass | `api/tests/test_bulk_api.py::test_team_change_of_three_tasks` |
+| AT-141.38 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_38_one_activity_event_for_each_replaced_task` |
+| AT-141.39 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_39_40_reader_changes_team` |
+| AT-141.40 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_39_40_reader_changes_team` |
+| AT-141.41 | Pass | `api/tests/test_bulk_live.py::test_departures_only_for_readable_tasks` |
+| AT-141.42 | Pass | `api/tests/test_bulk_api.py::test_retirement_checklist` |
+| AT-141.43 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_43_member_of_both_teams_changes_operational_team` |
+| AT-141.44 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_44_45_operational_replacement_refused` |
+| AT-141.45 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_44_45_operational_replacement_refused` |
+| AT-141.46 | Pass | `api/tests/test_bulk_api.py::test_viewer_forbidden` |
+| AT-141.47 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_47_hidden_and_missing_task_same_write_answer` |
+| AT-141.48 | Pass | `api/tests/test_bulk_api.py::test_bk02_replacement_hidden` |
+| AT-141.49 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_49_unchanged_team_writes_no_activity` |
+| AT-141.50 | Pass | `api/tests/test_i3_gap_section8_bulk.py::test_at141_50_task_without_x_gets_no_activity` |
+| AT-141.51 | Pass | `api/tests/test_bulk_api.py::test_bk02_last_of_hundred_hidden` |
+| AT-141.52 | Pass | `api/tests/test_bulk_api.py::test_bk02_replacement_hidden` |
+| AT-142.1 | Pass | `api/tests/test_bulk_api.py::test_retirement_checklist` |
+| AT-142.2 | Pass | `api/tests/test_retire_closed_projects.py::test_open_tasks_still_block` |
+| AT-142.3 | Pass | `api/tests/test_bulk_api.py::test_outstanding_tasks_project_item` |
+| AT-142.4 | Pass | `api/tests/test_i3_gap_section8_api.py::test_at142_4_outstanding_lists_planned_project_tasks` |
+| AT-142.5 | Pass | `api/tests/test_bulk_api.py::test_outstanding_tasks_project_item` |
+| AT-142.6 | Pass | `api/tests/test_bulk_api.py::test_outstanding_tasks_paged` |
+| AT-142.7 | Pass | `api/tests/test_retire_closed_projects.py::test_done_and_archived_with_closed` |
+| AT-142.8 | Pass | `api/tests/test_bulk_api.py::test_retirement_checklist` |
+| AT-142.9 | Pass | `api/tests/test_i3_gap_section8_api.py::test_at142_9_retire_after_listed_tasks_done` |
+| AT-142.10 | Pass | `api/tests/test_retire_closed_projects.py::test_open_tasks_still_block` |
+| AT-142.11 | `E2E` evidence open | `web/src/AdminRetireTeam.test.tsx` "dec41.1 the checklist moves the selected tasks to another team, repeats, then retires", `e2e/tests/bulk-selection.spec.ts` "DEC-41.1, BK-02: the retirement checklist moves the outstanding tasks and retires the team". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-142.12 | Pass | `api/tests/test_retire_closed_projects.py::test_closed_project_task_does_not_block` |
+| AT-142.13 | Pass | `api/tests/test_retire_closed_projects.py::test_closed_project_task_does_not_block` |
+| AT-142.14 | Pass | `api/tests/test_retire_closed_projects.py::test_closed_project_task_does_not_block` |
+| AT-142.15 | Pass | `api/tests/test_retire_closed_projects.py::test_closed_project_task_does_not_block` |
+| AT-142.16 | Pass | `api/tests/test_retire_closed_projects.py::test_reopened_project_after_retirement` |
+| AT-142.17 | Pass | `api/tests/test_retire_closed_projects.py::test_closed_project_task_does_not_block` |
+| AT-142.18 | Pass | `api/tests/test_i3_gap_section8_api.py::test_at142_18_retire_with_open_task_of_other_team_only` |
+| AT-143.1 | Pass | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_on_project_board` |
+| AT-143.2 | Pass | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_on_project_board` |
+| AT-143.3 | Pass | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_on_project_board` |
+| AT-143.4 | Pass | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_on_project_board` |
+| AT-143.5 | Pass | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_operational_needs_membership` |
+| AT-143.6 | Pass | `web/src/BoardSelect.test.tsx` "on03 the card shows the handover flag" |
+| AT-143.7 | Pass | `api/tests/test_needs_active_assignee.py::test_on02_filter_needs_active_on_project_board` |
+| AT-143.8 | Pass | `api/tests/test_needs_active_assignee.py::test_on02_filter_needs_active_on_team_board` |
+| AT-143.9 | Pass | `web/src/BoardSelect.test.tsx` "on02 the filter value goes to the API and to the address" |
+| AT-143.10 | Pass | `api/tests/test_inactive_owner_projects.py::test_on02_list_names_suspended_and_viewer_owners` |
+| AT-143.11 | Pass | `api/tests/test_inactive_owner_projects.py::test_on02_list_excludes_enabled_contributor_owners` |
+| AT-143.12 | Pass | `web/src/AdminRetireTeam.test.tsx` "on02 the users page lists the projects with an inactive owner, read-only" |
+| AT-143.13 | Pass | `web/src/AdminRetireTeam.test.tsx` "AT-143.13: the inactive-owner list offers no control that changes a project or its owner" |
+| AT-143.14 | Pass | `web/src/BoardSelect.test.tsx` "on03 the card shows the handover flag" |
+| AT-143.15 | Pass | `api/tests/test_needs_active_assignee.py::test_on02_filter_needs_active_on_team_board` |
+| AT-143.16 | Pass | `api/tests/test_inactive_owner_projects.py::test_on02_list_for_administrators_only` |
+| AT-143.17 | Pass | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_on_project_board` |
+| AT-143.18 | Pass | `api/tests/test_inactive_owner_projects.py::test_on02_list_names_suspended_and_viewer_owners` |
+| AT-143.19 | Pass | `api/tests/test_needs_active_assignee.py::test_on03_card_flag_follows_project_access` |
+| AT-144.1 | Pass | `web/src/BoardPosition.test.tsx` "KX-07 usable position: Back to the %s loads each column up to its count and scrolls to the anchor" |
+| AT-144.2 | `E2E` evidence open | `web/src/BoardPosition.test.tsx` "KX-07 usable position: Back to the %s loads each column up to its count and scrolls to the anchor", `e2e/tests/team-board-order.spec.ts` "KX-07 usable position: Back to board restores the loaded pages and the scroll position". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-144.3 | Pass | `web/src/BoardPosition.test.tsx` "KX-07 usable position: Back to the %s loads each column up to its count and scrolls to the anchor" |
+| AT-144.4 | `E2E` evidence open | `web/src/BoardPosition.test.tsx` "KX-07 usable position: Back to the %s loads each column up to its count and scrolls to the anchor", `e2e/tests/team-board-order.spec.ts` "KX-07 usable position: Back to board restores the loaded pages and the scroll position". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-144.5 | Pass | `web/src/BoardPosition.test.tsx` "KX-07 usable position: opening a task from the %s stores the position, not in the history state" |
+| AT-144.6 | Pass | `web/src/BoardPosition.test.tsx` "KX-07 usable position: opening a task from the %s stores the position, not in the history state" |
+| AT-144.7 | `E2E` evidence open | `web/src/BoardPosition.test.tsx` "KX-07 usable position: %s opens the board at the top", `e2e/tests/team-board-order.spec.ts` "KX-07 usable position: Back to board restores the loaded pages and the scroll position". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-144.8 | Pass | `web/src/BoardPosition.test.tsx` "KX-07 usable position: opening a task from the %s stores the position, not in the history state" |
+| AT-144.9 | Pass | `web/src/BoardPosition.test.tsx` "KX-07 usable position: opening a task from the %s stores the position, not in the history state" |
+| AT-144.10 | `E2E` evidence open | `web/src/BoardPosition.test.tsx` "KX-07 usable position: opening a task from the %s stores the position, not in the history state", `e2e/tests/team-board-order.spec.ts` "KX-07 usable position: Back to board restores the loaded pages and the scroll position". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-144.11 | `E2E` evidence open | `web/src/BoardPosition.test.tsx` "KX-07 usable position: %s opens the board at the top", `e2e/tests/team-board-order.spec.ts` "KX-07 usable position: Back to board restores the loaded pages and the scroll position". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-144.12 | Pass | `web/src/BoardPosition.test.tsx` "KX-07 usable position: an anchor that left the board gives the stored offset" |
+| AT-144.13 | Pass | `web/src/BoardPosition.test.tsx` "AT-144.13: an anchor that left the team board gives the stored offset" |
+| AT-145.1 | Pass | `web/src/MoreFields.test.tsx` "AT-56: the opened section offers both tiers and sends only the filled values" |
+| AT-145.2 | `E2E` evidence open | `web/src/MoreFields.test.tsx` "AT-56: More fields is closed by default and quick creation sends no value", `e2e/tests/task-card-fields.spec.ts` "AT-55, AT-56, AT-122: edit fields on the task page, pick a person, and see a card field". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-145.3 | Pass | `api/tests/test_field_values_api.py::test_at56_create_with_kx06_inputs_only` |
+| AT-145.4 | `E2E` evidence open | `web/src/MoreFields.test.tsx` "AT-56: More fields is closed by default and quick creation sends no value", `e2e/tests/task-card-fields.spec.ts` "AT-55, AT-56, AT-122: edit fields on the task page, pick a person, and see a card field". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
+| AT-145.5 | Pass | `api/tests/test_task_create_api.py::test_validation` |
+| AT-145.6 | Pass | `api/tests/test_task_create_api.py::test_team_required` |
+| AT-145.7 | Pass | `web/src/TeamBoardCreate.test.tsx` "KX-06: Create without a Project or Operational choice shows the error and sends nothing" |
+| AT-145.8 | Pass | `web/src/MoreFields.test.tsx` "AT-145.8: More fields shows only the task fields that the creator can write", `web/src/MoreFields.test.tsx` "can write" |
+| AT-145.9 | Pass | `web/src/MoreFields.test.tsx` "AT-56: on a team board the project fields follow the project choice" |
+| AT-145.10 | Pass | `web/src/MoreFields.test.tsx` "AT-56: on a team board the project fields follow the project choice" |
+| AT-145.11 | Pass | `api/tests/test_task_create_api.py::test_validation` |
+| AT-145.12 | Pass | `api/tests/test_task_create_api.py::test_team_required` |
+| AT-145.13 | Pass | `web/src/TeamBoardCreate.test.tsx` "KX-06: Create without a Project or Operational choice shows the error and sends nothing" |
