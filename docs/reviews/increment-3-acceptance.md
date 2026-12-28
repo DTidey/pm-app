@@ -5,7 +5,8 @@
 | **Document** | `docs/reviews/increment-3-acceptance.md` |
 | **Packet** | 118 (`docs/specs/118-i3-acceptance-run.md`), build plan row I3-23 of spec 065 |
 | **Date** | 2026-12-25 |
-| **Acceptance commit** | `c702e18` (merge of PR #180, packet 114) |
+| **Acceptance commit** | `c702e18` (merge of PR #180, packet 114), the first run (sections 1 to 10) |
+| **Rerun** | `ac06552` (merge of PR #204, packet 140), 2026-12-28, packet 141 (`docs/specs/141-i3-acceptance-rerun.md`), section 11 |
 | **Status** | Evidence for the approver. This record decides nothing |
 | **Approver** | David Tidey (DEC-37.1) |
 | **Run record** | `docs/reviews/increment-3-catalogue-run.md` (packet 118) |
@@ -415,6 +416,8 @@ The catalogue open items 1 to 8 are the questions above. The run gives this stat
 
 ## 10. What blocks the feature acceptance rule
 
+### 10.1 On `c702e18` (first run)
+
 100 of the 548 cases are not Pass on `c702e18`:
 
 | Group | Cases | State | Next step |
@@ -427,3 +430,230 @@ No case fails. After these steps, a short rerun on a new acceptance commit gives
 
 - Increment 2 acceptance (item N4) and the CF-10 wait (item N1) need a DEC.
 - The `CI` run on `c702e18` is red because of a flaky Vitest test (item N2). A new acceptance commit needs a green `CI` run.
+
+### 10.2 On `ac06552` (rerun, packet 141)
+
+Section 11 gives the rerun. 63 of the 671 cases are not Pass on `ac06552`:
+
+| Group | Cases | State | Next step |
+|---|---|---|---|
+| Cases that cite a Playwright test | 61 | `E2E` evidence open | David reads the failed test of `E2E` run 52363998527, or starts the workflow again (section 11.8, item 1) |
+| AT-130.11 and AT-130.13 | 2 | Gap | A quiet-host run of `make measure-at130` on the acceptance commit, or a DEC that accepts the shared-host run `5f11366f10ce` (section 11.8, item 2) |
+
+No local run failed, and no case is Fail. The gap groups A to E of section 8 are closed. Item N6 is closed (packet 140).
+
+What still blocks the feature acceptance rule:
+
+- The `E2E` evidence of the 61 Playwright cases (DEC-47.11).
+- The quiet-host AT-130 run for AT-130.11 and AT-130.13, or a decision on them.
+
+Other open points:
+
+- The seven readings behind 18 Pass cases (section 11.8, item 3). They change no state unless David reads a rule differently.
+- The `CI` run on `ac06552` is green (section 11.8, item 4).
+- Items N1 and N4 are closed by DEC-55.8 and DEC-57.5.
+- After these steps, David decides on Increment 3 acceptance. A later DEC packet records it.
+
+## 11. Rerun on `ac06552`
+
+Packet 141 (`docs/specs/141-i3-acceptance-rerun.md`) added this section on 2026-12-28. Sections 1 to 10 give the first run, on `c702e18`. Their text stays. This section decides nothing. Acceptance is the decision of David. A later DEC packet records it.
+
+### 11.1 Commit, scope and runs
+
+- The acceptance commit of the rerun is `ac06552`, the merge of PR #204 (packet 140).
+- Packets 117 to 140 merged after `c702e18`, in PRs #181 to #204. They closed the gaps of section 8, recorded DEC-55 to DEC-59 and added the parents AT-140 to AT-145.
+- The catalogue now holds 671 child cases of 57 parents. Section 8 of the catalogue holds the 123 cases of AT-140 to AT-145.
+- Section 10 of `docs/reviews/increment-3-catalogue-run.md` gives each run, the counts and every case that changed. In short:
+
+| Run | Result on `ac06552` |
+|---|---|
+| `UV_NO_SYNC=1 make test` | pytest 5,474 passed, 0 failed, in 26.2 minutes. Vitest 1,584 passed, 0 failed, in 81 files. The production build and the no-eval check passed |
+| `flock /dev/shm/pm-e2e.lock make e2e-dev` | 143 passed, 0 failed, in 13.4 minutes. Cleanup complete |
+| Manual sessions S1 to S5 | Pass, run by David Tidey on 2026-12-28 on `733ab54`. No file under `api`, `web`, `e2e` or `tests` changes between `733ab54` and `ac06552` |
+| `CI` run 52363998563 | Success. Job `test` completed at 19:29:11 UTC |
+| `E2E` run 52363998527 | Failure. The step "Browser smoke test" ended with exit code 2 at 19:19:09 UTC. The job log needs a sign-in, so the failed test is not known |
+| `make measure-at130`, shared host | Run `5f11366f10ce`, evidence only. Valid sample of 400 changes, no problem, whole sample p95 781.5 ms, pass. Not a quiet-host run |
+
+### 11.2 Entry conditions and replacement gates
+
+The entry conditions of 06, section 2.2, do not change. The table of section 3.1 stays: each condition is Met. OI-12 and OI-13 stay open. They are not acceptance cases.
+
+| Finding (DEC-45.15) | Cases | State on `c702e18` | State on `ac06552` |
+|---|---|---|---|
+| R-001 (DEC-37.13), AT-100 | AT-100.4 to AT-100.6 | 2 Pass, 1 Gap | 3 Pass |
+| R-002 and N-005 (DEC-37.12), AT-101 | AT-101.1 to AT-101.12 | 12 Pass | 6 Pass, 6 `E2E` evidence open |
+| R-005 (DEC-37.12), AT-104 and AT-92 | AT-104.1 to AT-104.10, AT-92.14 to AT-92.25 | AT-104: 6 Pass, 4 Gap. AT-92: 12 Pass | AT-104: 10 Pass. AT-92: 12 Pass |
+| R-014 (DEC-37.11, DEC-55.4), AT-107 | AT-107.10 to AT-107.20 | 10 Pass, 1 Gap | 7 Pass, 4 `E2E` evidence open |
+| N-002 (DEC-37.13), AT-106 | AT-106.13 to AT-106.24 | 8 Pass, 4 Gap | 12 Pass |
+
+### 11.3 Feature acceptance rule
+
+06, section 2.1, "Feature acceptance", is C (TEST-01, DEC-14): "An increment is accepted when every atomic child case mapped to it passes."
+
+A Playwright case cites the local `make e2e-dev` run and the `E2E` run on the acceptance commit (DEC-47.11). Every cited Playwright test passed in the local run, but the `E2E` run failed with an unknown test. The five state values have no value for this. So the run record adds one value, "`E2E` evidence open" (its section 10.4). This record does not guess.
+
+| State | Child cases on `ac06552` | On `c702e18` (section 3.3) |
+|---|---|---|
+| Pass | 608 | 448 |
+| Fail | 0 | 0 |
+| Manual pending | 0 | 5 |
+| Gap | 2 | 95 |
+| Deferred | 0 | 0 |
+| `E2E` evidence open | 61 | Not used |
+| **Total** | **671** | **548** |
+
+- 666 cases cite a test on main. Every cited test passed in the local runs.
+- The 5 manual cases are Pass (packet 140).
+- 61 cases cite a Playwright test. Their state waits for the failed test of `E2E` run 52363998527. If that test is not cited, the 61 cases are Pass. If it is cited, its cases are Fail until a run shows the cause.
+- AT-130.11 and AT-130.13 are Gap. Their evidence is the quiet-host run of `make measure-at130`, and no such run took place on `ac06552` (section 11.6).
+- No case is Deferred. No local run failed.
+- 18 Pass cases rest on a reading that David has not confirmed yet (section 11.7). They stay Pass unless David reads the rule differently.
+
+The rule is not met on `ac06552`. 63 of the 671 cases are not Pass: 61 wait for the `E2E` evidence, and 2 are Gap. If the 61 cases are Pass, only AT-130.11 and AT-130.13 block the rule.
+
+TEST-01 also says that a parent passes only when every child case of every increment passes. DEC-57.5 accepted Increment 2 on 2026-12-26 (item N4). The parts of Increments 4 to 7 (catalogue section 10) still have no verdict. So no parent with a later part has a final verdict.
+
+### 11.4 Increment 3 deliverables
+
+Every deliverable of section 4 has its feature on `ac06552`, and every cited test passed in the local runs. The status "Built, cases open" now has only two causes: the `E2E` evidence of the Playwright cases, and the AT-130 samples. The packet numbers name the packets after `c702e18`.
+
+| Deliverable (06 text) | Status on `ac06552` | Packets after `c702e18` | Cases on `ac06552` |
+|---|---|---|---|
+| Mixed team boards | Built, cases open (`E2E`) | 122, 123 | AT-04: 8 Pass of 10, 2 `E2E` open. AT-06: 4 of 4. AT-62 team board part: 12 Pass of 17, 5 `E2E` open |
+| Comments | Built | 120, 123, 140 | AT-08: 15 of 15. AT-29: 11 of 11. AT-31 comment journey: 8 of 8 |
+| Comment/status notification completion | Built, cases open (`E2E`) | 122, 135 | AT-64 comment part: 1 Pass of 3, 2 `E2E` open. AT-140: 8 of 8 |
+| Task-change history | Built | 121, 137 | AT-60: 20 of 20 |
+| Approved bulk actions | Built, cases open (`E2E`) | 120, 135 | AT-106 bulk team change: 12 of 12. AT-141: 51 Pass of 52, 1 `E2E` open |
+| Owner/assignee handover support | Built, cases open (`E2E`) | 135 | AT-143: 19 of 19. AT-142 (team retirement checklist): 17 Pass of 18, 1 `E2E` open |
+| Custom field definitions and values for both tiers on tasks, nine types | Built, cases open (`E2E`) | 117, 120, 121, 135 | AT-54: 9 Pass of 11, 2 `E2E` open. AT-55: 43 Pass of 44, 1 `E2E` open. AT-56: 10 Pass of 13, 3 `E2E` open. AT-70: 10 of 10. AT-71: 10 of 10. AT-73: 6 of 6. AT-145: 11 Pass of 13, 2 `E2E` open |
+| Administration screens for field definitions | Built, cases open (`E2E`) | 117 | The screen cases of AT-54, AT-57 and AT-59. AT-57: 12 Pass of 13, 1 `E2E` open |
+| The durable job worker runs select-option removal mapping (CF-10) | Built | 117, 121 | AT-58: 16 of 16. Packet 117 shows the change state on the task page (DEC-55.8) |
+| One shared task operates across boards without duplicate counts | Built, cases open (`E2E`) | 120, 123 | AT-09: 4 Pass of 8, 4 `E2E` open. AT-11: 5 of 5 |
+| Selected notifications respect current access | Built | none | AT-29.4 and AT-64.16 Pass |
+| Inactive ownership/assignment and bulk cases pass | Built | 120, 135 | AT-80: 6 of 6. AT-81: 5 of 5. AT-106: 12 of 12. AT-143: 19 of 19 |
+| Custom field validation, retire/restore, type change, limit, activity, board filter and promotion cases pass for tasks (AT-54 to AT-61) | Built, cases open (`E2E`) | 117, 121, 123 | AT-54 to AT-61: 136 Pass of 146, 10 `E2E` open |
+| Board Sort by on custom fields (KX-11, CF-15), AT-97 and AT-99 | Built, cases open (`E2E`) | 121, 123 | AT-97: 26 Pass of 29, 3 `E2E` open. AT-99: 19 of 19 |
+| Person-field cardinality and the person picker (CF-16), AT-122 | Built, cases open (`E2E`) | 123 | AT-122: 21 Pass of 22, 1 `E2E` open |
+| Custom values on a project move (CF-17), AT-123 | Built | 120, 123 | AT-123: 17 of 17. AT-82: 7 of 7 |
+| Option removal mapping in one transaction (CF-10) | Built | 121 | AT-58.13 and AT-58.14 are Pass |
+| The team-board parts of AT-95 and AT-139 pass | Built, cases open (`E2E`) | 120 | AT-95: 15 Pass of 18, 3 `E2E` open. AT-139: 8 Pass of 10, 2 `E2E` open |
+
+Other Increment 3 items of section 4:
+
+- KX-07 usable position (DEC-47.17, DEC-52.15): AT-144 is its parent (DEC-55.2). 8 Pass of 13, 5 `E2E` open.
+- The create form shows only the task fields that the creator can write (DEC-52.11): AT-145 is its parent. AT-145.8 is Pass. It rests on the reading of "can write" that David Tidey confirmed on 2026-12-27.
+- AT-130 team board and two-board samples (DEC-50.3): Gap (section 11.6).
+
+### 11.5 Parent tests
+
+Section 10.6 of `docs/reviews/increment-3-catalogue-run.md` gives the counts of each of the 57 parents.
+
+- 32 parents have every Increment 3 case Pass.
+- 24 parents have only Pass cases and cases with the `E2E` evidence open.
+- AT-130 has 2 Gap cases.
+
+On `c702e18`, 16 of 51 parents had every Increment 3 case Pass (section 5).
+
+### 11.6 Measurements
+
+AT-130 (RT-01, live update delivery):
+
+- DEC-55.6 answers Q6 with option A. Packet 126 made the AT-130 tool paint team board changes and two-board changes. The catalogue cites the tool for AT-130.11 and AT-130.13.
+- Catalogue open item 7: David Tidey confirmed on 2026-12-27 that both cases take their result from the quiet-host run of the acceptance run.
+- Packet 126 ran the tool once on the shared host (run `7c473403e852`, on its branch, evidence only). 400 of 400 changes were in the sample, with 0 misses. The whole sample p95 was 1,490.2 ms.
+- That run had one problem: a two-board delayed-response change painted 86.9 ms after its acknowledgement. So the run has no verdict. Packet 126 says that a fix packet as packet 091 is the next step if the quiet-host run repeats this.
+- No quiet-host run took place on `ac06552`. Other jobs ran on the host during packet 141.
+- Packet 141 ran the tool once on the shared host on `ac06552`, after its other runs. Run `5f11366f10ce` is evidence only. The load average was 5.0 at the start and 2.3 at the end.
+  - The sample is valid: 400 of 400 changes, 0 misses, and the runner reported no problem.
+  - The sample holds 70 team board moves and 30 team board reorders (AT-130.11), and 100 two-board moves (AT-130.13).
+  - The whole sample p95 is 781.5 ms, against the 1,000 ms limit, so the run gives a pass.
+  - The delayed-response problem of packet 126 did not occur.
+  - Section 10.7 of `docs/reviews/increment-3-catalogue-run.md` gives the numbers of each kind.
+- The Increment 2 sample: DEC-57.3 accepted run `2570a4ac191e` on `c9395f6` as the AT-130.1 evidence of Increment 2.
+
+FIX-02 board reads and the `EXISTS` check (section 6.2): no later packet changed them.
+
+CF-10 lock window (section 6.3):
+
+- DEC-55.8 records the acceptance of the edit wait on large fields as a deviation from the write response target. A C (DEC-55.8) note in 04, section 5, points to it. Item N1 is closed.
+- Packet 117 shows "Waiting for the worker" or "Applying the change" next to the value on the task page. The field list reads again until the change ends. The cited tests of AT-54, AT-57 and AT-58 pass in the local runs on `ac06552` (item N3).
+- No later packet measured the lock window again.
+
+### 11.7 Questions and open items
+
+Questions Q1 to Q7 (section 9.1):
+
+| Question | State on `ac06552` |
+|---|---|
+| Q1. Index entries of the later parts | Answered. DEC-55.1, option A. The 06 index names the later parts |
+| Q2. Increment 3 items without a parent test | Answered. DEC-55.2, option A. AT-140 to AT-145 have 123 cases: 114 Pass and 9 with the `E2E` evidence open |
+| Q3. AT-106 owner transfer | Answered. DEC-55.3, option A. Packet 120 added the scenario with SQL. AT-106.21 to AT-106.24 are Pass |
+| Q4. AT-107 trigger | Answered. DEC-55.4, option A. AT-107: 7 Pass of 11, 4 `E2E` open |
+| Q5. Fixture data | Answered. DEC-55.5, option A. `api/tests/test_increment3_fixture.py` passes |
+| Q6. AT-130 samples | Answered. DEC-55.6, option A. Packet 126 built the tool. The quiet-host run is still open (section 11.6) |
+| Q7. AT-84 comment case on a board | Answered. DEC-55.7, option A. AT-84.14 is Pass |
+
+Open items 9 to 32 and N1 to N6 (section 9.2):
+
+| Item | State on `ac06552` |
+|---|---|
+| 9. AT-106.16 and AT-106.20, "the next request is denied" | Open. Both cases are Pass. David has not confirmed that the `422` with `not_found` and the `403` are a denial in the sense of 03 (DEC-55, "Not changed") |
+| 10. "Within about 1 second" | Closed. David Tidey confirmed the 2-second bound of `RT01_SECONDS` for AT-84.9 to AT-84.11 on 2026-12-27 (packet 137) |
+| 11. AT-29 and AT-105, the hidden comment in the link preview | Open. AT-29.3 and AT-29.6 are Pass. David has not confirmed the reading |
+| 12. AT-87 placeholder and removal | Information. AT-87.1 to AT-87.3 and AT-87.5 are Pass under DEC-29. AT-87.4 has the `E2E` evidence open |
+| 13. AT-64 polling fallback, reconnect and duplicate bullets | Information. No comment case |
+| 14. DEC-52.11 create form rule | Closed. AT-145.8 is Pass. David Tidey confirmed the reading of "can write" on 2026-12-27 |
+| 15. AT-58, "every other type change" | Open. AT-58.5 and AT-58.6 are Pass. David has not confirmed that the sample of 8 type pairs proves "every" |
+| 16. AT-54 bullet 5, `record_type_not_available` | Information. Increment 4 tests the CF-02 rule again |
+| 17. AT-99 absence cases | Closed. AT-99.15 to AT-99.19 are Pass (packet 121). They check absence |
+| 18. AT-123 combined `PATCH` | Information. The P cases are Pass |
+| 19. AT-72 search cases | Closed. AT-72.10 and AT-72.11 are Pass (packet 120) |
+| 20. AT-78 proves the disclosure revision only | Information. The export downloads come in Increment 6 |
+| 21. AT-80 and AT-81 "deactivated" read as suspended | Open. The cases are Pass. David has not confirmed the reading of spec 094 (P) |
+| 22. AT-86.10 and an operational task departure | Closed. AT-86.5 is Pass (packet 122) |
+| 23. AT-97 custom field cases rest on the Increment 2 mechanism | Closed. AT-97.36 is Pass (packet 123) |
+| 24. AT-97 and CF-15, a suspended person in the person sort | Open. AT-97.25 and AT-97.26 are Pass. The test counts the display name |
+| 25. AT-61, the `422` and the notice | Open. AT-61.5, AT-61.10 and AT-61.21 are Pass with the answers of main |
+| 26. Test-plan mappings that do not match 03 | Closed. Packets 120 and 122 added tests with the setup of 03 |
+| 27. A viewer test that did not exist | Closed. Packet 120 added the viewer tests. AT-38.14 and AT-38.15 are Pass |
+| 28. Renamed Vitest titles | Closed. Every cited title is on `ac06552` |
+| 29. One test for sorted drag and Move to | Information. AT-139.11, AT-139.13 and AT-139.15 are Pass |
+| 30. Playwright cases need the `E2E` run (DEC-47.11) | Open. `E2E` run 52363998527 on `ac06552` failed. 61 cases wait for its failed test (section 11.8, item 1) |
+| 31. Evidence cited at `db2de8c` | Closed. Packets 136 and 137 cite the tests on main. Every citation is on `ac06552` |
+| 32. AT-11, which project total | Open. AT-11.2 (board column total) and AT-11.5 (project list count) are Pass. David has not said which total 06 means |
+| N1. CF-10 lock window | Closed. DEC-55.8 |
+| N2. `CI` run on `c702e18` red | Closed for `CI`. Packet 119 removed the races of the flaky Vitest tests. `CI` run 52363998563 on `ac06552` completed with success. The `E2E` run is item 30 |
+| N3. Packet 117 not on the acceptance commit | Closed. Packet 117 is on `ac06552`. The cited tests of AT-54, AT-57 and AT-58 pass in the local runs |
+| N4. Increment 2 acceptance | Closed. DEC-57.5 accepted Increment 2 on 2026-12-26 |
+| N5. The catalogue header | Open. The status line still says "Every case is Not run". The revision line names packets 127 to 137 |
+| N6. Manual sessions | Closed. Packet 140 recorded S1 to S5, all Pass |
+
+The catalogue open items 33 to 42 are closed (catalogue section 13). DEC-56, DEC-58, DEC-59, the confirmations of David Tidey of 2026-12-27 and packets 130 to 138 close them.
+
+### 11.8 Items for the approver
+
+1. **The `E2E` run on `ac06552` failed with an unknown test.**
+   - Facts: `E2E` run 52363998527 failed in its step "Browser smoke test" with exit code 2. Its log and its artifact `e2e-failure-52363998527-1` need a sign-in. So this packet did not read the failed test.
+   - Facts: the local `make e2e-dev` run on `ac06552` passed all 143 tests. The `E2E` run 52179645385 on `733ab54` completed with success. Between `733ab54` and `ac06552`, only the 7 Markdown files of packet 140 change.
+   - Facts: 61 cases cite a Playwright test (section 11.3). DEC-47.11 makes a recorded `E2E` run on the acceptance commit their evidence.
+   - Options: A. David reads the failed test in the job log, for example with `gh run view 52363998527 --log-failed`. If no case cites it, the 61 cases are Pass. If a case cites it, that case is Fail, and a docs packet records the cause after a rerun. B. David starts the `E2E` workflow again on `ac06552` and gives the new run ID. A green run is the evidence. C. A DEC accepts `E2E` run 52179645385 on `733ab54` as the evidence, because the code and the tests are the same.
+   - Recommendation: A, then B if the failed test is cited or the log shows a fault of the runner. A keeps the evidence on the acceptance commit, as DEC-47.11 asks.
+2. **AT-130.11 and AT-130.13 need the quiet-host AT-130 run.**
+   - Facts: section 11.6. The tool of packet 126 is on main. Its unit tests pass. No quiet-host run took place on `ac06552`.
+   - Facts: the expected outcome of both cases is the content of the sample: team board changes (AT-130.11) and changes that affect two boards (AT-130.13). DEC-55.6 also asks that the run measures AT-130.1 again with them.
+   - Facts: the shared-host run `5f11366f10ce` on `ac06552` has a valid sample. It holds 100 team board changes and 100 two-board changes. Its whole sample p95 is 781.5 ms, a pass, under a load average of 2.3 to 5.0.
+   - Options: A. Hermes runs `make measure-at130` on `ac06552` on a quiet host, with no other job, and a docs packet records it. B. A DEC accepts run `5f11366f10ce` as the evidence of AT-130.11 and AT-130.13. C. A DEC defers both cases with the four DEC-37.2 fields.
+   - Recommendation: B. The run is valid and complete, it has the change kinds of both cases, and it passes under load. A quiet-host run measures the same code. Choose A if David keeps the quiet-host rule of 2026-12-27.
+3. **Seven readings behind 18 Pass cases.**
+   - Facts: items 9, 11, 15, 21, 24, 25 and 32 of section 9.2. Their 18 cases are Pass with the reading that the record states. DEC-55 lists these items as not answered.
+   - Options: A. David confirms each reading, and the cases stay Pass. B. David reads one rule differently. Its cases then change to Gap, and a test or code packet follows.
+   - Recommendation: A for each item. Each reading follows the answer of main and the C text. Section 9.2 gives the facts.
+4. **`CI` run 52363998563 on `ac06552`.**
+   - Facts: completed with success.
+   - Recommendation: David confirms the result, as DEC-57.4 did for `9a86c0d`.
+5. **The catalogue header (item N5).**
+   - Options: A. The DEC packet that records the acceptance adds a one-line pointer to the run record. B. The header stays as it is.
+   - Recommendation: A, because a reader of the catalogue sees "Not run" today.
+6. **The acceptance decision.**
+   - After items 1 to 4, every Increment 3 case has a state for the decision of David under 06, section 2.1.
+   - A later DEC packet records the decision. This record decides nothing.
