@@ -7,7 +7,7 @@
 | **Date** | 2026-12-25 |
 | **Acceptance commit** | `c702e18` (merge of PR #180, packet 114), the first run (sections 1 to 10) |
 | **Rerun** | `ac06552` (merge of PR #204, packet 140), 2026-12-28, packet 141 (`docs/specs/141-i3-acceptance-rerun.md`), section 11 |
-| **Status** | Evidence for the approver. This record decides nothing |
+| **Status** | Evidence for the approver. This record decides nothing. David Tidey accepted Increment 3 on 2026-12-28 on `ac06552` (DEC-60.6). Section 12 gives the answers (revised 2026-12-28, DEC-60) |
 | **Approver** | David Tidey (DEC-37.1) |
 | **Run record** | `docs/reviews/increment-3-catalogue-run.md` (packet 118) |
 | **Manual sessions** | `docs/reviews/increment-3-manual-sessions.md` (packet 118) |
@@ -597,35 +597,35 @@ Open items 9 to 32 and N1 to N6 (section 9.2):
 
 | Item | State on `ac06552` |
 |---|---|
-| 9. AT-106.16 and AT-106.20, "the next request is denied" | Open. Both cases are Pass. David has not confirmed that the `422` with `not_found` and the `403` are a denial in the sense of 03 (DEC-55, "Not changed") |
+| 9. AT-106.16 and AT-106.20, "the next request is denied" | Open. Both cases are Pass. David has not confirmed that the `422` with `not_found` and the `403` are a denial in the sense of 03 (DEC-55, "Not changed"). Closed by DEC-60.3 (2026-12-28). Section 12 gives the answer |
 | 10. "Within about 1 second" | Closed. David Tidey confirmed the 2-second bound of `RT01_SECONDS` for AT-84.9 to AT-84.11 on 2026-12-27 (packet 137) |
-| 11. AT-29 and AT-105, the hidden comment in the link preview | Open. AT-29.3 and AT-29.6 are Pass. David has not confirmed the reading |
+| 11. AT-29 and AT-105, the hidden comment in the link preview | Open. AT-29.3 and AT-29.6 are Pass. David has not confirmed the reading. Closed by DEC-60.3 (2026-12-28). Section 12 gives the answer |
 | 12. AT-87 placeholder and removal | Information. AT-87.1 to AT-87.3 and AT-87.5 are Pass under DEC-29. AT-87.4 has the `E2E` evidence open |
 | 13. AT-64 polling fallback, reconnect and duplicate bullets | Information. No comment case |
 | 14. DEC-52.11 create form rule | Closed. AT-145.8 is Pass. David Tidey confirmed the reading of "can write" on 2026-12-27 |
-| 15. AT-58, "every other type change" | Open. AT-58.5 and AT-58.6 are Pass. David has not confirmed that the sample of 8 type pairs proves "every" |
+| 15. AT-58, "every other type change" | Open. AT-58.5 and AT-58.6 are Pass. David has not confirmed that the sample of 8 type pairs proves "every". Closed by DEC-60.3 (2026-12-28). Section 12 gives the answer |
 | 16. AT-54 bullet 5, `record_type_not_available` | Information. Increment 4 tests the CF-02 rule again |
 | 17. AT-99 absence cases | Closed. AT-99.15 to AT-99.19 are Pass (packet 121). They check absence |
 | 18. AT-123 combined `PATCH` | Information. The P cases are Pass |
 | 19. AT-72 search cases | Closed. AT-72.10 and AT-72.11 are Pass (packet 120) |
 | 20. AT-78 proves the disclosure revision only | Information. The export downloads come in Increment 6 |
-| 21. AT-80 and AT-81 "deactivated" read as suspended | Open. The cases are Pass. David has not confirmed the reading of spec 094 (P) |
+| 21. AT-80 and AT-81 "deactivated" read as suspended | Open. The cases are Pass. David has not confirmed the reading of spec 094 (P). Closed by DEC-60.3 (2026-12-28). Section 12 gives the answer |
 | 22. AT-86.10 and an operational task departure | Closed. AT-86.5 is Pass (packet 122) |
 | 23. AT-97 custom field cases rest on the Increment 2 mechanism | Closed. AT-97.36 is Pass (packet 123) |
-| 24. AT-97 and CF-15, a suspended person in the person sort | Open. AT-97.25 and AT-97.26 are Pass. The test counts the display name |
-| 25. AT-61, the `422` and the notice | Open. AT-61.5, AT-61.10 and AT-61.21 are Pass with the answers of main |
+| 24. AT-97 and CF-15, a suspended person in the person sort | Open. AT-97.25 and AT-97.26 are Pass. The test counts the display name. Closed by DEC-60.3 (2026-12-28). Section 12 gives the answer |
+| 25. AT-61, the `422` and the notice | Open. AT-61.5, AT-61.10 and AT-61.21 are Pass with the answers of main. Closed by DEC-60.3 (2026-12-28). Section 12 gives the answer |
 | 26. Test-plan mappings that do not match 03 | Closed. Packets 120 and 122 added tests with the setup of 03 |
 | 27. A viewer test that did not exist | Closed. Packet 120 added the viewer tests. AT-38.14 and AT-38.15 are Pass |
 | 28. Renamed Vitest titles | Closed. Every cited title is on `ac06552` |
 | 29. One test for sorted drag and Move to | Information. AT-139.11, AT-139.13 and AT-139.15 are Pass |
-| 30. Playwright cases need the `E2E` run (DEC-47.11) | Open. `E2E` run 52363998527 on `ac06552` failed. 61 cases wait for its failed test (section 11.8, item 1) |
+| 30. Playwright cases need the `E2E` run (DEC-47.11) | Open. `E2E` run 52363998527 on `ac06552` failed. 61 cases wait for its failed test (section 11.8, item 1). Closed by DEC-60.1 (2026-12-28). Section 12 gives the answer |
 | 31. Evidence cited at `db2de8c` | Closed. Packets 136 and 137 cite the tests on main. Every citation is on `ac06552` |
-| 32. AT-11, which project total | Open. AT-11.2 (board column total) and AT-11.5 (project list count) are Pass. David has not said which total 06 means |
+| 32. AT-11, which project total | Open. AT-11.2 (board column total) and AT-11.5 (project list count) are Pass. David has not said which total 06 means. Closed by DEC-60.3 (2026-12-28). Section 12 gives the answer |
 | N1. CF-10 lock window | Closed. DEC-55.8 |
 | N2. `CI` run on `c702e18` red | Closed for `CI`. Packet 119 removed the races of the flaky Vitest tests. `CI` run 52363998563 on `ac06552` completed with success. The `E2E` run is item 30 |
 | N3. Packet 117 not on the acceptance commit | Closed. Packet 117 is on `ac06552`. The cited tests of AT-54, AT-57 and AT-58 pass in the local runs |
 | N4. Increment 2 acceptance | Closed. DEC-57.5 accepted Increment 2 on 2026-12-26 |
-| N5. The catalogue header | Open. The status line still says "Every case is Not run". The revision line names packets 127 to 137 |
+| N5. The catalogue header | Open. The status line still says "Every case is Not run". The revision line names packets 127 to 137. Closed by DEC-60.5 (2026-12-28). Section 12 gives the answer |
 | N6. Manual sessions | Closed. Packet 140 recorded S1 to S5, all Pass |
 
 The catalogue open items 33 to 42 are closed (catalogue section 13). DEC-56, DEC-58, DEC-59, the confirmations of David Tidey of 2026-12-27 and packets 130 to 138 close them.
@@ -657,3 +657,86 @@ The catalogue open items 33 to 42 are closed (catalogue section 13). DEC-56, DEC
 6. **The acceptance decision.**
    - After items 1 to 4, every Increment 3 case has a state for the decision of David under 06, section 2.1.
    - A later DEC packet records the decision. This record decides nothing.
+
+## 12. Approver answers and acceptance (DEC-60)
+
+DEC-60 (07-decision-register, section 5.39) records the answers of David Tidey of 2026-12-28. This section gives them. Sections 10 and 11 keep the run results on `ac06552`. (added 2026-12-28, DEC-60)
+
+### 12.1 Answers to the items of section 11.8
+
+1. **The `E2E` run on `ac06552` failed with an unknown test.**
+   - Answer (2026-12-28, DEC-60.1): the rerun on the acceptance commit.
+   - Attempt 1 of `E2E` run 52363998527 on `ac06552` failed 2 of 143 tests in its step "Browser smoke test".
+   - The failed tests are `e2e/tests/live-notifications.spec.ts:161` (AT-64.1, AT-64.2) and `e2e/tests/manual-m4-live.spec.ts:34` (AT-31.7, AT-136.9).
+   - Each test waited 20 s for a live change that did not arrive. Each also failed once alone in `E2E` runs 51977785300 and 51965119581 (2026-12-26), and passed in later runs.
+   - No Increment 3 case cites either test.
+   - Attempt 2 of the same run on `ac06552` completed with success on 2026-12-28 at 21:26 UTC. Attempt 2 is the `E2E` evidence under DEC-47.11.
+   - So the 61 cases with the `E2E` evidence open are Pass.
+   - The two tests are an open follow-up (section 12.4). They are not a defect of a case.
+
+2. **AT-130.11 and AT-130.13 need the quiet-host AT-130 run.**
+   - Answer (2026-12-28, DEC-60.2): accept the shared-host run (this is option B of section 11.8, item 2).
+   - David Tidey accepts AT-130 run `5f11366f10ce` on `ac06552` as the evidence of AT-130.11 and AT-130.13. It is also the evidence of AT-130.1 again (DEC-55.6).
+   - The sample holds 100 team board changes: 70 moves and 30 reorders (AT-130.11). It also holds 100 two-board changes (AT-130.13).
+   - The whole sample p95 is 781.5 ms, a pass, under a load average of 2.3 to 5.0. Section 11.6 gives the values.
+   - No quiet-host run follows. AT-130.11 and AT-130.13 are Pass.
+
+3. **Seven readings behind 18 Pass cases.**
+   - Answer (2026-12-28, DEC-60.3): confirmed (this is option A of section 11.8, item 3). David Tidey confirms the readings of items 9, 11, 15, 21, 24, 25 and 32 of section 9.2 as this record states them.
+   - For item 32, both totals of AT-11 are what 06 means: the board column total (AT-11.2) and the project list count (AT-11.5).
+   - The 18 cases of section 3.3 stay Pass.
+
+4. **`CI` run 52363998563 on `ac06552`.**
+   - Answer (2026-12-28, DEC-60.4): confirmed. David Tidey confirms `CI` run 52363998563 on `ac06552`, Success.
+   - DEC-57.4 did the same for `9a86c0d`.
+
+5. **The catalogue header (item N5).**
+   - Answer (2026-12-28, DEC-60.5): add a pointer (this is option A of section 11.8, item 5).
+   - The status line of `docs/acceptance/increment-3-catalogue.md` now points to the run record and to this record, with the revision mark "(revised 2026-12-28, DEC-60.5)".
+   - Nothing else in the catalogue changes.
+
+### 12.2 Increment 3 acceptance
+
+Answer (2026-12-28, DEC-60.6): accepted. David Tidey accepts Increment 3 on 2026-12-28 under 06, section 2.1, "Feature acceptance" (TEST-01).
+
+- The acceptance commit is `ac06552`.
+- The evidence is the rerun of packet 141 (sections 10 and 11), the manual sessions of packet 140 and the answers DEC-60.1 to DEC-60.4.
+- With DEC-60.1 and DEC-60.2, every one of the 671 Increment 3 cases is Pass. No case is Deferred.
+- The parts of the parent tests in Increments 4 to 7 still have no verdict (TEST-01).
+- The open points of section 10.2 are closed.
+
+### 12.3 Counts after DEC-60
+
+A script counted the case states of the run record, sections 9, 10.8 and 10.9. Then it applied DEC-60.1 and DEC-60.2.
+
+| State | Child cases after DEC-60 | On `ac06552` (section 11.3) |
+|---|---|---|
+| Pass | 671 | 608 |
+| Fail | 0 | 0 |
+| Manual pending | 0 | 0 |
+| Gap | 0 | 2 |
+| Deferred | 0 | 0 |
+| `E2E` evidence open | 0 | 61 |
+| **Total** | **671** | **671** |
+
+- The 61 cases with the `E2E` evidence open change to Pass (DEC-60.1).
+- AT-130.11 and AT-130.13 change from Gap to Pass (DEC-60.2).
+- The 18 Pass cases that rest on the seven readings stay Pass (DEC-60.3).
+
+Status of the Increment 3 parts of the 57 parent tests:
+
+| Status | Count after DEC-60 | Count on `ac06552` (section 11.5) | Tests that changed |
+|---|---|---|---|
+| Every Increment 3 case Pass | 57 | 32 | The 24 parents with the `E2E` evidence open (DEC-60.1) and AT-130 (DEC-60.2) |
+| Only Pass and `E2E` evidence open | 0 | 24 | |
+| A Gap case | 0 | 1 | |
+| A Fail case | 0 | 0 | |
+| **Total** | **57** | **57** | |
+
+The feature acceptance rule is met on `ac06552`. A parent passes only when its cases of every increment pass (TEST-01). The parts of Increments 4 to 7 (catalogue section 10) have no verdict yet.
+
+### 12.4 Open follow-ups
+
+- The tests `e2e/tests/live-notifications.spec.ts:161` and `e2e/tests/manual-m4-live.spec.ts:34`: a live-update flake on the GitHub runner (DEC-60.1). A later packet fixes the two tests.
+- OI-12 and OI-13 stay open. They are not acceptance cases.
+- The items of section 11.7 with the state "Information" do not change.

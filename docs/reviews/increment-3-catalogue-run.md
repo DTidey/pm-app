@@ -8,7 +8,7 @@
 | **Acceptance commit** | `c702e18` (merge of PR #180, packet 114), the first run (sections 2 to 9) |
 | **Rerun** | `ac06552` (merge of PR #204, packet 140), 2026-12-28, packet 141 (`docs/specs/141-i3-acceptance-rerun.md`), section 10 |
 | **Catalogue** | `docs/acceptance/increment-3-catalogue.md` (packet 115, evidence at `db2de8c`) |
-| **Status** | Evidence for the approver. This record decides nothing |
+| **Status** | Evidence for the approver. This record decides nothing. David Tidey accepted Increment 3 on 2026-12-28 (DEC-60.6). The "Answer (2026-12-28, DEC-60.n)" lines of section 10 give the answers (revised 2026-12-28, DEC-60) |
 | **Approver** | David Tidey (DEC-37.1) |
 
 ## 1. Purpose and scope
@@ -19,7 +19,8 @@ This record holds the run of the atomic Increment 3 catalogue on one acceptance 
 - The case texts stay in the catalogue. This record repeats the expected outcome of each case only to make the tables readable.
 - `docs/reviews/increment-3-acceptance.md` uses these results for the parent tests, the deliverables and the items for the approver.
 - This record decides nothing. It changes no requirement, marker, decision, test or case text.
-- The catalogue file does not change. Spec 115 does not allow a later packet to edit it, so its header status line also stays unchanged.
+- DEC-60.5 allows one pointer to this record in the status line of the catalogue. Nothing else in the catalogue changes. (revised 2026-12-28, DEC-60.5) Superseded by DEC-60.5: "The catalogue file does not change. Spec 115 does not allow a later packet to edit it, so its header status line also stays unchanged."
+- The state column and the counts of section 10 give the rerun on `ac06552`. The "Answer (2026-12-28, DEC-60.n)" lines of section 10 give the current state. (added 2026-12-28, DEC-60)
 
 ## 2. Acceptance commit and runs
 
@@ -1148,6 +1149,7 @@ Packet 141 (`docs/specs/141-i3-acceptance-rerun.md`) added this section on 2026-
 | Manual sessions | `docs/reviews/increment-3-manual-sessions.md` | S1 to S5 passed, run by David Tidey on 2026-12-28 on `733ab54` (packet 140). `git diff --stat 733ab54 ac06552 -- api web e2e tests` gives no output. So no code or test changed between the two commits |
 | `CI` workflow run 52363998563 | GitHub, push to `main` on `ac06552`, read with the public REST API at about 19:35 UTC | Completed, conclusion success. Job `test` ran from 19:01:25 to 19:29:11 UTC |
 | `E2E` workflow run 52363998527 | GitHub, push to `main` on `ac06552`, read with the public REST API at about 19:35 UTC | Completed, conclusion failure. Job `e2e` ran from 19:01:24 to 19:19:15 UTC. The step "Browser smoke test" failed with exit code 2. Run attempt 1. Section 10.7 gives the facts |
+| `E2E` workflow run 52363998527, attempt 2 | GitHub, the same run on `ac06552`, started again. Recorded by DEC-60.1 (2026-12-28) | Completed with success on 2026-12-28 at 21:26 UTC. Answer (2026-12-28, DEC-60.1): attempt 2 is the `E2E` evidence under DEC-47.11. Section 10.7 gives the failed tests of attempt 1 |
 | AT-130 tool, shared host | `flock /dev/shm/pm-e2e.lock make measure-at130`, after `make test` and `make e2e-dev`, from 19:33 UTC | Run `5f11366f10ce`, evidence only. Playwright status 0, no problem, a valid sample. Whole sample: 400 changes, p95 781.5 ms, 0 misses, pass. Load average 5.0 at the start and 2.3 at the end. Other jobs can run on the host, so this is not a quiet-host run. Section 10.7 gives the numbers |
 
 No test failed in a local run on `ac06552`. So no test ran alone again. The `E2E` run failed (section 10.7). Its log needs a sign-in, so this packet did not read the failed test or run it alone.
@@ -1188,6 +1190,7 @@ The state values of section 3 have no value for one situation of this rerun. A P
 - The 123 cases of catalogue section 8 are new. 114 are Pass, and 9 have the `E2E` evidence open.
 - No case is Deferred. No DEC defers an Increment 3 case.
 - The 18 Pass cases of section 4.1 that rest on a reading for David stay Pass. David has not answered the seven items yet (`docs/reviews/increment-3-acceptance.md`, section 11).
+- Answer (2026-12-28, DEC-60.1, DEC-60.2, DEC-60.3): the 61 cases with the `E2E` evidence open are Pass (DEC-60.1). AT-130.11 and AT-130.13 are Pass (DEC-60.2). David Tidey confirmed the seven readings, so the 18 cases stay Pass (DEC-60.3). After DEC-60, all 671 cases are Pass. Section 12.3 of `docs/reviews/increment-3-acceptance.md` gives the counts.
 
 ### 10.5 Counts per catalogue section
 
@@ -1269,16 +1272,28 @@ The rule of section 4.3 applies. 32 of the 57 parents have every Increment 3 cas
 
 | Case | State | Reason |
 |---|---|---|
-| AT-130.11 | Gap | The evidence is the quiet-host run of `make measure-at130` on the acceptance commit (catalogue open item 7, confirmed by David Tidey on 2026-12-27). `make test` and `make e2e-dev` do not run it. Other jobs ran on the host during this packet, so no run of this packet is a quiet-host run. The unit test of the tool plan passes |
-| AT-130.13 | Gap | The same reason. The unit test of the check for a missing two-board change passes |
-| 61 cases, section 10.8 and 10.9 | `E2E` evidence open | `E2E` run 52363998527 on `ac06552` failed in its step "Browser smoke test", with exit code 2. The one check annotation says only "Process completed with exit code 2." The job log needs a sign-in, so this packet did not read it. The run has one artifact, `e2e-failure-52363998527-1`. It also needs a sign-in. The local run passed all 143 tests |
+| AT-130.11 | Gap | The evidence is the quiet-host run of `make measure-at130` on the acceptance commit (catalogue open item 7, confirmed by David Tidey on 2026-12-27). `make test` and `make e2e-dev` do not run it. Other jobs ran on the host during this packet, so no run of this packet is a quiet-host run. The unit test of the tool plan passes. Answer (2026-12-28, DEC-60.2): Pass. David Tidey accepts the shared-host run `5f11366f10ce` on `ac06552` as the evidence. Its sample holds 70 team board moves and 30 team board reorders |
+| AT-130.13 | Gap | The same reason. The unit test of the check for a missing two-board change passes. Answer (2026-12-28, DEC-60.2): Pass. David Tidey accepts the shared-host run `5f11366f10ce` on `ac06552` as the evidence. Its sample holds 100 two-board moves |
+| 61 cases, section 10.8 and 10.9 | `E2E` evidence open | `E2E` run 52363998527 on `ac06552` failed in its step "Browser smoke test", with exit code 2. The one check annotation says only "Process completed with exit code 2." The job log needs a sign-in, so this packet did not read it. The run has one artifact, `e2e-failure-52363998527-1`. It also needs a sign-in. The local run passed all 143 tests. Answer (2026-12-28, DEC-60.1): Pass. Attempt 2 of the run completed with success. "Answer on the `E2E` run (DEC-60.1)" after this table gives the facts |
+
+Answer on the `E2E` run (DEC-60.1): (added 2026-12-28, DEC-60)
+
+- Attempt 1 of `E2E` run 52363998527 on `ac06552` failed 2 of 143 tests in its step "Browser smoke test".
+- The first failed test is `e2e/tests/live-notifications.spec.ts:161` (AT-64.1, AT-64.2).
+- The second failed test is `e2e/tests/manual-m4-live.spec.ts:34` (AT-31.7, AT-136.9).
+- Each test waited 20 s for a live change that did not arrive.
+- Each test also failed once alone in `E2E` runs 51977785300 and 51965119581 (2026-12-26), and passed in later runs.
+- No Increment 3 case cites either test. Neither spec file is in the catalogue or in this record.
+- Attempt 2 of the same run on `ac06552` completed with success on 2026-12-28 at 21:26 UTC. It is the `E2E` evidence under DEC-47.11.
+- So the 61 cases with the `E2E` evidence open are Pass. This includes the 61 rows of sections 10.8 and 10.9 with that state.
+- The two tests are an open follow-up, a live-update flake on the GitHub runner. They are not a defect of a case.
 
 Facts about the `E2E` run:
 
 - The `E2E` run 52179645385 on `733ab54` completed with success. The command `git diff --stat 733ab54 ac06552` lists only the 7 Markdown files of packet 140. So the two runs used the same code, tests and workflow.
 - Section 11.8 of `docs/reviews/increment-3-acceptance.md` asks David how to close the `E2E` evidence.
 
-For information, the shared-host run `5f11366f10ce` of `make measure-at130` on `ac06552` gives these numbers. It is not the quiet-host run that the two cases need. The result file is `e2e/test-results/5f11366f10ce/at130-result.json` in the worktree of packet 141, and it is not kept.
+For information, the shared-host run `5f11366f10ce` of `make measure-at130` on `ac06552` gives these numbers. It is not the quiet-host run that the two cases need. Answer (2026-12-28, DEC-60.2): David Tidey accepts this run as the evidence of AT-130.11 and AT-130.13, and of AT-130.1 again (DEC-55.6). No quiet-host run follows. The result file is `e2e/test-results/5f11366f10ce/at130-result.json` in the worktree of packet 141, and it is not kept.
 
 | Kind | Samples | p50 (ms) | p95 (ms) | Maximum (ms) | Misses |
 |---|---|---|---|---|---|
@@ -1305,6 +1320,7 @@ Dated note: 2026-12-28, packet 141. The table lists the 146 cases of the first r
 - 50 cases change from Pass to `E2E` evidence open, because of the `E2E` run (section 10.7).
 - AT-60.8 stays Pass. Packet 137 changed its catalogue cell. The cited test does not change.
 - AT-130.11 and AT-130.13 stay Gap. Packet 136 changed their catalogue cells to cite the tool of packet 126.
+- Answer (2026-12-28, DEC-60.1, DEC-60.2): every row of this table with the `E2E` evidence open is Pass (DEC-60.1). AT-130.11 and AT-130.13 are Pass (DEC-60.2). Section 10.7 gives the answers.
 
 | Case | State on `c702e18` | State on `ac06552` | Cited tests on `ac06552` |
 |---|---|---|---|
@@ -1348,8 +1364,8 @@ Dated note: 2026-12-28, packet 141. The table lists the 146 cases of the first r
 | AT-62.37 | Gap | Pass | `web/src/TeamBoardLiveGap.test.tsx` "AT-62.37: when the connection of B drops, the team board indicator shows Reconnecting with the time of the last update received" |
 | AT-64.14 | Pass | `E2E` evidence open | `e2e/tests/comment-notifications.spec.ts` "comment and status notifications reach the open inbox of B live (AT-64 comment part, NT-01)". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
 | AT-64.15 | Gap | `E2E` evidence open | `e2e/tests/comment-notifications.spec.ts` "comment and status notifications reach the open inbox of B live (AT-64 comment part, NT-01)". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
-| AT-130.11 | Gap | Gap | Gap. Partial: `tests/test_e2e_measure.py::test_packet_126_plan` passes. It checks the plan of the tool, not a sample. No quiet-host run of `make measure-at130` (`e2e/tests/measure/at130.spec.ts`) ran on `ac06552` |
-| AT-130.13 | Gap | Gap | Gap. Partial: `tests/test_e2e_measure.py::test_packet_126_missing_two_board_change_fails` passes. It checks the check of the tool, not a sample. No quiet-host run of `make measure-at130` (`e2e/tests/measure/at130.spec.ts`) ran on `ac06552` |
+| AT-130.11 | Gap | Gap | Gap. Partial: `tests/test_e2e_measure.py::test_packet_126_plan` passes. It checks the plan of the tool, not a sample. No quiet-host run of `make measure-at130` (`e2e/tests/measure/at130.spec.ts`) ran on `ac06552`. Answer (2026-12-28, DEC-60.2): Pass. The evidence is run `5f11366f10ce` on `ac06552` (section 10.7) |
+| AT-130.13 | Gap | Gap | Gap. Partial: `tests/test_e2e_measure.py::test_packet_126_missing_two_board_change_fails` passes. It checks the check of the tool, not a sample. No quiet-host run of `make measure-at130` (`e2e/tests/measure/at130.spec.ts`) ran on `ac06552`. Answer (2026-12-28, DEC-60.2): Pass. The evidence is run `5f11366f10ce` on `ac06552` (section 10.7) |
 | AT-54.2 | Pass | `E2E` evidence open | `web/src/AdminFields.test.tsx` "AT-54: Create sends a text field with the CSRF token and no key, then reloads the list", `e2e/tests/field-admin.spec.ts` "AT-54, AT-57: an administrator creates, edits, retires and restores an organisation field". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
 | AT-54.5 | Pass | `E2E` evidence open | `web/src/ProjectFields.test.tsx` "AT-54: the owner creates a project field. The body names the project and has no Show on cards", `e2e/tests/field-admin.spec.ts` "AT-54, AT-61: the owner creates a project field and an administrator promotes it". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
 | AT-55.10 | Pass | `E2E` evidence open | `web/src/TaskFields.test.tsx` "AT-55: the $type editor writes its value with If-Match", `web/src/TaskFields.test.tsx` "AT-122: the person editor picks a person and writes the ID with If-Match", `e2e/tests/task-card-fields.spec.ts` "AT-55, AT-56, AT-122: edit fields on the task page, pick a person, and see a card field". All passed in the local runs. `E2E` run 52363998527 failed, and the failed test is not known |
@@ -1458,6 +1474,8 @@ Dated note: 2026-12-28, packet 141. The table lists the 146 cases of the first r
 ### 10.9 New cases of catalogue section 8
 
 Dated note: 2026-12-28, packet 141. Packets 127, 130, 133 and 136 added these 123 cases. Every cited test passed in the local runs. 114 cases are Pass. 9 cases cite a Playwright test, so their `E2E` evidence is open (section 10.7).
+
+Answer (2026-12-28, DEC-60.1): the 9 cases with the `E2E` evidence open are Pass. Section 10.7 gives the answer.
 
 | Case | State on `ac06552` | Cited tests on `ac06552` |
 |---|---|---|
