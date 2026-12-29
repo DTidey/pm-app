@@ -15,6 +15,8 @@ Release policy:
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-29
+
 ### Added
 - The spec-first workflow from aidev, with three-digit packet prefixes and links to the requirement set (packet `001-adopt-spec-first-workflow`):
   - `AGENTS.md` and `CLAUDE.md`, with new sections for product requirements, decisions and documentation style
@@ -398,6 +400,208 @@ Release policy:
   - `dev-seed` also accepts the Dex issuer of the public origin. `make dev-certs` adds the public host to the certificate
   - the development proxy sends `Host: pm.localhost` to Vite, because Vite refuses an unknown host name
   - the README runbook "Publish the demo behind an access gate", and DEC-51 in the decision register.
+- DEC-50 in the decision register: the answers of David Tidey to the 15 items of the Increment 2 acceptance record. It adds three deferrals and the work before acceptance (packet `061-dec-50-i2-answers`).
+- The results of the Increment 2 manual sessions of 2026-12-18 in `docs/reviews/increment-2-manual-sessions.md` (packet `061-dec-50-i2-answers`).
+- The Increment 3 design and build plan for David's approval (packet `065-increment-3-design`):
+  - team boards, comments, status and comment notifications, task-change history, bulk actions and team retirement
+  - custom fields on tasks for both tiers, the CF-10 job on the ADR-0008 worker and the KX-07 usable position
+  - a build plan of 24 packets, an acceptance mapping and 15 decisions for David.
+- Changelog fragments and one reasoning log file for each packet, so that parallel packets do not edit the same file (packet `067-changelog-fragments`):
+  - each packet writes its entry in `docs/changelog/unreleased/<packet file stem>.md` and its reasoning in `log/<packet file stem>.md`
+  - the script `.github/scripts/changelog_fragments.py` with the commands `check`, `preview` and `release`
+  - `release` refuses symbolic links and changes no file when it refuses or when its write fails
+  - the targets `make changelog-check`, `make changelog-preview` and `make changelog-release VERSION=x.y.z`
+  - a test that runs the fragment check on every PR.
+- DEC-52 in the decision register: the answers to the 15 questions of the Increment 3 design (spec 065) and the approved plan (packet `068-dec-52-i3-design`).
+- The browser end-to-end case of the 90-day notification purge on a connected inbox, AT-64.8 and AT-64.10 (packet `070-purge-invalidation-e2e`):
+  - a purge channel in `e2e/run_e2e.py`, so the Playwright runner can ask the host to age the notifications of one task title and run `notifications-purge`
+  - the Playwright project `purge-invalidation`, which checks the live removal of a readable row and no frame for a row of a task that B cannot read.
+- Tests of the history state and the browser storage before the first render and frame after a session end (packet `071-at108-first-frame-tests`, AT-108.1, AT-108.19, AT-108.21, AT-108.24, AT-108.35 to AT-108.40).
+- Three Playwright cases and one Vitest case are expected to fail. The Cache Storage of A is still there at the first render (AT-108.1, AT-108.35, AT-108.37, AT-108.39).
+- `dev-seed` writes a third demo project, Kiosk rollout, in the Completed state with three tasks. A rerun on an existing database adds only this project and its tasks (packet `072-denied-write-setup`).
+- The Playwright spec `e2e/tests/manual-m5-real-denied.spec.ts` reaches each denied task write of M5 with the real 403 of the server, and checks the real 403 of "Create project" after a role change (AT-136.1, DEC-50.20) (packet `072-denied-write-setup`).
+- The read API of the team boards, build packet I3-01 of spec 065 (packet `075-team-board-read-api`):
+  - `GET /api/v1/teams/{team_id}/board` and `GET /api/v1/teams/{team_id}/board/columns/{status}` give the columns, totals, Done window, Sort by and Load more of a team board, with project and operational work together
+  - `GET /api/v1/teams/{team_id}/board/people` and `GET /api/v1/teams/{team_id}/board/projects` give the choices of the assignment and project filters
+  - `GET /api/v1/team-boards` lists the teams whose board the actor can open
+  - the filters `project` (repeated, at most 50) and `origin` (`project` or `operational`). A project filter excludes operational work
+  - a team board card names its project, or has a null project for operational work.
+- Access rules of the team board: Contributor members and administrators open it. A Portfolio viewer, a nonmember and a member of a retired team get the answer of a missing record, before any check of a cursor or a filter. A restricted project task that the reader cannot read is absent from the cards, totals, choices and pages (packet `075-team-board-read-api`).
+- The team board screen, build packet I3-02 of spec 065 (packet `076-team-board-screen`):
+  - `/teams/{team_id}` shows one team board with project and operational work together. A card names its project or shows "Operational"
+  - `/teams` lists the team boards that the actor can open. Contributors and administrators get a "Team boards" link in the user bar
+  - the team board filters by title or ID, assignment, project and Project/Operational origin. A chosen project shows that operational work is hidden
+  - Sort by, the Done window, Move to and the phone layout work as on the project board. The address and "Back to board" keep the sort and the filters
+  - a team board that the actor cannot open shows the same "not found" message as a missing team. A change to the Portfolio viewer role removes an open team board at once. A denied read of the board team in the create form clears the board too
+  - the filter choices load again after Refresh, a window focus, a create and a move. A value that the server refuses, or that the choices dropped, leaves the filter. Any role change reloads an open team board.
+- Create task on a team board preselects the team and requires a project or "Operational (no project)". The projects are the open projects that the actor can see. "Operational" is a choice only for a team whose board the actor can open. A denied or dropped choice goes at once, and Refresh checks an open form again. A team board form preselects only its own team, also after a drop or a failed reload. A create that waits sends nothing when the project or team changed (packet `076-team-board-screen`).
+- Task comments, build packet I3-06 of spec 065 (packet `077-comments-api`):
+  - migration `0011`: the table `task_comment`, the column `task.discussion_revision` and the activity action `task.comment_added`
+  - `GET` and `POST /api/v1/tasks/{task_id}/comments`, `PATCH /api/v1/comments/{comment_id}`, and `POST /api/v1/comments/{comment_id}/hide` and `.../unhide`
+  - oldest first, at most 10,000 characters for each body, edit by the author with `If-Match`, hide and unhide by administrators with an audit row
+  - an ordinary reader gets a placeholder for a hidden comment. An administrator gets the retained body and the moderation actor and time
+  - each comment change raises `change_revision` and `discussion_revision` and sends the live change `comments`. No event holds comment text.
+- The project-link preview holds the description, the comments and a preview token for each choice. Both save paths check the token, and a changed preview gets `409 link_preview_changed` (packet `077-comments-api`).
+- `GET /api/v1/tasks/{task_id}/project-link-comments` gives the later pages of the preview comments. The client allows the move only after it loads every comment (packet `077-comments-api`).
+- The setting `PM_COMMENTS_ENABLED` for the two deploy steps of spec 065. The default `false` keeps the comment routes off and the token optional while no comment exists. Once a comment exists, every project-link save needs the token (packet `077-comments-api`).
+- The web client sends the preview token with the revision of the preview. It lists the comments of the preview without hidden bodies (packet `077-comments-api`).
+- The web client shows the preview of a task only while a live subscription of that task is confirmed. A closed connection, a subscription error and a task change hold the preview until the next confirmation (packet `077-comments-api`).
+- The web client purges a cached preview after a comment change, a refetch and a subscription confirmation. The purge reaches the other tabs of the browser (packet `077-comments-api`).
+- Tests for 38 part A Gap cases of the Increment 2 catalogue run, in pytest, Vitest and Playwright (DEC-50.7, DEC-50.21 row 2) (packet `078-i2-gap-tests-api`).
+- AT-106.7 and AT-106.12 pair the grant removal with a task edit by the grantee, as DEC-50.6 decides. The edit is rejected and nothing of it commits (packet `078-i2-gap-tests-api`).
+- Drag, the drop position and the reorder controls on the team board, build packet I3-03 of spec 065 (packet `079-team-board-drag-position`):
+  - a drag within a column and the Up, Down, Top and Bottom controls reorder the card on the team board only
+  - a drag to another column places the card at the drop position on the team board. On the project board, the card goes to the bottom of that column
+  - while a sort is active, the reorder controls are off. A drag to another column then places the card at the bottom on both boards
+- Back to board restores the loaded pages and the scroll position on both boards (KX-07 usable position, build packet I3-04 of spec 065). The position lives in page memory for the signed-in session only. A reload, sign-out, an account switch and a session end drop it (packet `079-team-board-drag-position`).
+- Tests for 51 Increment 2 Gap cases of the live, session and browser area: AT-62, AT-65, AT-66, AT-88, AT-89, AT-90, AT-100, AT-102, AT-107, AT-108 and AT-136 (DEC-50.7, packet `080-i2-gap-tests-live`).
+- Four expected-fail tests record a gap. The board shows no visible pending indicator during a held write (AT-136.2, AT-136.3, AT-136.20, AT-136.24, packet `080-i2-gap-tests-live`).
+- The live team board, build packet I3-05 of spec 065 (packet `081-live-team-board`):
+  - the topic `team-board:{team_id}` for Contributor members of the team and administrators
+  - a change of a readable task reaches the team board within about 1 second
+  - a task that leaves a team board, through a team change or a project-link move, leaves it live
+  - a team board watcher gets no frame and no queue effect of a task that the watcher cannot read
+  - a readable burst to a slow team board watcher folds into one `view.refetch`, or into one change when only one stays readable at delivery
+  - a user who loses one project but keeps the team board gets a purge and a reload of that board
+- The task page has a Discussion section after the description and before the activity, build packet I3-07 of spec 065 (packet `082-comments-screen`):
+  - comments oldest first, with "Load more comments", the author, the time and the "Edited" marker
+  - Contributors and administrators add comments on a task that is not archived, with a counter for the 10,000-character limit
+  - the author edits their own comment. A stale edit keeps the text and shows the current text
+  - administrators hide and unhide comments. They see the retained body with the moderation actor and time
+  - an ordinary reader sees a placeholder for a hidden comment, never its body
+  - each refusal of the API shows its own message, and the unsaved text stays.
+- The Discussion section follows the purge of packet 077. It loads only after the live subscription of the task is confirmed, and a purge drops the shown comments at once. Drafts stay during a refetch and leave with a page purge or the end of the session (packet `082-comments-screen`).
+- The browser smoke test has the comment journey of each role, and the e2e stack turns on the comment routes (packet `082-comments-screen`).
+- The PR validator checks two changelog rules of packet 067 (packet `083-changelog-ci-checks`):
+  - It refuses a PR that adds or changes a non-blank line in the `## Unreleased` section of `CHANGELOG.md`. A release PR passes.
+  - It refuses a new unnumbered fragment with a name that does not match the PR head branch.
+  - An event with no head branch skips the branch check with a notice line.
+- Custom field definitions on tasks, build packet I3-11 of spec 065 (packet `084-field-definitions-api`):
+  - migration `0012`: the table `field_definition`, the column `task.custom_values` with a GIN index, the column `project.card_field_keys` and the activity actions `task.custom_values_changed` and `task.custom_values_removed`
+  - `GET` and `POST /api/v1/fields`, `GET` and `PATCH /api/v1/fields/{field_id}`, `POST /api/v1/fields/{field_id}/retire`, `.../restore` and `.../promote`, `GET /api/v1/fields/{field_id}/promotion` and `PUT /api/v1/projects/{project_id}/card-fields`
+  - organisation fields for administrators, and project custom fields for the project owner or an administrator
+  - all nine types, with a generated key that never changes. An edit of `settings` changes only the named keys
+  - the limits of 50 organisation fields, 30 project custom fields and 100 options, with an advisory lock against concurrent creates
+  - a `contributors_only` change, a retirement, a restoration and a promotion bump the disclosure revision. Every definition change writes an administrator audit row.
+- `GET /api/v1/admin/audit` with `task_id` or `field_id` gives administrators the matching audit rows, newest first (packet `084-field-definitions-api`).
+- Custom field values on tasks, build packet I3-12 of spec 065 (packet `086-field-values-api`):
+  - `custom_values` in `PATCH /api/v1/tasks/{task_id}` and, as an option, in `POST /api/v1/tasks`
+  - value checks for eight types with the CF-11 limits and no truncation. Person values wait for I3-13
+  - `custom_fields` in the task detail, and `removed_fields` in the project-link options
+  - the activity actions `task.custom_values_changed` and `task.custom_values_removed`
+  - a project move removes the values of the source project's fields. The administrator audit keeps them
+  - the task page clears the values and their activity entries after a move, in every tab.
+- Bulk actions on selected tasks, build packet I3-09 of spec 065 (packet `087-bulk-actions-api`):
+  - `POST /api/v1/tasks/bulk/preview` and `POST /api/v1/tasks/bulk` for at most 100 explicit task IDs
+  - the assignee replacement (replace X with Y, or remove X) and the responsible-team change
+  - one transaction for each batch. One stale, denied or invalid task changes nothing, and the refusal names positions and reason classes only
+  - the write compares the `change_revision` of each task with the preview
+  - a team change raises the revisions of each task, increments the disclosure revision once and sends the team board departures of each task
+  - migration `0013`: the activity action `task.assignee_replaced`, shown as "Replaced X with Y as an assignee". The added person gets an assignment notification.
+- `GET /api/v1/teams/{team_id}/outstanding-tasks` lists the tasks that block a team retirement, for administrators (packet `087-bulk-actions-api`).
+- Status and comment notifications, build packet I3-08 of spec 065 (packet `088-status-comment-notifications`):
+  - a workflow-state change and a new comment notify the current eligible assignees, minus the actor (NT-01, DEC-42.3)
+  - a comment edit, hide or unhide notifies nobody, and no notification holds comment text (NT-02)
+  - each new row updates the inbox and the unread count live (RT-04)
+  - the inbox shows "moved T-1042 to Blocked" and "commented on T-1042", with the destination state of the event.
+- DEC-53 in the decision register: a task of a Completed, Cancelled or archived project does not block the retirement of its team (packet `093-dec-53-retirement`).
+- Person field values on tasks and the people search, build packet I3-13 of spec 065 (packet `094-person-fields-api`):
+  - a person value is an array of distinct user IDs: one for a single field, at most 20 for a multiple field, with no truncation
+  - a new selection must name an enabled user. A stored person who is suspended later stays and shows as inactive
+  - `people` in each field of the task detail, with the current name and `active`
+  - `GET /api/v1/people`: 20 enabled people for each page, with the user ID, the name and the team names only, for an actor who can edit the named person field on the named task or create a task in the named project
+  - the dedicated person-field test fixture with 21 enabled people (N-021).
+- Automated tests run AT-101 as written on the live team board, with its project-link case and the N-005 reconnect case (packet `095-at101-validation`). A pytest live test and a Playwright test check every expected result of the AT text.
+- Select mode on the project board and the team board (packet `096-bulk-selection-screens`, BK-01, BK-02, DEC-52.8).
+  - A writer selects up to 100 loaded cards and replaces or removes a person, or changes the responsible team.
+  - The preview opens in a Dialog with Cancel and Confirm. Confirm sends the preview revisions.
+  - A reload removes a card that is no longer shown from the selection, with a notice. A purge clears the selection.
+- The team retirement checklist on the administration team page (packet `096-bulk-selection-screens`, DEC-41.1).
+- The `needs_active_assignee` card flag and the board filter value `assignment=needs_active` (packet `096-bulk-selection-screens`, ON-03, DEC-52.9).
+- `GET /api/v1/admin/inactive-owner-projects` and its read-only list on the users page (packet `096-bulk-selection-screens`, ON-02, DEC-52.9).
+- The Checkbox and Dialog components (packet `096-bulk-selection-screens`, DEC-52.12). The Dialog adds no `<style>` element.
+- Custom field filters and Sort by on the project board and the team board API, build packet I3-16 of spec 065 (packet `097-field-filters-sort-api`):
+  - `cf.<key>` for single-select, multi-select, person and checkbox values, with OR within a field
+  - `cf.<key>.from` and `cf.<key>.to` for inclusive date and number ranges
+  - `sort=cf.<key>` for text, URL, number, date, checkbox, single-select and person fields, with empty values last in both directions
+  - at most 10 custom field filters for each request
+  - a stored value of another JSON type or form counts as empty, never as an error
+  - `field_notice` on the board answers, for a retired, unknown or unavailable field that the board ignored.
+- The "Fields" administration screen at `/admin/fields` for the organisation task fields (packet `099-field-admin-screens`, CF-01, DEC-15).
+- The "Project fields" section on the project board for the project owner and administrators, with the card field choices (packet `099-field-admin-screens`, CF-01, CF-06).
+- One field form for both tiers: label, type, help text, options with a palette colour, number settings, person cardinality and flags (packet `099-field-admin-screens`, CF-04, CF-16).
+  - Each refusal and limit shows next to its control. The form never cuts a value (CF-11).
+- Retire, restore and promote with a confirmation Dialog. The promotion Dialog shows the server preview (packet `099-field-admin-screens`, CF-09, CF-14).
+- Nine option colour token pairs and Badge variants. The screens send palette names only (packet `099-field-admin-screens`, CSP-01).
+- Custom fields on the task page (packet `100-task-card-fields`):
+  - a "Fields" section with the label, help text and value of each field
+  - an editor for each of the nine field types, with each server refusal next to its editor
+  - a person picker with name search, pages, single and multiple people, and inactive people shown as inactive.
+- A "More fields" section in the create form, closed by default, with the organisation fields and the fields of the chosen project (packet `100-task-card-fields`).
+- The values of the fields shown on cards, on project board and team board cards (packet `100-task-card-fields`).
+- Card field values on the project board and team board API, for the I3-15 screens (packet `102-card-field-api`):
+  - `card_fields` on the four board answers: the organisation fields with "show on cards", and on a project board also the project fields in `card_field_keys`
+  - `card_values` on each board card, with the current name and state of each stored person
+  - a team board never shows a project field
+- `column.changed` without a task for a change of the fields shown on cards (packet `102-card-field-api`):
+  - a change of "show on cards", or a new organisation field with it on
+  - a change of `card_field_keys`
+  - one frame for each column of each affected open board.
+- The people search of a new operational task: `GET /api/v1/people` with `record_type=task` alone (packet `102-card-field-api`).
+- A doc test checks that the routes, actions and problem types that ARCHITECTURE.md names exist in the code (packet `103-docs-sync`).
+- The job worker of ADR-0008 (packet `104-job-worker`):
+  - the Compose service `worker` in the `prod` and `dev` profiles, with one Procrastinate worker process on the `default` queue, as the runtime role
+  - the `worker` command of the application image
+  - the outbox relay with the jobs consumer: its cursor, the `(event_id, job_kind)` guard and job creation in one transaction. No job kind is registered yet
+  - a periodic stalled-job task that retries a stalled job within its attempt budget and fails it at the budget
+- Migration `0014`: the frozen Procrastinate 3.12.0 schema, the tables `outbox_relay_progress` and `outbox_job_effect`, and their runtime grants (packet `104-job-worker`).
+- A pending state on project board and team board cards (packet `105-i2-close-out-web`). While a Move to, a drop or a reorder waits for its answer, the card shows "Saving." and is busy. The saved notice or the failure alert replaces it.
+- A Playwright measurement of the UX-01 feedback target, AT-136.11 (packet `105-i2-close-out-web`). It times Move to, drag drop, keyboard reorder and the task-detail Save at 1280 and 375 CSS pixels.
+- DEC-54 in the decision register: it defers AT-137.12 to Increment 4 and states that the `422 link_with_detail_change` refusal meets AT-18.4 (packet `106-dec-54-i2-close-out`).
+- Custom field filters on the project board and the team board (packet `109-field-filter-sort-screens`):
+  - option checkboxes for single-select and multi-select fields, Yes or No for checkbox fields, and From and To ranges for date and number fields
+  - a person filter with the person picker
+  - the project board also offers its project fields, and the team board offers organisation fields only.
+- Custom field sorts in Sort by on both boards, with a notice that cards with no value come last (packet `109-field-filter-sort-screens`).
+- The CF-10 field change job (packet `110-cf10-field-change-job`):
+  - `POST /api/v1/fields/{field_id}/convert` for text to long text, single-select to multi-select, number to text, date to text and single to multiple people. Every other type change gets `422 field_type_change_not_allowed`
+  - `POST /api/v1/fields/{field_id}/options/{option_id}/remove` with a target option or empty
+  - the worker job `apply_field_change`, which changes every stored value, the definition and one activity entry for each changed task in one transaction
+  - a reconciliation task every minute and a nightly job clean-up that keeps the jobs of active changes
+  - one `field.values_changed` live event for each job, with frames for project boards, team boards and task pages
+- Migration `0015`: the table `field_change`, the index `uq_field_change_active`, and the two new outbox event types (packet `110-cf10-field-change-job`).
+- The field lists show "Waiting for the worker", "Applying the change" or the failure of a change (packet `110-cf10-field-change-job`).
+- The Increment 3 small fixture for the tests (packet `112-fix-data-measurement`):
+  - custom fields of all nine types in both tiers, with a retired and a restored field
+  - values at the CF-11 limits, comments and operational tasks on the team boards.
+- `make measure-fields` measures the board reads with custom field sorts and filters on FIX-02. It also measures the CF-10 job lock time and the grouped job event check (packet `112-fix-data-measurement`).
+- The Increment 3 atomic acceptance catalogue `docs/acceptance/increment-3-catalogue.md`: 548 child cases of 51 parents. It has the coverage, deferred, gap and manual tables, the open items and seven questions for David (packet `115-i3-atomic-catalogue`).
+- The task read gives `change_state` on each custom field: the state of an active CF-10 change, else `null`. One query reads it for all fields of the task (packet `117-cf10-field-change-job`).
+- The task page shows "Waiting for the worker" or "Applying the change" next to a field that a CF-10 change converts. Its Set and Save controls are inactive with a reason until the change ends (packet `117-cf10-field-change-job`).
+- The Increment 3 catalogue run `docs/reviews/increment-3-catalogue-run.md` on the acceptance commit `c702e18`. Of 548 child cases, 448 pass, 0 fail, 5 wait for a manual session and 95 are Gap (packet `118-i3-acceptance-run`).
+- The Increment 3 acceptance record `docs/reviews/increment-3-acceptance.md`. It gives the entry conditions, the deliverables, the parent counts and the measurements. It groups the gaps by a proposed closing packet and lists the items for the approver (packet `118-i3-acceptance-run`).
+- The Increment 3 manual session script `docs/reviews/increment-3-manual-sessions.md` for the AT-31 comment journey on the demo (packet `118-i3-acceptance-run`).
+- Tests for the 37 part A Gap cases of the Increment 3 acceptance run (packet `120-i3-gap-tests-api`). They cover comments, team board reads, custom field authority and the bulk team change.
+- AT-106.21 to AT-106.24 run an SQL owner transfer of Private budget against the bulk team change. David chose this for Q3 on 2026-12-25 (packet `120-i3-gap-tests-api`).
+- Tests for the 21 Increment 3 Gap cases of field values, the CF-10 job and the audit (AT-55, AT-57 to AT-61, AT-99, packet `121-i3-gap-tests-fields`).
+- Tests for 25 Increment 3 Gap cases of the live team board, group C of the packet 118 run (packet `122-i3-gap-tests-live`).
+- The cases are of AT-62, AT-64, AT-84, AT-86, AT-100, AT-104 and AT-107 (packet `122-i3-gap-tests-live`).
+- Tests for the 10 Increment 3 Gap cases of the screens: AT-04.10, AT-09.8, AT-29.11, AT-61.7, AT-82.5, AT-97.36, AT-97.41, AT-97.42, AT-122.15 and AT-123.2 (packet `123-i3-gap-tests-screens`).
+- DEC-55 in the decision register: the Increment 3 catalogue answers Q1 to Q7 and the accepted CF-10 edit wait (packet `124-dec-55-i3-catalogue-answers`).
+- The parent tests AT-140 to AT-145 in 06-delivery-and-acceptance, section 5.15, for the Increment 3 items without a parent test (packet `124-dec-55-i3-catalogue-answers`).
+- The AT-130 tool (`make measure-at130`) samples team board changes and changes that affect two boards (DEC-55.6, AT-130.11, AT-130.13) (packet `126-at130-team-board-samples`).
+- The result file reports the team board, the new kinds on their own and the packet 033 kinds as one series (packet `126-at130-team-board-samples`).
+- The atomic child cases of AT-140 to AT-145 in section 8 of the Increment 3 catalogue. There are 75 cases, 69 C and 6 P, with 63 tests on main and 12 gaps (packet `127-i3-catalogue-new-parents`).
+- DEC-56 in the decision register: the answers to D1 to D5 of spec 127 for AT-140, AT-141, AT-143 and AT-144 (packet `129-dec-56-i3-new-parent-rules`).
+- The DEC-56 cases in section 8 of the Increment 3 catalogue: AT-140.8, AT-141.12 to AT-141.46, AT-143.16 to AT-143.19 and AT-144.12. There are 41 cases, all C, with 33 tests on main and 8 gaps (packet `130-i3-catalogue-dec-56-cases`).
+- DEC-57 in the decision register. It answers section 11.4 of the Increment 2 acceptance record and accepts Increment 2 on 2026-12-26. It confirms the DEC-56.2 and DEC-56.4 readings (packet `131-dec-57-i2-acceptance`).
+- DEC-58 in the decision register. It answers E1 to E3 of spec 130 for AT-141 and AT-144 (packet `132-dec-58-i3-e1-e3`).
+- The DEC-58 cases in section 8 of the Increment 3 catalogue: AT-141.47 to AT-141.50 and AT-144.13. There are five cases, all C, with one test on main and four gaps (packet `133-i3-catalogue-dec-58-cases`).
+- DEC-59 in the decision register. It records the approver confirmations of items of packets 131 and 132 (packet `134-dec-59-approver-confirmations`).
+- Tests for the 24 Increment 3 Gap cases of section 8 of the catalogue: AT-140.2, 17 AT-141 cases, AT-142.4, AT-142.9, AT-142.18, AT-143.13, AT-144.13 and AT-145.8 (packet `135-i3-gap-tests-section-8`).
+- The DEC-59.3 preview cases AT-141.51 and AT-141.52 in section 8 of the Increment 3 catalogue. Both are C, each with a test on main (packet `136-i3-catalogue-refresh`).
+- A Vitest test of AT-107.17. After a team board purge, it reads the stored query data of both tabs, the browser storage and a Cache Storage fake. An expected-fail test records that a board ref keeps the last R board answer until the reload answers (packet `137-i3-last-gaps`).
+- DEC-60 in the decision register. It answers section 11.8 of the Increment 3 acceptance record and accepts Increment 3 on 2026-12-28 on `ac06552` (packet `142-dec-60-i3-acceptance`).
 
 ### Changed
 - `make sync`, `make lint`, `make test` and `make security` cover `api/` and `web/`. The tooling requires Python 3.14 (packet `002-api-web-skeleton`).
@@ -433,6 +637,90 @@ Release policy:
 - The application image runs Python 3.14.11 (was 3.14.10), and the web build runs Node 22.24.0 (was 22.23.5). The `Dockerfile` takes the images of Dependabot PRs #94 and #95, and `.python-version`, `web/.nvmrc`, `README.md` and `CLAUDE.md` name the new releases. The Dockerfile pin test checks every Python stage and the states of the two PRs. A local uv before 0.13.15 cannot install Python 3.14.11 (packet `054-runtime-pins`, DEC-11).
 - Three account switch tests of the web client now prove what they claim. The old-session 401 test gives each Cache Storage step its own promise, so it proves that the 401 starts no second purge. The stale `/me` test counts exactly 2 board reads. The pending switch test ends the purge while the newer `/me` is still pending, and a new test keeps the old order. No app code changes (packet `057-app-test-hardening`, DEC-29.5, AC-29, DEC-48, AT-108).
 - `.gitattributes` normalises text files to LF. The requirement documents, the architecture, the ADRs, the reviews, the STE checklist and `history/` stay unchanged (packet `001-adopt-spec-first-workflow`).
+- DEC-45.8 and ADR-0009, decision 12, state the 3-second session reconciliation and the 5-second closure bound of a lost notification (packet `061-dec-50-i2-answers`).
+- The DEC ranges of the decision register run to DEC-51 (packet `061-dec-50-i2-answers`).
+- DEC-37.10, the N-017 gate of AT-108, DEC-47.7 and ADR-0009 name the new gates of the DEC-50 deferrals (packet `061-dec-50-i2-answers`).
+- `AGENTS.md`, `CLAUDE.md`, the `.ai/` templates, the PR template and the release policy of `CHANGELOG.md` send new entries to the fragment and the packet log file. A fragment records the outcome once and never gets review round bullets (packet `067-changelog-fragments`).
+- ADR-0008 is Accepted, with `procrastinate==3.12.0` as the decided runtime dependency. CF-10 is the first job (packet `068-dec-52-i3-design`).
+- KX-06 and CF-05: the create form offers optional custom fields in a closed "More fields" section (packet `068-dec-52-i3-design`).
+- CO-01, BK-01, ON-02, ON-03, the section 12.1 limits and the Increment 4 row record the other answers (packet `068-dec-52-i3-design`).
+- ADR-0009 and ARCHITECTURE.md record the decided Increment 3 design, for example the team board topic and the grouped job event (packet `068-dec-52-i3-design`).
+- The DEC ranges of the decision register and of 06-delivery-and-acceptance run to DEC-52 (packet `068-dec-52-i3-design`).
+- The signed-in view now hides right after the purge, not in the same task as the session end. Content already shown stays until then (AC-29 rule 9).
+- The packet 071 Cache Storage checks are normal tests. Their expected-fail marks are gone.
+- The 06 acceptance test index gives the planned increment of each 03-access-control test (DEC-50.1, packet `074-i2-catalogue-answers`).
+- The AT-130 and AT-95 index entries place the parts of later features in Increments 3 and 4. AT-130.11–AT-130.13 and AT-95.12–AT-95.14 leave the Increment 2 cases (DEC-50.3, DEC-50.4, packet `074-i2-catalogue-answers`).
+- The AT-111 P sentence asks for the audit of the suspension only. AT-111.8 is not a case (DEC-50.5, packet `074-i2-catalogue-answers`).
+- The board service reads the project board and the team board through one scope with a board kind. The column cursor binds the board kind. The project board responses and the project board cursor format do not change (packet `075-team-board-read-api`).
+- The project board and the team board share one board screen with a board target. The project board keeps its requests and its behaviour (packet `076-team-board-screen`).
+- A task `PATCH` with `project_id` and also `title`, `description` or `team_id` gets `422 link_with_detail_change`. Before, one request saved a text change and a link change together (packet `077-comments-api`).
+- The inbox list, the unread count, the cursor anchor, Mark read and Mark all read ignore a notification whose kind the image does not know. Such a row stays unread (packet `077-comments-api`).
+- After a downgrade of an administrator, the open task pages whose task has a hidden comment get `view.refetch` (packet `077-comments-api`).
+- A task frame that the check before send drops closes its task subscription with `subscription.closed {access}`. The client then reloads the task and subscribes again (packet `077-comments-api`).
+- `task.left_board` on a project board also reaches a watcher who reads the task only in its old project (AC-27 rule 12, packet `081-live-team-board`).
+- The AT-130 measurement adds a team board subscription of browser B, so the run includes the team board screen (packet `081-live-team-board`).
+- On a 4001 live close, the live client reports the session end before it resets its subscriptions. A discussion purge during a session freeze tells no view.
+- A task of a Completed, Cancelled or archived project no longer blocks the retirement of its team. The outstanding-tasks route does not list it, and it keeps the retired team (packet `089-retire-team-closed-projects`).
+- 01-work-management, section 5.1 and BK-02, the DEC-41.1 and DEC-43 rows and spec 065 follow DEC-53.1. The DEC ranges of the decision register run to DEC-53 (packet `093-dec-53-retirement`).
+- My tasks and search refuse custom field filter and sort parameters with 422 (packet `097-field-filters-sort-api`).
+- The Increment 2 catalogue run and the acceptance record describe the new acceptance commit `66f6ed9`. Of 435 Increment 2 cases, 423 pass, 4 fail, 2 wait for a screen reader session, 3 are Gap and 3 are deferred. 7 cases left Increment 2 (DEC-50.3 to DEC-50.5). The record ends with the decision for David (packet `098-i2-acceptance-rerun`).
+- The live measurement record holds the quiet-host AT-130 runs of DEC-50.18. AT-130.1 passes with a p95 of 618.7 ms (packet `098-i2-acceptance-rerun`).
+- A field retirement or restore sends `view.refetch` only to the open task pages and boards that showed the field (packet `100-task-card-fields`).
+- A purge of the field values now also closes an open field editor and discards its draft (packet `100-task-card-fields`).
+- ARCHITECTURE.md records what packets 073-102 built, for example the team board, comments, bulk actions, custom fields and migrations `0011` to `0013` (packet `103-docs-sync`).
+- CLAUDE.md names the Increment 2 and 3 features, `docs/acceptance/`, `docs/design/` and the changelog checks of the PR validator (packet `103-docs-sync`).
+- `procrastinate==3.12.0` moves from the `spike` dependency group to the runtime dependencies (DEC-52.2). The `spike` group is removed (packet `104-job-worker`).
+- The outbox purge keeps the rows after the cursor of the jobs consumer. Before the worker creates its cursor, the 24-hour rule alone applies (packet `104-job-worker`).
+- During a board request, the Move to and reorder buttons are inactive (`aria-disabled`) and keep the focus. During their own write, the project form Create, the task form Create and the task editor Save also keep the focus (packet `105-i2-close-out-web`).
+- The Increment 2 acceptance record notes the DEC-54 answers at section 8.3, items 4 and 5, and in section 10.2. The DEC ranges of the decision register run to DEC-54 (packet `106-dec-54-i2-close-out`).
+- The live team board screen checks each event and subscription pair once. A card field event no longer puts four copies of each pair in the screen query (packet `107-review-follow-ups`)
+- The AT-101 test checks the exact frames of watcher 5 and the admin, and spec 095 states the reload cost of a filtered team board (packet `107-review-follow-ups`)
+- The API test PostgreSQL keeps its data on a tmpfs and runs without durability. A test session writes almost nothing to the host disk (packet `108-test-db-writes`).
+- The E2E test database runs with the same non-durable server options (packet `108-test-db-writes`).
+- The page address and Back to board keep the custom field filter values and the sort. Date and number ranges stay in page memory (packet `109-field-filter-sort-screens`).
+- A board removes a custom field filter or sort that is not available, with a notice. A removed sort returns the manual order (packet `109-field-filter-sort-screens`).
+- A retired field in the filters or Sort by of a board now sends `view.refetch` to that board. This applies also to a field that is not on cards (packet `109-field-filter-sort-screens`).
+- While a field change is active, other changes of that field get `409 field_change_pending` (packet `110-cf10-field-change-job`).
+- The field definition answers hold `change`, the active or failed change of the field (packet `110-cf10-field-change-job`).
+- A task create or update with custom field values waits at most 2 seconds for each lock, then gets the retryable `503` (packet `110-cf10-field-change-job`).
+- `fixture-scale` also loads custom field data (packet `112-fix-data-measurement`):
+  - 50 organisation task fields and 30 project custom fields on the largest board
+  - one select field with 100 options, and values on the tasks
+  - the generator version is 5.
+- The 21 people of the person-field fixture (N-021) move to the operator package, with fixed IDs (packet `112-fix-data-measurement`).
+- Spec 065 section g states the run-count rule of the CF-10 job as packet 110 built it (packet `113-cf10-field-change-job`).
+- The CF-10 field change job writes the activity entries of all changed tasks with one statement, not one statement for each task. The job transaction is shorter, so edits of the affected tasks wait less. The values, the activity entries and the live event do not change (packet `114-cf10-field-change-job`).
+- Spec 065 gives the answers DEC-50.3 A and DEC-50.4 A where it called the catalogue questions Q3 and Q4 open (packet `115-i3-atomic-catalogue`).
+- The task page and the field list read again every 3 to 12 seconds while a CF-10 change is active. The reads stop when the change ends, while the page is hidden and when the page closes (packet `117-cf10-field-change-job`).
+- A field edit, retirement, restoration or promotion refused with `409 field_change_pending` shows "This field is being changed. Try again when the change ends." (packet `117-cf10-field-change-job`).
+- Ten index entries of 06-delivery-and-acceptance name their later parts. The AT-107 gate of DEC-45.15 names the team membership removal as the Increment 3 trigger. 04-non-functional-and-operations, section 5, records the CF-10 deviation (packet `124-dec-55-i3-catalogue-answers`).
+- The Increment 3 acceptance record notes the DEC-55 answers. The DEC ranges of the decision register run to DEC-55 (packet `124-dec-55-i3-catalogue-answers`).
+- The Increment 3 catalogue counts 57 parents and 623 child cases. Sections 10, 11 and 13 list the later parts, the new gaps and the content that the parent sources do not state (packet `127-i3-catalogue-new-parents`).
+- The Increment 2 run record and the acceptance record hold the rerun of the 9 open cases on the new acceptance commit `9a86c0d`. Of 435 Increment 2 cases, 428 pass, 0 fail, 2 wait for a screen reader session, 1 is Gap and 4 are deferred. AT-136.11 stays Gap, because the measurement covers Chromium only (packet `128-i2-acceptance-rerun`).
+- The manual sessions script names the demo address and the board controls of packet 105. David uses them for the screen reader rerun of M4 and M7 (packet `128-i2-acceptance-rerun`).
+- AT-140, AT-141, AT-143 and AT-144 in 06-delivery-and-acceptance, section 5.15, state the NT-01, BK-01, BK-02, ON-02 and KX-07 rules of DEC-56. The ON-02 eligibility sentence is C (packet `129-dec-56-i3-new-parent-rules`).
+- The Increment 3 catalogue notes the DEC-56 answers at open items 33 to 37. The DEC ranges of the decision register run to DEC-56 (packet `129-dec-56-i3-new-parent-rules`).
+- Six AT-143 cases are C by DEC-56.4. The Increment 3 catalogue counts 57 parents and 664 child cases. Section 13 closes open items 33 to 37 and adds open items 38 to 40 (packet `130-i3-catalogue-dec-56-cases`).
+- The Increment 2 review records show AT-31.7 and AT-136.9 as Pass after the screen reader session of 2026-12-26. AT-136.11 is Deferred for Firefox and Safari. Section 12 of the acceptance record gives 430 Pass and 5 Deferred of 435 cases (packet `131-dec-57-i2-acceptance`).
+- 06-delivery-and-acceptance notes that Increment 2 is accepted. The DEC ranges of the decision register run to DEC-57 (packet `131-dec-57-i2-acceptance`).
+- AT-141 states that a bulk change with a hidden task gets the same answer as with a missing task ID. It also states that a selected task that does not change gets no activity event. AT-144 applies the anchor rule of DEC-56.5 to both boards (packet `132-dec-58-i3-e1-e3`).
+- The DEC ranges of the decision register run to DEC-58. Section 13 of the Increment 3 catalogue notes the answers at items 38 to 40 (packet `132-dec-58-i3-e1-e3`).
+- The Increment 3 catalogue counts 57 parents and 669 child cases. Section 13 closes open items 38 to 40 (packet `133-i3-catalogue-dec-58-cases`).
+- The AT-136.11 deferral names Firefox, Firefox ESR, Safari, mobile Safari and mobile Chrome. The register and 06 confirm the five open deferrals at Increment 2 acceptance (packet `134-dec-59-approver-confirmations`).
+- AT-141 applies the non-disclosing answer of DEC-58.1 to the bulk preview. The 01 section 6.3 sentence is C for bulk change and bulk preview errors only (packet `134-dec-59-approver-confirmations`).
+- The DEC ranges of the decision register run to DEC-59 (packet `134-dec-59-approver-confirmations`).
+- The Increment 3 catalogue cites the tests of the gap test packets 120 to 123, 126 and 135 for 118 former gaps. It counts 57 parents and 671 child cases: 664 with a test on main, 5 manual and 2 gaps (packet `136-i3-catalogue-refresh`).
+- The catalogue records the answer of David Tidey to question F2 of spec 133 and closes questions F1 and F2 at open item 38 (packet `136-i3-catalogue-refresh`).
+- The Increment 3 catalogue cites tests for AT-60.8 and AT-107.17 and has no gap left. It counts 57 parents and 671 child cases: 666 with a test on main and 5 manual (packet `137-i3-last-gaps`).
+- The catalogue records the answers of David Tidey to questions G1 and G2 of spec 136. It also records the five confirmed readings (packet `137-i3-last-gaps`).
+- The Increment 3 run record shows the five manual comment journey cases AT-31.10, AT-31.11, AT-31.12, AT-31.13 and AT-31.17 as Pass. David Tidey ran sessions S1 to S5 on the demo on 2026-12-28 on `733ab54`. The totals are now 453 Pass, 0 Manual pending and 95 Gap of 548 (TEST-01, packet `140-i3-manual-results`).
+- The Increment 3 run record and acceptance record give the rerun of the catalogue on the new acceptance commit `ac06552`. Each of the 671 cases of 57 parents has a state. The records show what still blocks the feature acceptance rule and the items for the approver. The `c702e18` results stay as the first run (TEST-01, packet `141-i3-acceptance-rerun`).
+- The Increment 3 review records show all 671 cases as Pass. Attempt 2 of `E2E` run 52363998527 is the Playwright evidence, and AT-130 run `5f11366f10ce` is the AT-130.11 and AT-130.13 evidence (packet `142-dec-60-i3-acceptance`).
+- 06-delivery-and-acceptance notes that Increment 3 is accepted. The Increment 3 catalogue status line points to the run and acceptance records. The DEC ranges of the decision register run to DEC-60 (packet `142-dec-60-i3-acceptance`).
+
+### Removed
+- The unused function `run_notification_purge()` and its test `test_failed_run_logs_class_only`. The hourly timer runs the notification purge through `_run_purge()` (DEC-50.11, packet `069-remove-notification-purge`).
+- The answer `422 person_values_not_available` of packet 086 (packet `094-person-fields-api`).
 
 ### Fixed
 - `fixture-scale` no longer refuses a loaded database as busy while autovacuum works on it (packet `058-ci-reliability`, FIX-03):
@@ -451,3 +739,44 @@ Release policy:
 - One live test of the web client with about 3 seconds of real waits has its own time limit of 20 seconds (packet `058-ci-reliability`).
 - The access check of the live hub no longer holds the event loop while it pairs, checks and sorts every subscription. With 50,000 subscriptions, these loops ran in one loop turn. They now give the loop a turn after every 20,000 units, so the fail-closed bound fires on time. The check also paces the drain input, the refetch lists and the old-scope arguments (packet `062-live-examine-pacing`, AC-27 rule 18).
 - The hand-off test of the delivery guard no longer fails at random on a slow host. The session has 60 seconds left, and the test moves the guard when the second wait for the socket begins (packet `062-live-examine-pacing`, DEC-45.8).
+- After a sign-out, an account switch or a session expiry, the web client deletes the Cache Storage before it renders anything (packet `073-cache-storage-first-render`, AC-29 rule 7, AT-108.1, AT-108.35, AT-108.37, AT-108.39).
+- An API answer that comes while that purge runs waits for it, so no data of the old session shows.
+- From the session end until the next view shows, the screen of the old session is inert. No user action, live event or storage write of the old session gets through.
+- A task page with a project-link preview no longer renders before the Cache Storage purge ends (packet `085-e2e-at108-after-073`, AC-29 rule 7, AT-108).
+- This applies after a sign-out, an account switch and a session expiry. The 4 failed AT-108 browser tests on `main` pass again.
+- An inbox now gets a live refetch when a project move makes one of its tasks unreadable (AC-29 rule 2, packet `088-status-comment-notifications`).
+- The live team board browser test sends the preview token with its project link (packet `090-e2e-live-board-preview-token`, AT-86). It passes again with comment deploy step 2.
+- The project board and the team board paint a live move or reorder sooner (packet `091-board-live-paint`, RT-01, AT-130).
+  - A live column answer renders at once. Only the cards that changed render again.
+  - The held state of the controls renders after the answer. The 300 ms refetch window and the column refetch do not change.
+- Four type annotations in the API pass mypy 2.5.0, with no change in behaviour (packet `092-mypy-25-type-fixes`). This unblocks the mypy 2.5.0 update.
+- A board column now reloads when a task leaves from a page that the board did not load (packet `095-at101-validation`, AT-101). Before, the column total still counted the task.
+- Fixes for three flaky tests (packet `101-flaky-tests`):
+  - `test_deadline_passed_during_hello` starts its absolute deadline at the handshake admission read, so a slow handshake no longer gets `403`
+  - the AT-87 late list answer test purges only after the first list request is sent
+  - the AT-108 Cache Storage check also accepts a settled delete or a name list in the same tab as proof of the seed removal
+- Some actions no longer put the focus on the page (packet `105-i2-close-out-web`). Each gives the focus to a defined control. The actions are Create project, the project form Create, a Move to, a keyboard reorder, the task editor Save, Edit and Clear filters.
+- Each change of another user gives a new announcement in the task editor, also when the "Changed by" text is the same (packet `105-i2-close-out-web`).
+- After a Save conflict, the task editor lists the current values next to the kept draft (packet `105-i2-close-out-web`).
+- A native date field shows the page focus outline (packet `105-i2-close-out-web`).
+- The team board screen keeps one result for each frame check, so each group of one field change event gets its own access result (packet `110-cf10-field-change-job`).
+- A live connection whose access check of a frame is still running at the session deadline now closes with `session_ended`, not `unavailable` (AT-89, packet `111-live-timing-flakes`).
+- The AC10 bound test of packet 056 counts loop turns after the due time of the bound, not wall-clock seconds. A slow host no longer fails it (packet `111-live-timing-flakes`).
+- The outbox purge keeps the `field.change_requested` event of every field change that waits for dispatch. A worker that starts more than 24 hours after the request now still creates the job. The field no longer stays blocked with `409 field_change_pending` (packet `113-cf10-field-change-job`).
+- The live outbound queue counts the task IDs of a CF-10 check toward its byte ceiling. A retained 50,000-ID check holds 0.8 MB instead of 5.8 MB, so the pending ceiling now bounds the memory of pending CF-10 checks (packet `116-cf10-field-change-job`).
+- A hash or a comparison of a CF-10 check on the live hub takes constant time. A digest of its task IDs stands for them (packet `116-cf10-field-change-job`).
+- The option removal route answers `422` for a malformed option ID. An unknown option ID still answers `404` (packet `116-cf10-field-change-job`).
+- A Move to by keyboard pressed just after the board renders no longer loses the focus to the page body. The focus goes to the moved card or to the column selector (KX-09, packet `119-live-timing-flakes`).
+- Two Vitest tests of the live board and the AT-87 preview wait for the final state, not an intermediate state. They no longer fail under load (packet `119-live-timing-flakes`).
+- The comment in `api/tests/test_viewer_team_exposure.py` now cites the real viewer tests of the comment edit, hide and unhide routes (packet `120-i3-gap-tests-api`).
+- The Vitest test that lints the whole web tree with ESLint has a timeout of 30 seconds. It no longer fails on a busy host at the default 5 seconds (packet `125-eslint-test-timeout`).
+- After a purge, the team board no longer keeps the last purged board answer and field list in memory until the reload answers (AC-29). The AT-107.17 check directly after the purge is now a normal test (packet `138-purge-seenresult`).
+- When the search results page reloads, it no longer keeps the old page in memory until the answer arrives. A Load more during the reload sends no request for the old page (AC-29, packet `139-search-reload-refs`).
+- The Playwright test of AT-64.1 and AT-64.2 reads the unread count before the assignment from the server. It counts only the subscriptions of open sockets. It no longer fails when the first count load is late (packet `143-e2e-live-flakes`).
+- The Playwright test of M4 (AT-31.7, AT-136.9) clicks Move to for user A only on a quiet board. It confirms that the click sent the move. It no longer fails when a background reload ignores the click (packet `143-e2e-live-flakes`).
+- The query-plan test of the notification inbox analyzes every table that the page statement reads. Stale statistics from earlier tests no longer change the plan (packet `144-inbox-plan-stats`).
+- The query-plan tests of search analyze every table that their plans read (packet `144-inbox-plan-stats`).
+
+### Security
+- The runtime database role can read `admin_audit`. Only the administrator audit route reads it (packet `084-field-definitions-api`).
+- The audit log lines of the field definition changes and of the move removal hold identifiers only, no labels, help texts or values (packet `086-field-values-api`).
