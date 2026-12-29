@@ -21,7 +21,8 @@ DEPENDABOT_IF = (
 OWN_PRS_IF = (
     "github.event.pull_request.user.login == github.repository_owner && "
     "(startsWith(github.event.pull_request.head.ref, 'hermes/') || "
-    "startsWith(github.event.pull_request.head.ref, 'codex/'))"
+    "startsWith(github.event.pull_request.head.ref, 'codex/') || "
+    "startsWith(github.event.pull_request.head.ref, 'release/'))"
 )
 CHECKOUT_MARKERS = ("checkout", "git clone", "git fetch", "git pull")
 OWNER_ONLY_IF = "github.event.pull_request.user.login == github.repository_owner"

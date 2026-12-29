@@ -132,7 +132,7 @@ Every Markdown document, spec, test plan and PR draft uses STE-based English. Co
 - The CodeQL job name is `analyze (${{ matrix.language }})`, so GitHub reports the CodeQL checks with exactly the names above.
 - Keep Dependabot enabled for `uv`, GitHub Actions, `npm` (`/web`), `docker` (`/`), `docker-compose` (`/deploy/compose`), `npm` (`/e2e`) and `docker` (`/e2e`) updates.
 - The workflows `Auto-approve maintenance PRs` and `Auto-manage Dependabot PRs` use `pull_request`, not `pull_request_target`. They never check out PR code. Their `if:` guards limit them:
-  - Auto-approve: PRs by the repository owner from branches that start with `hermes/` or `codex/`.
+  - Auto-approve: PRs by the repository owner from branches that start with `hermes/`, `codex/` or `release/`.
   - Dependabot: PRs by `dependabot[bot]` from `dependabot/` branches that change only `pyproject.toml`, `uv.lock`, `web/package.json`, `web/package-lock.json`, `Dockerfile`, `deploy/compose/compose.yaml`, `e2e/package.json`, `e2e/package-lock.json`, `e2e/Dockerfile` or workflow YAML files.
 
 ## Role Handoff Format
@@ -170,4 +170,5 @@ Reviewer blockers must include:
   - Start each entry with a dated heading, for example `## 2026-12-20: <topic>`.
   - Do not rename, move or edit the old daily files `log/changelog-YYYY-MM-DD.md`.
 - New entries go only in fragments. The existing `## Unreleased` content of `CHANGELOG.md` is from before packet 067, and nobody adds to it.
+- A release PR uses the head branch `release/X.Y.Z`. It has no `hermes/` prefix.
 - Only an explicit release request runs `make changelog-release VERSION=x.y.z`. It moves the existing `## Unreleased` content and all fragments into the version section. Then it deletes the fragments that it used.

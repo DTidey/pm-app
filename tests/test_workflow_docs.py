@@ -120,6 +120,8 @@ def test_agents_github_enforcement() -> None:
         assert check in section, check
     assert "Agents never merge." in section
     assert "hermes/" in section and "codex/" in section
+    # Packet 145 AC4: release branches of the owner are approved too.
+    assert "`hermes/`, `codex/` or `release/`" in section
     # Packet 002 AC16: CodeQL now reports all three checks, and npm joins Dependabot.
     assert "until packet 002" not in section
     assert "Add these two checks to the ruleset after packet 002 merges." in section
