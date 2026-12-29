@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Accepted (DEC-45, 2026-12-08) (revised 2026-12-08, DEC-45) Superseded by DEC-45: "Proposed" |
 | **Date** | 2026-12-07 |
-| **Related** | Design spec `docs/specs/025-live-updates-design.md` (packet 025). ARCHITECTURE.md sections 4.3 (SES-01 implementation), 6 (real-time collaboration) and 12.1 (topology). ADR-0008 (job queue, Accepted by DEC-52.1). Rules RT-01-RT-07, NT-01-NT-03 (01-work-management), AC-27 and AC-29 (03-access-control), SES-01 (04-non-functional-and-operations). Decisions DEC-17, DEC-28.6, DEC-29.1, DEC-29.3, DEC-30.2, DEC-31.5 and DEC-37.10. Open item OI-13. DEC-45 (07-decision-register) accepts this ADR (revised 2026-12-08, DEC-45) (revised 2026-12-20, DEC-52.1) Superseded by DEC-52.1: "ADR-0008 (job queue, Proposed)." |
+| **Related** | Design spec `docs/specs/025-live-updates-design.md` (packet 025). ARCHITECTURE.md sections 4.3 (SES-01 implementation), 6 (real-time collaboration) and 12.1 (topology). ADR-0008 (job queue, Accepted by DEC-52.1). Rules RT-01-RT-07, NT-01-NT-03 (01-work-management), AC-27 and AC-29 (03-access-control), SES-01 (04-non-functional-and-operations). Decisions DEC-17, DEC-28.6, DEC-29.1, DEC-29.3, DEC-30.2, DEC-31.5 and DEC-37.10. Open item OI-13. DEC-45 (07-decision-register) accepts this ADR (revised 2026-12-08, DEC-45) (revised 2026-12-20, DEC-52.1) Superseded by DEC-52.1: "ADR-0008 (job queue, Proposed)." Design spec `docs/specs/147-increment-4-design.md` (Increment 4) and DEC-62 (added 2026-12-29, DEC-62) |
 
 ## Context
 
@@ -84,6 +84,22 @@ DEC-52.16 approves the Increment 3 design of spec 065. DEC-52.14 decides the liv
 - P (spec 065, DEC-52.16): the jobs consumer of the ADR-0008 relay reads the same outbox with its cursor in `outbox_relay_progress` (DEC-52.1). The live path still does not use the relay (DEC-45.3).
 - P (spec 065, DEC-52.16): Increment 3 adds the jobs consumer (DEC-52.1). When the ADR-0008 jobs consumer exists, the purge also keeps the rows after its persisted cursor. `purge_outbox()` reads that cursor in `outbox_relay_progress`. Thus the relay does not lose a CF-10 event. Decision item 7 keeps its schedule and its 24-hour value.
 
+### Increment 4 additions (DEC-62)
+
+(added 2026-12-29, DEC-62)
+
+DEC-62.18 approves the Increment 4 design of spec 147. DEC-62.8 decides the live event of a project archive or restore. Increment 4 adds these parts to the live path:
+
+- P (spec 147, DEC-62.18): the topic `project:{project_id}`. Its subscribe check is the check of the REST project read, `visible_projects()` (AC-27 rule 2). A Portfolio viewer can subscribe to a readable project page (AC-27 rule 3).
+- P (spec 147, DEC-62.18): the event `project.changed {sub, project_id, change}` on this topic. The `change` values are `detail`, `updates`, `risks_issues`, `counts`, `fields`, `archive` and `withdrawn`. They never carry field keys or values (AC-27 rule 6).
+- P (spec 147, DEC-62.18): the outbox row of `project.changed` holds `changed_keys`. The hub reads it to skip viewers. No client frame holds it.
+- P (spec 147, DEC-62.18): a `counts` event needs no new writer. The hub maps the project board events that change column totals to `project.changed {change: counts}` for the project page.
+- P (spec 147, DEC-62.18): `AccessWatcher` also re-checks `project:` subscriptions. An unreadable one gets `subscription.closed {reason: access}`.
+- C (DEC-62.8): a project archive or restore writes one grouped outbox event, `project.archive_changed`. The hub expands it into the frames of each recipient. Reason: the outbox commit lock stays short (DEC-37.10).
+- C (DEC-62.8): for an archive, the hub sends `task.left_board` for each task on the open project board and team boards, to entitled recipients only. It also sends `task.changed {change: archive}` to open task pages. This keeps "the hub sends a 'task left this board' event" (DEC-29.1).
+- C (DEC-62.8): for a restore, tasks re-enter the boards. The hub sends `column.changed {change: archive}`. P (spec 147, DEC-62.18): it also sends `task.changed {change: archive}` to open task pages.
+- P (spec 147, DEC-62.18): the event holds the project ID only. The hub finds the open views by a query that uses `visible_tasks()` of the recipient. Each frame passes the check before send (DEC-29.3). `OutQueue` folds many frames into one `view.refetch` at its limits.
+
 ## Consequences
 
 ### Positive
@@ -135,3 +151,4 @@ If points 2-4 or 6-8 fail, re-open this ADR. The worker relay of ARCHITECTURE.md
 | 2026-12-20 | DEC-50.12: decision 12 and the "Lost notifications" risk state both values. The hub examines the sessions every 3 seconds. A lost `session_ended` closes the connection within 5 seconds. Old text is in "Superseded by DEC-50.12" notes. Status stays Accepted |
 | 2026-12-20 | DEC-50.17: the "Outbox lock wait" risk and validation point 10 move the run on the central instance. It comes when the instance exists, and before the Increment 7 pilot. Old text is in "Superseded by DEC-50.17" notes. Status stays Accepted |
 | 2026-12-20 | DEC-52, the Increment 3 design answers. New section "Increment 3 additions (DEC-52)": the team board topic, the `comments` change and the grouped `field.values_changed` event (DEC-52.14), as decided design. The Related row names ADR-0008 as Accepted (DEC-52.1). The additions also state the client purge of a `comments` change and the outbox purge after the jobs consumer cursor, once that consumer exists. Old text is in a "Superseded by DEC-52.1" note. Status stays Accepted |
+| 2026-12-29 | DEC-62, the Increment 4 design answers ("all A"). New section "Increment 4 additions (DEC-62)": the `project:{project_id}` topic, the `project.changed` change values and the grouped `project.archive_changed` event (DEC-62.8), as decided design. The Related row names spec 147 and DEC-62. No old text replaced. Status stays Accepted |
