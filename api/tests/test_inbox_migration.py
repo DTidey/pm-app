@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from access_support import World, run
 from conftest import ALEMBIC_INI, RUNTIME_ROLE, with_database
+from detail_support import DATA
 from identity_support import execute, scalar
 from inbox_support import mark_read, notify, read_at
 from pm.modules.notifications.enums import InboxState
@@ -128,7 +129,18 @@ def test_downgrade_revokes(owner_url: str, monkeypatch: pytest.MonkeyPatch) -> N
 # ---- AC7: the query plan of the newest-first page (spec 031, "Index") ----
 
 ROWS = 20_000
+STALE_BASE = 2_000_000  # display numbers of the stale-statistics tasks, above every fixture task
 PRINT = os.environ.get("INBOX_PRINT_PLANS")  # no PM_ prefix: an autouse fixture removes those
+# Packet 144: every table that the page statement reads. The plan test checks the list.
+PLANNED_TABLES = (
+    "notification",
+    "activity",
+    "task",
+    "project",
+    "project_access_grant",
+    "team",
+    '"user"',
+)
 
 
 async def _seed(world: World, task_id: uuid.UUID) -> None:
@@ -157,8 +169,9 @@ async def _seed(world: World, task_id: uuid.UUID) -> None:
         t=task_id,
         n=5 * ROWS,
     )
-    await run(world.engine, "ANALYZE notification")
-    await run(world.engine, "ANALYZE activity")
+    # Packet 144: statistics for every table of the page, not only the two seeded ones. TRUNCATE
+    # keeps the column statistics of earlier tests, and autovacuum analyzes at random times.
+    await run(world.engine, f"ANALYZE {', '.join(PLANNED_TABLES)}")
 
 
 async def _plan(engine: AsyncEngine, statement: Select[Any]) -> str:
@@ -184,12 +197,31 @@ async def _deep_anchor(world: World, user_id: uuid.UUID) -> tuple[Any, Any]:
     return row.created_at, row.id
 
 
-# AC7 (round 2): for a recipient with about 19,900 rows, the production page statement of
-# `inbox_page()` reads `ix_notification_recipient`. On a deep cursor page the index condition
-# holds the whole cursor seek, `ROW(created_at, id) < ROW(<anchor>)`. No plan has a
-# sort or a sequential scan of `notification`.
-@pytest.mark.parametrize("state", list(InboxState))
-async def test_page_uses_the_recipient_index(world: World, state: InboxState) -> None:
+def _planned_tables(plan: str) -> set[str]:
+    """The relations that the plan scans, with `"user"` quoted as in PLANNED_TABLES. A Bitmap
+    Index Scan names an index, so the pattern skips it."""
+    pattern = r"(?<!Bitmap Index )Scan (?:Backward )?(?:using \w+ )?on (\"?\w+\"?)"
+    return set(re.findall(pattern, plan))
+
+
+async def _stale_task_statistics(world: World) -> None:
+    """Packet 144: the column statistics of the CI failure. Most tasks have no project and
+    belong to another team, so the task part of the page filter looks like 1 row in 300."""
+    await run(
+        world.engine,
+        "INSERT INTO task (id, display_number, title, team_id, project_id, project_board_rank,"
+        " team_board_rank, created_by, updated_by)"
+        " SELECT gen_random_uuid(), :base + g, 'Team task ' || g, :team, NULL, NULL, 'a0', :o, :o"
+        " FROM generate_series(1, 500) AS g",
+        base=STALE_BASE,
+        team=DATA,
+        o=world.users["owner"],
+    )
+    await run(world.engine, "ANALYZE task")
+    await run(world.engine, "DELETE FROM task WHERE display_number > :base", base=STALE_BASE)
+
+
+async def _check_page_plans(world: World, state: InboxState) -> None:
     _, task_id = await notify(world, "owner", "Seed")
     await _seed(world, task_id)
     actor = await world.actor("owner")
@@ -200,6 +232,7 @@ async def test_page_uses_the_recipient_index(world: World, state: InboxState) ->
         plan = await _plan(world.engine, statement)
         if PRINT:
             print(f"\n=== {state.value} {name} ===\n{plan}")
+        assert _planned_tables(plan) <= set(PLANNED_TABLES), plan
         assert "Index Scan Backward using ix_notification_recipient" in plan, plan
         assert "Sort" not in plan, plan
         assert re.search(r"Seq Scan on notification(?!\w)", plan) is None, plan
@@ -208,3 +241,34 @@ async def test_page_uses_the_recipient_index(world: World, state: InboxState) ->
     condition = lines[scan + 1]
     assert "Index Cond" in condition and "recipient_id =" in condition, lines
     assert "ROW(created_at, id) < ROW(" in condition, lines
+
+
+# AC7 (round 2): for a recipient with about 19,900 rows, the production page statement of
+# `inbox_page()` reads `ix_notification_recipient`. On a deep cursor page the index condition
+# holds the whole cursor seek, `ROW(created_at, id) < ROW(<anchor>)`. No plan has a
+# sort or a sequential scan of `notification`.
+@pytest.mark.parametrize("state", list(InboxState))
+async def test_page_uses_the_recipient_index(world: World, state: InboxState) -> None:
+    await _check_page_plans(world, state)
+
+
+# AC7 adversarial (packet 144): column statistics that an earlier test left on `task` do not
+# change the plan. Without the ANALYZE of `task` in `_seed()`, this gives the plan of the CI
+# failure: a hash join estimate of about 60 rows, a Sort and a Seq Scan on notification.
+@pytest.mark.parametrize("state", list(InboxState))
+async def test_page_plan_ignores_stale_task_statistics(world: World, state: InboxState) -> None:
+    await _stale_task_statistics(world)
+    await _check_page_plans(world, state)
+
+
+# Packet 144: the relation names in a plan, for the PLANNED_TABLES check
+def test_planned_tables_reads_every_scan_shape() -> None:
+    plan = (
+        "Index Scan Backward using ix_notification_recipient on notification\n"
+        "Bitmap Heap Scan on task\n"
+        "Seq Scan on project\n"
+        'Index Scan using user_pkey on "user"\n'
+        "Bitmap Index Scan on ix_task_team_board\n"
+        "Hash Cond: (task.project_id = project.id)"
+    )
+    assert _planned_tables(plan) == {"notification", "task", "project", '"user"'}

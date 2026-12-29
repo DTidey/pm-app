@@ -51,8 +51,8 @@ async def _seed(world: World) -> None:
         project=INTRANET,
         o=owner,
     )
-    await run(world.engine, "ANALYZE project")
-    await run(world.engine, "ANALYZE task")
+    # Packet 144: every table that the search plans read, so that no stale statistics remain
+    await run(world.engine, "ANALYZE project, task, project_access_grant, team")
 
 
 async def _plan(engine: AsyncEngine, statement: Select[Any]) -> str:
