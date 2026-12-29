@@ -7,7 +7,22 @@ import { type BrowserContext, type Page, expect, test } from "@playwright/test";
 
 import { announcements, boardChanges, expectNewAnnouncement, expectPolite, recordAnnouncements, recordBoardChanges } from "./manual-announce";
 import { focusOf, pressAcross, tabTo } from "./manual-input";
-import { WIDE, moveButton, observeFor, openBoard, recordBoardReads, seedProject, settledPage, signedInPage, stamp, statusText, titlesOf, waitIdle } from "./manual-support";
+import {
+  WIDE,
+  clickUntilSent,
+  moveButton,
+  observeFor,
+  openBoard,
+  recordBoardReads,
+  request,
+  seedProject,
+  settledPage,
+  signedInPage,
+  stamp,
+  statusText,
+  titlesOf,
+  waitIdle,
+} from "./manual-support";
 import { USERS, card, column, escapeRegExp } from "./support";
 
 // The live socket of B passes through the test unchanged. The test counts the column frames.
@@ -53,11 +68,13 @@ test("M4 (AT-31.7, AT-136.9): live changes of A never move the focus of B, never
   await expect(b.page.getByText("Live", { exact: true })).toBeVisible();
   const reads = recordBoardReads(b.page);
   // A moves a card by a click. The own move of A comes back to A as a live frame, and the
-  // background reload ignores a click. So A acts on an idle board and waits for that reload.
+  // background reload ignores a click. So A acts on a quiet board and waits for that reload.
+  // Packet 143: a frame of a write of B can start a reload just after the board looked quiet, so
+  // the test confirms that the click sent the move, and clicks again only if it did not.
   const moveByA = async (from: string, title: string, to: string) => {
-    await waitIdle(a.page);
+    await a.quiet();
     const since = Date.now();
-    await moveButton(a.page, from, title, to).click();
+    await clickUntilSent(a.page, moveButton(a.page, from, title, to), request("POST", /^\/api\/v1\/tasks\/[^/]+\/move$/), a.quiet);
     await expect(card(column(a.page, to), title)).toBeVisible();
     await a.settle(since);
   };
