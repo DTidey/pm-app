@@ -100,6 +100,7 @@ import { type CreatedTask, TaskForm } from "./TaskForm";
 import { type BoardNotes, type BoardView, useBoard } from "./useBoard";
 import { useFilterOptions } from "./useFilterOptions";
 import { useLiveBoard } from "./useLiveBoard";
+import { useLiveProject } from "./useLiveProject";
 import { useNarrowView } from "./useNarrowView";
 
 // Packet 024 (KX-07): the text term of each project board, in page memory only. The app shell
@@ -134,6 +135,9 @@ export function TeamBoard({ teamId, ...props }: TeamBoardProps) {
   const [target] = useState<BoardTarget>(() => ({ kind: "team", id: teamId }));
   return <BoardScreen target={target} {...props} />;
 }
+
+// Packet 153: the project page change types that the board header shows.
+const HEADER_CHANGES: ReadonlySet<string> = new Set(["detail"]);
 
 // Packet 076: the key of a board in the text memory and in the column choice. A project board
 // keeps its project ID as the key.
@@ -325,6 +329,16 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
     fieldsChanged: () => fields.refresh(),
   };
   const live = useLiveBoard(client, liveTopic(target), liveActions, shown !== null);
+  // Packet 153 (spec 147 section h): the project board header also subscribes to the project
+  // page topic, so an open board learns of a name or lifecycle change. Its own column frames carry
+  // the counts. It holds no project page data, so a closure only reloads the board, whose own
+  // subscription and read decide the access. A team board has no project topic.
+  useLiveProject(
+    target.kind === "project" ? client : null,
+    target.id,
+    { changes: HEADER_CHANGES, reload: () => void board.refresh("background") },
+    shown,
+  );
   const dragState = useLostDragNotice(result, board.dragState, setNotice);
   const writer = canWrite(me.role);
   const fieldAuthority = useFieldAuthority(target, me);

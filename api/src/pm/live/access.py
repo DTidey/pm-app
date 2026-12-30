@@ -34,6 +34,12 @@ Packet 100 (spec 065 section f): a field retirement or restore sends `view.refet
 open task page or board that stays readable only when that view showed the field (AC-29 rule 2,
 `pm.live.field_affected`). The client then purges the field values of the view.
 
+Packet 153 (spec 147 section h): a project page subscription closes when the user no longer
+reads the project (`topic_check()`, AC-27 rules 17 and 18). Its queued `project.changed` frames
+drain first, each with its own check. A project page that stays readable gets no frame here: the
+`view.refetch` cases of grant, visibility and owner changes come with later packets, and the
+project page shows no task field, so a field retirement leaves it alone.
+
 Fail closed (AC-27 rule 18, P 5 seconds, round 2 finding 5): the deadline is absolute, 4 seconds
 after the start of the last confirmed tick. Every read and examination is bounded by it. When it
 passes unconfirmed, every connection closes with `unavailable`. With the 1-second close frame, a
@@ -87,7 +93,12 @@ MIN_BOUND_SECONDS = 0.01
 HIGHEST_POS = select(func.coalesce(func.max(outbox.c.pos), 0))
 CLOSURE_DELIVERY_SECONDS = 2.0  # round 4 (finding 6): the delivery deadline of a closure
 DRAIN_ROWS = 200  # round 4 (finding 5): the queued scope events of one closure, at most
-FRAME_EVENTS = (EventType.COLUMN_CHANGED, EventType.TASK_CHANGED, EventType.TASK_LEFT_BOARD)
+FRAME_EVENTS = (
+    EventType.COLUMN_CHANGED,
+    EventType.TASK_CHANGED,
+    EventType.TASK_LEFT_BOARD,
+    EventType.PROJECT_CHANGED,  # packet 153: the project page
+)
 
 Entry = tuple[LiveConnection, Subscription]
 
@@ -370,6 +381,8 @@ class _Decision:
                 self._lower(subscription.examined_up_to)
                 inboxes.append((entry, actor))
                 continue
+            if kind is TopicKind.PROJECT:
+                continue  # packet 153: no refetch rule for a project page yet
             views.append(entry)
             self._lower(subscription.fields_examined_up_to)
             if kind is TopicKind.TASK and not actor.is_administrator:

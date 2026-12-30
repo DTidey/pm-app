@@ -20,7 +20,7 @@ class EventType(StrEnum):
     FIELD_CHANGE_REQUESTED = "field.change_requested"
     # Packet 110 (DEC-52.14): the grouped event of one CF-10 job. The hub expands it.
     FIELD_VALUES_CHANGED = "field.values_changed"
-    # Packet 150 (spec 147 section h): a project page change. No frame until I4-03 adds the
+    # Packet 150 (spec 147 section h): a project page change. Packet 153: its frame goes to the
     # `project:` topic.
     PROJECT_CHANGED = "project.changed"
 
@@ -35,6 +35,9 @@ class Change(StrEnum):
     ORDER = "order"
     COMMENTS = "comments"  # packet 077: a comment add, edit, hide or unhide (spec 065 section b)
     FIELDS = "fields"  # packet 102: the fields shown on cards changed (spec 065 section f)
+    # Packet 153 (spec 147 section h): the task counts of a project page changed. No write uses
+    # it: the hub maps the project board events to it
+    COUNTS = "counts"
 
 
 class Channel(StrEnum):

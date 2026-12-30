@@ -69,6 +69,8 @@ export default defineConfig({
     { name: "field-filter-sort", testMatch: "field-filter-sort.spec.ts", dependencies: ["sign-in"] },
     // Packet 152 (I4-02): the project page. Open it from the board and the list, edit, viewer read.
     { name: "project-page", testMatch: "project-page.spec.ts", dependencies: ["sign-in"] },
+    // Packet 153 (I4-03): the live project page. An edit and task changes reach a viewer's page.
+    { name: "live-project-page", testMatch: "live-project-page.spec.ts", dependencies: ["sign-in"] },
     // Packet 070: the 90-day purge on a connected inbox (AT-64.8, AT-64.10). The host runs each
     // purge through the purge channel of run_e2e.py, with a new operator container each time.
     {

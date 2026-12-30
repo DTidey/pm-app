@@ -19,8 +19,11 @@ one `column.changed` for each group on its project board and its team board, and
 of the group and current access to its tasks, both (round 8). `field.change_requested` gives no
 frame.
 
-Packet 150 (spec 147 section h): `project.changed` gives no frame until I4-03 adds the `project:`
-topic. Its `changed_keys` never reach a client.
+Packet 153 (spec 147 section h): `project.changed` gives `project.changed {sub, project_id,
+change}` on the `project:` topic. Its `changed_keys` never reach a client: they stay in the check,
+so a Portfolio viewer skips a change of "Contributors only" fields alone (AC-27 rule 9). A project
+board event that changes the column totals also gives `project.changed {change: counts}` on the
+page of its project, with no task data (AT-85). Both check the project page read.
 """
 
 from __future__ import annotations
@@ -42,6 +45,9 @@ logger = logging.getLogger(__name__)
 
 PROJECT_BOARD = "project"  # the `boards` value of the project board (spec 026)
 TEAM_BOARD = "team"  # packet 081: the `boards` value of the team board
+# Packet 153 (spec 147 section h): the `column.changed` changes that alter the column totals of a
+# project page. `task.left_board` alters them too. I4-12a adds the archive change here
+COUNT_CHANGES = frozenset({Change.CREATED, Change.WORKFLOW, Change.SCOPE})
 
 # Packet 102: the watched topics of one kind. The registry gives its topic index.
 type Watched = Callable[[TopicKind], Iterable[Topic]]
@@ -137,9 +143,43 @@ def _field_boards(payload: Mapping[str, Any], watched: Watched) -> list[Outgoing
     ]
 
 
+def _page_frame(project_id: uuid.UUID, change: Change) -> Callable[[str], str]:
+    """Packet 153: `project.changed {sub, project_id, change}`. No key, value or count."""
+    return lambda sub: frame(
+        EventType.PROJECT_CHANGED, sub=sub, project_id=str(project_id), change=change.value
+    )
+
+
+def _counts(event_type: str, payload: Mapping[str, Any]) -> list[Outgoing]:
+    """Packet 153 (AT-85): a project board event that changes the column totals gives one counts
+    frame to the page of its project. The frame names no task (AC-27 rule 9)."""
+    project_id = _id(payload.get("project_id"))
+    if project_id is None or PROJECT_BOARD not in payload.get("boards", []):
+        return []
+    if event_type == EventType.COLUMN_CHANGED and payload["change"] not in COUNT_CHANGES:
+        return []
+    topic = Topic(TopicKind.PROJECT, project_id)
+    return [Outgoing(topic, _page_frame(project_id, Change.COUNTS), topic_check(topic))]
+
+
+def _project_page(payload: Mapping[str, Any]) -> list[Outgoing]:
+    """Packet 153: the frame of a `project.changed` row. The keys go to the check only."""
+    project_id = uuid.UUID(payload["project_id"])
+    change = Change(payload["change"])
+    keys = payload.get("changed_keys", [])
+    if not isinstance(keys, list) or not all(isinstance(key, str) for key in keys):
+        raise TypeError("changed_keys must be a list of keys")
+    check = Check(project=project_id, keys=tuple(keys))
+    return [Outgoing(Topic(TopicKind.PROJECT, project_id), _page_frame(project_id, change), check)]
+
+
 def _board(event_type: str, payload: Mapping[str, Any], watched: Watched) -> list[Outgoing]:
     if event_type == EventType.COLUMN_CHANGED and "task_id" not in payload:
         return _field_boards(payload, watched)
+    return _task_boards(event_type, payload) + _counts(event_type, payload)
+
+
+def _task_boards(event_type: str, payload: Mapping[str, Any]) -> list[Outgoing]:
     task_id = uuid.UUID(payload["task_id"])
     if event_type == EventType.COLUMN_CHANGED:
         column, change = payload["column"], payload["change"]
@@ -243,7 +283,7 @@ def event_frames(
     if event_type == EventType.FIELD_VALUES_CHANGED:
         return _field_values(payload, watched)
     if event_type == EventType.PROJECT_CHANGED:
-        return []  # packet 150: no `project:` topic yet. I4-03 fills this branch
+        return _project_page(payload)
     return []
 
 

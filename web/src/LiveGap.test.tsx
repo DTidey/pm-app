@@ -277,8 +277,10 @@ test("AT-65.6: a board that two users have open shows no presence indicator", as
   expect(labelled.length).toBeGreaterThan(0);
   expect(screen.getByText("Live")).toBeTruthy();
   expect(labelled.join(" ")).not.toMatch(/viewing|watching|online|presence/i);
-  // The client asks the server for no presence either: it sends hello and the subscribe only
-  expect(server.last.sent.map((message) => message.type)).toEqual(["hello", "subscribe"]);
+  // The client asks the server for no presence either: it sends hello and the subscribes only.
+  // Packet 153: the board header also subscribes to the project page topic.
+  expect(server.last.sent.map((message) => message.type)).toEqual(["hello", "subscribe", "subscribe"]);
+  expect(server.last.sent.slice(1).map((message) => message.topic)).toEqual([BOARD_TOPIC, `project:${PROJECT_ID}`]);
 });
 
 function taskOf(cards: TaskCard[]): Task {
@@ -408,8 +410,9 @@ test("AT-90.3, AT-90.4: a reconnect after access loss refetches the board and th
   await waitFor(() => expect(server.sockets).toHaveLength(2), { timeout: 3000 });
   const socket = server.last;
   socket.open();
-  // The server answers each subscribe to a lost view with the non-disclosing not_found error
-  await waitFor(() => expect(socket.sent.filter((message) => message.type === "subscribe")).toHaveLength(2));
+  // The server answers each subscribe to a lost view with the non-disclosing not_found error.
+  // Packet 153: the board header subscribes to the project page topic too.
+  await waitFor(() => expect(socket.sent.filter((message) => message.type === "subscribe")).toHaveLength(3));
   socket.frame({ type: "error", sub: socket.subOf(BOARD_TOPIC), code: "not_found" });
   socket.frame({ type: "error", sub: socket.subOf(TASK_TOPIC), code: "not_found" });
   // AT-90.3: each open view refetches

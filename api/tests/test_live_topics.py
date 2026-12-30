@@ -44,8 +44,8 @@ def test_client_message_refused(text: str) -> None:
     assert client_message(text) is None
 
 
-# AC2: only the three Increment 2 kinds and the team board (packet 081) with a canonical UUID
-# parse
+# AC2: only the three Increment 2 kinds, the team board (packet 081) and the project page
+# (packet 153) with a canonical UUID parse
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -53,7 +53,8 @@ def test_client_message_refused(text: str) -> None:
         (f"task:{ID}", Topic(TopicKind.TASK, ID)),
         (f"user:{ID}", Topic(TopicKind.USER, ID)),
         (f"team-board:{ID}", Topic(TopicKind.TEAM_BOARD, ID)),  # packet 081
-        (f"project:{ID}", None),
+        (f"project:{ID}", Topic(TopicKind.PROJECT, ID)),  # packet 153
+        (f"project:{str(ID).upper()}", None),
         (f"task:{str(ID).upper()}", None),
         (f"task:{ID.hex}", None),
         (f"task:{{{ID}}}", None),
