@@ -152,7 +152,8 @@ test("viewer gets no Create project, no board link and no Move to, and a board a
     await signIn(page, USERS.viewer);
     await expect(page.getByRole("row", { name: /Website relaunch/ })).toBeVisible();
     await expect(page.getByRole("button", { name: CREATE_PROJECT })).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Website relaunch" })).toHaveCount(0);
+    // Packet 152 (spec 147 section a, AT-38): the name links a viewer to the project page only.
+    await expect(page.getByRole("link", { name: "Website relaunch" })).toHaveAttribute("href", /\/overview$/);
   });
 
   await test.step("a board address shows the access message, with no Create task and no Move to", async () => {

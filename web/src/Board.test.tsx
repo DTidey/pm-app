@@ -517,3 +517,12 @@ test("AT-98.5: each card in each column shows its display ID", async () => {
     expect(shown).toEqual(ns.map((n) => [`T-${n}`, `Task ${n}`]));
   }
 });
+
+// Packet 152 AC7 (spec 147 section a): the board header links to the project page.
+test("the project board links to the project page", async () => {
+  stubApi({ [BOARD]: boards(board([card(1, "todo")])) });
+  renderBoard();
+  const link = await screen.findByRole("link", { name: "Project overview" });
+  expect(link.getAttribute("href")).toBe(`/projects/${PROJECT_ID}/overview`);
+  expect(screen.getByRole("link", { name: "All projects" }).getAttribute("href")).toBe("/projects");
+});

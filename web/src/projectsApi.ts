@@ -92,3 +92,62 @@ export function createProject(
     body,
   });
 }
+
+// Packet 152 (PR-02, AC-02, AC-10): the project page reads every field of `ProjectView`. The
+// owner and administrators get `ProjectManagerView`, which adds `revision` and `grants`. The page
+// shows the edit form only when the answer holds `revision` and the project is not archived.
+export interface ProjectDetail extends Project {
+  owner: { id: string; name: string };
+  visibility: Visibility;
+  archived: boolean;
+  description: string | null;
+  start_date: string | null;
+  target_date: string | null;
+  priority: Priority;
+  revision?: number;
+}
+
+// Packet 152: the limits of `ProjectUpdate` (01-work-management section 12.1, DEC-62.11). The
+// server counts characters (code points), so the form counts them in the same way.
+export const PROJECT_NAME_MAX = 200;
+export const PROJECT_DESCRIPTION_MAX = 20_000;
+
+export function textLength(text: string): number {
+  return [...text].length;
+}
+
+export function getProjectDetail(projectId: string, interaction: Interaction): Promise<ApiResult<ProjectDetail>> {
+  return requestJson<ProjectDetail>(`/api/v1/projects/${encodeURIComponent(projectId)}`, { interaction });
+}
+
+// The named fields only. Null clears the description or a date (packet 150).
+export interface ProjectUpdateBody {
+  name?: string;
+  description?: string | null;
+  start_date?: string | null;
+  target_date?: string | null;
+  priority?: Priority;
+  lifecycle_status?: LifecycleStatus;
+}
+
+// True when `value` is a project record of `projectId`, for example the `current` of a 409.
+export function isProjectDetail(value: unknown, projectId: string): value is ProjectDetail {
+  const record = value as Partial<ProjectDetail> | null;
+  return typeof record === "object" && record !== null && record.id === projectId && typeof record.name === "string";
+}
+
+// Saving the edit is a user action (SES-01 item 3). `If-Match` holds the revision of the read.
+export function updateProject(
+  projectId: string,
+  revision: number,
+  body: ProjectUpdateBody,
+  csrfToken: string,
+): Promise<ApiResult<ProjectDetail>> {
+  return requestJson<ProjectDetail>(`/api/v1/projects/${encodeURIComponent(projectId)}`, {
+    interaction: "user",
+    method: "PATCH",
+    csrfToken,
+    ifMatch: revision,
+    body,
+  });
+}
