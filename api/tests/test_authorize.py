@@ -244,3 +244,30 @@ def test_progress_update_actions() -> None:
         assert not authorize(owner, correct, record)
     for action in (publish, correct, *administrator_only):
         assert not authorize(viewer_owner, action, OWNED)
+
+
+# Packet 159 AC2-AC7 (AC-11, AC-20, PUB-01, LIF-03, CF-12): the owner with the Contributor role
+# and administrators create and edit, but not on an archived project. They correct and withdraw,
+# read the history and the candidates in every state. Only administrators restore and read
+# revisions. A viewer owner and a Contributor who is not the owner get none of them
+def test_risk_issue_actions() -> None:
+    owner, admin, viewer_owner = _actor(CONTRIBUTOR), _actor(ADMIN), _actor(VIEWER)
+    managed = Action.RISK_ISSUE_WRITE
+    every_state = (
+        Action.RISK_ISSUE_CORRECT,
+        Action.RISK_ISSUE_HISTORY_READ,
+        Action.RISK_ISSUE_CANDIDATES_READ,
+    )
+    administrator_only = (Action.RISK_ISSUE_RESTORE, Action.RISK_ISSUE_REVISIONS_READ)
+    assert authorize(owner, managed, OWNED) and authorize(admin, managed, FOREIGN)
+    assert not authorize(owner, managed, OWNED_ARCHIVED)
+    assert not authorize(admin, managed, FOREIGN_ARCHIVED)
+    for record in (OWNED, OWNED_ARCHIVED):
+        assert all(authorize(owner, action, record) for action in every_state)
+        assert not any(authorize(owner, action, record) for action in administrator_only)
+    for record in (FOREIGN, FOREIGN_ARCHIVED):
+        assert all(authorize(admin, action, record) for action in every_state)
+        assert all(authorize(admin, action, record) for action in administrator_only)
+        assert not any(authorize(owner, action, record) for action in every_state)
+    for action in (managed, *every_state, *administrator_only):
+        assert not authorize(viewer_owner, action, OWNED)

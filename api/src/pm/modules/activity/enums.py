@@ -30,6 +30,14 @@ class ActivityAction(StrEnum):
     # Packet 154 (PR-05, migration 0017): the rating and its reason. PR-05 keeps the reason in the
     # entry. The audience is the owner and administrators, as above.
     PROJECT_RAG_CHANGED = "project.rag_changed"
+    # Packet 159 (spec 147 sections b and g, migration 0021): the risk/issue history. Audience
+    # `project_owner_and_administrators`. The details hold names, kinds, statuses and user IDs,
+    # never text or a reason.
+    RISK_ISSUE_CREATED = "risk_issue.created"
+    RISK_ISSUE_EDITED = "risk_issue.edited"  # a managed edit (AC-11)
+    RISK_ISSUE_CORRECTED = "risk_issue.corrected"  # a PUB-01 correction
+    RISK_ISSUE_WITHDRAWN = "risk_issue.withdrawn"
+    RISK_ISSUE_RESTORED = "risk_issue.restored"
 
 
 class Audience(StrEnum):

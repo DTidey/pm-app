@@ -18,6 +18,7 @@ import pm.modules.fields.models
 import pm.modules.notifications.models
 import pm.modules.progress_updates.models
 import pm.modules.projects.models
+import pm.modules.risks_issues.models
 import pm.modules.tasks.models
 import pm.modules.teams.models
 import pm.policy.models
@@ -34,6 +35,7 @@ TABLE_MODULES = (
     pm.modules.notifications.models.__name__,
     pm.modules.progress_updates.models.__name__,
     pm.modules.projects.models.__name__,
+    pm.modules.risks_issues.models.__name__,
     pm.modules.tasks.models.__name__,
     pm.modules.teams.models.__name__,
     pm.policy.models.__name__,

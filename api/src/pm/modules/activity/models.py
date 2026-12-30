@@ -37,6 +37,8 @@ activity = Table(
     Column("audience", Text, nullable=False),
     Column("task_id", UUID(as_uuid=True), ForeignKey("task.id"), nullable=True),
     Column("project_id", UUID(as_uuid=True), ForeignKey("project.id"), nullable=True),
+    # Packet 159 (migration 0021): the risk/issue of a `risk_issue.*` history entry.
+    Column("risk_issue_id", UUID(as_uuid=True), ForeignKey("risk_issue.id"), nullable=True),
     # ACT-01: safe before/after identifiers only, never titles or text.
     Column("details", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
     CheckConstraint(
@@ -49,7 +51,14 @@ activity = Table(
     CheckConstraint(
         "action NOT LIKE 'project.%' OR project_id IS NOT NULL", name="ck_activity_project"
     ),
+    # Packet 159 (migration 0021): a risk/issue history entry names its risk/issue.
+    CheckConstraint(
+        "action NOT LIKE 'risk_issue.%' OR risk_issue_id IS NOT NULL",
+        name="ck_activity_risk_issue",
+    ),
     Index("ix_activity_task", "task_id", "occurred_at", "id"),
     # Packet 150 (spec 147 section g): the project history read of I4-04.
     Index("ix_activity_project", "project_id", "audience", "occurred_at", "id"),
+    # Packet 159 (spec 147 section b): the risk/issue history read.
+    Index("ix_activity_risk_issue", "risk_issue_id", "occurred_at", "id"),
 )

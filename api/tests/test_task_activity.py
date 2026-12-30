@@ -36,6 +36,7 @@ ACTIVITY_KEYS = {
     "task_id",
     "project_id",
     "details",
+    "risk_issue_id",  # packet 159 (migration 0021)
 }
 
 

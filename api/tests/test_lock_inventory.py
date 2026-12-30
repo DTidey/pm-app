@@ -306,6 +306,13 @@ SITES: dict[Site, list[str]] = {
     # Packet 155: a correction, a withdrawal and a restoration lock one `progress_update` row FOR
     # UPDATE, after `disclosure_revision` and the project row FOR SHARE. No task row.
     ("pm.modules.progress_updates.service", "_locked_update", "for"): ["other table"],
+    # Packet 159: a correction, a managed edit, a withdrawal and a restoration lock one
+    # `risk_issue` row FOR UPDATE, after `disclosure_revision` and the project row FOR SHARE. A
+    # risk/issue history entry has no `task_id`, so its foreign key check locks no task row.
+    ("pm.modules.risks_issues.service", "locked_risk_issue", "for"): ["other table"],
+    ("pm.modules.activity.service", "record_risk_issue_activity", "insert activity"): [
+        "other table"
+    ],
 }
 
 

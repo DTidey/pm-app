@@ -18,6 +18,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
 
 import pm.modules
+import risk_support
 from access_support import World
 from admin_support import DATA, PLATFORM, send
 from asgi_client import Result
@@ -45,6 +46,13 @@ async def _publish(browser: Browser, world: World, made: dict[str, Any]) -> Resu
     """Packet 155: the progress update that the next three entries change."""
     result = await publish(browser, project_id("Intranet refresh"), "Inventory")
     made["update"] = result.json()["id"]
+    return result
+
+
+async def _create_risk(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    """Packet 159: the risk/issue that the next three entries change."""
+    result = await risk_support.create(browser, project_id("Intranet refresh"))
+    made["risk"] = result.json()["id"]
     return result
 
 
@@ -209,6 +217,17 @@ REQUESTS: dict[tuple[str, str], Call] = {
     ),
     ("POST", "/api/v1/progress-updates/{update_id}/restore"): lambda b, w, m: restore(
         b, m["update"], "Inventory"
+    ),
+    # Packet 159: create, correct, withdraw and restore one risk/issue, in this order.
+    ("POST", "/api/v1/projects/{project_id}/risks-issues"): _create_risk,
+    ("PATCH", "/api/v1/risks-issues/{risk_issue_id}"): lambda b, w, m: risk_support.patch(
+        b, m["risk"], {"title": "Inventory", "reason": "Inventory"}
+    ),
+    ("POST", "/api/v1/risks-issues/{risk_issue_id}/withdraw"): lambda b, w, m: (
+        risk_support.withdraw(b, m["risk"], "Inventory", if_match=2)
+    ),
+    ("POST", "/api/v1/risks-issues/{risk_issue_id}/restore"): lambda b, w, m: risk_support.restore(
+        b, m["risk"], "Inventory"
     ),
 }
 

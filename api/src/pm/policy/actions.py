@@ -64,6 +64,14 @@ class Action(StrEnum):
     PROGRESS_UPDATE_CORRECT = "progress_update.correct"
     PROGRESS_UPDATE_RESTORE = "progress_update.restore"
     PROGRESS_UPDATE_REVISIONS_READ = "progress_update.revisions.read"
+    # Packet 159 (spec 147 section b): risks and issues. Spec 147 names no action for them, so
+    # this packet names them.
+    RISK_ISSUE_WRITE = "risk_issue.write"
+    RISK_ISSUE_CORRECT = "risk_issue.correct"
+    RISK_ISSUE_RESTORE = "risk_issue.restore"
+    RISK_ISSUE_REVISIONS_READ = "risk_issue.revisions.read"
+    RISK_ISSUE_HISTORY_READ = "risk_issue.history.read"
+    RISK_ISSUE_CANDIDATES_READ = "risk_issue.candidates.read"
 
 
 @dataclass(frozen=True)
@@ -373,6 +381,19 @@ _RULES: dict[str, Rule] = {
     # AC-20: only administrators restore and read the retained bodies, in every state.
     Action.PROGRESS_UPDATE_RESTORE: _project(lambda actor, project: actor.is_administrator),
     Action.PROGRESS_UPDATE_REVISIONS_READ: _project(lambda actor, project: actor.is_administrator),
+    # Packet 159 (AC-11, LIF-03 "Create or edit a risk/issue"): the owner with the Contributor role
+    # or an administrator creates and makes a managed edit in the Open and Closed states, not on an
+    # archived project. A responsible person is not thereby an editor.
+    Action.RISK_ISSUE_WRITE: _project(lambda a, p: is_manager(a, p) and not p.archived),
+    # PUB-01, LIF-03 "Correct, withdraw or restore published text": every state.
+    Action.RISK_ISSUE_CORRECT: _project(is_manager),
+    # AC-20: only administrators restore and read the retained text, in every state.
+    Action.RISK_ISSUE_RESTORE: _project(lambda actor, project: actor.is_administrator),
+    Action.RISK_ISSUE_REVISIONS_READ: _project(lambda actor, project: actor.is_administrator),
+    # CF-12, AC-10 note 6: the current owner and administrators read the history, in every state.
+    Action.RISK_ISSUE_HISTORY_READ: _project(is_manager),
+    # Spec 147 section b, Decision 10: only a manager of the project reads the candidates.
+    Action.RISK_ISSUE_CANDIDATES_READ: _project(is_manager),
 }
 
 

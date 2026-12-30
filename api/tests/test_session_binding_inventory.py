@@ -76,6 +76,12 @@ CHECKED_READS = {
     # Packet 155: the update list and the revisions of one update.
     "/api/v1/projects/{project_id}/updates",
     "/api/v1/progress-updates/{update_id}/revisions",
+    # Packet 159: the risk/issue reads and the responsible person candidates.
+    "/api/v1/projects/{project_id}/risks-issues",
+    "/api/v1/risks-issues/{risk_issue_id}",
+    "/api/v1/risks-issues/{risk_issue_id}/revisions",
+    "/api/v1/risks-issues/{risk_issue_id}/history",
+    "/api/v1/projects/{project_id}/responsible-candidates",
 }
 # The GET routes outside /api/v1. They are not protected API routes (spec 051, "Route inventory").
 OUTSIDE_API = {"/auth/login", "/auth/callback", "/auth/signed-out", "/healthz", "/readyz"}

@@ -43,6 +43,9 @@ class Change(StrEnum):
     UPDATES = "updates"
     # Packet 155 (AC-27 rule 11, AT-87): a progress update was withdrawn. The frame holds no text
     WITHDRAWN = "withdrawn"
+    # Packet 159 (spec 147 sections b and h): a risk/issue was created, edited, corrected or
+    # restored. A withdrawal writes `withdrawn`. The frame holds no text (AC-27 rule 6)
+    RISKS_ISSUES = "risks_issues"
 
 
 class Channel(StrEnum):

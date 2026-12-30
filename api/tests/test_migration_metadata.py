@@ -55,6 +55,9 @@ EXPECTED_TABLES = {
     # Packet 155: the progress updates and their revisions (revision 0018).
     "progress_update",
     "progress_update_revision",
+    # Packet 159: the risks/issues and their revisions (revision 0021).
+    "risk_issue",
+    "risk_issue_revision",
 }
 
 # Alembic runs env.py offline (`upgrade --sql`), so no database is needed. A spy records the
