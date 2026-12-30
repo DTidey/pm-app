@@ -125,5 +125,8 @@ export default defineConfig({
       timeout: 240_000,
       use: { launchOptions: { ignoreDefaultArgs: ["--disable-back-forward-cache"] } },
     },
+    // Packet 160 (I4-06): publish, correct and withdraw an update, the viewer read-only view, the
+    // live withdrawal on a viewer's page and the axe-core scan of the updates section.
+    { name: "project-updates", testMatch: "project-updates.spec.ts", dependencies: ["sign-in"] },
   ],
 });
