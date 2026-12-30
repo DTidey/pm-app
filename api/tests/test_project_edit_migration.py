@@ -51,19 +51,22 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
     assert _granted(owner_engine, "outbox") == {"SELECT", "INSERT", "DELETE"}
 
 
-# AC10: one head, and 0016 is on 0015
+# AC10: one head, and 0016 is on 0015. Packet 154: 0017 is the head now
 def test_single_head() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0016"]
+    assert len(script.get_heads()) == 1
     revision = script.get_revision("0016")
     assert revision is not None and revision.down_revision == "0015"
 
 
 # AC10: the action and event type lists of the migration are exactly the enum values, from which
-# the models derive the checks. The old lists are the lists of revisions 0013 and 0015
+# the models derive the checks. The old lists are the lists of revisions 0013 and 0015. Packet
+# 154: revision 0017 adds `project.rag_changed`, so the actions are those of 0017 before it
 def test_lists_match_the_enums() -> None:
     migration = _migration("0016_project_edit")
-    assert sorted(migration.NEW_ACTIONS) == sorted(action.value for action in ActivityAction)
+    assert migration.NEW_ACTIONS == _migration("0017_project_rag").OLD_ACTIONS
+    newer = {"project.rag_changed"}
+    assert sorted(migration.NEW_ACTIONS) == sorted(set(ActivityAction) - newer)
     assert migration.OLD_ACTIONS == _migration("0013_assignee_replaced").NEW_ACTIONS
     assert sorted(migration.NEW_EVENT_TYPES) == sorted(event.value for event in EventType)
     assert migration.OLD_EVENT_TYPES == _migration("0015_field_change").NEW_EVENT_TYPES

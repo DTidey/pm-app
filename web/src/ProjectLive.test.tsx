@@ -22,6 +22,7 @@ import {
   card,
   deferred,
   json,
+  NOT_RATED_RAG,
   stubApi,
 } from "./testSupport";
 
@@ -43,6 +44,7 @@ const VIEW = {
   target_date: null,
   priority: "high",
   task_counts: COUNTS,
+  rag: NOT_RATED_RAG,
 };
 
 // A fake BroadcastChannel bus: a post reaches every other open channel of the same name.

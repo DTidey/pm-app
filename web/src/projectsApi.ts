@@ -1,6 +1,6 @@
 // Packet 013: the project routes of packets 008 and 012.
 import { type ApiResult, type Interaction, currentSession, inSession, requestJson } from "./api";
-import type { LifecycleStatus, Priority, Visibility } from "./labels";
+import type { LifecycleStatus, Priority, RagRating, Visibility } from "./labels";
 
 // The API maximum page size (ARCHITECTURE.md 10.2). Load more waits for Increment 2.
 export const PROJECT_PAGE_LIMIT = 200;
@@ -33,6 +33,9 @@ export interface ProjectCreateBody {
   target_date?: string;
   priority: Priority;
   visibility: Visibility;
+  // Packet 154 (PR-02, PR-05): an optional first rating with its reason, both or neither.
+  rag?: Exclude<RagRating, "not_rated">;
+  rag_reason?: string;
 }
 
 export function listProjects(interaction: Interaction): Promise<ApiResult<ProjectPage>> {
@@ -104,7 +107,76 @@ export interface ProjectDetail extends Project {
   start_date: string | null;
   target_date: string | null;
   priority: Priority;
+  // Packet 154 (PR-05, AC-10 note 6): the current RAG entry, for every reader.
+  rag: RagView;
   revision?: number;
+}
+
+// Packet 154: the current RAG entry. A project that was never rated has `not_rated` and nulls.
+export interface RagView {
+  rating: RagRating;
+  reason: string | null;
+  set_at: string | null;
+  set_by: { id: string; name: string } | null;
+}
+
+// Packet 154 (PR-02, DEC-62.11): the RAG reason limit, in characters (code points).
+export const RAG_REASON_MAX = 500;
+
+export interface RagChangeBody {
+  rating: RagRating;
+  reason: string;
+}
+
+// Packet 154: a RAG change is a user action (SES-01 item 3). `If-Match` holds the revision of the
+// read. The answer is the manager view.
+export function setProjectRag(
+  projectId: string,
+  revision: number,
+  body: RagChangeBody,
+  csrfToken: string,
+): Promise<ApiResult<ProjectDetail>> {
+  return requestJson<ProjectDetail>(`/api/v1/projects/${encodeURIComponent(projectId)}/rag`, {
+    interaction: "user",
+    method: "PUT",
+    csrfToken,
+    ifMatch: revision,
+    body,
+  });
+}
+
+// Packet 154 (DEC-62.12, AC-10 note 6): the project history, for the owner and administrators.
+interface HistoryEntryBase {
+  id: string;
+  occurred_at: string;
+  actor: { id: string; name: string };
+}
+
+export type ProjectHistoryEntry =
+  | (HistoryEntryBase & { action: "project.rag_changed"; rating: RagRating; reason: string })
+  | (HistoryEntryBase & { action: "project.edited"; fields: string[] })
+  | (HistoryEntryBase & {
+      action: "project.lifecycle_changed";
+      fields: string[];
+      from_status: LifecycleStatus;
+      to_status: LifecycleStatus;
+    });
+
+export interface ProjectHistoryPage {
+  items: ProjectHistoryEntry[];
+  total: number;
+  next_cursor: string | null;
+}
+
+export function getProjectHistory(
+  projectId: string,
+  cursor: string | null,
+  interaction: Interaction,
+): Promise<ApiResult<ProjectHistoryPage>> {
+  const after = cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`;
+  return requestJson<ProjectHistoryPage>(`/api/v1/projects/${encodeURIComponent(projectId)}/history${after}`, {
+    interaction,
+  });
 }
 
 // Packet 152: the limits of `ProjectUpdate` (01-work-management section 12.1, DEC-62.11). The

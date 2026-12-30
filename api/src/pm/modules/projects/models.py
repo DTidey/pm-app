@@ -2,8 +2,8 @@
 `project_access_grant`. Protected: only `pm.policy` and `pm.modules.*.service` import this
 module (import-linter, ARCHITECTURE.md 4.5).
 
-Packet 012 adds the PR-02 columns description, start and target dates and priority. RAG and
-custom values come with later packets.
+Packet 012 adds the PR-02 columns description, start and target dates and priority. Packet 154
+adds the RAG columns (migration 0017). Custom values come with a later packet.
 """
 
 from __future__ import annotations
@@ -26,7 +26,14 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 
 from pm.auth.models import metadata
-from pm.modules.projects.enums import PROJECT_NAME_MAX, LifecycleStatus, Priority, Visibility
+from pm.modules.projects.enums import (
+    PROJECT_NAME_MAX,
+    RAG_COLOURS,
+    RAG_REASON_MAX,
+    LifecycleStatus,
+    Priority,
+    Visibility,
+)
 from pm.modules.tasks.enums import DESCRIPTION_MAX
 
 
@@ -64,6 +71,11 @@ project = Table(
     Column("priority", Text, nullable=False, server_default=Priority.MEDIUM.value),
     # Packet 084 (CF-06, spec 065 section f): the project custom fields on the project board cards.
     Column("card_field_keys", ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
+    # Packet 154 (PR-05, DEC-22, migration 0017): the current RAG entry. A null `rag` is Not rated.
+    Column("rag", Text, nullable=True),
+    Column("rag_reason", Text, nullable=True),
+    Column("rag_set_at", DateTime(timezone=True), nullable=True),
+    Column("rag_set_by", UUID(as_uuid=True), ForeignKey("user.id"), nullable=True),
     CheckConstraint(
         f"btrim(name) <> '' AND char_length(name) <= {PROJECT_NAME_MAX}", name="ck_project_name"
     ),
@@ -80,6 +92,19 @@ project = Table(
     CheckConstraint(f"visibility IN ({_values(Visibility)})", name="ck_project_visibility"),
     CheckConstraint(
         f"lifecycle_status IN ({_values(LifecycleStatus)})", name="ck_project_lifecycle_status"
+    ),
+    CheckConstraint(
+        "rag IS NULL OR rag IN (" + ", ".join(f"'{c.value}'" for c in RAG_COLOURS) + ")",
+        name="ck_project_rag",
+    ),
+    CheckConstraint(
+        "rag_reason IS NULL"
+        f" OR (btrim(rag_reason) <> '' AND char_length(rag_reason) <= {RAG_REASON_MAX})",
+        name="ck_project_rag_reason",
+    ),
+    # A project returned to Not rated keeps the reason, the time and the actor of that entry.
+    CheckConstraint(
+        "num_nonnulls(rag_reason, rag_set_at, rag_set_by) IN (0, 3)", name="ck_project_rag_entry"
     ),
     Index("ix_project_owner_id", "owner_id"),
 )

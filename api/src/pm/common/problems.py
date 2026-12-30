@@ -468,3 +468,24 @@ PROJECT_EDIT_RESPONSES: dict[int | str, dict[str, Any]] = {
     },
     **IF_MATCH_REQUIRED_RESPONSE,
 }
+
+
+# Packet 154 (spec 147 section g): Not rated on a project that is Not rated changes nothing.
+RAG_UNCHANGED: dict[str, Any] = {
+    "type": "rag_unchanged",
+    "title": "The project is already Not rated.",
+    "status": 422,
+}
+RAG_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **REVISION_CONFLICT_RESPONSE,
+    422: {
+        "description": "The body is not valid (`detail` list), or the body returns a project"
+        " that is Not rated to Not rated.",
+        "content": {
+            MEDIA_TYPE: {"example": RAG_UNCHANGED},
+            # A route-level 422 replaces the generated entry, so the route names it again.
+            "application/json": {"schema": {"$ref": "#/components/schemas/HTTPValidationError"}},
+        },
+    },
+    **IF_MATCH_REQUIRED_RESPONSE,
+}
