@@ -45,5 +45,11 @@ activity = Table(
     ),
     CheckConstraint(f"audience IN ({_values(Audience)})", name="ck_activity_audience"),
     CheckConstraint("action NOT LIKE 'task.%' OR task_id IS NOT NULL", name="ck_activity_task"),
+    # Packet 150 (migration 0016): a project history entry names its project.
+    CheckConstraint(
+        "action NOT LIKE 'project.%' OR project_id IS NOT NULL", name="ck_activity_project"
+    ),
     Index("ix_activity_task", "task_id", "occurred_at", "id"),
+    # Packet 150 (spec 147 section g): the project history read of I4-04.
+    Index("ix_activity_project", "project_id", "audience", "occurred_at", "id"),
 )

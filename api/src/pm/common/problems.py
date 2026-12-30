@@ -446,3 +446,25 @@ FIELD_CHANGE_RESPONSES: dict[int | str, dict[str, Any]] = {
         FIELD_TYPE_CHANGE_NOT_ALLOWED,
     ),
 }
+
+
+# Packet 150 (spec 150, PR-02): the stored and the new dates of a project edit together put the
+# target before the start.
+PROJECT_DATES_NOT_VALID: dict[str, Any] = {
+    "type": "project_dates_not_valid",
+    "title": "The target date cannot be before the start date.",
+    "status": 422,
+}
+PROJECT_EDIT_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **REVISION_CONFLICT_RESPONSE,
+    422: {
+        "description": "The body is not valid (`detail` list), or the target date is before the"
+        " start date.",
+        "content": {
+            MEDIA_TYPE: {"example": PROJECT_DATES_NOT_VALID},
+            # A route-level 422 replaces the generated entry, so the route names it again.
+            "application/json": {"schema": {"$ref": "#/components/schemas/HTTPValidationError"}},
+        },
+    },
+    **IF_MATCH_REQUIRED_RESPONSE,
+}

@@ -300,6 +300,9 @@ SITES: dict[Site, list[str]] = {
     # Packet 110: the relay hook and the reconciliation lock one `field_change` row. No task.
     ("pm.worker.field_change", "_ready", "for"): ["other table"],
     ("pm.worker.field_change", "_again", "for"): ["other table"],
+    # Packet 150: a project history entry has no `task_id`, so its foreign key check locks no task
+    # row. The project edit locks only `disclosure_revision`, the project row and the outbox.
+    ("pm.modules.activity.service", "record_project_activity", "insert activity"): ["other table"],
 }
 
 

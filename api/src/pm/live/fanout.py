@@ -18,6 +18,9 @@ one `column.changed` for each group on its project board and its team board, and
 `task.changed` for each open task page of a changed task. Each frame checks the originating scope
 of the group and current access to its tasks, both (round 8). `field.change_requested` gives no
 frame.
+
+Packet 150 (spec 147 section h): `project.changed` gives no frame until I4-03 adds the `project:`
+topic. Its `changed_keys` never reach a client.
 """
 
 from __future__ import annotations
@@ -239,6 +242,8 @@ def event_frames(
         return _inbox(payload)
     if event_type == EventType.FIELD_VALUES_CHANGED:
         return _field_values(payload, watched)
+    if event_type == EventType.PROJECT_CHANGED:
+        return []  # packet 150: no `project:` topic yet. I4-03 fills this branch
     return []
 
 

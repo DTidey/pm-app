@@ -153,6 +153,20 @@ async def get_project(
     )
 
 
+async def manager_view(
+    connection: AsyncConnection, actor: Actor, project_id: uuid.UUID
+) -> ProjectManagerView:
+    """Packet 150: the manager view of a project that the caller already checked in this
+    transaction (the edit answer and its 409 `current`)."""
+    statement = _with_owner(visible_projects(actor)).where(project.c.id == project_id)
+    row = (await connection.execute(statement)).one()
+    counts = (await _task_counts(connection, actor, [project_id])).get(project_id, TaskCounts())
+    grants = await _grants(connection, actor, project_id)
+    return ProjectManagerView(
+        **_view_fields(row, counts), revision=row.revision, grants=[_grant_view(g) for g in grants]
+    )
+
+
 async def create_project(
     engine: AsyncEngine, actor: Actor, body: ProjectCreate
 ) -> ProjectManagerView:

@@ -82,13 +82,15 @@ def test_upgrade_and_downgrade(owner_url: str, monkeypatch: pytest.MonkeyPatch) 
 
 
 # AC9 (round 2, after the rebase on packet 086): the actions of migration 0013 are exactly the
-# `ActivityAction` values, from which the model derives `ck_activity_action`
+# `ActivityAction` values, from which the model derives `ck_activity_action`. Packet 150: the
+# `project.*` actions come with revision 0016, so this compares the `task.*` actions
 def test_actions_match_the_enum() -> None:
     path = ALEMBIC_INI.parent / "src/pm/db/migrations/versions/0013_assignee_replaced.py"
     spec = importlib.util.spec_from_file_location("migration_0013", path)
     assert spec is not None and spec.loader is not None
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
-    assert sorted(migration.NEW_ACTIONS) == sorted(action.value for action in ActivityAction)
+    task_actions = [action.value for action in ActivityAction if action.value.startswith("task.")]
+    assert sorted(migration.NEW_ACTIONS) == sorted(task_actions)
     assert len(set(migration.NEW_ACTIONS)) == len(migration.NEW_ACTIONS)
     assert set(migration.NEW_ACTIONS) - set(migration.OLD_ACTIONS) == {"task.assignee_replaced"}

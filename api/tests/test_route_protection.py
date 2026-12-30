@@ -67,11 +67,12 @@ async def test_every_api_route_is_protected() -> None:
             ("/api/v1/teams/{team_id}/memberships", {"GET", "POST"}),
             # Packet 019 AC15: the task read and the general update share their path.
             ("/api/v1/tasks/{task_id}", {"GET", "PATCH"}),
+            # Packet 150: the project read and the project edit share their path.
+            ("/api/v1/projects/{project_id}", {"GET", "PATCH"}),
         ):
             assert _method_classes(app, path) == dict.fromkeys(methods, {ActivityClass.INTERACTIVE})
         for path in (
             "/api/v1/me",
-            "/api/v1/projects/{project_id}",
             # Packet 018 AC11: the administration routes.
             "/api/v1/users",
             "/api/v1/users/{user_id}",

@@ -56,6 +56,38 @@ class ProjectCreate(_Strict):
         return self
 
 
+CLEARABLE = frozenset({"description", "start_date", "target_date"})  # packet 150: null clears
+
+
+class ProjectUpdate(_Strict):
+    """Packet 150 (AC-10, PR-02): the standard project fields of an edit with `If-Match`. Only the
+    named fields change. Null clears the description or a date. The owner, visibility, the RAG
+    rating, the archive flag, grants and custom values have their own routes, so they are extra
+    fields and get 422 (spec 147 section a, DEC-62.4)."""
+
+    name: (
+        Annotated[
+            StorableText,
+            Field(min_length=1, max_length=PROJECT_NAME_MAX),
+            AfterValidator(_nonblank),
+        ]
+        | None
+    ) = None
+    description: Annotated[StorableText, Field(max_length=DESCRIPTION_MAX)] | None = None
+    start_date: datetime.date | None = None
+    target_date: datetime.date | None = None
+    priority: Priority | None = None
+    lifecycle_status: LifecycleStatus | None = None
+
+    @model_validator(mode="after")
+    def _no_null(self) -> Self:
+        """Only the description and the dates can be cleared."""
+        for name in self.model_fields_set - CLEARABLE:
+            if getattr(self, name) is None:
+                raise ValueError(f"{name} must not be null")
+        return self
+
+
 class TaskCounts(_Strict):
     """PR-03 and D-03.C: the task count of each column. Aggregates only, no task records."""
 
