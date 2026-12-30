@@ -62,6 +62,9 @@ PAYLOAD_KEYS: dict[str, frozenset[str]] = {
     EventType.FIELD_CHANGE_REQUESTED: frozenset({"change_id"}),
     # Packet 110 (DEC-52.14): the changed tasks, grouped by originating scope and board column.
     EventType.FIELD_VALUES_CHANGED: frozenset({"groups"}),
+    # Packet 150 (spec 147 section h): `changed_keys` stays in the outbox row. The hub reads it to
+    # skip viewers (I4-03). No client frame holds it (AC-27 rule 6).
+    EventType.PROJECT_CHANGED: frozenset({"project_id", "change", "changed_keys"}),
 }
 POS_KEY = "pos"  # AC-27 rule 14: never in a payload, at any level
 # Packet 087 (spec 065 section e, step 8): one scope record for each task of a bulk team change.
@@ -197,6 +200,19 @@ def task_changed(
     if old_team_id is not None:
         payload["old_team_id"] = old_team_id
     events.add(EventType.TASK_CHANGED, payload)
+
+
+def project_changed(
+    events: OutboxEvents, project_id: uuid.UUID, change: Change, changed_keys: Iterable[str]
+) -> None:
+    """Packet 150: `project.changed`, the project page must reload. `changed_keys` are the changed
+    field keys only, never values."""
+    payload: Payload = {
+        "project_id": project_id,
+        "change": change.value,
+        "changed_keys": list(changed_keys),
+    }
+    events.add(EventType.PROJECT_CHANGED, payload)
 
 
 def field_change_requested(events: OutboxEvents, change_id: uuid.UUID) -> None:

@@ -1,5 +1,6 @@
 """`GET /api/v1/projects`, `GET /api/v1/projects/{project_id}` (interactive, PR-01) and
-`POST /api/v1/projects` (interactive, AC-05, packet 012).
+`POST /api/v1/projects` (interactive, AC-05, packet 012). Packet 150: `PATCH
+/api/v1/projects/{project_id}` with `If-Match` (AC-10, PR-02).
 
 Thin routes: the service applies the policy selectors (POL-01). No table import here
 (import-linter, ARCHITECTURE.md 4.5).
@@ -10,25 +11,28 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request, Response, status
+from fastapi import APIRouter, Header, Query, Request, Response, status
 
 from pm.common.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from pm.common.problems import (
     FORBIDDEN_RESPONSE,
     INVALID_CURSOR_RESPONSE,
     NOT_FOUND_RESPONSE,
+    PROJECT_EDIT_RESPONSES,
     UNAUTHENTICATED_RESPONSE,
     WRITE_RESPONSES,
 )
-from pm.modules.projects import inactive_owners, service
+from pm.modules.projects import edit, inactive_owners, service
 from pm.modules.projects.enums import ArchiveScope
 from pm.modules.projects.schemas import (
     InactiveOwnerPage,
     ProjectCreate,
     ProjectManagerView,
     ProjectPage,
+    ProjectUpdate,
     ProjectView,
 )
+from pm.modules.tasks.router import expected_revision
 from pm.policy.dependencies import InteractiveActor
 
 router = APIRouter(prefix="/api/v1", tags=["projects"])
@@ -64,6 +68,27 @@ async def create_project(
     created = await service.create_project(request.app.state.engine, actor, body)
     response.headers["Location"] = f"/api/v1/projects/{created.id}"
     return created
+
+
+@router.patch(
+    "/projects/{project_id}",
+    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **PROJECT_EDIT_RESPONSES},
+)
+async def update_project(
+    request: Request,
+    response: Response,
+    actor: InteractiveActor,
+    project_id: uuid.UUID,
+    body: ProjectUpdate,
+    if_match: Annotated[str | None, Header()] = None,
+) -> ProjectManagerView:
+    """Packet 150 (AC-10, PR-02, D-05): the owner or an administrator edits the standard project
+    fields. `If-Match` holds `revision`. The status changes only when the body names it (PR-03).
+    The `ETag` header holds the new revision."""
+    expected = expected_revision(if_match)
+    updated = await edit.update_project(request.app.state.engine, actor, project_id, expected, body)
+    response.headers["ETag"] = f'"{updated.revision}"'
+    return updated
 
 
 @router.get(

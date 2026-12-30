@@ -23,6 +23,10 @@ class ActivityAction(StrEnum):
     TASK_CUSTOM_VALUES_CHANGED = "task.custom_values_changed"
     TASK_CUSTOM_VALUES_REMOVED = "task.custom_values_removed"
     TASK_ASSIGNEE_REPLACED = "task.assignee_replaced"  # packet 087, migration 0013
+    # Packet 150 (spec 147 sections a and g, DEC-62.12, migration 0016): the project history.
+    # Audience `project_owner_and_administrators`. The details hold key names, never text.
+    PROJECT_EDITED = "project.edited"
+    PROJECT_LIFECYCLE_CHANGED = "project.lifecycle_changed"
 
 
 class Audience(StrEnum):

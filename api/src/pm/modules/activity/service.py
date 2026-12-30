@@ -47,6 +47,28 @@ async def record_task_activity(
     return event_id
 
 
+async def record_project_activity(
+    connection: AsyncConnection,
+    *,
+    actor_id: uuid.UUID,
+    action: ActivityAction,
+    project_id: uuid.UUID,
+    details: dict[str, Any],
+) -> None:
+    """Packet 150 (DEC-62.12): append one project history entry for the owner and administrators.
+    The reader checks the audience against the current owner at each request (AC-10 note 6)."""
+    await connection.execute(
+        activity.insert().values(
+            id=uuid.uuid7(),
+            actor_id=actor_id,
+            action=action.value,
+            audience=Audience.PROJECT_OWNER_AND_ADMINISTRATORS.value,
+            project_id=project_id,
+            details=details,
+        )
+    )
+
+
 async def record_task_activities(
     connection: AsyncConnection,
     actor_id: uuid.UUID,

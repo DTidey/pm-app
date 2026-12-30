@@ -20,6 +20,9 @@ class EventType(StrEnum):
     FIELD_CHANGE_REQUESTED = "field.change_requested"
     # Packet 110 (DEC-52.14): the grouped event of one CF-10 job. The hub expands it.
     FIELD_VALUES_CHANGED = "field.values_changed"
+    # Packet 150 (spec 147 section h): a project page change. No frame until I4-03 adds the
+    # `project:` topic.
+    PROJECT_CHANGED = "project.changed"
 
 
 class Change(StrEnum):

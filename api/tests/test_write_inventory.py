@@ -33,6 +33,7 @@ from pm.operator.access_fixture import project_id
 from pm.policy import write
 from pm.policy.dependencies import InteractiveActor
 from task_support import create_task, move, post, reorder
+from test_project_edit_api import patch_project
 
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 Call = Callable[[Browser, World, dict[str, Any]], Awaitable[Result]]
@@ -180,6 +181,10 @@ REQUESTS: dict[tuple[str, str], Call] = {
     # Packet 087: the bulk preview is a read in a snapshot, the bulk write uses the helper.
     ("POST", PREVIEW): lambda b, w, m: post(b, PREVIEW, team_body([m["card"]["id"]], PLATFORM)),
     ("POST", BULK): lambda b, w, m: bulk(b, team_body([m["card"]["id"]], PLATFORM)),
+    # Packet 150: the project edit. No earlier entry raises the project revision.
+    ("PATCH", "/api/v1/projects/{project_id}"): lambda b, w, m: patch_project(
+        b, project_id("Intranet refresh"), {"name": "Inventory"}
+    ),
 }
 
 
