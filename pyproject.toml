@@ -9,7 +9,7 @@ dependencies = [
     "authlib==1.9.12",
     "fastapi==0.168.3",
     "fractional-indexing==0.1.3",
-    "httpx2==2.18.1",
+    "httpx2==2.18.2",
     "joserfc==1.8.0",
     # Packet 104 (DEC-52.2): the job worker of ADR-0008, pinned exactly.
     "procrastinate==3.12.0",
