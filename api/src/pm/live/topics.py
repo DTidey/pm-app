@@ -1,8 +1,8 @@
 """The Increment 2 topics and the open subscriptions of the process (packet 028).
 
 Spec 025 section b, DEC-45.14: `project-board:{project_id}`, `task:{task_id}` and `user:{user_id}`.
-Packet 081 (spec 065 section a): `team-board:{team_id}`. The project page comes in Increment 4,
-so its topic does not parse here and gets the answer of a missing record (AC-27 rule 4).
+Packet 081 (spec 065 section a): `team-board:{team_id}`. Packet 153 (spec 147 section h):
+`project:{project_id}`, the project page.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ class TopicKind(StrEnum):
     TEAM_BOARD = "team-board"  # packet 081
     TASK = "task"
     USER = "user"
+    PROJECT = "project"  # packet 153: the project page
 
 
 @dataclass(frozen=True)

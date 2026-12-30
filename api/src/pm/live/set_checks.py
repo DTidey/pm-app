@@ -35,9 +35,11 @@ from pm.live.checks import (
     _passes,
     batches,
     changes_pass,
+    hidden_keys,
     task_teams,
     team_boards_readable,
     team_records,
+    viewer_keys,
 )
 from pm.modules.projects.models import project
 from pm.modules.tasks.models import task
@@ -181,10 +183,11 @@ async def readable_tasks(connection: AsyncConnection, wanted: Wanted) -> dict[in
 
 
 async def _readable_boards(
-    connection: AsyncConnection, wanted: Wanted
+    connection: AsyncConnection, wanted: Wanted, action: Action = Action.PROJECT_BOARD_READ
 ) -> dict[int, set[uuid.UUID]]:
     """For each key, the boards that its actor can read: `visible_projects()` and
-    `authorize(project.board.read)`, as `permitted()`."""
+    `authorize(project.board.read)`, as `permitted()`. Packet 153: with `project.read`, the
+    project pages."""
     columns = (project.c.id, project.c.owner_id, project.c.archived, project.c.lifecycle_status)
     branches = (
         visible_projects(actor).with_only_columns(_key(n), *columns).where(project.c.id.in_(part))
@@ -197,7 +200,7 @@ async def _readable_boards(
     for row in await union_rows(connection, branches):
         await pacer.step()
         actor = wanted[row.n][0]
-        if authorize(actor, Action.PROJECT_BOARD_READ, ProjectRecord.from_row(row)):
+        if authorize(actor, action, ProjectRecord.from_row(row)):
             found[row.n].add(row.id)
     return found
 
@@ -228,6 +231,8 @@ async def permitted_many(
     boards: dict[int, tuple[Actor | None, set[uuid.UUID]]] = {}
     team_ids: set[uuid.UUID] = set()  # packet 081: the team boards of the checks
     departures: set[uuid.UUID] = set()  # packet 081: the tasks of `off_team` checks
+    pages: dict[int, tuple[Actor | None, set[uuid.UUID]]] = {}  # packet 153: project pages
+    keys_named: set[str] = set()  # packet 153: the changed keys of viewer checks
     for actor, check in pairs:
         await pacer.step()
         if check is None or actor is None or not actor.enabled:
@@ -241,7 +246,12 @@ async def permitted_many(
             team_ids.add(check.team_board)
         if check.off_team is not None and check.task is not None:
             departures.add(check.task)
+        if check.project is not None:
+            pages.setdefault(n, (actor, set()))[1].add(check.project)
+        keys_named |= viewer_keys(actor, (check,))
     readable = await readable_tasks(connection, tasks)
+    projects = await _readable_boards(connection, pages, Action.PROJECT_READ)
+    hidden = await hidden_keys(connection, keys_named)
     viewable = await _readable_boards(connection, boards)
     teams = await team_records(connection, team_ids) if team_ids else {}
     team_boards = {actor: team_boards_readable(actor, teams) for actor in keys} if teams else {}
@@ -265,6 +275,8 @@ async def permitted_many(
                     scoped.get(keys[actor], set()),
                     team_boards.get(actor, set()),
                     placed,
+                    projects=projects.get(keys[actor], set()),
+                    hidden=hidden,
                 )
             )
         )

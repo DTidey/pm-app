@@ -569,9 +569,10 @@ async def test_outbox_event(app: FastAPI, world: World) -> None:
     assert (row["visibility"], row["owner_id"]) == ("organisation", str(world.users["owner"]))
 
 
-# AC9 (AC-27 rules 6 and 14): the hub admits `project.changed`, and it gives no frame, so no
-# client frame holds `changed_keys`. No error is logged, so it is not a dropped event
-async def test_project_changed_gives_no_frame(
+# AC9 (AC-27 rules 6 and 14): the hub admits `project.changed`. Packet 153: it gives one frame on
+# the project page topic, with the project ID and the change type only. The frame holds no
+# `changed_keys`. No error is logged, so it is not a dropped event
+async def test_project_changed_gives_one_page_frame(
     app: FastAPI, world: World, caplog: pytest.LogCaptureFixture
 ) -> None:
     owner = await world.browser(app, "owner")
@@ -580,9 +581,15 @@ async def test_project_changed_gives_no_frame(
     (row,) = await outbox_after(world.engine, pos)
     payload = row["payload"]
     assert admissible(EventType.PROJECT_CHANGED, payload)
-    assert event_frames(EventType.PROJECT_CHANGED, payload) == []
+    (item,) = event_frames(EventType.PROJECT_CHANGED, payload)
+    assert json.loads(item.render("p")) == {
+        "type": "project.changed",
+        "sub": "p",
+        "project_id": str(INTRANET),
+        "change": "detail",
+    }
     with caplog.at_level(logging.ERROR, logger="pm.live.fanout"):
-        assert safe_event_frames(row["pos"], EventType.PROJECT_CHANGED, payload) == []
+        assert len(safe_event_frames(row["pos"], EventType.PROJECT_CHANGED, payload)) == 1
     assert caplog.records == []
 
 

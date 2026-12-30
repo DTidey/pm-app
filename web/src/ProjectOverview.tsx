@@ -4,6 +4,10 @@
 // project reads it, a Portfolio viewer too (AC-02, AT-38). The owner and administrators edit it
 // (AC-10). The sections of later packets (RAG, updates, risks and issues, access, custom fields
 // and history) are not on the page yet.
+//
+// Packet 153 (spec 147 section h, AT-62): the page subscribes to `project:{project_id}`. A `detail`
+// or `counts` change reloads it after the 300 ms window. An access closure or a refetch purges the
+// shown project in every tab, then the page reads again (AC-29).
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -17,11 +21,27 @@ import {
   WORKFLOW_STATES,
 } from "./labels";
 import { Link } from "./Link";
+import { useLiveClient } from "./liveContext";
 import { ProjectEditForm } from "./ProjectEditForm";
 import { type ProjectDetail, getProjectDetail } from "./projectsApi";
 import { type Navigate, PROJECTS_PATH, projectPath } from "./route";
 import { TableScroll } from "./TableScroll";
 import { useApiData } from "./useApiData";
+import { useLiveProject } from "./useLiveProject";
+
+// Packet 153: the change types that the page shows. Later packets add their own.
+const PAGE_CHANGES: ReadonlySet<string> = new Set(["detail", "counts"]);
+
+// Packet 153 (AC-29): an answer with the purge generation of its request. After a purge, the page
+// shows no answer to a request that it sent before, also one that arrived but did not render yet.
+interface Tagged {
+  detail: ProjectDetail;
+  generation: number;
+}
+
+function tagged(result: ApiResult<ProjectDetail>, generation: number): ApiResult<Tagged> {
+  return result.kind === "ok" ? { kind: "ok", data: { detail: result.data, generation } } : result;
+}
 
 interface ProjectOverviewProps {
   projectId: string;
@@ -33,25 +53,37 @@ interface ProjectOverviewProps {
 // The project of the newest ok answer, or of the newest saved edit. A failed reload keeps it, so an
 // open form keeps its draft. A not-found or denied answer drops it: the project is gone, or the
 // reader lost access. Round 2: `apply` shows the answer of a save at once, before the reread.
-function useShownProject(result: ApiResult<ProjectDetail> | null) {
+// Packet 153: an ok answer of an older purge generation shows nothing.
+function useShownProject(result: ApiResult<Tagged> | null, generation: number) {
   const [shown, setShown] = useState<ProjectDetail | null>(null);
   const [seen, setSeen] = useState(result);
   if (seen !== result) {
     setSeen(result);
     if (result?.kind === "ok") {
-      setShown(result.data);
+      if (result.data.generation === generation) {
+        setShown(result.data.detail);
+      }
     } else if (result !== null && result.kind !== "failed") {
       setShown(null);
     }
   }
   // A state update during render runs this hook again before the commit, so `shown` is current.
-  return { project: shown, apply: setShown };
+  return { project: shown, apply: setShown, drop: () => setShown(null) };
 }
 
 export function ProjectOverview({ projectId, me, navigate, onSignedOut }: ProjectOverviewProps) {
-  const load = useCallback((interaction: "user" | "background") => getProjectDetail(projectId, interaction), [projectId]);
+  // Packet 153: the purge generation. The ref gives it to each request, the state to the render.
+  const generationRef = useRef(0);
+  const [generation, setGeneration] = useState(0);
+  const load = useCallback(
+    (interaction: "user" | "background") => {
+      const sent = generationRef.current;
+      return getProjectDetail(projectId, interaction).then((answer) => tagged(answer, sent));
+    },
+    [projectId],
+  );
   const { result, reload } = useApiData(load, onSignedOut);
-  const { project, apply } = useShownProject(result);
+  const { project, apply, drop } = useShownProject(result, generation);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState("");
   // AC-10, LIF-02: the manager view holds `revision`. An archived project is read-only.
@@ -61,6 +93,25 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
     setEditing(false);
   }
   const editButton = useEditFocus(editing && editable);
+  const background = () => void reload("background");
+  useLiveProject(
+    useLiveClient(),
+    projectId,
+    {
+      changes: PAGE_CHANGES,
+      reload: background,
+      // AC-29: no shown data and no open form stay after an access loss. Then the page reads again.
+      purge: () => {
+        generationRef.current += 1;
+        setGeneration(generationRef.current);
+        drop();
+        setEditing(false);
+        background();
+      },
+      subscribed: background,
+    },
+    project,
+  );
 
   // Round 2: the answer of the save is the manager view, so the page shows it at once. A failed or
   // skipped reread then still shows the saved values.
@@ -134,7 +185,7 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
 
 // KX-09: a failed load and a project that the reader cannot read give different messages. A
 // project that the reader cannot read gets the same message as a missing one (AC-03, the board).
-function LoadState({ result, shown }: { result: ApiResult<ProjectDetail> | null; shown: boolean }) {
+function LoadState({ result, shown }: { result: ApiResult<Tagged> | null; shown: boolean }) {
   if (result === null) {
     return <p>Loading.</p>;
   }

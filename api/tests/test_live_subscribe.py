@@ -95,7 +95,7 @@ async def test_unsubscribe_stops_frames(app: FastAPI, world: World, url: str) ->
         ("viewer", lambda ids: f"team-board:{PLATFORM}"),
         ("contributor", lambda ids: f"team-board:{LEGACY}"),
         ("contributor", lambda ids: f"team-board:{uuid.uuid7()}"),
-        ("contributor", lambda ids: f"project:{INTRANET}"),  # Increment 4
+        ("contributor", lambda ids: f"project:{PRIVATE}"),  # packet 153: hidden project page
         ("contributor", lambda ids: f"project-board:{str(INTRANET).upper()}"),
         ("contributor", lambda ids: "project-board:not-a-uuid"),
         ("contributor", lambda ids: "portfolio"),

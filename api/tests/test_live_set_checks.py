@@ -14,8 +14,9 @@ from typing import Any
 from fastapi import FastAPI
 from sqlalchemy import event, text
 
-from access_support import World
+from access_support import World, run
 from admin_support import DATA, PLATFORM
+from field_support import insert_fields
 from pm.db.engine import read_snapshot
 from pm.live.checks import ID_BATCH, Check, Scope, permitted
 from pm.live.set_checks import BRANCH_BATCH, PARAM_BATCH, permitted_many
@@ -165,3 +166,29 @@ async def test_many_teams_stay_under_the_parameter_limit(app: FastAPI, world: Wo
     assert all(found)  # Platform is still one of the teams of each actor
     assert max(sizes) <= PARAM_BATCH < 32_767
     assert sum(sizes) > 3 * PARAM_BATCH  # the limit really split the parts
+
+
+# Packet 153 AC4 (AC-27 rules 2, 3 and 9, AT-83 project page): the project page checks and the
+# viewer key rule give the same result in `permitted_many()` as in `permitted()`, the check
+# that `AccessWatcher` and the check before send use
+async def test_project_pages_same_result(app: FastAPI, world: World) -> None:
+    await insert_fields(world.engine, world.users["admin"], 1)
+    hidden = "f_000001"
+    await run(world.engine, "UPDATE field_definition SET contributors_only = true")
+    async with world.engine.connect() as connection:
+        projects = list((await connection.execute(text("SELECT id FROM project"))).scalars())
+    checks: list[Check | None] = [Check(project=project) for project in projects]
+    checks += [Check(project=uuid.uuid7())]
+    checks += [Check(project=INTRANET, keys=keys) for keys in ((hidden,), (hidden, "name"))]
+    actors: list[Actor | None] = [await world.actor(name) for name in NAMES] + [None]
+    pairs: Pairs = [(actor, check) for actor in actors for check in checks]
+    expected = await _one_by_one(app, pairs)
+    found, _count = await _together(app, pairs)
+    assert found == expected
+    viewer, contributor = await world.actor("viewer"), await world.actor("contributor")
+    hidden_only = Check(project=INTRANET, keys=(hidden,))
+    keyed: Pairs = [(viewer, hidden_only), (contributor, hidden_only)]
+    assert await _one_by_one(app, keyed) == [False, True]
+    readable = [Check(project=project) for project in (INTRANET, RESEARCH, PRIVATE)]
+    pages: Pairs = [(viewer, check) for check in readable]
+    assert await _one_by_one(app, pages) == [True, False, False]

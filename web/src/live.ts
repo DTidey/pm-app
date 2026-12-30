@@ -53,13 +53,14 @@ export interface LiveFrame {
   sub?: string;
   column?: unknown;
   task_id?: unknown;
+  project_id?: unknown; // packet 153: `project.changed`
   change?: unknown;
   code?: unknown;
 }
 
 export interface SubscriptionHandlers {
   // `column.changed` and `task.left_board`. Packet 030: also `task.changed`. Packet 032: also
-  // `notifications.changed`.
+  // `notifications.changed`. Packet 153: also `project.changed`.
   frame: (frame: LiveFrame) => void;
   // The server confirmed the subscription. Events after its snapshot follow.
   subscribed: () => void;
@@ -114,6 +115,8 @@ const FRAME_TYPES: ReadonlySet<string> = new Set([
   "task.changed",
   // Packet 032: the own inbox (AC-27 rule 13).
   "notifications.changed",
+  // Packet 153: the project page (spec 147 section h).
+  "project.changed",
 ]);
 
 function browserSocket(url: string, protocol: string): LiveSocket {
@@ -351,6 +354,7 @@ export class LiveClient {
       case "task.left_board":
       case "task.changed":
       case "notifications.changed":
+      case "project.changed":
         entry.handlers.frame(frame);
         return;
       default:

@@ -8,7 +8,13 @@ re-check after an access change. It uses the policy functions of the REST reads 
   `GET /api/v1/teams/{team_id}/board` (AC-18, AC-27 rule 2)
 - a task: `visible_tasks()`, as `GET /api/v1/tasks/{task_id}`, or `scope_visible()` for the old
   scope of a moved task (AC-27 rule 12)
-- an inbox: the actor's own ID and `authorize(inbox.use)` (AC-21).
+- an inbox: the actor's own ID and `authorize(inbox.use)` (AC-21)
+- a project page (packet 153, spec 147 section h): `visible_projects()` and
+  `authorize(project.read)`, as `GET /api/v1/projects/{project_id}` (AC-27 rules 2 and 3).
+
+Packet 153 (AC-27 rule 9, ARCHITECTURE.md 6.3): a `project.changed` frame names the changed field
+keys in its check, never in its text. A Portfolio viewer gets it only when one of the keys is not
+a "Contributors only" field key. A check without keys has no such part.
 
 `permitted()` checks a whole batch with at most four queries (ARCHITECTURE.md 6.3, batch mode).
 
@@ -24,7 +30,7 @@ import asyncio
 import hashlib
 import uuid
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from sqlalchemy import any_, bindparam, func, select
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
@@ -32,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.live.models import outbox
 from pm.live.topics import Topic, TopicKind
+from pm.modules.fields.models import field_definition
 from pm.modules.projects.models import project
 from pm.modules.tasks.models import task
 from pm.modules.teams.models import team
@@ -120,6 +127,9 @@ class Check:
     # compact IDs with a digest for hash and equality
     changed: TaskIds = NO_TASKS
     change_scope: Scope | None = None
+    # Packet 153: this project page, and the changed field keys of a `project.changed` frame
+    project: uuid.UUID | None = None
+    keys: tuple[str, ...] = ()
 
 
 def topic_check(topic: Topic) -> Check:
@@ -130,7 +140,26 @@ def topic_check(topic: Topic) -> Check:
         return Check(task=topic.id)
     if topic.kind is TopicKind.TEAM_BOARD:
         return Check(team_board=topic.id)
+    if topic.kind is TopicKind.PROJECT:
+        return Check(project=topic.id)
     return Check(inbox=topic.id)
+
+
+def collapsed_check(topic: Topic, checks: Iterable[Check]) -> Check:
+    """The one check that replaces the checks of a frame past its bound (`pm.live.outqueue`).
+    Usually the topic check. Packet 153: a project page frame keeps its project and the union of
+    the changed keys of its checks. A frame leaves when one of its checks passes, and for a
+    viewer that is the case exactly when the union holds a key that is not "Contributors only".
+    A check without keys passes for every reader of the page, so it gives the topic check."""
+    found = list(checks)
+    page = Check(project=topic.id)
+    if (
+        topic.kind is not TopicKind.PROJECT
+        or not found
+        or any(not check.keys or replace(check, keys=()) != page for check in found)
+    ):
+        return topic_check(topic)
+    return Check(project=topic.id, keys=tuple(sorted({key for c in found for key in c.keys})))
 
 
 ID_BATCH = 500  # round 4 (finding 3): the IDs of one access query
@@ -163,6 +192,41 @@ async def _readable_boards(
             if authorize(actor, Action.PROJECT_BOARD_READ, ProjectRecord.from_row(row))
         }
     return readable
+
+
+async def readable_projects(
+    connection: AsyncConnection, actor: Actor, ids: set[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Packet 153: the project pages that the actor reads, as `GET /api/v1/projects/{id}`."""
+    readable: set[uuid.UUID] = set()
+    for part in batches(sorted(ids), ID_BATCH):
+        rows = await connection.execute(visible_projects(actor).where(project.c.id.in_(part)))
+        readable |= {
+            row.id
+            for row in rows
+            if authorize(actor, Action.PROJECT_READ, ProjectRecord.from_row(row))
+        }
+    return readable
+
+
+async def hidden_keys(connection: AsyncConnection, keys: set[str]) -> frozenset[str]:
+    """Packet 153: the "Contributors only" field keys among `keys`. A standard field key names no
+    field definition, so it is never one of them."""
+    hidden: set[str] = set()
+    for part in batches(sorted(keys), ID_BATCH):
+        statement = select(field_definition.c.key).where(
+            field_definition.c.key.in_(part), field_definition.c.contributors_only.is_(True)
+        )
+        hidden |= set((await connection.execute(statement)).scalars())
+    return frozenset(hidden)
+
+
+def viewer_keys(actor: Actor, checks: Iterable[Check | None]) -> set[str]:
+    """Packet 153: the changed keys that a Portfolio viewer's checks name. Other roles read every
+    field, so they need no lookup."""
+    if actor.is_contributor:
+        return set()
+    return {key for check in checks if check is not None for key in check.keys}
 
 
 async def team_records(
@@ -266,10 +330,17 @@ async def permitted(
     changed = await changes_pass(
         connection, [(actor, check) for check in checks if check is not None]
     )
+    pages = await readable_projects(connection, actor, {c.project for c in present if c.project})
+    hidden = await hidden_keys(connection, viewer_keys(actor, present))
     passes = iter(changed)
     return [
         check is None
-        or (next(passes) and _passes(check, actor, tasks, boards, scopes, teams, placed))
+        or (
+            next(passes)
+            and _passes(
+                check, actor, tasks, boards, scopes, teams, placed, projects=pages, hidden=hidden
+            )
+        )
         for check in checks
     ]
 
@@ -282,8 +353,16 @@ def _passes(
     scopes: set[Scope],
     teams: set[uuid.UUID],
     placed: dict[uuid.UUID, uuid.UUID],
+    *,
+    projects: set[uuid.UUID] | frozenset[uuid.UUID] = frozenset(),
+    hidden: frozenset[str] = frozenset(),
 ) -> bool:
     if check.board is not None and check.board not in boards:
+        return False
+    if check.project is not None and check.project not in projects:
+        return False
+    # Packet 153 (AC-27 rule 9): a viewer skips a change of "Contributors only" fields alone
+    if check.keys and not actor.is_contributor and set(check.keys) <= hidden:
         return False
     if check.team_board is not None and check.team_board not in teams:
         return False

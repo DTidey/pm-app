@@ -279,8 +279,8 @@ test("subscription.closed purges the board at once and the reload shows the deni
   gone.resolve(json({ detail: "not found" }, 404));
   await screen.findByText("This project was not found.");
   expect(screen.queryByText("T-1")).toBeNull();
-  // No ok load, so no new subscribe
-  expect(live.server.last.sent.filter((m) => m.type === "subscribe")).toHaveLength(1);
+  // No ok load, so no new subscribe of the board (packet 153: the header has its own topic)
+  expect(live.server.last.sent.filter((m) => m.type === "subscribe" && m.topic === TOPIC)).toHaveLength(1);
 });
 
 // AC8 (AT-107): the drag is cancelled with the lost-drag notice
@@ -325,7 +325,7 @@ test("an error answer purges and does not subscribe again on the same connection
   await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(3));
   await screen.findByText("T-1");
   await wait(50);
-  expect(server.last.sent.filter((m) => m.type === "subscribe")).toHaveLength(1);
+  expect(server.last.sent.filter((m) => m.type === "subscribe" && m.topic === TOPIC)).toHaveLength(1);
   expect(screen.getByText("Reconnecting.", { exact: false })).toBeTruthy();
 });
 

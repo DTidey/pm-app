@@ -35,7 +35,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from pm.live.checks import Check, topic_check
+from pm.live.checks import Check, collapsed_check
 from pm.live.protocol import MAX_SUBSCRIPTIONS, frame
 from pm.live.topics import Subscription
 
@@ -63,8 +63,9 @@ class Binding(StrEnum):
 
 
 def check_bytes(check: Check) -> int:
-    """Packet 116: what one retained check counts toward the byte ceiling."""
-    return CHECK_BYTES + check.changed.nbytes
+    """Packet 116: what one retained check counts toward the byte ceiling. Packet 153: the
+    changed keys of a project page check count too."""
+    return CHECK_BYTES + check.changed.nbytes + sum(len(key) for key in check.keys)
 
 
 @dataclass(eq=False, slots=True)
@@ -131,14 +132,19 @@ class Queued:
 
     def merge(self, checks: list[Check]) -> None:
         """Add checks. At the bound, the frame keeps only the check of its topic (round 4), and
-        later checks add nothing: the topic check already lets it leave."""
+        later checks add nothing: the topic check already lets it leave. Packet 153: a project
+        page frame keeps the union of its changed keys (`collapsed_check()`), and later checks
+        still widen it."""
         if self.collapsed:
+            if self.subscription is not None and self.checks and self.checks[0].keys:
+                topic = self.subscription.topic
+                self.checks = [collapsed_check(topic, [*self.checks, *checks])]
             return
         for check in checks:
             if check not in self.checks:
                 self.checks.append(check)
         if len(self.checks) > MAX_CHECKS_PER_FRAME and self.subscription is not None:
-            self.checks = [topic_check(self.subscription.topic)]
+            self.checks = [collapsed_check(self.subscription.topic, self.checks)]
             self.collapsed = True
 
 
@@ -234,7 +240,8 @@ class OutQueue:
         return self.within_ceiling()  # False: a slow client, the connection closes (fail closed)
 
     def _collapse_refetches(self) -> None:
-        """Over the ceiling, the pending refetches keep only their topic check, largest first,
+        """Over the ceiling, the pending refetches keep only their topic check (packet 153: or the
+        project page check with the union of keys, `collapsed_check()`), largest first,
         until the queue is at the ceiling again (PM-88 C). With the reserve, this always ends at
         or below the ceiling unless a hand-off holds a second refetch of a subscription."""
         if self.within_ceiling():
@@ -253,7 +260,7 @@ class OutQueue:
             if subscription is None:  # the filter above keeps none of these
                 continue
             self._uncount(queued)
-            queued.checks = [topic_check(subscription.topic)]
+            queued.checks = [collapsed_check(subscription.topic, queued.checks)]
             queued.collapsed = True
             self._count(queued)
             if self.within_ceiling():
