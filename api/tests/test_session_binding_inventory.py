@@ -71,6 +71,8 @@ CHECKED_READS = {
     "/api/v1/people",
     # Packet 096: the inactive-owner list.
     "/api/v1/admin/inactive-owner-projects",
+    # Packet 154: the project history.
+    "/api/v1/projects/{project_id}/history",
 }
 # The GET routes outside /api/v1. They are not protected API routes (spec 051, "Route inventory").
 OUTSIDE_API = {"/auth/login", "/auth/callback", "/auth/signed-out", "/healthz", "/readyz"}

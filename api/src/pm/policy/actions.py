@@ -32,6 +32,10 @@ class Action(StrEnum):
     PROJECT_ARCHIVE = "project.archive"
     PROJECT_RESTORE = "project.restore"
     PROJECT_BOARD_READ = "project.board.read"
+    # Packet 154 (ARCHITECTURE.md 4.5, "Increment 4 actions"): the RAG change and the project
+    # history read. Spec 147 names no action for them, so this packet names them.
+    PROJECT_SET_RAG = "project.set_rag"
+    PROJECT_HISTORY_READ = "project.history.read"
     TEAM_LIST = "team.list"
     TEAM_READ = "team.read"
     TEAM_MANAGE = "team.manage"
@@ -312,6 +316,11 @@ _RULES: dict[str, Rule] = {
     Action.PROJECT_MANAGE_ACCESS: _project(is_manager),
     Action.PROJECT_ARCHIVE: _project(lambda a, p: is_manager(a, p) and not p.archived),
     Action.PROJECT_RESTORE: _project(lambda a, p: is_manager(a, p) and p.archived),
+    # Packet 154 (AC-10 notes 2 to 5, PR-05, DEC-27): the owner with the Contributor role or an
+    # administrator. Completed and Cancelled projects accept a change, an archived project does not.
+    Action.PROJECT_SET_RAG: _project(lambda a, p: is_manager(a, p) and not p.archived),
+    # Packet 154 (AC-10 note 6, DEC-62.12): the current owner and administrators, in every state.
+    Action.PROJECT_HISTORY_READ: _project(is_manager),
     # AC-02: no project board for Portfolio viewers.
     Action.PROJECT_BOARD_READ: _project(lambda actor, project: actor.is_contributor),
     # David's decision 2026-12-04 (DEC-32 to record): every enabled role lists teams.

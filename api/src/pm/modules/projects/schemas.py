@@ -4,6 +4,9 @@
 AC-02: it has no task record, only the task counts of PR-03 and D-03.C (packet 012).
 `ProjectManagerView` adds the revision and the grant list, which only the owner and
 administrators read (AC-12).
+
+Packet 154 (PR-05, AC-10 note 6): `ProjectView.rag` is the current RAG entry for every reader of
+the project. Earlier entries are only in the project history (`ProjectHistoryPage`).
 """
 
 from __future__ import annotations
@@ -15,7 +18,14 @@ from typing import Annotated, Literal, Self
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from pm.common.text import StorableText
-from pm.modules.projects.enums import PROJECT_NAME_MAX, LifecycleStatus, Priority, Visibility
+from pm.modules.projects.enums import (
+    PROJECT_NAME_MAX,
+    RAG_REASON_MAX,
+    LifecycleStatus,
+    Priority,
+    RagRating,
+    Visibility,
+)
 from pm.modules.tasks.enums import DESCRIPTION_MAX
 
 
@@ -35,9 +45,18 @@ def _nonblank(value: str) -> str:
     return value
 
 
+# Packet 154 (PR-02, PR-05, DEC-62.11): a required, nonblank reason of at most 500 characters. A
+# longer reason gets 422. It is never cut.
+RagReason = Annotated[
+    StorableText, Field(min_length=1, max_length=RAG_REASON_MAX), AfterValidator(_nonblank)
+]
+
+
 class ProjectCreate(_Strict):
     """PR-02 at creation (AC-05). The creator becomes the owner and the status is Planned, so
-    the body has neither. Extra fields are refused."""
+    the body has neither. Extra fields are refused. Packet 154 (PR-02, PR-05): an optional RAG
+    rating with its reason, both present or both absent. Without them the project is Not rated
+    (DEC-62.11). A new project is already Not rated, so `not_rated` gets 422."""
 
     name: Annotated[
         StorableText, Field(min_length=1, max_length=PROJECT_NAME_MAX), AfterValidator(_nonblank)
@@ -47,6 +66,8 @@ class ProjectCreate(_Strict):
     target_date: datetime.date | None = None
     priority: Priority = Priority.MEDIUM
     visibility: Visibility = Visibility.ORGANISATION
+    rag: RagRating | None = None
+    rag_reason: RagReason | None = None
 
     @model_validator(mode="after")
     def _target_not_before_start(self) -> Self:
@@ -54,6 +75,23 @@ class ProjectCreate(_Strict):
         if self.start_date and self.target_date and self.target_date < self.start_date:
             raise ValueError("target_date must not be before start_date")
         return self
+
+    @model_validator(mode="after")
+    def _rating_with_reason(self) -> Self:
+        """Packet 154 (PR-02): a rating needs its reason, and a reason needs its rating."""
+        if (self.rag is None) != (self.rag_reason is None):
+            raise ValueError("rag and rag_reason must be present together")
+        if self.rag is RagRating.NOT_RATED:
+            raise ValueError("a new project is Not rated: send no rating")
+        return self
+
+
+class RagChange(_Strict):
+    """Packet 154 (PR-02, PR-05, AT-93): `PUT /api/v1/projects/{project_id}/rag`. `not_rated`
+    returns a rated project to Not rated. The reason is required, as for any change (DEC-27)."""
+
+    rating: RagRating
+    reason: RagReason
 
 
 CLEARABLE = frozenset({"description", "start_date", "target_date"})  # packet 150: null clears
@@ -97,6 +135,17 @@ class TaskCounts(_Strict):
     done: int = 0
 
 
+class RagView(_Strict):
+    """Packet 154 (PR-05, AC-10 note 6, AT-91): the current RAG entry. Every reader of the project
+    reads it, a Portfolio viewer too. A project that was never rated has `not_rated` and nulls.
+    A project returned to Not rated keeps the reason, the time and the person of that entry."""
+
+    rating: RagRating
+    reason: str | None
+    set_at: datetime.datetime | None
+    set_by: NamedRef | None
+
+
 class ProjectView(_Strict):
     id: uuid.UUID
     display_id: str
@@ -110,6 +159,7 @@ class ProjectView(_Strict):
     target_date: datetime.date | None
     priority: Priority
     task_counts: TaskCounts
+    rag: RagView
 
 
 class GrantView(_Strict):
@@ -144,5 +194,50 @@ class InactiveOwnerProject(_Strict):
 
 class InactiveOwnerPage(_Strict):
     items: list[InactiveOwnerProject]
+    total: int
+    next_cursor: str | None
+
+
+class _HistoryEntry(_Strict):
+    id: uuid.UUID
+    occurred_at: datetime.datetime
+    actor: NamedRef
+
+
+class ProjectEditedEntry(_HistoryEntry):
+    """Packet 150: the names of the changed standard fields, never their values."""
+
+    action: Literal["project.edited"]
+    fields: list[str]
+
+
+class LifecycleChangedEntry(_HistoryEntry):
+    """Packet 150: an edit that changed the status, with the old and the new status."""
+
+    action: Literal["project.lifecycle_changed"]
+    fields: list[str]
+    from_status: LifecycleStatus
+    to_status: LifecycleStatus
+
+
+class RagChangedEntry(_HistoryEntry):
+    """Packet 154 (PR-05): the value and the reason of one RAG change. The entry also holds the
+    actor and the time."""
+
+    action: Literal["project.rag_changed"]
+    rating: RagRating
+    reason: str
+
+
+ProjectHistoryEntry = Annotated[
+    ProjectEditedEntry | LifecycleChangedEntry | RagChangedEntry, Field(discriminator="action")
+]
+
+
+class ProjectHistoryPage(_Strict):
+    """Packet 154 (DEC-62.12, AC-10 note 6): the project history, newest first. Only the current
+    owner with the Contributor role and administrators read it."""
+
+    items: list[ProjectHistoryEntry]
     total: int
     next_cursor: str | None

@@ -27,6 +27,9 @@ class ActivityAction(StrEnum):
     # Audience `project_owner_and_administrators`. The details hold key names, never text.
     PROJECT_EDITED = "project.edited"
     PROJECT_LIFECYCLE_CHANGED = "project.lifecycle_changed"
+    # Packet 154 (PR-05, migration 0017): the rating and its reason. PR-05 keeps the reason in the
+    # entry. The audience is the owner and administrators, as above.
+    PROJECT_RAG_CHANGED = "project.rag_changed"
 
 
 class Audience(StrEnum):

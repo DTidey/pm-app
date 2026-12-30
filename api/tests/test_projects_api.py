@@ -22,6 +22,8 @@ ORDER = [fixture.name for fixture in PROJECTS]
 VIEW_KEYS = {"id", "display_id", "name", "owner", "visibility", "lifecycle_status", "archived"}
 # Packet 012 AC13: the PR-02 fields and the PR-03 task counts, for every audience.
 VIEW_KEYS |= {"description", "start_date", "target_date", "priority", "task_counts"}
+# Packet 154 (PR-05, AC-10 note 6): the current RAG entry, for every audience.
+VIEW_KEYS |= {"rag"}
 
 
 def _in_order(selected: set[str] | tuple[str, ...]) -> list[str]:
