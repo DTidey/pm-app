@@ -65,7 +65,7 @@ def test_single_head() -> None:
 def test_lists_match_the_enums() -> None:
     migration = _migration("0016_project_edit")
     assert migration.NEW_ACTIONS == _migration("0017_project_rag").OLD_ACTIONS
-    newer = {"project.rag_changed"}
+    newer = {"project.rag_changed", "task.archived", "task.restored"}  # packets 154 and 157
     assert sorted(migration.NEW_ACTIONS) == sorted(set(ActivityAction) - newer)
     assert migration.OLD_ACTIONS == _migration("0013_assignee_replaced").NEW_ACTIONS
     assert sorted(migration.NEW_EVENT_TYPES) == sorted(event.value for event in EventType)

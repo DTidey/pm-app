@@ -37,19 +37,22 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
     assert _granted(owner_engine, "activity") == {"SELECT", "INSERT"}
 
 
-# AC1: one head, and 0017 is on 0016
+# AC1: one head, and 0017 is on 0016. Packet 157: 0019 is the head now
 def test_single_head() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0017"]
+    assert len(script.get_heads()) == 1
     revision = script.get_revision("0017")
     assert revision is not None and revision.down_revision == "0016"
 
 
 # AC1: the action list is exactly the enum, from which the model derives the check. The old list
-# is the list of revision 0016
+# is the list of revision 0016. Packet 157: revision 0019 adds the task archive actions, so the
+# actions are those of 0019 before it
 def test_lists_match_the_enum() -> None:
     migration = _migration("0017_project_rag")
-    assert sorted(migration.NEW_ACTIONS) == sorted(action.value for action in ActivityAction)
+    assert migration.NEW_ACTIONS == _migration("0019_task_archive").OLD_ACTIONS
+    newer = {"task.archived", "task.restored"}
+    assert sorted(migration.NEW_ACTIONS) == sorted(set(ActivityAction) - newer)
     assert migration.OLD_ACTIONS == _migration("0016_project_edit").NEW_ACTIONS
     assert set(migration.NEW_ACTIONS) - set(migration.OLD_ACTIONS) == {"project.rag_changed"}
 

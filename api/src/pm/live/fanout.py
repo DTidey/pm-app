@@ -46,8 +46,8 @@ logger = logging.getLogger(__name__)
 PROJECT_BOARD = "project"  # the `boards` value of the project board (spec 026)
 TEAM_BOARD = "team"  # packet 081: the `boards` value of the team board
 # Packet 153 (spec 147 section h): the `column.changed` changes that alter the column totals of a
-# project page. `task.left_board` alters them too. I4-12a adds the archive change here
-COUNT_CHANGES = frozenset({Change.CREATED, Change.WORKFLOW, Change.SCOPE})
+# project page. `task.left_board` alters them too. Packet 157 (I4-12a): a task restore too
+COUNT_CHANGES = frozenset({Change.CREATED, Change.WORKFLOW, Change.SCOPE, Change.ARCHIVE})
 
 # Packet 102: the watched topics of one kind. The registry gives its topic index.
 type Watched = Callable[[TopicKind], Iterable[Topic]]

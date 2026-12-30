@@ -173,6 +173,9 @@ API_WRITE_ROUTES = {
     "/api/v1/tasks/bulk",
     # Packet 154: the RAG change. Viewers get 403 or 404 (test_project_rag_api.py).
     "/api/v1/projects/{project_id}/rag",
+    # Packet 157: the task archive and restore. Viewers get 404 (test_task_archive_api.py).
+    "/api/v1/tasks/{task_id}/archive",
+    "/api/v1/tasks/{task_id}/restore",
 }
 # The routes outside /api/v1. None of them reads a team table.
 OTHER_ROUTES = {

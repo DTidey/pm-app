@@ -38,6 +38,9 @@ class Change(StrEnum):
     # Packet 153 (spec 147 section h): the task counts of a project page changed. No write uses
     # it: the hub maps the project board events to it
     COUNTS = "counts"
+    # Packet 157 (spec 147 section h, P ARCHITECTURE.md 6.1): a task archive or restore. Board
+    # events of a restore, and the task page event of both.
+    ARCHIVE = "archive"
 
 
 class Channel(StrEnum):

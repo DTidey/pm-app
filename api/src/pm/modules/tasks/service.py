@@ -93,6 +93,7 @@ def card_statement(actor: Actor) -> Select[tuple[object, ...]]:
             team.c.name.label("team_name"),
             project.c.display_number.label("project_display_number"),
             project.c.name.label("project_name"),
+            project.c.archived.label("project_archived"),  # packet 157 (D-06 labels)
             needs_active_assignee().label("needs_active_assignee"),
         )
     )

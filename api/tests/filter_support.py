@@ -15,6 +15,7 @@ from task_support import board, column, create_task
 
 PEOPLE_KEYS = {"items", "total", "next_cursor"}
 MY_TASK_KEYS = {"id", "display_id", "title", "status", "team", "project"}
+MY_TASK_KEYS = MY_TASK_KEYS | {"archive_labels"}  # packet 157 (D-06)
 MY_PAGE_KEYS = {"items", "total", "next_cursor"}
 OPTION_KEYS = {"teams", "projects"}
 

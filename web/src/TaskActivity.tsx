@@ -65,6 +65,10 @@ export function describe(entry: ActivityEntry): string {
       return `Replaced ${personName(entry.removed_assignee)} with ${personName(entry.added_assignee)} as an assignee.`;
     case "task.comment_added":
       return "Added a comment.";
+    case "task.archived": // packet 157 (ACT-01)
+      return "Archived the task.";
+    case "task.restored":
+      return "Restored the task.";
     case "task.custom_values_changed":
       return entry.changes.length === 0 ? "Changed custom fields." : `Changed ${entry.changes.map(valueChange).join("; ")}.`;
     case "task.custom_values_removed":

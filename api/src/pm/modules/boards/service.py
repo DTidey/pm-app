@@ -91,14 +91,19 @@ def board_population(scope: BoardScope) -> list[ColumnElement[bool]]:
 
     Project board: readable tasks of the project without own archive flag. Team board (KB-02,
     D-06 "Unarchived only"): readable tasks of the team, project and operational together,
-    without own archive flag and without an archived project."""
+    without own archive flag and without an archived project. Packet 157 (D-06, AT-26.2): the
+    project board of an archived project holds no task either."""
     if scope.board is Board.TEAM:
         return [
             task.c.team_id == scope.scope_id,
             task.c.archived.is_(False),
             or_(task.c.project_id.is_(None), project.c.archived.is_(False)),
         ]
-    return [task.c.project_id == scope.scope_id, task.c.archived.is_(False)]
+    return [
+        task.c.project_id == scope.scope_id,
+        task.c.archived.is_(False),
+        project.c.archived.is_(False),
+    ]
 
 
 def _on_board(scope: BoardScope) -> list[ColumnElement[bool]]:
