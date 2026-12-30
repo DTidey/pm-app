@@ -41,7 +41,7 @@ Path: `docs/test-plans/157-task-archive-writes.md`
 
 The API tests are in `api/tests/`. The web tests are in `web/src/`. The browser test is `e2e/tests/task-archive.spec.ts`.
 
-- AC1: `test_task_archive_migration.py`: `test_runtime_role_privileges`, `test_revision_on_0017`, `test_lists_match_the_enum`, `test_check_at_head`, `test_upgrade_downgrade_upgrade`, `test_adversarial_entries`. `test_database.py::test_alembic_upgrade_and_downgrade` (head `0019`). `test_project_rag_migration.py` no longer pins `0017` as the head.
+- AC1: `test_task_archive_migration.py`: `test_runtime_role_privileges`, `test_revision_on_0018` (one head, `0019` on `0018`), `test_lists_match_the_enum`, `test_check_at_head`, `test_upgrade_downgrade_upgrade`, `test_adversarial_entries`. `test_database.py::test_alembic_upgrade_and_downgrade` (head `0019`). `test_project_rag_migration.py` and `test_progress_update_migration.py` no longer pin `0017` or `0018` as the head.
 - AC2: `test_task_archive_api.py`: `test_at27_7_9_at78_6_7_who_can_archive_and_restore`, `test_operational_task_ac17`, `test_at27_10_at38_36_viewer_gets_missing_task`, `test_at27_13_22_ungranted_contributor_not_found`, `test_suspended_actor`.
 - AC3: `test_task_archive_api.py::test_every_lifecycle_state` (Planned, Active, On Hold, Completed, Cancelled, archived project), `test_at121_67_state_kept`. `test_task_archive_live.py::test_archive_bump_and_events`, `test_restore_bump_and_events`.
 - AC4: `test_task_archive_api.py::test_at78_if_match`, `test_unchanged_requests`, `test_stale_before_unchanged`. `test_task_archive_live.py::test_refusals_write_nothing`.

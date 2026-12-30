@@ -32,3 +32,12 @@
 - Vitest covers the `403` denial message and the generic failure with the Dialog open.
 - The packet Markdown has no modal verb of possibility.
 - The full `make e2e-dev` runs once on the final commit.
+
+## 2026-12-30: merge of main (packets 155 and 156)
+
+- Packet 155 merged first with `0018_progress_update.py` on `0017`. So `0019_task_archive.py` now has `down_revision = "0018"`. The repository has one head, `0019`.
+- Revision `0018` does not change `ck_activity_action`. So `OLD_ACTIONS` of `0019` stays the action list of `0017`, and the downgrade restores that list.
+- The head tests of packets 154 and 155 now pin `0019`. `test_task_archive_migration.py` pins one head and `0019` on `0018`.
+- Both `archive_support` and `update_support` export `restore`. `test_write_inventory.py` imports the task restore as `restore_task`, so the lines of packet 155 stay unchanged.
+- Shared inventories, problem types and live event kinds keep the lines of main first, then the lines of this packet.
+- No interaction between the two features. A progress update is a project-level record and reads no task row. The task archive reads no progress update.

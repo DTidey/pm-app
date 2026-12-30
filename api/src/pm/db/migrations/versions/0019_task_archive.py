@@ -3,14 +3,14 @@
 `ck_activity_action` adds `task.archived` and `task.restored` (ACT-01). Nothing else changes.
 
 The revision number follows the merge order (the `0005` rule): spec 147 names the row `0021`, and
-packet 155 holds `0018`. So this revision is `0019` on `0017`. The packet that merges second
-re-points its `down_revision` at rebase.
+packet 155 merged first with `0018`. So this revision is `0019` on `0018`. Revision `0018` does
+not change `ck_activity_action`, so the old action list is the list of revision `0017`.
 
 No grant: the runtime role already has UPDATE on `task` (revision 0004) and SELECT and INSERT on
 `activity` (revision 0004).
 
 Revision ID: 0019
-Revises: 0017
+Revises: 0018
 Create Date: 2026-12-30
 
 """
@@ -21,7 +21,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "0019"
-down_revision: str | Sequence[str] | None = "0017"
+down_revision: str | Sequence[str] | None = "0018"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -20,7 +20,8 @@ from fastapi.routing import APIRoute, iter_route_contexts
 import pm.modules
 from access_support import World
 from admin_support import DATA, PLATFORM, send
-from archive_support import archive, restore
+from archive_support import archive
+from archive_support import restore as restore_task
 from asgi_client import Result
 from bulk_support import BULK, PREVIEW, bulk, team_body
 from comment_support import add_comment, edit_comment, enable_comments, moderate
@@ -36,9 +37,17 @@ from pm.policy.dependencies import InteractiveActor
 from rag_support import put_rag
 from task_support import create_task, insert_task, move, post, reorder
 from test_project_edit_api import patch_project
+from update_support import correct, publish, restore, withdraw
 
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 Call = Callable[[Browser, World, dict[str, Any]], Awaitable[Result]]
+
+
+async def _publish(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    """Packet 155: the progress update that the next three entries change."""
+    result = await publish(browser, project_id("Intranet refresh"), "Inventory")
+    made["update"] = result.json()["id"]
+    return result
 
 
 async def _create_task(browser: Browser, world: World, made: dict[str, Any]) -> Result:
@@ -200,10 +209,21 @@ REQUESTS: dict[tuple[str, str], Call] = {
     ("PUT", "/api/v1/projects/{project_id}/rag"): lambda b, w, m: put_rag(
         b, project_id("Board pack"), "amber"
     ),
+    # Packet 155: publish, correct, withdraw and restore one progress update, in this order.
+    ("POST", "/api/v1/projects/{project_id}/updates"): _publish,
+    ("POST", "/api/v1/progress-updates/{update_id}/correct"): lambda b, w, m: correct(
+        b, m["update"], "Inventory 2", "Inventory"
+    ),
+    ("POST", "/api/v1/progress-updates/{update_id}/withdraw"): lambda b, w, m: withdraw(
+        b, m["update"], "Inventory", if_match=2
+    ),
+    ("POST", "/api/v1/progress-updates/{update_id}/restore"): lambda b, w, m: restore(
+        b, m["update"], "Inventory"
+    ),
     # Packet 157: the task archive and restore, each one access-change write, on a task row that
     # the test writes outside the API.
     ("POST", "/api/v1/tasks/{task_id}/archive"): _archive,
-    ("POST", "/api/v1/tasks/{task_id}/restore"): lambda b, w, m: restore(b, m["archived"], 2),
+    ("POST", "/api/v1/tasks/{task_id}/restore"): lambda b, w, m: restore_task(b, m["archived"], 2),
 }
 
 

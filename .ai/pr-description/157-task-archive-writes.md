@@ -36,7 +36,7 @@
 
 ## Tests
 
-- [x] AC1: Migration `0019` on `0017` adds `task.archived` and `task.restored` to `ck_activity_action`. The downgrade keeps the history rows with a `NOT VALID` check. The runtime privileges on `task` and `activity` stay exact.
+- [x] AC1: Migration `0019` on `0018` adds `task.archived` and `task.restored` to `ck_activity_action`. The downgrade keeps the history rows with a `NOT VALID` check. The runtime privileges on `task` and `activity` stay exact.
 - [x] AC2: A Contributor or administrator who reads the task archives and restores it (AC-14, AT-27). An operational task follows AC-17. A Portfolio viewer and a Contributor who cannot read the task get the `404` of a missing task (AT-27.10, AT-38.36), and no event names the task.
 - [x] AC3: Archive and restore succeed in every lifecycle state, also on an archived project (LIF-03). Each write bumps the disclosure revision once and writes `access.changed` with the task, the project and the team (AC-25 rule 20).
 - [x] AC4: `If-Match` holds the scope revision. A missing tag gives `428`. A stale tag gives `409` with the current detail (AT-78). An unchanged request gives `422`. A refused request changes nothing and bumps nothing.
@@ -74,7 +74,7 @@ AT cases (test names in `api/tests/` unless stated):
 
 ## Items for the approver
 
-- Migration number: spec 147 names the I4-12a migration `0021`. Revisions follow the merge order, and packet 155 holds `0018`. So this packet adds `0019` with `down_revision = "0017"`. With packet 155 the repository has two heads until Hermes re-points the `down_revision` of the packet that merges second. This is expected. The content is exactly the `0021` row: two activity actions, no grant.
+- Migration number: spec 147 names the I4-12a migration `0021`. Revisions follow the merge order, and packet 155 merged first with `0018`. So this packet adds `0019` with `down_revision = "0018"`. The repository has one head, `0019`. The content is exactly the `0021` row: two activity actions, no grant.
 - Disclosure bump and timeouts: each archive and restore runs with `access_change=True` and `Timeouts(lock="2s", statement="10s")` (DEC-62.15). It bumps the disclosure revision in the same transaction and writes `access.changed {kind, task_id, project_id, team_id}`.
 - Restore ranks (AT-95.14, DEC-50.4): with no project, the bottom of the team board column. With an unarchived project, the bottom on the project board and the team board. Inside an archived project, the flag clears and no rank changes (LIF-02, AT-26). The column locks of a restore are taken in key order before the task row (DEC-29.4). An archive changes no rank.
 - Viewer answer: the brief asked for `403` for a viewer. The approved catalogue cases AT-27.10 and AT-38.36 to AT-38.38 (C, AC-02) ask for "the answer for a missing task". A viewer reads no task record, so this packet answers `404`, as every other task write does.
@@ -89,7 +89,7 @@ AT cases (test names in `api/tests/` unless stated):
 - I4-12b (project archive and restore, migration `0022`), I4-12c (the LIF-03 suite), I4-13 (archived views, archive switches, the archived project board notice), I4-14 (bulk archive).
 - The two-browser parts of AT-62.45 to AT-62.49. This packet proves their events and frames at the API level.
 - ARCHITECTURE.md 4.5 and 6.1: record the two `422` answers and that a task archive writes no `project.changed {change: archive}` row.
-- Hermes: re-point the `down_revision` of packet 155 or of this packet, whichever merges second.
+- None for the migration order. Packet 155 merged first, and `0019` is on `0018`.
 
 ## Review round 2
 

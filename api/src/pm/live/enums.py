@@ -38,6 +38,11 @@ class Change(StrEnum):
     # Packet 153 (spec 147 section h): the task counts of a project page changed. No write uses
     # it: the hub maps the project board events to it
     COUNTS = "counts"
+    # Packet 155 (spec 147 sections c and h): a progress update was published, corrected or
+    # restored. The frame holds no text (AC-27 rule 6)
+    UPDATES = "updates"
+    # Packet 155 (AC-27 rule 11, AT-87): a progress update was withdrawn. The frame holds no text
+    WITHDRAWN = "withdrawn"
     # Packet 157 (spec 147 section h, P ARCHITECTURE.md 6.1): a task archive or restore. Board
     # events of a restore, and the task page event of both.
     ARCHIVE = "archive"

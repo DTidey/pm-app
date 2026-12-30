@@ -37,7 +37,8 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
     assert _granted(owner_engine, "activity") == {"SELECT", "INSERT"}
 
 
-# AC1: one head, and 0017 is on 0016. Packet 157: 0019 is the head now
+# AC1: one head, and 0017 is on 0016. Packet 155: 0018 is the head now. Packet 157: 0019 is
+# the head now
 def test_single_head() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
     assert len(script.get_heads()) == 1

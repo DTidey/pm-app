@@ -63,6 +63,7 @@ from pm.modules.fields import router as fields_router
 from pm.modules.memberships import router as memberships_router
 from pm.modules.my_tasks import router as my_tasks_router
 from pm.modules.notifications import router as notifications_router
+from pm.modules.progress_updates import router as progress_updates_router
 from pm.modules.projects import router as projects_router
 from pm.modules.search import router as search_router
 from pm.modules.tasks import router as tasks_router
@@ -232,6 +233,7 @@ def create_app(
     app.include_router(my_tasks_router.router)
     app.include_router(search_router.router)
     app.include_router(notifications_router.router)
+    app.include_router(progress_updates_router.router)
     app.include_router(live_router.router)
     document_session_binding(app)  # packet 051 round 2 (DEC-19)
     return app

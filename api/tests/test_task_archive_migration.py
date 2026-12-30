@@ -1,8 +1,8 @@
 """Alembic revision 0019: the task archive and restore actions -- packet 157 AC1.
 
 Spec 147 section i, the `0021` row (I4-12a): `ck_activity_action` adds `task.archived` and
-`task.restored`. The revision number follows the merge order, so it is `0019` on `0017`. No grant:
-the runtime privileges on `task` and `activity` stay exact.
+`task.restored`. The revision number follows the merge order, so it is `0019` on `0018` (packet
+155). No grant: the runtime privileges on `task` and `activity` stay exact.
 """
 
 from __future__ import annotations
@@ -32,15 +32,16 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
     assert _granted(owner_engine, "activity") == {"SELECT", "INSERT"}
 
 
-# AC1: 0019 is on 0017, the head at the base of this packet
-def test_revision_on_0017() -> None:
+# AC1: one head, and 0019 is on 0018 (packet 155, merged first)
+def test_revision_on_0018() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
+    assert script.get_heads() == ["0019"]
     revision = script.get_revision("0019")
-    assert revision is not None and revision.down_revision == "0017"
+    assert revision is not None and revision.down_revision == "0018"
 
 
 # AC1: the action list is exactly the enum, from which the model derives the check. The old list
-# is the list of revision 0017
+# is the list of revision 0017: revision 0018 does not change the check
 def test_lists_match_the_enum() -> None:
     migration = _migration("0019_task_archive")
     assert sorted(migration.NEW_ACTIONS) == sorted(action.value for action in ActivityAction)
@@ -59,7 +60,7 @@ def test_check_at_head(owner_engine: Engine) -> None:
 def fresh_database(
     owner_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[Config, Engine]]:
-    """A new database at revision 0017, migrated with the runtime role grants."""
+    """A new database at revision 0018, migrated with the runtime role grants."""
     name = f"pm_task_archive_{uuid.uuid4().hex[:12]}"
     admin = create_engine(owner_url, isolation_level="AUTOCOMMIT")
     try:
@@ -71,7 +72,7 @@ def fresh_database(
     monkeypatch.setenv("PM_MIGRATION_DATABASE_URL", url)
     monkeypatch.setenv("PM_RUNTIME_DATABASE_ROLE", RUNTIME_ROLE)
     config = Config(str(ALEMBIC_INI))
-    command.upgrade(config, "0017")
+    command.upgrade(config, "0018")
     engine = create_engine(url)
     yield config, engine
     engine.dispose()
@@ -114,7 +115,7 @@ def _entry(engine: Engine, user_id: uuid.UUID, task_id: uuid.UUID | None, action
     )
 
 
-# AC1: 0017 refuses both actions. After the upgrade both are accepted. The downgrade keeps the
+# AC1: 0018 refuses both actions. After the upgrade both are accepted. The downgrade keeps the
 # history rows (NOT VALID check) and refuses new ones. The upgrade runs again with the same
 # privileges
 def test_upgrade_downgrade_upgrade(fresh_database: tuple[Config, Engine]) -> None:
@@ -126,7 +127,7 @@ def test_upgrade_downgrade_upgrade(fresh_database: tuple[Config, Engine]) -> Non
     command.upgrade(config, "0019")
     for action in sorted(NEW):
         _entry(engine, user_id, task_id, action)
-    command.downgrade(config, "0017")
+    command.downgrade(config, "0018")
     assert scalar(engine, "SELECT count(*) FROM activity") == 2
     assert scalar(engine, VALIDATED, name="ck_activity_action") is False
     with pytest.raises(IntegrityError, match="ck_activity_action"):

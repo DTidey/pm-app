@@ -161,8 +161,8 @@ Reason for `422` on an unchanged request: spec 147 does not decide it. The neare
 ### Migration `0019`
 
 - Spec 147 names the I4-12a migration `0021`. Revision numbers follow the merge order (the `0005` rule). Packet 155 holds `0018`.
-- So this packet adds `0019_task_archive.py` with `down_revision = "0017"`, the head at the base of this packet.
-- Packet 155 also has `down_revision = "0017"`. So the repository has two heads until Hermes re-points the `down_revision` of the packet that merges second. This is expected.
+- Packet 155 merged first, with `0018` on `0017`. So this packet adds `0019_task_archive.py` with `down_revision = "0018"`. The repository has one head, `0019`.
+- Revision `0018` does not change `ck_activity_action`. So the old action list of `0019` is the list of revision `0017`.
 - Content: `ck_activity_action` adds `task.archived` and `task.restored`. No grant: the runtime role has `UPDATE` on `task` and `INSERT` on `activity`.
 - The downgrade restores the older check as `NOT VALID`. So it deletes no history.
 
@@ -208,7 +208,7 @@ If-Match: "1"
 
 ## Acceptance criteria
 
-- AC1: Migration `0019` on `0017` adds `task.archived` and `task.restored` to `ck_activity_action`. The downgrade keeps the history rows with a `NOT VALID` check. The runtime privileges on `task` and `activity` stay exact.
+- AC1: Migration `0019` on `0018` adds `task.archived` and `task.restored` to `ck_activity_action`. The downgrade keeps the history rows with a `NOT VALID` check. The runtime privileges on `task` and `activity` stay exact.
 - AC2: A Contributor or administrator who reads the task archives and restores it (AC-14, AT-27). An operational task follows AC-17. A Portfolio viewer and a Contributor who cannot read the task get the `404` of a missing task (AT-27.10, AT-38.36), and no event names the task.
 - AC3: Archive and restore succeed in every lifecycle state, also on an archived project (LIF-03). Each write bumps the disclosure revision once and writes `access.changed` with the task, the project and the team (AC-25 rule 20).
 - AC4: `If-Match` holds the scope revision. A missing tag gives `428`. A stale tag gives `409` with the current detail (AT-78). An unchanged request gives `422`. A refused request changes nothing and bumps nothing.
@@ -256,7 +256,7 @@ If-Match: "1"
 - ARCHITECTURE.md 6.1: record that a task archive writes no `project.changed {change: archive}` row. The counts mapping covers the project page.
 - I4-13: the notice on the empty project board of an archived project (spec 147 section e).
 - The browser parts of AT-62.45 to AT-62.49 (two browsers, live). This packet proves their events and frames at the API level. A later live browser test or the I4-19 run checks them in two browsers.
-- Hermes: re-point the `down_revision` of packet 155 or of this packet, whichever merges second.
+- None for the migration order. Packet 155 merged first, and `0019` is on `0018`.
 
 ## Decision log
 

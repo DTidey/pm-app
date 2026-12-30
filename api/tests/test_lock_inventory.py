@@ -308,6 +308,9 @@ SITES: dict[Site, list[str]] = {
     # Packet 150: a project history entry has no `task_id`, so its foreign key check locks no task
     # row. The project edit locks only `disclosure_revision`, the project row and the outbox.
     ("pm.modules.activity.service", "record_project_activity", "insert activity"): ["other table"],
+    # Packet 155: a correction, a withdrawal and a restoration lock one `progress_update` row FOR
+    # UPDATE, after `disclosure_revision` and the project row FOR SHARE. No task row.
+    ("pm.modules.progress_updates.service", "_locked_update", "for"): ["other table"],
     # Packet 157: step 3 for a restore that enters a board, step 4 the task row, then one UPDATE
     ("pm.modules.tasks.archive", "change_archive.work", "lock_columns"): ["task restore"],
     ("pm.modules.tasks.archive", "change_archive.work", "_lock_task"): [
