@@ -59,6 +59,11 @@ class Action(StrEnum):
     AUDIT_READ = "audit.read"
     MY_TASKS_READ = "my_tasks.read"
     INBOX_USE = "inbox.use"
+    # Packet 155 (spec 147 section c): written progress updates.
+    PROGRESS_UPDATE_PUBLISH = "progress_update.publish"
+    PROGRESS_UPDATE_CORRECT = "progress_update.correct"
+    PROGRESS_UPDATE_RESTORE = "progress_update.restore"
+    PROGRESS_UPDATE_REVISIONS_READ = "progress_update.revisions.read"
 
 
 @dataclass(frozen=True)
@@ -359,6 +364,15 @@ _RULES: dict[str, Rule] = {
     Action.MY_TASKS_READ: _no_record(lambda actor: actor.is_contributor),
     # Packet 031, AC-21 (NT-01-NT-03): Contributors and administrators use their own inbox.
     Action.INBOX_USE: _no_record(lambda actor: actor.is_contributor),
+    # Packet 155 (AC-10, LIF-03 "Add a progress update"): the owner or an administrator publishes
+    # in the Open and Closed states, not on an archived project.
+    Action.PROGRESS_UPDATE_PUBLISH: _project(lambda a, p: is_manager(a, p) and not p.archived),
+    # PUB-01, AC-20, LIF-02 exception: the owner or an administrator corrects or withdraws in every
+    # state. The current owner also corrects an update of a former owner (AC-10).
+    Action.PROGRESS_UPDATE_CORRECT: _project(is_manager),
+    # AC-20: only administrators restore and read the retained bodies, in every state.
+    Action.PROGRESS_UPDATE_RESTORE: _project(lambda actor, project: actor.is_administrator),
+    Action.PROGRESS_UPDATE_REVISIONS_READ: _project(lambda actor, project: actor.is_administrator),
 }
 
 

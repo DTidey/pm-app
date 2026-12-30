@@ -35,9 +35,17 @@ from pm.policy.dependencies import InteractiveActor
 from rag_support import put_rag
 from task_support import create_task, move, post, reorder
 from test_project_edit_api import patch_project
+from update_support import correct, publish, restore, withdraw
 
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 Call = Callable[[Browser, World, dict[str, Any]], Awaitable[Result]]
+
+
+async def _publish(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    """Packet 155: the progress update that the next three entries change."""
+    result = await publish(browser, project_id("Intranet refresh"), "Inventory")
+    made["update"] = result.json()["id"]
+    return result
 
 
 async def _create_task(browser: Browser, world: World, made: dict[str, Any]) -> Result:
@@ -190,6 +198,17 @@ REQUESTS: dict[tuple[str, str], Call] = {
     # of Board pack.
     ("PUT", "/api/v1/projects/{project_id}/rag"): lambda b, w, m: put_rag(
         b, project_id("Board pack"), "amber"
+    ),
+    # Packet 155: publish, correct, withdraw and restore one progress update, in this order.
+    ("POST", "/api/v1/projects/{project_id}/updates"): _publish,
+    ("POST", "/api/v1/progress-updates/{update_id}/correct"): lambda b, w, m: correct(
+        b, m["update"], "Inventory 2", "Inventory"
+    ),
+    ("POST", "/api/v1/progress-updates/{update_id}/withdraw"): lambda b, w, m: withdraw(
+        b, m["update"], "Inventory", if_match=2
+    ),
+    ("POST", "/api/v1/progress-updates/{update_id}/restore"): lambda b, w, m: restore(
+        b, m["update"], "Inventory"
     ),
 }
 

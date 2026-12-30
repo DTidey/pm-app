@@ -71,11 +71,12 @@ async def test_readyz_ready_over_tls(runtime_url: str) -> None:
 # Packet 077 AC1: head is 0011. Packet 084 AC1: head is 0012. Packet 087 AC8: head is 0013.
 # Packet 104 AC2: head is 0014. Packet 110 AC1: head is 0015. Packet 150 AC10: head is 0016.
 # Packet 154 AC1: head is 0017.
+# Packet 155 AC1: head is 0018.
 def test_alembic_upgrade_and_downgrade(owner_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PM_MIGRATION_DATABASE_URL", owner_url)
     config = Config(str(ALEMBIC_INI))
     command.upgrade(config, "head")
-    assert _alembic_versions(owner_url) == ["0017"]
+    assert _alembic_versions(owner_url) == ["0018"]
     command.downgrade(config, "base")
     assert _alembic_versions(owner_url) == []
 
