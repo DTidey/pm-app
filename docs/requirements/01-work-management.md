@@ -16,7 +16,7 @@ Requirement status markers use the legend in 00-overview: **C** Confirmed, **P**
 
 DEC-31 marker part 2 applies the markers of DEC-31.2 and DEC-31.4 to this document (refer to 07-decision-register, section 5.10, marker progress). The P parts of LIF-03, D-06, CF-16 and CF-17 stayed P until the approver confirmed the DEC-31.4 scope (DEC-37.3). Parts that depended on another scope-note ID (AC-29 or RCF-07) also stayed P. (added 2026-12-03, DEC-31) (revised 2026-12-06, DEC-37) Superseded by DEC-37: "The P parts of LIF-03, D-06, CF-16 and CF-17 stay P until the approver confirms the DEC-31.4 scope. Parts that depend on another scope-note ID (AC-29 or RCF-07) also stay P."
 
-DEC-37.3 confirms the DEC-31.4 scope note (07-decision-register, section 5.16). The P parts of LIF-03, D-06, CF-16 and CF-17 are now C. The parts that waited for AC-29 or RCF-07 are also C. Parts with another P source stay P, for example PUB-04, the RAG default and the limits in section 12.1. (added 2026-12-06, DEC-37)
+DEC-37.3 confirms the DEC-31.4 scope note (07-decision-register, section 5.16). The P parts of LIF-03, D-06, CF-16 and CF-17 are now C. The parts that waited for AC-29 or RCF-07 are also C. Parts with another P source stay P, for example PUB-04, the RAG default and the limits in section 12.1. (added 2026-12-06, DEC-37) C (DEC-62.11): DEC-62.11 adopts the RAG default and some limits of section 12.1. The other limits of section 12.1 stay P. (added 2026-12-29, DEC-62)
 
 Related documents:
 
@@ -112,7 +112,7 @@ Note: The narrow-screen grouped list (KX-09), My tasks (MY-01) and the inbox (NT
 
 **PR-01  C.** Provide a combined list of all projects the current user can view, and allow work from several teams within each project.
 
-**PR-02  C / P.** Support the project information below. Supporting a field does not make it mandatory at creation. The proposed validation rules are separate. (revised 2026-12-03, DEC-31) Superseded by DEC-31: the marker was "C". The statement above stays C. The table cells marked P are the P parts. They are the RAG default and the reason limit. (revised 2026-12-06, DEC-37) Superseded by DEC-37: "They are the RAG default, the reason limit and the custom field parts that wait for a scope-note ID."
+**PR-02  C.** Support the project information below. Supporting a field does not make it mandatory at creation. The proposed validation rules are separate. (revised 2026-12-03, DEC-31) Superseded by DEC-31: the marker was "C". The statement above stays C. The table cells marked P are the P parts. They are the RAG default and the reason limit. (revised 2026-12-06, DEC-37) Superseded by DEC-37: "They are the RAG default, the reason limit and the custom field parts that wait for a scope-note ID." C (DEC-62.11): PR-02 has no P part. (revised 2026-12-29, DEC-62) Superseded by DEC-62.11: the marker was "C / P", and "The table cells marked P are the P parts. They are the RAG default and the reason limit."
 
 Note (DEC-31): DEC-04 decides some of these validation rules: the nonblank name, the optional dates, the default priority and the default status. The table marks each rule. (added 2026-12-03, DEC-31)
 
@@ -123,7 +123,7 @@ Note (DEC-31): DEC-04 decides some of these validation rules: the nonblank name,
 | Start and target dates | C | C (DEC-04, DEC-10): Both are optional, date-only values. The target cannot precede the start when both are present. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: Both are optional, date-only values." |
 | Project priority | C | C (DEC-04): Low, Medium, High. The default is Medium. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: Low, Medium, High." |
 | Manual project status | C | C: Planned, Active, On Hold, Completed, Cancelled. C (DEC-04): Default initial status Planned. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: Default initial status Planned." |
-| RAG rating | C / P (DEC-22) | Red, Amber or Green, or Not rated. C (PR-02, PR-05, DEC-31.4): optional at creation. Setting or changing it requires a nonblank reason. Store who set it and when. P: the default is Not rated. The reason has at most 500 characters. (added 2026-12-02, DEC-22) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: optional at creation, default Not rated. Setting or changing it requires a reason (nonblank, at most 500 characters). Store who set it and when." |
+| RAG rating | C (DEC-22, DEC-62.11) | Red, Amber or Green, or Not rated. C (PR-02, PR-05, DEC-31.4): optional at creation. Setting or changing it requires a nonblank reason. Store who set it and when. C (DEC-62.11): the default is Not rated. The reason has at most 500 characters. (added 2026-12-02, DEC-22) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: optional at creation, default Not rated. Setting or changing it requires a reason (nonblank, at most 500 characters). Store who set it and when." (revised 2026-12-29, DEC-62) Superseded by DEC-62.11: basis "C / P (DEC-22)" and "P: the default is Not rated. The reason has at most 500 characters." |
 | Written progress update | C | C (DEC-02, DEC-10, AC-02): Store dated, authored updates and show the latest on the project detail page (PUB-02, 02-reporting `update_at` and `update_author` field mapping). (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: Store dated, authored updates and show the latest on the project detail page." |
 | Risks and issues | C | Individual tracked records belonging to the project. The proposed fields are below. DEC-10 adopts these fields (section 2.1). (revised 2026-12-03, DEC-31) |
 | Visibility and access | C | Organisation-visible by default. Restricted when selected, with person and/or team grants. |
@@ -134,6 +134,8 @@ Note (DEC-31): DEC-04 decides some of these validation rules: the nonblank name,
 Task completion does not set the project status. Finishing every task must not automatically mark the project Completed. A percentage-complete formula is unagreed. C: Reporting uses existing project information without an overall health rating.
 
 Note (DEC-22): DEC-22 supersedes part of the last sentence above. Reporting also uses the manual RAG rating (PR-05). The system never calculates an overall health rating or score. (revised 2026-12-02, DEC-22)
+
+C (DEC-62.7): The task counts of the project list and the project page follow the selected archive scope (D-06). Unarchived only is the default. The page of an archived project shows zero counts by default, the notice "Project archived" and a scope choice. Include archived shows its counts. (added 2026-12-29, DEC-62)
 
 **PR-04  C. Support projects involving several teams while retaining one responsible team on each task.**
 
@@ -155,6 +157,8 @@ PR-04.P  P. Infer participating teams from the project’s tasks. Do not require
 
 (added 2026-12-02, DEC-22)
 
+C (DEC-62.12): The project history holds the RAG changes (PR-05) and the custom value changes of the project (CF-12). It also holds standard field edits, archive and restore, and owner, grant and visibility changes. Every entry has the audience of the project owner and administrators. (added 2026-12-29, DEC-62)
+
 **RI-01  C.** Keep each risk or issue as its own tracked record with its own details. Owners and administrators manage these records.
 
 ### 2.1 Risk and issue record
@@ -162,6 +166,8 @@ PR-04.P  P. Infer participating teams from the project’s tasks. Do not require
 Superseded by DEC-31: the heading was "2.1 Proposed risk and issue record". DEC-10 adopts this record. (revised 2026-12-03, DEC-31)
 
 C (DEC-10, selected by DEC-31.1): Use a common record type with ID, project, kind (Risk or Issue), title, description, optional responsible person, status (Open, In Progress, Closed), action notes and created/updated metadata. Require the project, kind and a nonblank title. The default status is Open. A selected responsible person must be active and able to view the project. (revised 2026-12-03, DEC-31) Superseded by DEC-31: the marker was "P".
+
+C (DEC-62.10): The responsible person can be every unsuspended user who can read the project, Portfolio viewers included. C (AC-11): A responsible person is not thereby an editor of the record. (added 2026-12-29, DEC-62)
 
 C (CF-02, DEC-16): A risk or issue can also hold custom field values. (added 2026-12-02, DEC-16) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: A risk or issue can also hold custom field values (CF-02)."
 
@@ -235,7 +241,7 @@ Visibility rules VS-01, VS-02, D-02 and D-03 are in 03-access-control.
 | Archive a task | Remove that task from active boards and counts. Preserve its project link, status, comments and assignments. |
 | Restore a task | C (LIF-02, DEC-04): Clear its own archive flag. It stays absent from active boards while its parent project remains archived. (revised 2026-12-03, DEC-31) Superseded by DEC-31: the row was P under D-04 |
 | Restore a project | P: Include it in active views again. C (LIF-02, DEC-04): Only tasks without their own archive flag return to active boards/counts. (revised 2026-12-03, DEC-31) Superseded by DEC-31: the row was P under D-04 |
-| Browse archived work | P: Provide an archived view under current visibility. C (DEC-04): LIF-02 disables ordinary edits, with explicit restore/access/ownership and published-text correction exceptions. P: No permanent deletion or automatic archive schedule. Administrators can also hide comments on archived work. LIF-03 is the canonical list of exceptions. (revised 2026-12-02, N-014, DEC-29) (revised 2026-12-03, DEC-31) Superseded by DEC-31: the LIF-02 sentence was P under D-04 |
+| Browse archived work | P: Provide an archived view under current visibility. C (DEC-62.6): Its entry points are an archived task list on the project page and on the team board. The archived task page offers Restore. (added 2026-12-29, DEC-62) C (DEC-04): LIF-02 disables ordinary edits, with explicit restore/access/ownership and published-text correction exceptions. P: No permanent deletion or automatic archive schedule. Administrators can also hide comments on archived work. LIF-03 is the canonical list of exceptions. (revised 2026-12-02, N-014, DEC-29) (revised 2026-12-03, DEC-31) Superseded by DEC-31: the LIF-02 sentence was P under D-04 |
 
 Archiving keeps custom field values unchanged. (added 2026-12-02, DEC-16)
 
@@ -356,7 +362,7 @@ P: These are logical operations. C (DEC-19): They are exposed through the docume
 |---|---|
 | Create project | Contributor/administrator submits name, optional fields and visibility. Set creator as owner. C (DEC-04): The initial status is Planned and the default priority is Medium. P: Return project ID/revision and empty board. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "The proposed initial status is Planned and the proposed priority is Medium." |
 | Update project / add progress update | Owner or administrator submits fields and expected revision, or new update text. Validate dates/owner. Change manual status only when requested. Return saved values or the appended update. |
-| Manage project grants / owner | Owner or administrator changes person/team grants or owner. Validate targets. Apply the resulting access rules to subsequent requests. |
+| Manage project grants / owner | Owner or administrator changes person/team grants or owner. Validate targets. Apply the resulting access rules to subsequent requests. C (DEC-62.4): A visibility change is part of this operation, with its own route. It is allowed on an archived project. P (spec 147, DEC-62.18): Update project does not change the visibility. (added 2026-12-29, DEC-62) |
 | Create task | Contributor/administrator submits title, one team, optional project and eligible assignees. Use KX-06 contextual defaults. AC-06/AC-17 and LIF-01/02 determine eligibility. C (DEC-04): The initial task state is To Do. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "Proposed initial task state is To Do." |
 | Update task / change status or team | Detail/team changes use appropriate revisions and current policy. Moves use the narrow workflow/scope revision operation CON-01. One canonical task updates board inclusion. There is no copying. |
 | Change task project link | An actor who owns every affected project, or an administrator, supplies destination/no project and expected revision. Enforce this within general updates too. Preserve ID/history. Recompute access and board inclusion. P: 03-access-control (AC-15, section 2.1) gives the source access rule: the actor must also be able to read the task. Before confirmation, show the destination audience. State that the task description, comments and activity become visible to that audience. C (CF-17, DEC-37.3): State that the move removes the task's values in the source project's custom fields (CF-17). (revised 2026-12-02, R-007, R-008, DEC-28) (revised 2026-12-06, DEC-37) Superseded by DEC-37: the CF-17 sentence had the marker "P". C (DEC-01, selected by DEC-31.1): A detachment (project to operational) also needs operational eligibility. The actor must be a member of the task's responsible team, or an administrator (AC-17). This team-membership condition adds to the confirmed AC-15 rule and does not replace it. P: The task keeps its responsible team. At save, the server computes the destination audience and the content that becomes visible again. If either differs from the preview that the user confirmed, the server rejects the save. The user then sees a new preview. (revised 2026-12-02, R-008, DEC-29) (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: A detachment (project to operational) also needs operational eligibility." and "The team-membership condition applies only if DEC-01 adopts AC-17. It adds to the confirmed AC-15 rule and does not replace it." |
@@ -420,7 +426,7 @@ C: A definition also holds these display and disclosure settings, where they app
 
 **CF-05  C.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". All custom fields are optional on tasks. C (DEC-52.11): The create form offers them in a "More fields" section that is closed by default (KX-06). No custom field is a required input at task creation. Quick task creation with the KX-06 inputs alone still works. The authority that defines an organisation field on projects or risks/issues can mark it "required when created". A field that becomes required does not make existing records invalid. Users must fill it at their next edit of that record. (added 2026-12-02, DEC-16) (revised 2026-12-20, DEC-52.11) Superseded by DEC-52.11: "Thus quick task creation (KX-06) stays unchanged."
 
-C: The "next edit" rule applies to ordinary edits of the record's own data. It must not block archive/restore, access or ownership management, or PUB-01 correction and withdrawal. (added 2026-12-02, DEC-16) (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P".
+C: The "next edit" rule applies to ordinary edits of the record's own data. It must not block archive/restore, access or ownership management, or PUB-01 correction and withdrawal. (added 2026-12-02, DEC-16) (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". C (DEC-62.14): It must not block a RAG rating change (PR-05) either. (added 2026-12-29, DEC-62)
 
 **CF-06  C.** (revised 2026-12-03, DEC-31.4) Superseded by DEC-31: the marker was "P". Display rules:
 
@@ -487,6 +493,8 @@ Value limits:
 * person: at most 20 people in one value (CF-16). (added 2026-12-02, R-030, DEC-28)
 
 C (DEC-52.13): Section 12.1 gives the limits of the field label, the help text and the option label. It also gives the number of custom field filters in one board request. (added 2026-12-20, DEC-52.13)
+
+C (DEC-62.9): The limit of 30 active project custom fields per project counts the fields on tasks and on risks/issues together. C (CF-11): The limit of 50 active organisation fields applies to each record type. (added 2026-12-29, DEC-62)
 
 Values are plain text only. HTML is not interpreted. (added 2026-12-02, DEC-16)
 
@@ -731,6 +739,8 @@ C (DEC-46.3): Name and title text matching is "contains", case-insensitive. This
 
 C (DEC-46.4): Increment 4 builds the explicit archive switch, with the archive writes. Increment 2 search shows unarchived records only. (added 2026-12-09, DEC-46)
 
+C (DEC-62.5): The archive switch has two values: Unarchived only (the default) and Include archived. Archived only stays in the archived views (D-04, "Browse archived work"). (added 2026-12-29, DEC-62)
+
 C (DEC-03): Display-ID lookup (DEC-26, DEC-27): (revised 2026-12-03, DEC-31) Superseded by DEC-31: the marker was "P".
 
 * Matching is case-insensitive.
@@ -746,6 +756,8 @@ C (DEC-03): Display-ID lookup (DEC-26, DEC-27): (revised 2026-12-03, DEC-31) Sup
 (added 2026-12-02, R-049)
 
 **MY-01  C.** (revised 2026-12-03, DEC-03, DEC-31.1) Superseded by DEC-31: the marker was "P", and the text said "as their proposed landing page". Provide a fixed My tasks page for contributors/administrators, as their landing page. Portfolio remains the viewer landing page. Select tasks where the current user is one of the stored assignees and still has task access. Default to unarchived To Do/In Progress/Blocked work whose parent is not archived. Offer state, team, project and work-origin filters and explicit Done/archive inclusion. Show each task once with a direct permitted link. This is a fixed product view, not saved personal filter management. C (DEC-44.6): My tasks sorts its rows by display ID descending, so the newest task comes first. (added 2026-12-08, DEC-44)
+
+C (DEC-62.5): The explicit archive inclusion of My tasks has two values: Unarchived only (the default) and Include archived. Archived only stays in the archived views (D-04, "Browse archived work"). (added 2026-12-29, DEC-62)
 
 **NT-01  C.** (revised 2026-12-03, DEC-03, DEC-31.1) Superseded by DEC-31: the marker was "P", and the last sentence began "This proposal includes". Provide an in-app inbox and unread count. Notify each newly added eligible assignee of assignment, and current eligible assignees of another person's new comment or workflow-state change. Omit the actor. Assignment replacement notifies only newly added people. Editing an existing comment does not create another notification. The inbox includes no email, browser push, mentions, watchers or external messaging.
 
@@ -776,6 +788,8 @@ C (DEC-52.5): Increment 3 builds the bulk assignee replacement and the bulk resp
 C (DEC-31.1): DEC-02 adopts PUB-01–PUB-03. DEC-04 adopts LIF-01 and LIF-02. DEC-12 and DEC-13 do not adopt OPT-01 and OPT-02. P: PUB-04 stays proposed. C (DEC-37.3): The LIF-03 parts that only LIF-03 decides are C. The policies do not silently amend confirmed ownership or role permissions. 03-access-control is the canonical permission source. This section defines the content and state behaviour. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "P: The policies below require explicit product decisions." and "This section defines the proposed content and state behaviour." (revised 2026-12-06, DEC-37) Superseded by DEC-37: "P: PUB-04 and the LIF-03 parts that only LIF-03 decides stay proposed."
 
 **PUB-01  C.** (revised 2026-12-03, DEC-02, DEC-31.1) Superseded by DEC-31: the marker was "P". The project owner or administrator can correct or withdraw a published progress update or risk/issue, with a required correction/withdrawal reason. Keep immutable original and revised bodies, actor/time and reason in an administrator-only audit. Ordinary readers see the current corrected text with an edited marker, or no withdrawn item. Direct record reads, search, counts, dashboards, report datasets and future export downloads must exclude withdrawn content. An administrator can restore a withdrawn item after review. The restoration is audited and does not manufacture a new progress date.
+
+C (DEC-62.2): For a risk/issue, a change of the title, the description or the action notes is a PUB-01 correction with a required reason. The old text goes to the administrator-only revisions. A change of the status, the kind, the responsible person or a custom value is a managed edit under AC-11, without a reason. (added 2026-12-29, DEC-62)
 
 **PUB-02  C.** (revised 2026-12-03, DEC-02, DEC-31.1) Superseded by DEC-31: the marker was "P". Separate immutable progress_published_at from edited_at. Correcting wording preserves progress_published_at and does not reset the 14-day freshness calculation. Publishing a genuinely new update creates a new record and new publication time. After withdrawal, the latest remaining published record supplies the update. If none remains, show No written update, not Stale. Existing report update_at means this progress publication time. Do not permit ordinary backdating in the first release.
 
@@ -900,13 +914,16 @@ Responsive behaviour, accessibility, browser support and time display are in 04-
 | Input or view | Initial limit |
 |---|---|
 | Project name / team name | 200 / 100 Unicode characters. |
-| Task or risk/issue title | P: 250 Unicode characters. C (DEC-04, DEC-10): Nonblank. (revised 2026-12-03, DEC-31) Superseded by DEC-31: the row was P under the section heading |
-| Project, task or risk/issue description | 20,000 Unicode characters. |
-| Comment / progress update / action notes | 10,000 Unicode characters per entry. C (DEC-52.13): The comment limit is C. The limits of progress updates and action notes stay P. (revised 2026-12-20, DEC-52.13) Superseded by DEC-52.13: the comment limit was P under the section heading |
-| Lists and board columns | C (KX-04, DEC-04): 50 cards in the initial column load, with the total matching count and Load more. P: 50 records per page in lists. Maximum 200 per request. Lists show visible totals and an explicit way to load more. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "50 records per page or initial column load. Maximum 200 per request. Show visible totals and an explicit way to load more." |
+| Task or risk/issue title | P: 250 Unicode characters for a task title. C (DEC-62.11): 250 Unicode characters for a risk/issue title. C (DEC-04, DEC-10): Nonblank. (revised 2026-12-03, DEC-31) Superseded by DEC-31: the row was P under the section heading (revised 2026-12-29, DEC-62) Superseded by DEC-62.11: "P: 250 Unicode characters." |
+| Project, task or risk/issue description | P: 20,000 Unicode characters for a project or task description. C (DEC-62.11): 20,000 Unicode characters for a risk/issue description. (revised 2026-12-29, DEC-62) Superseded by DEC-62.11: "20,000 Unicode characters." The row was P under the section heading |
+| Comment / progress update / action notes | 10,000 Unicode characters per entry. C (DEC-52.13): The comment limit is C. C (DEC-62.11): The limits of progress updates and action notes are C. (revised 2026-12-20, DEC-52.13) Superseded by DEC-52.13: the comment limit was P under the section heading (revised 2026-12-29, DEC-62) Superseded by DEC-62.11: "The limits of progress updates and action notes stay P." |
+| Lists and board columns | C (KX-04, DEC-04): 50 cards in the initial column load, with the total matching count and Load more. C (DEC-62.11): 50 records per page in lists. Maximum 200 per request. P: Lists show visible totals and an explicit way to load more. (revised 2026-12-03, DEC-31) Superseded by DEC-31: "50 records per page or initial column load. Maximum 200 per request. Show visible totals and an explicit way to load more." (revised 2026-12-29, DEC-62) Superseded by DEC-62.11: "P: 50 records per page in lists. Maximum 200 per request." |
 | Custom field definitions and values | C (DEC-31.4): Refer to CF-11. (added 2026-12-02, DEC-16) (revised 2026-12-03, DEC-31) Superseded by DEC-31: the row was P under the section heading |
 | Custom field label, help text and option label | C (DEC-52.13): 100, 500 and 100 Unicode characters. (added 2026-12-20, DEC-52.13) |
 | Custom field filters in one board request | C (DEC-52.13): At most 10. (added 2026-12-20, DEC-52.13) |
+| Reason of a PUB-01 correction, withdrawal or restoration | C (DEC-62.11): At most 500 characters. C (PUB-01): A correction or withdrawal needs a reason. P (spec 147, DEC-62.18): A restoration needs a reason. The reason is nonblank. (added 2026-12-29, DEC-62) |
+| Candidate list page (responsible person, project grants) | C (DEC-62.11): 20 candidates per page. (added 2026-12-29, DEC-62) |
+| Grants for each project | C (DEC-62.11): No limit. (added 2026-12-29, DEC-62) |
 
 P: Enforce limits consistently on the server and in the interface. Report errors, and do not silently truncate text. C (KX-01 by DEC-03, POL-01 by DEC-07): Pagination must not change totals or permissions. (revised 2026-12-03, DEC-31) Superseded by DEC-31: the pagination sentence had the marker "P". P: Do not impose the planning workload as a business limit on projects, tasks or people.
 
@@ -1169,3 +1186,4 @@ Modals and meanings that the requester must examine:
 | Section 5.1, BK-02 | DEC-53 (2026-12-22). Section 5.1, the team retirement integrity rule: the precondition names the tasks that block retirement (C, DEC-53.1). A task of a Closed or archived project does not block retirement. It keeps the retired team as history. The DEC-43 sentence names these tasks too. BK-02: new C (DEC-53.1) sentence. The checklist lists only the tasks that block retirement. LIF-03 does not change. The 00-overview term "Outstanding task" does not change. Header unchanged. Old text kept in "Superseded by DEC-53.1" notes | DEC-53.1 |
 | ON-02 | DEC-56 (2026-12-26). ON-02: the eligibility sentence is C (DEC-56.4). It gives the C meaning of "currently eligible" in ON-03. A Portfolio viewer is not an eligible assignee, and a project owner with that role is role-ineligible. The sentence on the other historical references stays P. Header unchanged. Old marker kept in a "Superseded by DEC-56.4" note | DEC-56.4 |
 | Section 6.3 | DEC-59 (2026-12-26). Section 6.3: a C (BK-02, DEC-58.1, DEC-59.4) note after the P sentence on non-disclosing responses. The sentence is C for the errors of a bulk change and of a bulk preview only. It keeps its P marker for all other records. Header unchanged. No marker changes. No old text replaced | DEC-59.4 |
+| How to read this document, PR-02, PR-03, PR-05, sections 2.1, 4.1 (D-04), 6.4, 7.2 (CF-05), 7.4 (CF-11), 10 (FND-01, MY-01), 11 (PUB-01) and 12.1 | DEC-62 (2026-12-29), the Increment 4 design answers. PR-02 and its RAG row are C (DEC-62.11). Section 12.1: the risk/issue title and description, progress update, action notes and list page limits are C. Three new C rows: the PUB-01 reason, the candidate page and no grant limit (DEC-62.11). D-04, "Browse archived work": a C (DEC-62.6) sentence gives the entry points of the archived view. The archived view sentence stays P. New C sentences:<br>- the counts by archive scope (DEC-62.7), the project history (DEC-62.12) and the responsible person (DEC-62.10)<br>- the visibility route (DEC-62.4), the RAG exemption of CF-05 (DEC-62.14) and the CF-11 project limit (DEC-62.9)<br>- the archive switch (DEC-62.5) and the risk/issue corrections (DEC-62.2). Header unchanged. Old text kept in "Superseded by DEC-62.n" notes | DEC-62 |
