@@ -268,6 +268,8 @@ REQUESTS: dict[str, Paths] = {
     ),
     # Packet 096 (ON-02, DEC-52.9): the inactive-owner list.
     "/api/v1/admin/inactive-owner-projects": lambda w, t: "/api/v1/admin/inactive-owner-projects",
+    # Packet 154 (AC-10 note 6): the project history.
+    "/api/v1/projects/{project_id}/history": lambda w, t: f"/api/v1/projects/{RESEARCH}/history",
     # Packet 155: the update list and the revisions of one update.
     "/api/v1/projects/{project_id}/updates": lambda w, t: f"/api/v1/projects/{RESEARCH}/updates",
     "/api/v1/progress-updates/{update_id}/revisions": lambda w, t: (

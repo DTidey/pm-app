@@ -71,6 +71,8 @@ CHECKED_READS = {
     "/api/v1/people",
     # Packet 096: the inactive-owner list.
     "/api/v1/admin/inactive-owner-projects",
+    # Packet 154: the project history.
+    "/api/v1/projects/{project_id}/history",
     # Packet 155: the update list and the revisions of one update.
     "/api/v1/projects/{project_id}/updates",
     "/api/v1/progress-updates/{update_id}/revisions",

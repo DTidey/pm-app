@@ -15,7 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.models import user
 from pm.common.pagination import bigint_key, decode_cursor, encode_cursor, key_parts
-from pm.modules.projects.enums import DISPLAY_PREFIX, ArchiveScope, LifecycleStatus
+from pm.modules.activity.enums import ActivityAction
+from pm.modules.activity.service import record_project_activity
+from pm.modules.projects.enums import DISPLAY_PREFIX, ArchiveScope, LifecycleStatus, RagRating
 from pm.modules.projects.models import project, project_access_grant
 from pm.modules.projects.schemas import (
     GrantView,
@@ -24,6 +26,7 @@ from pm.modules.projects.schemas import (
     ProjectManagerView,
     ProjectPage,
     ProjectView,
+    RagView,
     TaskCounts,
 )
 from pm.policy.actions import Action, ProjectRecord, authorize
@@ -44,9 +47,29 @@ def _scoped(actor: Actor, scope: ArchiveScope) -> Select[tuple[object, ...]]:
     return statement
 
 
+# Packet 154: the person who set the current RAG entry.
+rag_setter = user.alias("rag_setter")
+
+
 def _with_owner(statement: Select[tuple[object, ...]]) -> Select[tuple[object, ...]]:
-    return statement.join(user, user.c.id == project.c.owner_id).add_columns(
-        user.c.name.label("owner_name")
+    """The owner name, and the name of the person who set the current RAG entry (packet 154)."""
+    return (
+        statement.join(user, user.c.id == project.c.owner_id)
+        .outerjoin(rag_setter, rag_setter.c.id == project.c.rag_set_by)
+        .add_columns(user.c.name.label("owner_name"), rag_setter.c.name.label("rag_set_by_name"))
+    )
+
+
+def rag_view(row: Any) -> RagView:
+    """Packet 154 (PR-05, AC-10 note 6): the current entry only. A null `rag` is Not rated."""
+    setter = None
+    if row.rag_set_by is not None:
+        setter = NamedRef(id=row.rag_set_by, name=row.rag_set_by_name)
+    return RagView(
+        rating=RagRating(row.rag) if row.rag is not None else RagRating.NOT_RATED,
+        reason=row.rag_reason,
+        set_at=row.rag_set_at,
+        set_by=setter,
     )
 
 
@@ -64,6 +87,7 @@ def _view_fields(row: Any, counts: TaskCounts) -> dict[str, Any]:
         "target_date": row.target_date,
         "priority": row.priority,
         "task_counts": counts,
+        "rag": rag_view(row),
     }
 
 
@@ -181,7 +205,9 @@ async def create_project(
     engine: AsyncEngine, actor: Actor, body: ProjectCreate
 ) -> ProjectManagerView:
     """AC-05: any Contributor or administrator. The creator is the owner. PR-02 defaults: status
-    Planned, priority Medium, organisation visibility. A new project has no grants."""
+    Planned, priority Medium, organisation visibility. A new project has no grants. Packet 154
+    (PR-02, PR-05): a rating at creation writes its history entry in the same transaction.
+    Without one the project is Not rated (DEC-62.11)."""
 
     async def work(connection: AsyncConnection, authority: WriteAuthority) -> ProjectManagerView:
         fresh = authority.actor
@@ -201,8 +227,17 @@ async def create_project(
                 owner_id=fresh.user_id,
                 created_by=fresh.user_id,
                 updated_by=fresh.user_id,
+                **_first_rating(body, fresh.user_id),
             )
         )
+        if body.rag is not None:
+            await record_project_activity(
+                connection,
+                actor_id=fresh.user_id,
+                action=ActivityAction.PROJECT_RAG_CHANGED,
+                project_id=project_id,
+                details=rag_details(body.rag, body.rag_reason),
+            )
         statement = _with_owner(visible_projects(fresh)).where(project.c.id == project_id)
         row = (await connection.execute(statement)).one()
         return ProjectManagerView(
@@ -210,3 +245,21 @@ async def create_project(
         )
 
     return await run_protected_write(engine, actor.user_id, {}, work)
+
+
+def _first_rating(body: ProjectCreate, actor_id: uuid.UUID) -> dict[str, Any]:
+    """Packet 154: the RAG columns of a rating at creation. None: Not rated, all null."""
+    if body.rag is None:
+        return {}
+    return {
+        "rag": body.rag.value,
+        "rag_reason": body.rag_reason,
+        "rag_set_at": func.now(),
+        "rag_set_by": actor_id,
+    }
+
+
+def rag_details(rating: RagRating, reason: str | None) -> dict[str, Any]:
+    """Packet 154 (PR-05): the value and the reason of one RAG entry. The activity row holds the
+    actor and the time. The audience is the owner and administrators (AC-10 note 6)."""
+    return {"rating": rating.value, "reason": reason}

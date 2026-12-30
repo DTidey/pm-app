@@ -32,6 +32,7 @@ from link_support import link
 from pm.operator.access_fixture import project_id
 from pm.policy import write
 from pm.policy.dependencies import InteractiveActor
+from rag_support import put_rag
 from task_support import create_task, move, post, reorder
 from test_project_edit_api import patch_project
 from update_support import correct, publish, restore, withdraw
@@ -192,6 +193,11 @@ REQUESTS: dict[tuple[str, str], Call] = {
     # Packet 150: the project edit. No earlier entry raises the project revision.
     ("PATCH", "/api/v1/projects/{project_id}"): lambda b, w, m: patch_project(
         b, project_id("Intranet refresh"), {"name": "Inventory"}
+    ),
+    # Packet 154: the RAG change, in the shared mode (note 8). No earlier entry raises the revision
+    # of Board pack.
+    ("PUT", "/api/v1/projects/{project_id}/rag"): lambda b, w, m: put_rag(
+        b, project_id("Board pack"), "amber"
     ),
     # Packet 155: publish, correct, withdraw and restore one progress update, in this order.
     ("POST", "/api/v1/projects/{project_id}/updates"): _publish,

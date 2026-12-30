@@ -23,14 +23,14 @@
   - `api/src/pm/live/enums.py`: the `project.changed` change values `updates` and `withdrawn`.
   - `api/src/pm/common/problems.py`: `409 update_withdrawn`, `409 update_not_withdrawn` and the OpenAPI responses.
   - `api/src/pm/main.py` and `api/src/pm/db/tables.py`: the router and the table module.
-- Migration: `api/src/pm/db/migrations/versions/0017_progress_update.py`.
-- Tests: `api/tests/test_progress_updates_api.py`, `test_progress_update_migration.py`, `test_live_progress_updates.py` and `update_support.py` (new). New entries at the end of the write inventory, read snapshot inventory, route protection and authorize tests. `test_database.py` and `test_project_edit_migration.py` no longer pin `0016` as the head.
+- Migration: `api/src/pm/db/migrations/versions/0018_progress_update.py`, on `0017` of packet 154.
+- Tests: `api/tests/test_progress_updates_api.py`, `test_progress_update_migration.py`, `test_live_progress_updates.py` and `update_support.py` (new). New entries at the end of the write inventory, read snapshot inventory, route protection and authorize tests. `test_database.py` pins `0018` as the head. `test_project_rag_migration.py` no longer pins `0017` as the head.
 - Packet files: the spec, the test plan, this draft, `docs/changelog/unreleased/155-written-updates-api.md` and `log/155-written-updates-api.md`.
 - No web change, no new dependency. No change to a requirement document, the register, ARCHITECTURE.md, an ADR or spec 147.
 
 ## Tests
 
-- [x] AC1: Migration `0017` creates the tables, the check and the index. The runtime role has exactly `SELECT, INSERT, UPDATE` on `progress_update` and `SELECT, INSERT` on `progress_update_revision`. Upgrade, downgrade and a second upgrade succeed.
+- [x] AC1: Migration `0018` creates the tables, the check and the index. The runtime role has exactly `SELECT, INSERT, UPDATE` on `progress_update` and `SELECT, INSERT` on `progress_update_revision`. Upgrade, downgrade and a second upgrade succeed.
 - [x] AC2: The owner and administrators publish in Open and Closed projects, with the server time and the publisher as author. A new update appends a record. Viewers and non-owner Contributors get `403`, non-readers `404`, an archived project `403`. The list is newest first, in pages of 50 and at most 200.
 - [x] AC3: The owner and administrators correct with `If-Match` and a reason in every state. The publication time stays, `edited_at` is set. The current owner corrects an update of a former owner. Denials change nothing. A stale revision gets `409`.
 - [x] AC4: The owner and administrators withdraw with `If-Match` and a reason in every state. The update leaves every ordinary list and total. The latest remaining update comes first, or the list is empty. Other readers get `404` for a withdrawn update.
@@ -41,7 +41,7 @@
 
 ## Items for the approver
 
-- Migration number: spec 147 lists this content as `0018`. Main ends at `0016`, so this packet ships `0017`. Packet 154 (I4-04) also adds a `0017` in parallel. The packet that merges second renumbers its revision and the head assertions.
+- Migration number: `0018`, on `0017` of packet 154, as in spec 147, section i. The branch merges `origin/main` at `0acfb4c`.
 - The migration holds exactly the spec row. It has no check on `progress_update_revision.kind` and no index on `progress_update_id`. "Not in this PR" lists them.
 - Disclosure bumps: a correction, a withdrawal and a restoration hold the global `disclosure_revision` row `FOR UPDATE` for one short transaction, with `Timeouts(lock="2s", statement="10s")` (DEC-62.15). Every other protected write waits meanwhile. I4-17 measures the hold. A publication runs in the shared mode.
 - P details that the spec sets, with reasons in "Changes to P statements of spec 147":
@@ -58,17 +58,21 @@
 
 ## Checks
 
-All checks ran once on the round 2 code. The last amend changes only this draft and the packet log.
+All checks ran once on the round 3 merge commit, after the merge of `origin/main` at `0acfb4c`. The last amend changes only this draft and the packet log.
 
 - `UV_NO_SYNC=1 make lint`: passed. import-linter keeps 4 contracts.
 - `UV_NO_SYNC=1 make test`: passed.
-  - pytest: 5718 passed in 24 minutes, with no failure.
-  - Vitest: 1630 tests in 83 files passed.
+  - pytest: 5821 passed in 26 minutes, with no failure.
+  - Vitest: 1647 tests in 84 files passed.
   - The web build and the no-eval check passed.
 - `UV_NO_SYNC=1 make security`: passed. pip-audit and both npm audits found no vulnerabilities.
-- `UV_NO_SYNC=1 make changelog-check`: passed.
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: passed, 146 passed.
-- `.github/scripts/validate_pr.py` with a fake event on the final tip: passed.
+- `UV_NO_SYNC=1 make changelog-check`: passed, 10 fragments.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 147 passed, 1 failed.
+  - The failure is `at108-back-forward.spec.ts:44` (AT-108). The test timed out after 240 seconds while it waited for the Sign in link.
+  - The test covers sign-out and the browser history. It touches no update code.
+  - A rerun of the `at108` project alone passed: 52 passed, with its dependencies.
+- `.github/scripts/validate_pr.py` with a fake event, base `0acfb4c` and head on the final tip: passed.
+- `alembic heads`: one head, `0018`.
 
 ## Review round 2
 
@@ -76,6 +80,12 @@ All checks ran once on the round 2 code. The last amend changes only this draft 
 - Paged walks of the revisions and of the administrator list.
 - Only the administrator list runs the withdrawal reason subquery. Other reads select a null reason, and the response schema stays the same.
 - Each change reads the clock once. `edited_at` and `withdrawn_at` equal the `occurred_at` of their revision rows.
+
+## Review round 3
+
+- The branch merges `origin/main` at `0acfb4c`, with packet 154 and its revision `0017`.
+- The migration is now `0018_progress_update.py` on `0017`. Its content does not change.
+- The shared inventories keep the entries of both packets, main first.
 
 ## Security review
 

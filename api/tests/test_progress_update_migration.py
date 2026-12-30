@@ -1,7 +1,7 @@
-"""Alembic revision 0017: the progress update tables -- packet 155 AC1.
+"""Alembic revision 0018: the progress update tables -- packet 155 AC1.
 
-The `0018` row of spec 147 section i (I4-05). Revision numbers follow the merge order, so the
-revision is `0017` on a main that ends at `0016`. Tables `progress_update` and
+The `0018` row of spec 147 section i (I4-05), on revision `0017` of packet 154. Tables
+`progress_update` and
 `progress_update_revision`, the check `ck_progress_update_body` and the index
 `ix_progress_update_project`. The runtime role gets exactly SELECT, INSERT and UPDATE on
 `progress_update` and SELECT and INSERT on `progress_update_revision`. `ck_activity_action` and
@@ -39,18 +39,18 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
     assert _granted(owner_engine, "progress_update_revision") == {"SELECT", "INSERT"}
 
 
-# AC1: one head, and 0017 is on 0016
+# AC1: one head, and 0018 is on 0017 (packet 154)
 def test_single_head() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0017"]
-    revision = script.get_revision("0017")
-    assert revision is not None and revision.down_revision == "0016"
+    assert script.get_heads() == ["0018"]
+    revision = script.get_revision("0018")
+    assert revision is not None and revision.down_revision == "0017"
 
 
 # AC1: the grant list of the migration is the spec row. The activity actions and the outbox event
-# types stay those of revision 0016
+# types stay those of revision 0017
 def test_grants_and_lists() -> None:
-    migration = _migration("0017_progress_update")
+    migration = _migration("0018_progress_update")
     assert migration.RUNTIME_GRANTS == {
         "progress_update": "SELECT, INSERT, UPDATE",
         "progress_update_revision": "SELECT, INSERT",
@@ -71,7 +71,7 @@ def test_index_and_check(owner_engine: Engine) -> None:
 def fresh_database(
     owner_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[Config, Engine]]:
-    """A new database at revision 0016, migrated with the runtime role grants."""
+    """A new database at revision 0017 (packet 154), migrated with the runtime role grants."""
     name = f"pm_progress_update_{uuid.uuid4().hex[:12]}"
     admin = create_engine(owner_url, isolation_level="AUTOCOMMIT")
     try:
@@ -83,7 +83,7 @@ def fresh_database(
     monkeypatch.setenv("PM_MIGRATION_DATABASE_URL", url)
     monkeypatch.setenv("PM_RUNTIME_DATABASE_ROLE", RUNTIME_ROLE)
     config = Config(str(ALEMBIC_INI))
-    command.upgrade(config, "0016")
+    command.upgrade(config, "0017")
     engine = create_engine(url)
     yield config, engine
     engine.dispose()
@@ -122,13 +122,13 @@ def _update(engine: Engine, user_id: uuid.UUID, project_id: uuid.UUID, body: str
     return update_id
 
 
-# AC1: 0016 has no tables. The upgrade creates them with the exact grants. The downgrade drops
+# AC1: 0017 has no tables. The upgrade creates them with the exact grants. The downgrade drops
 # them (spec 147 section i: an image rollback only, once an update exists), and the upgrade runs
 # again with the same grants
 def test_upgrade_downgrade_upgrade(fresh_database: tuple[Config, Engine]) -> None:
     config, engine = fresh_database
     assert scalar(engine, TABLE, name="progress_update") is None
-    command.upgrade(config, "0017")
+    command.upgrade(config, "0018")
     user_id, project_id = _project(engine)
     update_id = _update(engine, user_id, project_id, "Body")
     execute(
@@ -145,10 +145,10 @@ def test_upgrade_downgrade_upgrade(fresh_database: tuple[Config, Engine]) -> Non
     )
     assert published is True
     assert _granted(engine, "progress_update") == {"SELECT", "INSERT", "UPDATE"}
-    command.downgrade(config, "0016")
+    command.downgrade(config, "0017")
     assert scalar(engine, TABLE, name="progress_update") is None
     assert scalar(engine, TABLE, name="progress_update_revision") is None
-    command.upgrade(config, "0017")
+    command.upgrade(config, "0018")
     assert _granted(engine, "progress_update") == {"SELECT", "INSERT", "UPDATE"}
     assert _granted(engine, "progress_update_revision") == {"SELECT", "INSERT"}
     assert "(project_id, progress_published_at, id)" in scalar(engine, INDEX)

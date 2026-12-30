@@ -1,4 +1,6 @@
 // Packet 013: Create project (PR-02 C fields that packet 012 accepts, AC-05).
+// Packet 154 (PR-02, PR-05): an optional first RAG rating. Not rated is the default and sends no
+// rating (DEC-62.11). A colour needs a reason, and the form sends both together.
 import { type FormEvent, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -11,13 +13,15 @@ import { FieldError, describedBy } from "./FieldError";
 import {
   PRIORITY_LABELS,
   type Priority,
+  RAG_LABELS,
+  type RagRating,
   VISIBILITY_LABELS,
   type Visibility,
 } from "./labels";
 import { type OnSignedOut, type SessionHandle, currentSession } from "./api";
-import { type Project, type ProjectCreateBody, createProject } from "./projectsApi";
+import { type Project, type ProjectCreateBody, RAG_REASON_MAX, createProject, textLength } from "./projectsApi";
 
-const FIELDS = ["name", "description", "start_date", "target_date", "priority", "visibility"];
+const FIELDS = ["name", "description", "start_date", "target_date", "priority", "visibility", "rag", "rag_reason"];
 
 interface Values {
   name: string;
@@ -26,6 +30,8 @@ interface Values {
   target_date: string;
   priority: Priority;
   visibility: Visibility;
+  rag: RagRating;
+  rag_reason: string;
 }
 
 const INITIAL: Values = {
@@ -35,6 +41,8 @@ const INITIAL: Values = {
   target_date: "",
   priority: "medium",
   visibility: "organisation",
+  rag: "not_rated",
+  rag_reason: "",
 };
 
 // The optional fields go into the body only when they hold a value. The server applies the
@@ -48,7 +56,23 @@ function bodyOf(values: Values): ProjectCreateBody {
   if (values.description !== "") body.description = values.description;
   if (values.start_date !== "") body.start_date = values.start_date;
   if (values.target_date !== "") body.target_date = values.target_date;
+  if (values.rag !== "not_rated") {
+    body.rag = values.rag;
+    body.rag_reason = values.rag_reason;
+  }
   return body;
+}
+
+// Packet 154: a colour needs a nonblank reason of at most 500 characters. Nothing is cut.
+function ragErrors(values: Values): FieldErrors {
+  if (values.rag === "not_rated") {
+    return {};
+  }
+  if (values.rag_reason.trim() === "") {
+    return { rag_reason: ["Enter a reason for the rating."] };
+  }
+  const over = textLength(values.rag_reason) - RAG_REASON_MAX;
+  return over > 0 ? { rag_reason: [`The reason is too long. Remove ${over} ${over === 1 ? "character" : "characters"}.`] } : {};
 }
 
 interface ProjectFormProps {
@@ -71,6 +95,11 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (pendingRef.current) {
+      return;
+    }
+    const local = ragErrors(values);
+    if (Object.keys(local).length > 0) {
+      setErrors(local);
       return;
     }
     pendingRef.current = true;
@@ -172,6 +201,7 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
         </NativeSelect>
         <FieldError id="project-visibility-error" messages={errors.visibility} />
       </div>
+      <RagFields values={values} errors={errors} set={set} />
       <div className="actions">
         {/* Packet 105 (spec 063 item 1): inactive, not disabled, during the create, so the focused
             button keeps the focus. The submit ignores a second press (pendingRef). */}
@@ -184,5 +214,50 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
         </Button>
       </div>
     </form>
+  );
+}
+
+interface RagFieldsProps {
+  values: Values;
+  errors: FieldErrors;
+  set: <K extends keyof Values>(key: K, value: Values[K]) => void;
+}
+
+// Packet 154: the rating, and its reason when the rating is a colour.
+function RagFields({ values, errors, set }: RagFieldsProps) {
+  return (
+    <>
+      <div className="field">
+        <label htmlFor="project-rag">RAG rating (optional)</label>
+        <NativeSelect
+          id="project-rag"
+          value={values.rag}
+          onChange={(e) => set("rag", e.target.value as RagRating)}
+          {...describedBy("project-rag-error", errors.rag)}
+        >
+          {(Object.keys(RAG_LABELS) as RagRating[]).map((key) => (
+            <option key={key} value={key}>
+              {RAG_LABELS[key]}
+            </option>
+          ))}
+        </NativeSelect>
+        <FieldError id="project-rag-error" messages={errors.rag} />
+      </div>
+      {values.rag !== "not_rated" && (
+        <div className="field">
+          <label htmlFor="project-rag-reason">Reason for the rating</label>
+          <Textarea
+            id="project-rag-reason"
+            value={values.rag_reason}
+            onChange={(e) => set("rag_reason", e.target.value)}
+            {...describedBy("project-rag-reason-error", errors.rag_reason)}
+          />
+          <p className="text-sm text-muted-foreground">
+            {textLength(values.rag_reason)} of {RAG_REASON_MAX} characters
+          </p>
+          <FieldError id="project-rag-reason-error" messages={errors.rag_reason} />
+        </div>
+      )}
+    </>
   );
 }

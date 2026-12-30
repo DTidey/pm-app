@@ -1,4 +1,4 @@
-"""The progress update tables (packet 155, spec 147 section c, migration 0017). Protected: only
+"""The progress update tables (packet 155, spec 147 section c, migration 0018). Protected: only
 `pm.policy`, the module services and the reading modules import this module (import-linter,
 ARCHITECTURE.md 4.5).
 

@@ -1,8 +1,8 @@
 """Written progress updates and their revisions (packet 155, the `0018` row of spec 147 section i,
 I4-05).
 
-Revision numbers follow the merge order (the `0005` rule). Main ends at `0016`, so this revision
-is `0017`. Packet 154 also adds a `0017` in parallel. The packet that merges second renumbers.
+Revision `0018` follows `0017` of packet 154 (the RAG columns), as spec 147 section i orders
+them.
 
 Tables `progress_update` and `progress_update_revision`, the check `ck_progress_update_body` and
 the index `ix_progress_update_project` on (`project_id`, `progress_published_at`, `id`). Grants:
@@ -11,8 +11,8 @@ and INSERT on `progress_update_revision` (append-only, PUB-01). `ck_activity_act
 `ck_outbox_event_type` do not change: spec 147 adds no update action, and `project.changed`
 exists since revision 0016.
 
-Revision ID: 0017
-Revises: 0016
+Revision ID: 0018
+Revises: 0017
 Create Date: 2026-12-30
 
 """
@@ -25,8 +25,8 @@ from alembic import context, op
 from sqlalchemy.dialects.postgresql import UUID
 
 # revision identifiers, used by Alembic.
-revision: str = "0017"
-down_revision: str | Sequence[str] | None = "0016"
+revision: str = "0018"
+down_revision: str | Sequence[str] | None = "0017"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

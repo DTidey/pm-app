@@ -7,7 +7,7 @@ Path: `docs/test-plans/155-written-updates-api.md`
 - New module `progress_updates` with six routes: list, publish, correct, withdraw, restore and revisions.
 - Four policy actions for the routes.
 - The `project.changed` change values `updates` and `withdrawn`.
-- Migration `0017`: the tables `progress_update` and `progress_update_revision`, `ck_progress_update_body`, `ix_progress_update_project` and the runtime grants.
+- Migration `0018`: the tables `progress_update` and `progress_update_revision`, `ck_progress_update_body`, `ix_progress_update_project` and the runtime grants.
 
 ## Acceptance tests (06)
 
@@ -61,7 +61,8 @@ The tests are in `api/tests/test_progress_updates_api.py`, unless the line names
 
 Shared tests that this packet updates. Each new entry is at the end of its list:
 
-- `test_database.py`: the head is `0017`.
+- `test_database.py`: the head is `0018`.
+- `test_project_rag_migration.py::test_single_head`: one head, without the number.
 - `test_project_edit_migration.py::test_single_head`: one head, without the number.
 - `test_write_inventory.py`: the four write routes run `run_protected_write()` once each.
 - `test_read_snapshot_inventory.py`: the list and the revisions read in an actor snapshot.

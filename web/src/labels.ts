@@ -33,3 +33,14 @@ export const VISIBILITY_LABELS: Record<Visibility, string> = {
   organisation: "Organisation",
   restricted: "Restricted",
 };
+
+// Packet 154 (PR-02, PR-05, DEC-22): the manual RAG rating. `not_rated` is the value of a project
+// with no rating (DEC-62.11).
+export type RagRating = "red" | "amber" | "green" | "not_rated";
+
+export const RAG_LABELS: Record<RagRating, string> = {
+  red: "Red",
+  amber: "Amber",
+  green: "Green",
+  not_rated: "Not rated",
+};

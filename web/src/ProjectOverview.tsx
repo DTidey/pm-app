@@ -5,6 +5,11 @@
 // (AC-10). The sections of later packets (RAG, updates, risks and issues, access, custom fields
 // and history) are not on the page yet.
 //
+// Packet 154 (spec 147 section g): the RAG section for every reader, with the change Dialog for the
+// owner and administrators, and the project history section for them only. A `detail` change, a
+// RAG change included, reloads the page. The history reads again only when the revision changes (a
+// save or a `detail` change) or on Refresh. A `counts` reload keeps its loaded pages.
+//
 // Packet 153 (spec 147 section h, AT-62): the page subscribes to `project:{project_id}`. A `detail`
 // or `counts` change reloads it after the 300 ms window. An access closure or a refetch purges the
 // shown project in every tab, then the page reads again (AC-29).
@@ -23,6 +28,8 @@ import {
 import { Link } from "./Link";
 import { useLiveClient } from "./liveContext";
 import { ProjectEditForm } from "./ProjectEditForm";
+import { ProjectHistory } from "./ProjectHistory";
+import { RagSection } from "./ProjectRag";
 import { type ProjectDetail, getProjectDetail } from "./projectsApi";
 import { type Navigate, PROJECTS_PATH, projectPath } from "./route";
 import { TableScroll } from "./TableScroll";
@@ -86,6 +93,8 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
   const { project, apply, drop } = useShownProject(result, generation);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState("");
+  // Packet 154 round 2: each Refresh press. The history reads again on a press or a new revision.
+  const [refreshes, setRefreshes] = useState(0);
   // AC-10, LIF-02: the manager view holds `revision`. An archived project is read-only.
   const editable = project !== null && project.revision !== undefined && !project.archived;
   // Round 2: a reread that hides the form also closes it, so it cannot reopen with no click.
@@ -148,6 +157,13 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
         <>
           {project.archived && <p className="font-semibold">Project archived</p>}
           <ProjectFacts project={project} />
+          <RagSection
+            project={project}
+            csrfToken={me.csrf_token}
+            onSaved={onSaved}
+            onStale={() => void reload("background")}
+            onSignedOut={onSignedOut}
+          />
           <TaskCountTable project={project} />
           <div className="actions">
             {editable && !editing && (
@@ -162,7 +178,14 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
                 Edit project
               </Button>
             )}
-            <Button variant="outline" type="button" onClick={() => void reload("user")}>
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => {
+                setRefreshes((count) => count + 1);
+                void reload("user");
+              }}
+            >
               Refresh
             </Button>
           </div>
@@ -176,6 +199,15 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
           onSaved={onSaved}
           onStale={() => void reload("background")}
           onCancel={() => setEditing(false)}
+          onSignedOut={onSignedOut}
+        />
+      )}
+      {/* AC-10 note 6: only the manager view (the owner and administrators) shows the history. */}
+      {project !== null && project.revision !== undefined && (
+        <ProjectHistory
+          projectId={project.id}
+          revision={project.revision}
+          refreshes={refreshes}
           onSignedOut={onSignedOut}
         />
       )}

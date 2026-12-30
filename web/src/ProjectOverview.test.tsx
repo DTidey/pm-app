@@ -16,6 +16,7 @@ import {
   deferred,
   headersOf,
   json,
+  NOT_RATED_RAG,
   stubApi,
 } from "./testSupport";
 
@@ -37,6 +38,7 @@ const VIEW = {
   target_date: "2027-03-31",
   priority: "high",
   task_counts: COUNTS,
+  rag: NOT_RATED_RAG,
 };
 // `ProjectManagerView`: the owner and administrators also get the revision and the grants.
 const MANAGED = { ...VIEW, revision: 3, grants: [] };

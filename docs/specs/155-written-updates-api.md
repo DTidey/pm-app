@@ -43,7 +43,7 @@ In scope:
 - The module `api/src/pm/modules/progress_updates/` with the six routes of spec 147, section c.
 - Four policy actions for the routes.
 - The `Change` values `updates` and `withdrawn` of `project.changed`.
-- Migration `0017`, with the content of the `0018` row of spec 147, section i.
+- Migration `0018`, the `0018` row of spec 147, section i.
 
 Out of scope / non-goals:
 
@@ -55,8 +55,7 @@ Out of scope / non-goals:
 
 ## Assumptions
 
-- Main ends at `0016_project_edit.py`, so `0017` is the next free revision.
-- Packet 154 (I4-04) adds its own `0017` in parallel. The packet that merges second renumbers its revision (the `0005` rule).
+- Main holds `0017_project_rag.py` of packet 154 (I4-04). This packet adds `0018` on top of it.
 - The project page topic of packet 153 exists. `project.changed` with empty `changed_keys` reaches every reader of the page.
 
 ## Proposed behavior / API
@@ -68,7 +67,7 @@ Out of scope / non-goals:
 - `api/src/pm/live/enums.py`: `Change.UPDATES` and `Change.WITHDRAWN`.
 - `api/src/pm/common/problems.py`: `409 update_withdrawn` and `409 update_not_withdrawn`.
 - `api/src/pm/main.py` and `api/src/pm/db/tables.py`: the router and the table module.
-- `api/src/pm/db/migrations/versions/0017_progress_update.py` (new).
+- `api/src/pm/db/migrations/versions/0018_progress_update.py` (new).
 
 ### Routes
 
@@ -115,9 +114,9 @@ Out of scope / non-goals:
 - Correction, withdrawal and restoration: `bump_disclosure_revision()` in the same transaction with `{kind, project_id}`. `kind` is `progress_update.corrected`, `progress_update.withdrawn` or `progress_update.restored`. Then `project.changed` with `change: "updates"`, or `change: "withdrawn"` for a withdrawal.
 - No event and no frame holds a body or a reason. `access.changed` never leaves the server.
 
-### Migration `0017`
+### Migration `0018`
 
-- Spec 147, section i, lists this content as `0018`. Revision numbers follow the merge order, and main ends at `0016`. So this revision is `0017`.
+- Revision `0018` follows `0017`, the RAG columns of packet 154, as in spec 147, section i.
 - Table `progress_update`: `id`, `project_id`, `author_id`, `progress_published_at`, `body`, `edited_at`, `withdrawn`, `withdrawn_at`, `withdrawn_by`, `revision`, `updated_at` and `updated_by`.
 - Check `ck_progress_update_body`: the body is not blank (ASCII whitespace) and has at most 10,000 characters.
 - Index `ix_progress_update_project` on (`project_id`, `progress_published_at`, `id`).
@@ -138,7 +137,7 @@ DEC-62.18 keeps the New statements of spec 147 as P. This packet sets these deta
 
 ## Acceptance criteria
 
-- AC1: Migration `0017` creates the tables, the check and the index of section "Migration `0017`". The runtime role has exactly `SELECT, INSERT, UPDATE` on `progress_update` and `SELECT, INSERT` on `progress_update_revision`. The upgrade, the downgrade and a second upgrade succeed.
+- AC1: Migration `0018` creates the tables, the check and the index of section "Migration `0018`". The runtime role has exactly `SELECT, INSERT, UPDATE` on `progress_update` and `SELECT, INSERT` on `progress_update_revision`. The upgrade, the downgrade and a second upgrade succeed.
 - AC2: The owner with the Contributor role and administrators publish in Open and Closed projects. The server sets `progress_published_at`, and the author is the publisher. A new update appends a record, and earlier records do not change. The project row does not change. A Portfolio viewer and a Contributor who is not the owner get `403`. A user who cannot read the project gets `404`. An archived project gives `403`. The list is newest first, in pages of 50 and at most 200.
 - AC3: The owner and administrators correct with `If-Match` and a nonblank reason of at most 500 characters, in every project state. The correction keeps `progress_published_at`, sets `edited_at` and raises the revision. The current owner corrects an update of a former owner. Other readers get `403`, non-readers `404`. A stale revision gets `409` and changes nothing.
 - AC4: The owner and administrators withdraw with `If-Match` and a reason, in every project state. The update leaves every ordinary list and total. After a withdrawal the first list item is the latest remaining update, or the list is empty. For a reader who is not an administrator, a withdrawn update gets `404` on every update route.
@@ -186,13 +185,12 @@ DEC-62.18 keeps the New statements of spec 147 as P. This packet sets these deta
 ## Follow-ups
 
 - A later migration can add a check on `progress_update_revision.kind` and an index on `progress_update_id`. The administrator list reads the last withdrawal reason from that table.
-- ARCHITECTURE.md, section 4.5: the four action names of this packet. Section 5.1: the `progress_update` row names migration `0018`, and this packet ships it as `0017`. Section 6.1: the `change` values `updates` and `withdrawn` are built.
+- ARCHITECTURE.md, section 4.5: the four action names of this packet. Section 6.1: the `change` values `updates` and `withdrawn` are built.
 - I4-06 adds `updates` and `withdrawn` to the change set of the web project page, and the administrator view of `include_withdrawn`.
-- Packet 154 or this packet renumbers its migration, as the second to merge.
 
 ## Decision log
 
-- 2026-12-30: The migration is `0017`, the next free revision at the base `5768f7f`. Packet 154 also takes `0017`. The packet that merges second renumbers.
+- 2026-12-30: The migration is `0018`, on `0017` of packet 154, as spec 147, section i, numbers it.
 - 2026-12-30: The migration holds exactly the `0018` row of spec 147. It adds no check on `progress_update_revision.kind` and no index on `progress_update_id`. "Follow-ups" lists both.
 - 2026-12-30: The `access.changed` kinds name the change and the project only. They change no access route, so `_Before.undo()` needs no branch (spec 147, section d).
 - 2026-12-30: No activity entry. DEC-62.12 lists no update action for the project history, and the revisions are the audit of PUB-01.

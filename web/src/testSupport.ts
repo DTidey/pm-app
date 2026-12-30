@@ -104,6 +104,7 @@ export const UNREAD_COUNT = "GET /api/v1/me/notifications/unread-count";
 // Packet 082: the task page reads the first comment page after each confirmed subscription. A
 // test that does not name the comment route gets an empty discussion.
 const COMMENT_LIST = /^GET \/api\/v1\/tasks\/[^/?]+\/comments\?limit=\d+$/;
+const PROJECT_HISTORY = /^GET \/api\/v1\/projects\/[^/?]+\/history(\?.*)?$/;
 
 // Packet 099 round 2: a Contributor's project board reads the project owner once, for the
 // "Project fields" control. A test that does not name the project route gets OWNER as the owner.
@@ -124,8 +125,15 @@ function defaultHandler(key: string): Handler | undefined {
   if (project !== null) {
     return () => json({ ...projectSummary(), id: project[1] });
   }
+  // Packet 154: the project history of the project page is empty unless a test answers it.
+  if (PROJECT_HISTORY.test(key)) {
+    return () => json({ items: [], total: 0, next_cursor: null });
+  }
   return COMMENT_LIST.test(key) ? () => json({ items: [], total: 0, next_cursor: null }) : undefined;
 }
+
+// Packet 154: the RAG entry of a project that was never rated (`ProjectView.rag`).
+export const NOT_RATED_RAG = { rating: "not_rated", reason: null, set_at: null, set_by: null };
 
 export function stubApi(handlers: Record<string, Handler>) {
   const fetchMock = vi.fn<typeof fetch>(async (input, init) => {

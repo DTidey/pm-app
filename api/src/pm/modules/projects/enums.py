@@ -41,3 +41,17 @@ class Priority(StrEnum):
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
+
+
+class RagRating(StrEnum):
+    """PR-02, PR-05 (C, DEC-22): the manual RAG rating. `not_rated` is the API value of a null
+    `project.rag`. A new project is Not rated (DEC-62.11)."""
+
+    RED = "red"
+    AMBER = "amber"
+    GREEN = "green"
+    NOT_RATED = "not_rated"
+
+
+RAG_COLOURS = (RagRating.RED, RagRating.AMBER, RagRating.GREEN)  # the stored values
+RAG_REASON_MAX = 500  # PR-02 (C, DEC-62.11)

@@ -125,6 +125,10 @@ API_GET_ROUTES: dict[str, list[str]] = {
     ],
     # Packet 096 (ON-02): administrators only.
     "/api/v1/admin/inactive-owner-projects": ["/api/v1/admin/inactive-owner-projects"],
+    # Packet 154 (AC-10 note 6): a viewer gets 403 on a readable project and 404 on the others.
+    "/api/v1/projects/{project_id}/history": [
+        f"/api/v1/projects/{record}/history" for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+    ],
     # Packet 155: the update list of each project, and the revisions (administrators only).
     "/api/v1/projects/{project_id}/updates": [
         f"/api/v1/projects/{record}/updates" for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
@@ -174,6 +178,8 @@ API_WRITE_ROUTES = {
     # Packet 087: the bulk preview and write. Viewers get 403 (test_bulk_api.py).
     "/api/v1/tasks/bulk/preview",
     "/api/v1/tasks/bulk",
+    # Packet 154: the RAG change. Viewers get 403 or 404 (test_project_rag_api.py).
+    "/api/v1/projects/{project_id}/rag",
     # Packet 155: the update writes. Viewers get 403 or 404 (test_progress_updates_api.py). The
     # publication shares its path with the update list above.
     "/api/v1/progress-updates/{update_id}/correct",

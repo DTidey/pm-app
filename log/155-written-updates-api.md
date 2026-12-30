@@ -3,8 +3,8 @@
 ## 2026-12-30: migration number
 
 - Spec 147, section i, lists the I4-05 tables as `0018`. Numbers follow the merge order (the `0005` rule).
-- Main ends at `0016` at the base `5768f7f`, so this packet takes `0017`.
-- Packet 154 (I4-04, RAG) also adds a `0017` in parallel. The packet that merges second renumbers its revision and the head assertions of `test_database.py` and its migration test.
+- Spec 147, section i, numbers this content `0018`. Packet 154 (I4-04, RAG) merged first with `0017`.
+- Round 3 renumbers this migration to `0018` on `0017`. The round 3 entry gives the detail.
 
 ## 2026-12-30: migration content
 
@@ -61,3 +61,22 @@
   - `make test` passed: pytest 5718 passed, Vitest 1630 passed, and the build and the no-eval check passed.
   - `make e2e-dev` passed: 146 passed. The round 1 failure of `field-admin.spec.ts:86` did not occur again.
 - The last amend changes only the PR draft and this log. `validate_pr.py` passed on the final tip.
+
+## 2026-12-30: round 3, merge of main and migration `0018`
+
+- Packet 154 merged with `0017_project_rag.py`, so the branch had two Alembic heads.
+- The branch merges `origin/main` at `0acfb4c`. It does not rebase.
+- The migration is now `0018_progress_update.py`, with `down_revision` `0017`. Its content does not change.
+- The shared inventories keep both packets' entries, main first. These had conflicts: `problems.py`, the cursor keys, the read snapshot, write, session binding and viewer exposure inventories, and two head tests.
+- The cursor caller list stays sorted, so `progress_updates/reading.py` comes before `projects/history.py`.
+- `test_project_rag_migration.py::test_single_head` of packet 154 checks one head, without the number, as packet 150 did for `0016`.
+
+## 2026-12-30: round 3 checks
+
+- All checks ran once on the round 3 merge commit:
+  - `make lint`, `make security` and `make changelog-check` passed.
+  - `make test` passed: pytest 5821 passed, Vitest 1647 passed, and the build and the no-eval check passed.
+  - `make e2e-dev`: 147 passed, 1 failed. The failure is `at108-back-forward.spec.ts:44`, a 240-second timeout while the test waited for the Sign in link.
+  - A rerun of the `at108` project alone passed: 52 passed. The test touches no update code.
+- `alembic heads` shows one head, `0018`.
+- The last amend changes only the PR draft and this log. `validate_pr.py` passed on the final tip with base `0acfb4c`.

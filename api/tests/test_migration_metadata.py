@@ -52,7 +52,7 @@ EXPECTED_TABLES = {
     "outbox_job_effect",
     # Packet 110: the CF-10 change requests (revision 0015).
     "field_change",
-    # Packet 155: the progress updates and their revisions (revision 0017).
+    # Packet 155: the progress updates and their revisions (revision 0018).
     "progress_update",
     "progress_update_revision",
 }
