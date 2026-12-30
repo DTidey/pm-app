@@ -17,6 +17,7 @@ from typing import Any, TypeGuard
 
 import httpx2
 from authlib.integrations.httpx_client import AsyncOAuth2Client, OAuthError
+from authlib.oauth2.claims import ClaimsOption
 from authlib.oidc.core import CodeIDToken
 from joserfc import jwt
 from joserfc.errors import ClaimError, InvalidKeyIdError, JoseError
@@ -198,7 +199,7 @@ class OidcClient:
         settings = self._settings
         client_id = settings.oidc_client_id
         now = int(time.time())
-        options = {
+        options: dict[str, ClaimsOption] = {
             "iss": {"essential": True, "value": settings.oidc_issuer},
             "aud": {"essential": True, "value": client_id},
             "exp": {"essential": True},
