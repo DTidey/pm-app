@@ -8,7 +8,7 @@ import { LIFECYCLE_LABELS, WORKFLOW_LABELS, WORKFLOW_STATES } from "./labels";
 import { Link } from "./Link";
 import { ProjectForm } from "./ProjectForm";
 import { type Project, type ProjectPage, listProjects } from "./projectsApi";
-import { type Navigate, projectPath } from "./route";
+import { type Navigate, projectOverviewPath, projectPath } from "./route";
 import { useApiData } from "./useApiData";
 import { TableScroll } from "./TableScroll";
 
@@ -64,7 +64,7 @@ export function ProjectList({ me, navigate, onSignedOut }: ProjectListProps) {
           onSignedOut={onSignedOut}
         />
       )}
-      <ProjectTable result={result} linked={writer} navigate={navigate} />
+      <ProjectTable result={result} writer={writer} navigate={navigate} />
     </section>
   );
 }
@@ -91,12 +91,13 @@ function useFormFocus(formOpen: boolean) {
 
 interface ProjectTableProps {
   result: ApiResult<ProjectPage> | null;
-  linked: boolean;
+  writer: boolean;
   navigate: Navigate;
 }
 
-// A Portfolio viewer gets no board (AC-02), so the names are text for a viewer.
-function ProjectTable({ result, linked, navigate }: ProjectTableProps) {
+// A Portfolio viewer gets no board (AC-02). Packet 152 (spec 147 section a, AT-38): the name links
+// a viewer to the project page, and a Contributor or administrator to the board.
+function ProjectTable({ result, writer, navigate }: ProjectTableProps) {
   if (result === null) {
     return <p>Loading.</p>;
   }
@@ -131,13 +132,12 @@ function ProjectTable({ result, linked, navigate }: ProjectTableProps) {
               <tr key={project.id}>
                 <td className="text-muted-foreground">{project.display_id}</td>
                 <td className="font-semibold">
-                  {linked ? (
-                    <Link to={projectPath(project.id)} navigate={navigate}>
-                      {project.name}
-                    </Link>
-                  ) : (
-                    project.name
-                  )}
+                  <Link
+                    to={writer ? projectPath(project.id) : projectOverviewPath(project.id)}
+                    navigate={navigate}
+                  >
+                    {project.name}
+                  </Link>
                 </td>
                 <td>{LIFECYCLE_LABELS[project.lifecycle_status] ?? project.lifecycle_status}</td>
                 {WORKFLOW_STATES.map((state) => (

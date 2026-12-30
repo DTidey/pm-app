@@ -1,0 +1,231 @@
+// Packet 152 (spec 147 section a, DEC-62.1, DEC-62.18): the project page at
+// /projects/{id}/overview. It shows the project information (PR-02), the manual status (PR-03), the
+// read-only owner and the task counts under Unarchived only (D-06, DEC-62.7). Every reader of the
+// project reads it, a Portfolio viewer too (AC-02, AT-38). The owner and administrators edit it
+// (AC-10). The sections of later packets (RAG, updates, risks and issues, access, custom fields
+// and history) are not on the page yet.
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+
+import { type ApiResult, type Me, type OnSignedOut, type SessionHandle, canWrite, isCurrentSession } from "./api";
+import {
+  LIFECYCLE_LABELS,
+  PRIORITY_LABELS,
+  VISIBILITY_LABELS,
+  WORKFLOW_LABELS,
+  WORKFLOW_STATES,
+} from "./labels";
+import { Link } from "./Link";
+import { ProjectEditForm } from "./ProjectEditForm";
+import { type ProjectDetail, getProjectDetail } from "./projectsApi";
+import { type Navigate, PROJECTS_PATH, projectPath } from "./route";
+import { TableScroll } from "./TableScroll";
+import { useApiData } from "./useApiData";
+
+interface ProjectOverviewProps {
+  projectId: string;
+  me: Me;
+  navigate: Navigate;
+  onSignedOut: OnSignedOut;
+}
+
+// The project of the newest ok answer, or of the newest saved edit. A failed reload keeps it, so an
+// open form keeps its draft. A not-found or denied answer drops it: the project is gone, or the
+// reader lost access. Round 2: `apply` shows the answer of a save at once, before the reread.
+function useShownProject(result: ApiResult<ProjectDetail> | null) {
+  const [shown, setShown] = useState<ProjectDetail | null>(null);
+  const [seen, setSeen] = useState(result);
+  if (seen !== result) {
+    setSeen(result);
+    if (result?.kind === "ok") {
+      setShown(result.data);
+    } else if (result !== null && result.kind !== "failed") {
+      setShown(null);
+    }
+  }
+  // A state update during render runs this hook again before the commit, so `shown` is current.
+  return { project: shown, apply: setShown };
+}
+
+export function ProjectOverview({ projectId, me, navigate, onSignedOut }: ProjectOverviewProps) {
+  const load = useCallback((interaction: "user" | "background") => getProjectDetail(projectId, interaction), [projectId]);
+  const { result, reload } = useApiData(load, onSignedOut);
+  const { project, apply } = useShownProject(result);
+  const [editing, setEditing] = useState(false);
+  const [notice, setNotice] = useState("");
+  // AC-10, LIF-02: the manager view holds `revision`. An archived project is read-only.
+  const editable = project !== null && project.revision !== undefined && !project.archived;
+  // Round 2: a reread that hides the form also closes it, so it cannot reopen with no click.
+  if (editing && !editable) {
+    setEditing(false);
+  }
+  const editButton = useEditFocus(editing && editable);
+
+  // Round 2: the answer of the save is the manager view, so the page shows it at once. A failed or
+  // skipped reread then still shows the saved values.
+  const onSaved = (saved: ProjectDetail | null, session: SessionHandle | null) => {
+    if (saved !== null) {
+      apply(saved);
+    }
+    setEditing(false);
+    setNotice("Saved.");
+    // A reload after a write is a refetch, only in the session of the write (packet 051 round 3).
+    if (isCurrentSession(session)) {
+      void reload("background");
+    }
+  };
+
+  return (
+    <section aria-labelledby="project-heading">
+      <p className="flex flex-wrap gap-4">
+        <Link to={PROJECTS_PATH} navigate={navigate}>
+          All projects
+        </Link>
+        {/* AC-02: a Portfolio viewer gets no board. */}
+        {canWrite(me.role) && project !== null && (
+          <Link to={projectPath(project.id)} navigate={navigate}>
+            Open board
+          </Link>
+        )}
+      </p>
+      <h2 id="project-heading" tabIndex={-1}>
+        {project === null ? "Project" : `${project.name} (${project.display_id})`}
+      </h2>
+      <LoadState result={result} shown={project !== null} />
+      {project !== null && (
+        <>
+          {project.archived && <p className="font-semibold">Project archived</p>}
+          <ProjectFacts project={project} />
+          <TaskCountTable project={project} />
+          <div className="actions">
+            {editable && !editing && (
+              <Button
+                type="button"
+                ref={editButton}
+                onClick={() => {
+                  setNotice("");
+                  setEditing(true);
+                }}
+              >
+                Edit project
+              </Button>
+            )}
+            <Button variant="outline" type="button" onClick={() => void reload("user")}>
+              Refresh
+            </Button>
+          </div>
+        </>
+      )}
+      <p role="status">{notice}</p>
+      {project !== null && editable && editing && (
+        <ProjectEditForm
+          project={project}
+          csrfToken={me.csrf_token}
+          onSaved={onSaved}
+          onStale={() => void reload("background")}
+          onCancel={() => setEditing(false)}
+          onSignedOut={onSignedOut}
+        />
+      )}
+    </section>
+  );
+}
+
+// KX-09: a failed load and a project that the reader cannot read give different messages. A
+// project that the reader cannot read gets the same message as a missing one (AC-03, the board).
+function LoadState({ result, shown }: { result: ApiResult<ProjectDetail> | null; shown: boolean }) {
+  if (result === null) {
+    return <p>Loading.</p>;
+  }
+  if (result.kind === "not-found" || result.kind === "forbidden") {
+    return <p role="alert">This project was not found.</p>;
+  }
+  if (result.kind === "failed" || result.kind === "conflict" || result.kind === "invalid") {
+    return (
+      <p role="alert">
+        {shown ? "The project did not reload. Try Refresh." : "The project could not be loaded. Try Refresh."}
+      </p>
+    );
+  }
+  return null;
+}
+
+function dateText(value: string | null): string {
+  return value ?? "Not set";
+}
+
+// PR-02: the project information. The owner is read-only here: an owner transfer has its own action
+// (01 section 6.5, I4-10). The description is plain text.
+function ProjectFacts({ project }: { project: ProjectDetail }) {
+  return (
+    <div className="panel">
+      <dl className="task-facts" aria-label="Project information">
+        <dt>Status</dt>
+        <dd>{LIFECYCLE_LABELS[project.lifecycle_status] ?? project.lifecycle_status}</dd>
+        <dt>Priority</dt>
+        <dd>{PRIORITY_LABELS[project.priority] ?? project.priority}</dd>
+        <dt>Start date</dt>
+        <dd>{dateText(project.start_date)}</dd>
+        <dt>Target date</dt>
+        <dd>{dateText(project.target_date)}</dd>
+        <dt>Owner</dt>
+        <dd>{project.owner.name}</dd>
+        <dt>Visibility</dt>
+        <dd>{VISIBILITY_LABELS[project.visibility] ?? project.visibility}</dd>
+      </dl>
+      <h3>Description</h3>
+      <p className="whitespace-pre-wrap break-words">{project.description ?? "No description."}</p>
+    </div>
+  );
+}
+
+// PR-03, D-03.C: the four counts, aggregates only. D-06, DEC-62.7: Unarchived only, the default
+// scope. The scope choice comes later (I4-13).
+function TaskCountTable({ project }: { project: ProjectDetail }) {
+  return (
+    <>
+      <h3 id="project-counts-heading">Task counts</h3>
+      <p className="text-sm text-muted-foreground">Unarchived only</p>
+      <TableScroll label="Task counts table">
+        <table aria-labelledby="project-counts-heading">
+          <thead>
+            <tr>
+              {WORKFLOW_STATES.map((state) => (
+                <th scope="col" key={state}>
+                  {WORKFLOW_LABELS[state]}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              {WORKFLOW_STATES.map((state) => (
+                <td key={state} className="tabular-nums">
+                  {project.task_counts[state]}
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </TableScroll>
+    </>
+  );
+}
+
+// As the task page does (packet 105, KX-09): the open form gives the focus to its Name field. When
+// the form closes after Save or Cancel, Edit project gets it back. Focus that the user moved stays.
+function useEditFocus(editing: boolean) {
+  const editButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (editing) {
+      document.getElementById("project-edit-name")?.focus();
+    } else if (wasEditing.current && (active === null || active === document.body)) {
+      editButton.current?.focus();
+    }
+    wasEditing.current = editing;
+  }, [editing]);
+  return editButton;
+}

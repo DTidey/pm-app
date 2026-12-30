@@ -36,6 +36,7 @@ import { Link } from "./Link";
 import { LiveContext, type LiveSignals, useLiveSession } from "./liveContext";
 import { MyTasks } from "./MyTasks";
 import { ProjectList } from "./ProjectList";
+import { ProjectOverview } from "./ProjectOverview";
 import { Search } from "./Search";
 import { SearchForm } from "./SearchForm";
 import { freezeSession, sessionFrozen, thawSession } from "./sessionFreeze";
@@ -918,6 +919,18 @@ function Screen(props: ScreenProps) {
       <TaskDetail
         key={route.taskId}
         taskId={route.taskId}
+        me={me}
+        navigate={navigate}
+        onSignedOut={onSignedOut}
+      />
+    );
+  }
+  if (route.name === "project") {
+    // Packet 152 (DEC-62.1): the project page. Every reader of the project reads it (AC-02).
+    return (
+      <ProjectOverview
+        key={`${route.projectId}:${me.role}`}
+        projectId={route.projectId}
         me={me}
         navigate={navigate}
         onSignedOut={onSignedOut}

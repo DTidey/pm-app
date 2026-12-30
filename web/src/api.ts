@@ -231,6 +231,9 @@ export type ApiResult<T> =
   // Packet 100: `key` is the field key that a value refusal of packet 086 names, so the task page
   // shows the refusal next to the editor of that field.
   | { kind: "field-refused"; problem: FieldProblem; key?: string }
+  // Packet 152: the `project_dates_not_valid` (422) body of packet 150. The stored and the new
+  // dates together put the target date before the start date.
+  | { kind: "dates-not-valid" }
   | { kind: "failed" };
 
 export type FieldProblem =
@@ -360,6 +363,9 @@ async function otherFailureOf<T>(response: Response): Promise<ApiResult<T>> {
       if (typeof type === "string" && FIELD_PROBLEMS.has(type)) {
         const named = typeof key === "string" ? { key } : {};
         return { kind: "field-refused", problem: type as FieldProblem, ...named };
+      }
+      if (type === "project_dates_not_valid") {
+        return { kind: "dates-not-valid" };
       }
       return type === "invalid_reference" ? { kind: "invalid-reference" } : { kind: "failed" };
     }

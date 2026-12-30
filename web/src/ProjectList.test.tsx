@@ -55,12 +55,17 @@ test("a Contributor gets Create project and a board link", async () => {
   expect(screen.getByRole("button", { name: "Create project" })).toBeTruthy();
 });
 
-test("a Portfolio viewer gets no Create project and no board link", async () => {
+// Packet 152 AC7 (spec 147 section a, AT-38): the name links a viewer to the project page, never
+// to the board.
+test("a Portfolio viewer gets no Create project and no board link, only the project page link", async () => {
   stubApi({ [LIST]: () => json({ items: [PROJECT], total: 1, next_cursor: null }) });
-  renderList(VIEWER);
-  await screen.findByText("Website relaunch");
+  const { navigate } = renderList(VIEWER);
+  const link = await screen.findByRole("link", { name: "Website relaunch" });
   expect(screen.queryByRole("button", { name: "Create project" })).toBeNull();
-  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getAllByRole("link")).toHaveLength(1);
+  expect(link.getAttribute("href")).toBe(`/projects/${PROJECT_ID}/overview`);
+  link.click();
+  expect(navigate).toHaveBeenCalledWith(`/projects/${PROJECT_ID}/overview`);
   expect(screen.getByText("4")).toBeTruthy();
 });
 

@@ -12,6 +12,7 @@ export type Route =
   | { name: "projects" }
   | { name: "search" }
   | { name: "board"; projectId: string }
+  | { name: "project"; projectId: string }
   | { name: "team-boards" }
   | { name: "team-board"; teamId: string }
   | { name: "task"; taskId: string }
@@ -38,6 +39,8 @@ export const TEAM_BOARDS_PATH = "/teams";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BOARD_PATH = /^\/projects\/([^/]+)\/?$/;
+// Packet 152 (DEC-62.1): the project page. The board stays at the project path.
+const PROJECT_OVERVIEW_PATH = /^\/projects\/([^/]+)\/overview\/?$/;
 // Packet 019 (KX-07): the stable address of a task.
 const TASK_PATH = /^\/tasks\/([^/]+)\/?$/;
 const ADMIN_TEAM_PATH = /^\/admin\/teams\/([^/]+)\/?$/;
@@ -86,6 +89,10 @@ export function parseRoute(pathname: string): Route {
   if (projectId !== null) {
     return { name: "board", projectId };
   }
+  const overviewId = idOf(PROJECT_OVERVIEW_PATH, pathname);
+  if (overviewId !== null) {
+    return { name: "project", projectId: overviewId };
+  }
   const taskId = idOf(TASK_PATH, pathname);
   if (taskId !== null) {
     return { name: "task", taskId };
@@ -116,6 +123,10 @@ export function adminTeamPath(teamId: string): string {
 
 export function projectPath(projectId: string): string {
   return `${PROJECTS_PATH}/${projectId}`;
+}
+
+export function projectOverviewPath(projectId: string): string {
+  return `${projectPath(projectId)}/overview`;
 }
 
 export function teamBoardPath(teamId: string): string {

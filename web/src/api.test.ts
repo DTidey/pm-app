@@ -163,6 +163,8 @@ test.each([
     items: [{ loc: ["body", "name"], msg: "m" }],
   }],
   [422, { type: "something_else" }, { kind: "failed" }],
+  // Packet 152 AC5: the date order refusal of packet 150 reaches the project page.
+  [422, { type: "project_dates_not_valid", status: 422 }, { kind: "dates-not-valid" }],
   [500, {}, { kind: "failed" }],
   [503, { type: "write_conflict_retry" }, { kind: "failed" }],
 ])("requestJson maps status %i (%j)", async (status, body, expected) => {

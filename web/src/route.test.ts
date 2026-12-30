@@ -7,6 +7,7 @@ import {
   isAdminRoute,
   markBoardEntry,
   parseRoute,
+  projectOverviewPath,
   projectPath,
   replaceQuery,
   taskPath,
@@ -142,4 +143,23 @@ test.each([
 ])("boardReturn of %j", (state, expected) => {
   window.history.replaceState(state, "", "/tasks/x");
   expect(boardReturn()).toEqual(expected);
+});
+
+// Packet 152 AC1 (DEC-62.1): the project page is /projects/{id}/overview. The board path stays.
+test("the overview path of a UUID is the project page, with the ID in lower case", () => {
+  expect(parseRoute(`/projects/${ID}/overview`)).toEqual({ name: "project", projectId: ID });
+  expect(parseRoute(`/projects/${ID.toUpperCase()}/overview/`)).toEqual({ name: "project", projectId: ID });
+  expect(projectOverviewPath(ID)).toBe(`/projects/${ID}/overview`);
+  expect(parseRoute(`/projects/${ID}`)).toEqual({ name: "board", projectId: ID });
+});
+
+// Packet 152 AC1 adversarial: no other form of the overview path reaches an API path.
+test.each([
+  "/projects/abc/overview",
+  `/projects/${ID}/overview/x`,
+  `/projects/${ID}/Overview`,
+  `/projects/${ID}/overview//`,
+  "/projects/overview",
+])("%s is not the project page", (path) => {
+  expect(parseRoute(path)).toEqual({ name: "not-found" });
 });

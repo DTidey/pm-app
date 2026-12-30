@@ -83,6 +83,16 @@ async def _task_counts(
     return {project_id: TaskCounts(**counts) for project_id, counts in found.items()}
 
 
+async def _page_counts(
+    connection: AsyncConnection, actor: Actor, project_id: uuid.UUID, archived: bool
+) -> TaskCounts:
+    """Packet 152 (D-06, DEC-62.7): the counts of one project under Unarchived only, the default
+    scope. An archived project shows zero in each column. The scope choice comes with I4-13."""
+    if archived:
+        return TaskCounts()
+    return (await _task_counts(connection, actor, [project_id])).get(project_id, TaskCounts())
+
+
 def cursor_context(scope: ArchiveScope) -> str:
     """The cursor context of the project list: a cursor is valid only in its archive scope."""
     return f"projects:{scope.value}"
@@ -144,7 +154,7 @@ async def get_project(
         record = ProjectRecord.from_row(row)
         if not authorize(actor, Action.PROJECT_READ, record):
             raise ForbiddenError()
-        counts = (await _task_counts(connection, actor, [project_id])).get(project_id, TaskCounts())
+        counts = await _page_counts(connection, actor, project_id, record.archived)
         if not authorize(actor, Action.PROJECT_MANAGE_ACCESS, record):
             return ProjectView(**_view_fields(row, counts))
         grants = await _grants(connection, actor, project_id)
@@ -160,7 +170,7 @@ async def manager_view(
     transaction (the edit answer and its 409 `current`)."""
     statement = _with_owner(visible_projects(actor)).where(project.c.id == project_id)
     row = (await connection.execute(statement)).one()
-    counts = (await _task_counts(connection, actor, [project_id])).get(project_id, TaskCounts())
+    counts = await _page_counts(connection, actor, project_id, row.archived)
     grants = await _grants(connection, actor, project_id)
     return ProjectManagerView(
         **_view_fields(row, counts), revision=row.revision, grants=[_grant_view(g) for g in grants]

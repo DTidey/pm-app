@@ -90,6 +90,7 @@ import {
   TEAM_BOARDS_PATH,
   boardReturn,
   markBoardEntry,
+  projectOverviewPath,
   replaceQuery,
   taskPath,
   teamBoardReturn,
@@ -396,9 +397,16 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
     <section aria-labelledby="board-heading">
       <p>
         {target.kind === "project" ? (
-          <Link to={PROJECTS_PATH} navigate={navigate}>
-            All projects
-          </Link>
+          <>
+            <Link to={PROJECTS_PATH} navigate={navigate}>
+              All projects
+            </Link>
+            {/* Packet 152 (spec 147 section a): the board header links to the project page. */}
+            {" "}
+            <Link to={projectOverviewPath(target.id)} navigate={navigate}>
+              Project overview
+            </Link>
+          </>
         ) : (
           <Link to={TEAM_BOARDS_PATH} navigate={navigate}>
             All team boards
