@@ -10,8 +10,9 @@ Each EXISTS correlates only `project`, so a query that also selects from project
 from __future__ import annotations
 
 import uuid
+from collections.abc import Set as AbstractSet
 
-from sqlalchemy import ColumnElement, Select, and_, exists, false, or_, select, true
+from sqlalchemy import ColumnElement, Select, and_, exists, false, or_, select, true, tuple_
 
 from pm.auth.models import Role, user
 from pm.modules.projects.enums import Visibility
@@ -19,7 +20,7 @@ from pm.modules.projects.models import project, project_access_grant
 from pm.modules.tasks.enums import WorkflowState
 from pm.modules.tasks.models import task, task_assignment
 from pm.modules.teams.models import team, team_membership
-from pm.policy.actor import Actor
+from pm.policy.actor import Actor, ProjectGrant
 
 
 def _team_grant(actor: Actor) -> ColumnElement[bool]:
@@ -28,16 +29,62 @@ def _team_grant(actor: Actor) -> ColumnElement[bool]:
     active: ColumnElement[bool] = team.c.retired.is_(False)
     if actor.restored_team_ids:
         active = or_(active, team.c.id.in_(sorted(actor.restored_team_ids)))
-    return (
-        exists()
-        .where(
-            project_access_grant.c.project_id == project.c.id,
-            project_access_grant.c.team_id.in_(sorted(actor.team_ids)),
-            team.c.id == project_access_grant.c.team_id,
-            active,
-        )
-        .correlate(project)
+    conditions = [
+        project_access_grant.c.project_id == project.c.id,
+        project_access_grant.c.team_id.in_(sorted(actor.team_ids)),
+        team.c.id == project_access_grant.c.team_id,
+        active,
+    ]
+    # Packet 156: the team grants of a before-state. A restored grant still needs a team of the
+    # actor that is not retired, or restored (DEC-32.1).
+    hidden = _team_pairs(actor, actor.hidden_grants)
+    if hidden:
+        grant_pair = tuple_(project_access_grant.c.project_id, project_access_grant.c.team_id)
+        conditions.append(grant_pair.not_in(hidden))
+    route = exists().where(*conditions).correlate(project)
+    restored = _team_pairs(actor, actor.restored_grants)
+    if not restored:
+        return route
+    restored_route = (
+        exists().where(tuple_(project.c.id, team.c.id).in_(restored), active).correlate(project)
     )
+    return or_(route, restored_route)
+
+
+def _team_pairs(actor: Actor, grants: AbstractSet[ProjectGrant]) -> list[tuple[uuid.UUID, ...]]:
+    """The (project, team) pairs of the team grants to a team of the actor."""
+    return sorted(
+        (grant.project_id, grant.team_id)
+        for grant in grants
+        if grant.team_id is not None and grant.team_id in actor.team_ids
+    )
+
+
+def _user_grant(actor: Actor) -> ColumnElement[bool]:
+    """A named grant to the actor. Packet 156: with the user grants of a before-state."""
+    conditions = [
+        project_access_grant.c.project_id == project.c.id,
+        project_access_grant.c.user_id == actor.user_id,
+    ]
+    hidden = sorted(g.project_id for g in actor.hidden_grants if g.user_id == actor.user_id)
+    if hidden:
+        conditions.append(project_access_grant.c.project_id.not_in(hidden))
+    route = exists().where(*conditions).correlate(project)
+    restored = sorted(g.project_id for g in actor.restored_grants if g.user_id == actor.user_id)
+    return or_(route, project.c.id.in_(restored)) if restored else route
+
+
+def _with_replaced(
+    route: ColumnElement[bool], entries: AbstractSet[tuple[uuid.UUID, object]], wanted: object
+) -> ColumnElement[bool]:
+    """Packet 156: `route` on the row, except for the projects of a before-state. For those, the
+    replaced value decides: the route holds when the value was `wanted`."""
+    if not entries:
+        return route
+    replaced = sorted(project_id for project_id, _old in entries)
+    matching = sorted(project_id for project_id, old in entries if old == wanted)
+    kept = and_(route, project.c.id.not_in(replaced))
+    return or_(kept, project.c.id.in_(matching)) if matching else kept
 
 
 def project_visible(actor: Actor | None) -> ColumnElement[bool]:
@@ -45,20 +92,19 @@ def project_visible(actor: Actor | None) -> ColumnElement[bool]:
 
     Suspension takes precedence over every route. Administrators see every project. The other
     routes are additive: organisation visibility, ownership, a named grant, a team grant.
+
+    Packet 156 (spec 147 section d): the replaced grants, visibility and owner of a before-state
+    actor take the place of the rows. An actor without them gets the same condition as before.
     """
     if actor is None or not actor.enabled:
         return false()
     if actor.role is Role.SERVICE_ADMINISTRATOR:
         return true()
+    organisation = project.c.visibility == Visibility.ORGANISATION.value
     routes: list[ColumnElement[bool]] = [
-        project.c.visibility == Visibility.ORGANISATION.value,
-        project.c.owner_id == actor.user_id,
-        exists()
-        .where(
-            project_access_grant.c.project_id == project.c.id,
-            project_access_grant.c.user_id == actor.user_id,
-        )
-        .correlate(project),
+        _with_replaced(organisation, actor.replaced_visibility, Visibility.ORGANISATION),
+        _with_replaced(project.c.owner_id == actor.user_id, actor.replaced_owners, actor.user_id),
+        _user_grant(actor),
     ]
     if actor.team_ids:
         routes.append(_team_grant(actor))
