@@ -125,6 +125,13 @@ API_GET_ROUTES: dict[str, list[str]] = {
     ],
     # Packet 096 (ON-02): administrators only.
     "/api/v1/admin/inactive-owner-projects": ["/api/v1/admin/inactive-owner-projects"],
+    # Packet 155: the update list of each project, and the revisions (administrators only).
+    "/api/v1/projects/{project_id}/updates": [
+        f"/api/v1/projects/{record}/updates" for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+    ],
+    "/api/v1/progress-updates/{update_id}/revisions": [
+        f"/api/v1/progress-updates/{uuid.uuid7()}/revisions"
+    ],
 }
 # Packet 012 AC14: the API routes without a GET method. `POST /api/v1/projects` shares its path
 # with the list. Viewers get 403 or 404 on each of them (test_demo_slice.py, the move tests).
@@ -167,6 +174,11 @@ API_WRITE_ROUTES = {
     # Packet 087: the bulk preview and write. Viewers get 403 (test_bulk_api.py).
     "/api/v1/tasks/bulk/preview",
     "/api/v1/tasks/bulk",
+    # Packet 155: the update writes. Viewers get 403 or 404 (test_progress_updates_api.py). The
+    # publication shares its path with the update list above.
+    "/api/v1/progress-updates/{update_id}/correct",
+    "/api/v1/progress-updates/{update_id}/withdraw",
+    "/api/v1/progress-updates/{update_id}/restore",
 }
 # The routes outside /api/v1. None of them reads a team table.
 OTHER_ROUTES = {
