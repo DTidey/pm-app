@@ -116,6 +116,9 @@ const BOARD_FIELD_READ = /^GET \/api\/v1\/fields\?record_type=task(&project_id=[
 // Packet 160: the project page reads the written updates. A test that does not name the route gets
 // no update.
 const PROJECT_UPDATES = /^GET \/api\/v1\/projects\/[^/?]+\/updates(\?.*)?$/;
+// Packet 162: the project page reads the risks and issues register. A test that does not name the
+// route gets no risk/issue.
+const PROJECT_RISKS = /^GET \/api\/v1\/projects\/[^/?]+\/risks-issues(\?.*)?$/;
 
 function defaultHandler(key: string): Handler | undefined {
   if (key === UNREAD_COUNT) {
@@ -136,7 +139,10 @@ function defaultHandler(key: string): Handler | undefined {
     return () => json({ items: [], total: 0, next_cursor: null });
   }
   // Packet 160: the update lists of the project page are empty unless a test answers them.
-  return PROJECT_UPDATES.test(key) ? () => json({ items: [], total: 0, next_cursor: null }) : undefined;
+  // Packet 162: so are the register lists.
+  return PROJECT_UPDATES.test(key) || PROJECT_RISKS.test(key)
+    ? () => json({ items: [], total: 0, next_cursor: null })
+    : undefined;
 }
 
 // Packet 154: the RAG entry of a project that was never rated (`ProjectView.rag`).
