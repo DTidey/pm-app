@@ -24,6 +24,8 @@ VIEW_KEYS = {"id", "display_id", "name", "owner", "visibility", "lifecycle_statu
 VIEW_KEYS |= {"description", "start_date", "target_date", "priority", "task_counts"}
 # Packet 154 (PR-05, AC-10 note 6): the current RAG entry, for every audience.
 VIEW_KEYS |= {"rag"}
+# Packet 159 (02, PUB-03): the unresolved risk and issue counts, for every audience.
+VIEW_KEYS |= {"risk_count", "issue_count"}
 
 
 def _in_order(selected: set[str] | tuple[str, ...]) -> list[str]:

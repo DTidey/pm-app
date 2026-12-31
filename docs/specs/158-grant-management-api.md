@@ -58,9 +58,10 @@ Out of scope / non-goals:
 
 ## Assumptions
 
-- Main ends at `0019_task_archive.py` at `05593f0`, with packets 155, 157 and 160 merged.
-- This packet adds `0020` on `0019`. Revision numbers follow the merge order (the `0005` rule).
-- `0019` adds `task.archived` and `task.restored` to `ck_activity_action`. So the old action list of `0020` is the new list of `0019`.
+- Main ends at `0021_risk_issue.py` at `e9de931`, with packets 155, 157, 159 and 160 merged.
+- `0021` of packet 159 is on `0019`. This packet adds `0020` on `0021`. So the chain is `0019`, `0021`, `0020`.
+- The revision keeps its number `0020`, as spec 147 section i.
+- `0019` adds `task.archived` and `task.restored` to `ck_activity_action`. `0021` adds the five `risk_issue.*` actions. So the old action list of `0020` is the new list of `0021`.
 
 ## Proposed behavior / API
 
@@ -164,10 +165,10 @@ Out of scope / non-goals:
 ### Migration `0020`
 
 - `GRANT INSERT, DELETE ON project_access_grant` to the runtime role, as `0005` does for `team_membership`.
-- `ck_activity_action` adds `project.grant_added`, `project.grant_removed`, `project.visibility_changed` and `project.owner_changed`. It holds every action of `0019` too, the task archive actions included.
+- `ck_activity_action` adds `project.grant_added`, `project.grant_removed`, `project.visibility_changed` and `project.owner_changed`. It holds every action of `0021` too, the task archive and risk/issue actions included.
 - The downgrade revokes the grants. It restores the older check as `NOT VALID`, so no history entry goes.
-- `down_revision` is `0019`. Refer to "Assumptions".
-- The downgrade restores the check of `0019` as `NOT VALID`, so it keeps `task.archived` and `task.restored`.
+- `down_revision` is `0021`. Refer to "Assumptions".
+- The downgrade restores the check of `0021` as `NOT VALID`, so it keeps the task archive and risk/issue actions.
 
 ### Examples
 
@@ -257,6 +258,7 @@ The answer is `200` with `"visibility": "restricted"`, `"revision": 2` and `ETag
 - 2026-12-30: Migration number `0020`, as spec 147 section i. The first round put it on `0017`, because `0018` and `0019` were on parallel branches.
 - 2026-12-30 (round 2): packet 155 merged with `0018`. The merge of main re-points `0020` to `0018`. `0018` adds no action, so the action lists stay.
 - 2026-12-31 (round 4): packet 157 merged with `0019`, which adds two task actions. The merge of main re-points `0020` to `0019`. The old action list of `0020` gets the two task actions.
+- 2026-12-31 (round 5): packet 159 merged with `0021` on `0019`, which adds five `risk_issue.*` actions. The merge of main re-points `0020` to `0021`. The old action list of `0020` gets the five risk/issue actions.
 - 2026-12-30: P detail: the undo branches dispatch on `kind`, not on the payload keys. A team grant payload has the keys of no earlier branch, but the `kind` is the clear signal.
 - 2026-12-30: P detail: the visibility undo swaps the two values from the snapshot value. Spec 147 gives the payload `project_id` only. So the route writes no payload for an unchanged visibility.
 - 2026-12-30: P detail: a visibility change writes `project.changed {change: detail}`. `ProjectView` shows the visibility, so open project pages read the new value.

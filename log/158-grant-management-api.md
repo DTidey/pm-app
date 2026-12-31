@@ -72,3 +72,15 @@
 - `test_task_archive_migration.py` no longer pins `0019` as the head. Its action list check excludes the four project actions of `0020`.
 - Review nit: `test_add_unknown_key_refused` sends a valid grantee with a `role` key. The answer is `422`, no grant row is added, and the role stays.
 - E2E on `95f6a14`: 151 passed, 1 failed (`at108-two-tabs`, the sign-in of the second user). The `at108` project alone gave 51 passed and 1 failed on this branch (`at108-restored-tab`). On an export of `origin/main` it gave 51 passed and 1 failed (`at108-back-forward`). A different AT-108 sign-in step fails in each run, on main too. This packet changes no sign-in code.
+
+## 2026-12-31: merge of main at `e9de931` and re-point onto `0021`
+
+- Main holds packet 159 (`0021_risk_issue.py` on `0019`). Without a re-point, main plus this branch has two Alembic heads.
+- The merge keeps both sides in twelve files. Shared inventories keep the lines of main first, then the lines of this packet.
+  - `common/problems.py`: the risk/issue problem types, then `GRANT_EXISTS` and the grant and visibility responses.
+  - `activity/enums.py`: the five `risk_issue.*` actions, then the four project actions.
+  - The lock, read snapshot, session binding, viewer and write inventories: the packet 159 rows, then the packet 158 rows.
+  - `test_write_inventory.py` imports `risk_support` and `value`. The risk/issue writes use Intranet refresh. So no earlier entry raises the revision of Private budget, as the grant entries expect.
+- Re-point: `0020` keeps its number and now has `down_revision` `0021`. `OLD_ACTIONS` of `0020` is the `NEW_ACTIONS` list of `0021`. The upgrade and the `NOT VALID` downgrade keep the task archive and risk/issue actions.
+- The migration chain tests pin head `0020`, and the action list checks exclude the later actions of each revision.
+- Packet 159 reads its risks and issues only through `visible_projects()` (`readable_project()`, `read_risk_issue()`, `risk_issue_project()`). Candidates and history use the same check. The live `project.changed {change: risks_issues}` frames use the project topic check. So a grant removal or a visibility change hides the risks and issues of the project too. No packet 159 code changes.

@@ -74,6 +74,8 @@ def test_lists_match_the_enums() -> None:
         "project.visibility_changed",
         "project.owner_changed",
     }
+    # Packet 159 (revision 0021): the risk/issue history actions.
+    newer |= {action.value for action in ActivityAction if action.value.startswith("risk_issue.")}
     assert sorted(migration.NEW_ACTIONS) == sorted(set(ActivityAction) - newer)
     assert migration.OLD_ACTIONS == _migration("0013_assignee_replaced").NEW_ACTIONS
     assert sorted(migration.NEW_EVENT_TYPES) == sorted(event.value for event in EventType)

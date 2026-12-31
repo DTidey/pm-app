@@ -318,6 +318,13 @@ SITES: dict[Site, list[str]] = {
         "task restore",
     ],
     ("pm.modules.tasks.archive", "_apply", "task.update"): ["task archive", "task restore"],
+    # Packet 159: a correction, a managed edit, a withdrawal and a restoration lock one
+    # `risk_issue` row FOR UPDATE, after `disclosure_revision` and the project row FOR SHARE. A
+    # risk/issue history entry has no `task_id`, so its foreign key check locks no task row.
+    ("pm.modules.risks_issues.service", "locked_risk_issue", "for"): ["other table"],
+    ("pm.modules.activity.service", "record_risk_issue_activity", "insert activity"): [
+        "other table"
+    ],
     # Packet 158: a grant add locks the grantee user or team row FOR SHARE (DEC-29.4 step 5),
     # after `disclosure_revision` and the project row. No column or task row.
     ("pm.modules.projects.grants", "_grantee_user", "for"): ["other table"],

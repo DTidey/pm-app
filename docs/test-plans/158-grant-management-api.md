@@ -25,8 +25,8 @@ Path: `docs/test-plans/158-grant-management-api.md`
 The tests are in `api/tests/`.
 
 - AC1: `test_project_grants_migration.py`: `test_runtime_role_privileges`, `test_down_revision`, `test_lists_match_the_enum`, `test_check_holds_the_actions`, `test_upgrade_downgrade_upgrade`, `test_adversarial_runtime_role_limits`. `test_access_migration.py::test_runtime_role_access_privileges`. `test_database.py::test_alembic_upgrade_and_downgrade` (head `0020`).
-  - `0020` is on `0019` of packet 157. `test_upgrade_downgrade_upgrade` checks that the task archive actions stay at each step.
-  - `test_task_archive_migration.py`, `test_project_rag_migration.py`, `test_progress_update_migration.py` and `test_project_edit_migration.py` follow the new head and action lists.
+  - `0020` is on `0021` of packet 159, and `0021` is on `0019` of packet 157. `test_upgrade_downgrade_upgrade` checks that the task archive and risk/issue actions stay at each step.
+  - `test_risk_issue_migration.py`, `test_task_archive_migration.py`, `test_project_rag_migration.py`, `test_progress_update_migration.py` and `test_project_edit_migration.py` follow the new head and action lists.
 - AC2: `test_project_grants_api.py`:
   - `test_at14_24_user_grant_added` (AT-14.1, AT-14.14, AT-24.10)
   - `test_at14_team_grant_added` (AT-14.2, AT-14.3, AT-14.25)

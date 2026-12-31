@@ -34,6 +34,14 @@ class ActivityAction(StrEnum):
     # Audience `task_readers`. The details are empty.
     TASK_ARCHIVED = "task.archived"
     TASK_RESTORED = "task.restored"
+    # Packet 159 (spec 147 sections b and g, migration 0021): the risk/issue history. Audience
+    # `project_owner_and_administrators`. The details hold names, kinds, statuses and user IDs,
+    # never text or a reason.
+    RISK_ISSUE_CREATED = "risk_issue.created"
+    RISK_ISSUE_EDITED = "risk_issue.edited"  # a managed edit (AC-11)
+    RISK_ISSUE_CORRECTED = "risk_issue.corrected"  # a PUB-01 correction
+    RISK_ISSUE_WITHDRAWN = "risk_issue.withdrawn"
+    RISK_ISSUE_RESTORED = "risk_issue.restored"
     # Packet 158 (spec 147 section d, DEC-62.12, migration 0020): the grant and visibility changes.
     # The details hold IDs and visibility values only. I4-10 writes `project.owner_changed`.
     PROJECT_GRANT_ADDED = "project.grant_added"

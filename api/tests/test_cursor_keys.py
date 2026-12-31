@@ -55,6 +55,10 @@ from pm.modules.projects import grant_reads, inactive_owners
 from pm.modules.projects import history as project_history
 from pm.modules.projects.enums import ArchiveScope, GranteeKind
 from pm.modules.projects.service import cursor_context
+from pm.modules.risks_issues import candidates as risk_candidates
+from pm.modules.risks_issues import history as risk_history
+from pm.modules.risks_issues import reading as risks_reading
+from pm.modules.risks_issues.enums import Kind, Status
 from pm.modules.search import service as search_service
 from pm.modules.tasks import assignees as assignees_service
 from pm.modules.tasks import link_options
@@ -221,6 +225,16 @@ def _worst_cases() -> list[tuple[str, list[Any]]]:
     for include in (False, True):
         cases.append((updates_reading.cursor_context(uuid.UUID(largest), include), [largest]))
     cases.append((updates_reading.revision_context(uuid.UUID(largest)), [largest]))
+    # Packet 159: the register holds a display number under a context with every filter. The
+    # revisions, the history and the candidates hold only a row ID.
+    for include in (False, True):
+        context = risks_reading.cursor_context(
+            uuid.UUID(largest), Kind.ISSUE, list(Status), include
+        )
+        cases.append((context, [BIGINT_MAX]))
+    cases.append((risks_reading.revision_context(uuid.UUID(largest)), [largest]))
+    cases.append((risk_history.cursor_context(uuid.UUID(largest)), [largest]))
+    cases.append((risk_candidates.cursor_context(uuid.UUID(largest)), [largest]))
     return cases
 
 
@@ -258,6 +272,9 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         "modules/projects/history.py",  # packet 154
         "modules/projects/inactive_owners.py",  # packet 096
         "modules/projects/service.py",
+        "modules/risks_issues/candidates.py",  # packet 159
+        "modules/risks_issues/history.py",  # packet 159
+        "modules/risks_issues/reading.py",  # packet 159
         "modules/search/service.py",  # packet 037
         "modules/tasks/assignees.py",  # packet 019
         "modules/tasks/link_options.py",  # packet 077 round 2
@@ -289,6 +306,13 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         *(grant_reads.candidates_context(largest, kind) for kind in GranteeKind),
     } | {inbox_service.cursor_context(state) for state in InboxState} | {
         updates_reading.cursor_context(largest, include) for include in (False, True)
+    } | {
+        risks_reading.cursor_context(largest, Kind.ISSUE, list(Status), include)
+        for include in (False, True)
+    } | {
+        risks_reading.revision_context(largest),
+        risk_history.cursor_context(largest),
+        risk_candidates.cursor_context(largest),
     }
 
 

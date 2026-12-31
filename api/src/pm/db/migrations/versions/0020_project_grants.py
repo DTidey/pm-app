@@ -6,12 +6,13 @@ The runtime role gets INSERT and DELETE on `project_access_grant`, as revision 0
 section d). `ck_activity_action` adds `project.grant_added`, `project.grant_removed`,
 `project.visibility_changed` and `project.owner_changed` (DEC-62.12).
 
-Revision 0020 follows 0019 of packet 157 (the task archive actions), which merged first. The old
-action list is the new list of revision 0019, so it holds `task.archived` and `task.restored`.
-Revision numbers follow the merge order (the `0005` docstring rule).
+Revision 0020 follows 0021 of packet 159 (the risks and issues), which merged into main first.
+Revision 0021 is on 0019 of packet 157, so the chain is 0019, 0021, 0020. The revision keeps its
+number 0020. The old action list is the new list of revision 0021, so it holds `task.archived`,
+`task.restored` and the five `risk_issue.*` actions.
 
 Revision ID: 0020
-Revises: 0019
+Revises: 0021
 Create Date: 2026-12-30
 
 """
@@ -22,7 +23,7 @@ from alembic import context, op
 
 # revision identifiers, used by Alembic.
 revision: str = "0020"
-down_revision: str | Sequence[str] | None = "0019"
+down_revision: str | Sequence[str] | None = "0021"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -46,6 +47,11 @@ OLD_ACTIONS = (
     "project.rag_changed",
     "task.archived",
     "task.restored",
+    "risk_issue.created",
+    "risk_issue.edited",
+    "risk_issue.corrected",
+    "risk_issue.withdrawn",
+    "risk_issue.restored",
 )
 NEW_ACTIONS = (
     *OLD_ACTIONS,

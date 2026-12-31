@@ -32,28 +32,29 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
     assert _granted(owner_engine, "activity") == {"SELECT", "INSERT"}
 
 
-# AC1: one head, and 0019 is on 0018 (packet 155, merged first)
+# AC1: one head, and 0019 is on 0018 (packet 155, merged first). Packet 159: 0021 is on 0019
 def test_revision_on_0018() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    # Packet 158: 0020 is on 0019, so 0019 is no longer the head
-    assert len(script.get_heads()) == 1 and "0019" not in script.get_heads()
+    # Packet 158: 0020 is on 0021, so 0020 is the head now
+    assert script.get_heads() == ["0020"]
     revision = script.get_revision("0019")
     assert revision is not None and revision.down_revision == "0018"
 
 
 # AC1: the action list is exactly the enum, from which the model derives the check. The old list
-# is the list of revision 0017: revision 0018 does not change the check. Packet 158: revision 0020
-# adds four project actions, so the actions are those of 0020 before it
+# is the list of revision 0017: revision 0018 does not change the check. Packet 159: revision 0021
+# adds the `risk_issue.*` actions. Packet 158: revision 0020 adds four project actions on 0021
 def test_lists_match_the_enum() -> None:
     migration = _migration("0019_task_archive")
-    assert migration.NEW_ACTIONS == _migration("0020_project_grants").OLD_ACTIONS
-    newer = {
+    assert migration.NEW_ACTIONS == _migration("0021_risk_issue").OLD_ACTIONS
+    later = {action.value for action in ActivityAction if action.value.startswith("risk_issue.")}
+    later |= {
         "project.grant_added",
         "project.grant_removed",
         "project.visibility_changed",
         "project.owner_changed",
     }
-    assert sorted(migration.NEW_ACTIONS) == sorted(set(ActivityAction) - newer)
+    assert sorted(migration.NEW_ACTIONS) == sorted({a.value for a in ActivityAction} - later)
     assert migration.OLD_ACTIONS == _migration("0017_project_rag").NEW_ACTIONS
     assert set(migration.NEW_ACTIONS) - set(migration.OLD_ACTIONS) == NEW
 

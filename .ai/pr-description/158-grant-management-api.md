@@ -49,11 +49,12 @@
 ## Items for the approver
 
 - Migration number and `down_revision`:
-  - The migration is `0020`, as spec 147 section i. The merge of main at `05593f0` re-points its `down_revision` to `0019` (packet 157). `alembic heads` shows one head, `0020`.
-  - `0019` adds `task.archived` and `task.restored` to `ck_activity_action`. The old action list of `0020` holds them, so the upgrade and the `NOT VALID` downgrade keep them.
-  - The re-point onto `0019` changed these tests:
-    - `api/tests/test_project_grants_migration.py`: `test_down_revision`, `test_lists_match_the_enum`, the base revision of the `fresh_database` fixture and of the downgrade, and the task action checks
-    - `api/tests/test_task_archive_migration.py`: `test_single_head` and `test_lists_match_the_enum`
+  - The migration is `0020`, as spec 147 section i. The merge of main at `e9de931` re-points its `down_revision` to `0021` (packet 159). The chain is `0019`, `0021`, `0020`. `alembic heads` shows one head, `0020`.
+  - `0019` adds `task.archived` and `task.restored` to `ck_activity_action`. `0021` adds the five `risk_issue.*` actions. The old action list of `0020` holds all of them, so the upgrade and the `NOT VALID` downgrade keep them.
+  - The re-point onto `0021` changed these tests:
+    - `api/tests/test_project_grants_migration.py`: `test_down_revision`, `test_lists_match_the_enum`, the base revision of the `fresh_database` fixture and of the downgrade, and the task archive and risk/issue action checks
+    - `api/tests/test_risk_issue_migration.py`: `test_revision_chain` and `test_grants_and_lists`
+    - `api/tests/test_task_archive_migration.py`: `test_revision_on_0018` and `test_lists_match_the_enum`
     - `api/tests/test_project_rag_migration.py`: `test_single_head` and `test_lists_match_the_enum`
     - `api/tests/test_progress_update_migration.py::test_single_head` and `test_project_edit_migration.py::test_lists_match_the_enum`
     - `api/tests/test_database.py::test_alembic_upgrade_and_downgrade` (head `0020`).

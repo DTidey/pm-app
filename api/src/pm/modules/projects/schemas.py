@@ -161,6 +161,9 @@ class ProjectView(_Strict):
     priority: Priority
     task_counts: TaskCounts
     rag: RagView
+    # Packet 159 (02, DEC-10, PUB-03): the unresolved risks and issues, withdrawn ones excluded.
+    risk_count: int
+    issue_count: int
 
 
 class GrantView(_Strict):
