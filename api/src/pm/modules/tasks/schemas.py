@@ -26,6 +26,7 @@ from pm.modules.tasks.enums import (
     ASSIGNEES_MAX,
     DESCRIPTION_MAX,
     TASK_TITLE_MAX,
+    ArchiveLabel,
     Board,
     WorkflowState,
 )
@@ -236,6 +237,9 @@ class TaskDetail(_Strict):
     description: str | None
     status: WorkflowState
     archived: bool
+    # Packet 157 (D-06): `archived`, `project_archived` or both. Empty for an unarchived task with
+    # an unarchived parent.
+    archive_labels: list[ArchiveLabel]
     project: ProjectRef | None
     team: TeamRef
     assignees: list[UserRef]

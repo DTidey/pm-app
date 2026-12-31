@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { type ApiResult, type Me, canWrite } from "./api";
 import { CommentForm } from "./CommentForm";
 import { DiscussionComment } from "./DiscussionComment";
-import type { Page, TaskComment, TaskDetail } from "./taskApi";
+import { type Page, type TaskComment, type TaskDetail, effectivelyArchived } from "./taskApi";
 import { type Discussion, useDiscussion } from "./useDiscussion";
 import { useDiscussionFocus } from "./useDiscussionFocus";
 import { EDIT_GONE, EDIT_HIDDEN, type EditState, useDiscussionWrites } from "./useDiscussionWrites";
@@ -69,7 +69,8 @@ export function TaskDiscussion(props: TaskDiscussionProps) {
           {writes.alert}
         </p>
       )}
-      {canWrite(me.role) && !task.archived && <AddForm writes={writes} busy={busy} />}
+      {/* Packet 157 (LIF-03): no new comment on a task of an archived project either */}
+      {canWrite(me.role) && !effectivelyArchived(task) && <AddForm writes={writes} busy={busy} />}
     </section>
   );
 }
@@ -124,7 +125,7 @@ function CommentList({ task, me, busy, comments, writes }: CommentListProps) {
   }
   const admin = me.role === "service_administrator";
   const editable = (comment: TaskComment) =>
-    canWrite(me.role) && !task.archived && !comment.hidden && comment.author.id === me.id && editing === null;
+    canWrite(me.role) && !effectivelyArchived(task) && !comment.hidden && comment.author.id === me.id && editing === null;
   return (
     <ol className="comments" role="list" aria-label="Comments">
       {shown.map((comment) =>

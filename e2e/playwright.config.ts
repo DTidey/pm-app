@@ -73,6 +73,8 @@ export default defineConfig({
     { name: "live-project-page", testMatch: "live-project-page.spec.ts", dependencies: ["sign-in"] },
     // Packet 154 (I4-04): set and change a RAG rating, the history, and the viewer read-only view.
     { name: "project-rag", testMatch: "project-rag.spec.ts", dependencies: ["sign-in"] },
+    // Packet 157 (I4-12a): archive and restore a task on the task page, and the viewer has no control.
+    { name: "task-archive", testMatch: "task-archive.spec.ts", dependencies: ["sign-in"] },
     // Packet 070: the 90-day purge on a connected inbox (AT-64.8, AT-64.10). The host runs each
     // purge through the purge channel of run_e2e.py, with a new operator container each time.
     {

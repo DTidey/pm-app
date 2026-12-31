@@ -1,6 +1,7 @@
 """`POST /api/v1/tasks`, `POST /api/v1/tasks/{task_id}/move` (interactive, packet 012),
 `POST /api/v1/tasks/{task_id}/reorder` (packet 017), and the task detail, the general update and
-the assignee routes (packet 019). Packet 043: the project-link change and its options.
+the assignee routes (packet 019). Packet 043: the project-link change and its options. Packet 157:
+the task archive and restore.
 
 Thin routes: the services apply the policy (POL-01, POL-02). The CSRF middleware checks every
 unsafe method. No table import here (import-linter, ARCHITECTURE.md 4.5).
@@ -16,6 +17,7 @@ from fastapi import APIRouter, Header, Query, Request, Response, status
 
 from pm.common.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from pm.common.problems import (
+    ARCHIVE_RESPONSES,
     BULK_RESPONSES,
     FORBIDDEN_RESPONSE,
     INVALID_CURSOR_RESPONSE,
@@ -30,7 +32,16 @@ from pm.common.problems import (
     WRITE_RESPONSES,
     conflict_response,
 )
-from pm.modules.tasks import assignees, bulk, detail, edit, link_options, reorder, service
+from pm.modules.tasks import (
+    archive,
+    assignees,
+    bulk,
+    detail,
+    edit,
+    link_options,
+    reorder,
+    service,
+)
 from pm.modules.tasks.bulk_schemas import BulkPreviewRequest, BulkRequest, BulkResult
 from pm.modules.tasks.errors import PreconditionRequiredError
 from pm.modules.tasks.preview_schemas import PreviewCommentPage, ProjectLinkPreview
@@ -290,3 +301,41 @@ async def remove_assignee(
     engine = request.app.state.engine
     found = await assignees.remove_assignee(engine, actor, task_id, user_id)
     return _set_etag(response, found)
+
+
+@router.post(
+    "/tasks/{task_id}/archive",
+    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **ARCHIVE_RESPONSES},
+)
+async def archive_task(
+    request: Request,
+    response: Response,
+    actor: InteractiveActor,
+    task_id: uuid.UUID,
+    if_match: Annotated[str | None, Header()] = None,
+) -> TaskDetail:
+    """Packet 157 (AC-14, D-04): archive the task. `If-Match` holds the scope revision (CON-01).
+    The `ETag` of the answer is the detail revision, as for every task detail."""
+    expected = expected_revision(if_match)
+    engine = request.app.state.engine
+    changed = await archive.change_archive(engine, actor, task_id, expected, archive=True)
+    return _set_etag(response, changed)
+
+
+@router.post(
+    "/tasks/{task_id}/restore",
+    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **ARCHIVE_RESPONSES},
+)
+async def restore_task(
+    request: Request,
+    response: Response,
+    actor: InteractiveActor,
+    task_id: uuid.UUID,
+    if_match: Annotated[str | None, Header()] = None,
+) -> TaskDetail:
+    """Packet 157 (AC-14, LIF-02, AT-95.14): restore the task. `If-Match` holds the scope
+    revision."""
+    expected = expected_revision(if_match)
+    engine = request.app.state.engine
+    changed = await archive.change_archive(engine, actor, task_id, expected, archive=False)
+    return _set_etag(response, changed)

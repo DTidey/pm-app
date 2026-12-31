@@ -43,6 +43,9 @@ class Change(StrEnum):
     UPDATES = "updates"
     # Packet 155 (AC-27 rule 11, AT-87): a progress update was withdrawn. The frame holds no text
     WITHDRAWN = "withdrawn"
+    # Packet 157 (spec 147 section h, P ARCHITECTURE.md 6.1): a task archive or restore. Board
+    # events of a restore, and the task page event of both.
+    ARCHIVE = "archive"
 
 
 class Channel(StrEnum):

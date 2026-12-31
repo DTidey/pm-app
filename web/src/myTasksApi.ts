@@ -2,7 +2,7 @@
 // address holds state keys, IDs and the origin key only (DEC-29.5).
 import { type ApiResult, type Interaction, requestJson } from "./api";
 import { cleanIds } from "./boardFilters";
-import { WORKFLOW_STATES, type WorkflowState } from "./labels";
+import { type ArchiveLabel, WORKFLOW_STATES, type WorkflowState } from "./labels";
 
 export type WorkOrigin = "project" | "operational";
 
@@ -13,6 +13,8 @@ export interface MyTask {
   status: WorkflowState;
   team: { id: string; name: string };
   project: { id: string; display_id: string; name: string } | null;
+  // Packet 157 (D-06): why the task is effectively archived. Optional for older fixtures.
+  archive_labels?: ArchiveLabel[];
 }
 
 export interface MyTaskPage {

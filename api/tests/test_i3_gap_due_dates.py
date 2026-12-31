@@ -140,8 +140,10 @@ def _cards(board: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _builtin_names(record: dict[str, Any]) -> list[str]:
     """The top-level keys that name a due date, a priority or labels. The custom field entries
-    (`custom_fields`, `card_values`) are lists below these keys, so they are not counted."""
-    return [key for key in record if any(word in key.lower() for word in BUILTIN_WORDS)]
+    (`custom_fields`, `card_values`) are lists below these keys, so they are not counted. Packet
+    157: `archive_labels` is the D-06 archive state of spec 147, not a built-in labels field."""
+    found = [key for key in record if any(word in key.lower() for word in BUILTIN_WORDS)]
+    return [key for key in found if key != "archive_labels"]
 
 
 def _as_custom_fields(card_fields: list[dict[str, Any]]) -> dict[str, tuple[str, str]]:

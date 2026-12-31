@@ -8,7 +8,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
-from pm.modules.tasks.enums import WorkflowState
+from pm.modules.tasks.enums import ArchiveLabel, WorkflowState
 from pm.modules.tasks.schemas import ProjectRef, TeamRef
 
 
@@ -47,6 +47,7 @@ class MyTask(_Strict):
     status: WorkflowState
     team: TeamRef
     project: ProjectRef | None
+    archive_labels: list[ArchiveLabel]  # packet 157 (D-06)
 
 
 class MyTaskPage(_Strict):

@@ -166,7 +166,12 @@ test.each([
   // Packet 152 AC5: the date order refusal of packet 150 reaches the project page.
   [422, { type: "project_dates_not_valid", status: 422 }, { kind: "dates-not-valid" }],
   [500, {}, { kind: "failed" }],
-  [503, { type: "write_conflict_retry" }, { kind: "failed" }],
+  // Packet 157: the retryable 503 is a failure with `retry`. Another 503 body is a failure.
+  [503, { type: "write_conflict_retry" }, { kind: "failed", retry: true }],
+  [503, {}, { kind: "failed" }],
+  // Packet 157: the unchanged archive and restore refusals.
+  [422, { type: "task_already_archived" }, { kind: "archive-unchanged" }],
+  [422, { type: "task_not_archived" }, { kind: "archive-unchanged" }],
 ])("requestJson maps status %i (%j)", async (status, body, expected) => {
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
   expect(await requestJson("/api/v1/x", { interaction: "background" })).toEqual(expected);

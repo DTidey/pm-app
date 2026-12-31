@@ -185,6 +185,9 @@ API_WRITE_ROUTES = {
     "/api/v1/progress-updates/{update_id}/correct",
     "/api/v1/progress-updates/{update_id}/withdraw",
     "/api/v1/progress-updates/{update_id}/restore",
+    # Packet 157: the task archive and restore. Viewers get 404 (test_task_archive_api.py).
+    "/api/v1/tasks/{task_id}/archive",
+    "/api/v1/tasks/{task_id}/restore",
 }
 # The routes outside /api/v1. None of them reads a team table.
 OTHER_ROUTES = {

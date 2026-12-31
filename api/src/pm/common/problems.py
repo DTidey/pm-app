@@ -511,3 +511,33 @@ UPDATE_WRITE_RESPONSES: dict[int | str, dict[str, Any]] = {
     },
     **IF_MATCH_REQUIRED_RESPONSE,
 }
+
+
+# Packet 157 (spec 147 section e): an archive of an archived task, or a restore of a task that is
+# not archived, changes nothing. 422, as `rag_unchanged` (packet 154).
+TASK_ALREADY_ARCHIVED: dict[str, Any] = {
+    "type": "task_already_archived",
+    "title": "The task is already archived.",
+    "status": 422,
+}
+TASK_NOT_ARCHIVED: dict[str, Any] = {
+    "type": "task_not_archived",
+    "title": "The task is not archived.",
+    "status": 422,
+}
+ARCHIVE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **REVISION_CONFLICT_RESPONSE,
+    422: {
+        "description": "The archive of an archived task, or the restore of a task that is not"
+        " archived.",
+        "content": {
+            MEDIA_TYPE: {
+                "examples": {
+                    "task_already_archived": {"value": TASK_ALREADY_ARCHIVED},
+                    "task_not_archived": {"value": TASK_NOT_ARCHIVED},
+                }
+            }
+        },
+    },
+    **IF_MATCH_REQUIRED_RESPONSE,
+}

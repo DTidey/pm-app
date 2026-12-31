@@ -1,7 +1,7 @@
 // Packet 037: the global search route (FND-01). The term goes to the API only, never into the
 // page address or the history state (DEC-29.5).
 import { type ApiResult, type Interaction, requestJson } from "./api";
-import type { WorkflowState } from "./labels";
+import type { ArchiveLabel, WorkflowState } from "./labels";
 
 // FND-01: the 200-character query limit. The server checks it on the trimmed term.
 export const TERM_MAX = 200;
@@ -21,6 +21,8 @@ export interface SearchTask {
   status: WorkflowState;
   team: { id: string; name: string };
   project: { id: string; display_id: string; name: string } | null;
+  // Packet 157 (D-06): why the task is effectively archived. Optional for older fixtures.
+  archive_labels?: ArchiveLabel[];
 }
 
 export type SearchResult = SearchProject | SearchTask;
