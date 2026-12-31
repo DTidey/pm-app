@@ -12,6 +12,9 @@ definition set (create, restore and promotion), then the definition row FOR NO K
 - C (CF-11): the limits count active fields only, under the advisory lock of the set, so two
   concurrent creates cannot both pass the limit. A restore and a promotion at the limit get
   409 `field_limit_reached`.
+- Packet 163 (spec 147 section f, DEC-62.9): definitions on projects and risks/issues too. The
+  organisation set is one set for each record type (50). The project set holds the project custom
+  fields of one project on tasks and risks/issues together (30).
 - A request that changes nothing writes nothing.
 - Packet 102 (spec 065 section f, AC-29 rule 2): a change of the fields shown on cards is no
   access change. It writes `column.changed` without a task for the boards that it affects: every
@@ -49,7 +52,7 @@ from pm.modules.fields.reading import (
     check_promotable,
     count_active,
     in_set,
-    require_task,
+    record_of,
     view_from_row,
 )
 from pm.modules.fields.registry import (
@@ -90,9 +93,13 @@ EDITABLE = (
 
 def set_lock_key(limit_set: LimitSet) -> int:
     """A signed 64-bit key for pg_advisory_xact_lock(). The `pm.fields:` prefix keeps it apart
-    from the `pm.board:` column keys (tasks/ranks.py). It never comes from caller text."""
+    from the `pm.board:` column keys (tasks/ranks.py). It never comes from caller text. Packet 163
+    (DEC-62.9): one key for the project set of one project, whatever the record type."""
     tier, record_type, project_id = limit_set
-    name = f"pm.fields:{tier.value}:{record_type.value}:{project_id or '-'}"
+    if tier is Tier.PROJECT:
+        name = f"pm.fields:{tier.value}:{project_id}"
+    else:
+        name = f"pm.fields:{tier.value}:{record_type.value}:-"
     digest = hashlib.blake2b(name.encode("ascii"), digest_size=8).digest()
     return int.from_bytes(digest, "big", signed=True)
 
@@ -158,10 +165,16 @@ def _settings_error() -> ConflictError:
     return ConflictError(FIELD_SETTINGS_NOT_VALID)
 
 
-def _check_flags(tier: Tier, required_on_create: bool, show_on_cards: bool) -> None:
-    """CF-05 (C, DEC-52.11): no custom field on tasks is required at creation. CF-06 (C): only
+def _check_flags(
+    tier: Tier, record_type: RecordType, required_on_create: bool, show_on_cards: bool
+) -> None:
+    """CF-05 (C, DEC-52.11): no custom field on tasks is required at creation. Packet 163 (spec
+    147 section f): an organisation field on projects or risks/issues can be. CF-06 (C): only
     organisation task fields have "show on cards". The project chooses its card fields."""
-    if required_on_create or (show_on_cards and tier is Tier.PROJECT):
+    organisation = tier is Tier.ORGANISATION
+    if required_on_create and not (organisation and record_type is not RecordType.TASK):
+        raise _settings_error()
+    if show_on_cards and not (organisation and record_type is RecordType.TASK):
         raise _settings_error()
 
 
@@ -192,7 +205,6 @@ async def _row(connection: AsyncConnection, field_id: uuid.UUID) -> Any:
 
 async def create_field(engine: AsyncEngine, actor: Actor, body: FieldCreate) -> FieldView:
     """AC-23 rule 1, AC-24 rules 1 and 3. A project that the actor cannot read: 404 (AT-72)."""
-    require_task(body.record_type)
     tier = Tier.ORGANISATION if body.project_id is None else Tier.PROJECT
     projects = {} if body.project_id is None else {body.project_id: LockMode.SHARE}
 
@@ -201,7 +213,7 @@ async def create_field(engine: AsyncEngine, actor: Actor, body: FieldCreate) -> 
         record = FieldRecord(authority.projects.get(body.project_id) if body.project_id else None)
         if not authorize(fresh, Action.FIELD_MANAGE, record):
             raise ForbiddenError()
-        _check_flags(tier, body.required_on_create, body.show_on_cards)
+        _check_flags(tier, body.record_type, body.required_on_create, body.show_on_cards)
         try:
             settings = new_settings(body.type, body.settings)
         except SettingsError:
@@ -218,6 +230,7 @@ async def create_field(engine: AsyncEngine, actor: Actor, body: FieldCreate) -> 
             "type": body.type.value,
             "settings": settings,
             "display_order": await _next_order(connection, limit_set),
+            "required_on_create": body.required_on_create,  # packet 163: CF-05
             "show_on_cards": body.show_on_cards,
             "contributors_only": body.contributors_only,
             "show_in_summary": body.show_in_summary,
@@ -246,11 +259,12 @@ async def locked_field(
 ) -> tuple[Any, FieldRecord]:
     """The project row, then the advisory lock of a set, then the definition row FOR NO KEY
     UPDATE. 404 for a missing field and for a field that the actor cannot read (AT-72). A
-    promotion that commits between the first read and the row lock gives 409 with the field."""
+    promotion that commits between the first read and the row lock gives 409 with the field.
+    Packet 163: every record type."""
     seen = (await connection.execute(select(field_definition).where(
         field_definition.c.id == field_id
     ))).one_or_none()  # fmt: skip
-    if seen is None or seen.record_type != RecordType.TASK.value:
+    if seen is None:
         raise NotFoundError()
     projects = {}
     if seen.project_id is not None:
@@ -263,7 +277,7 @@ async def locked_field(
         .with_for_update(key_share=True)
     )
     row = (await connection.execute(statement)).one()
-    record = FieldRecord(projects.get(row.project_id), row.state == FieldState.RETIRED.value)
+    record = record_of(row, projects.get(row.project_id))
     if not authorize(actor, Action.FIELD_READ, record):
         raise NotFoundError()
     if row.project_id != seen.project_id:
@@ -321,7 +335,8 @@ def _changes(row: Any, body: FieldEdit) -> dict[str, Any]:
     if "settings" in named:
         named["settings"] = _new_settings(row, body)
     flags = {**{name: getattr(row, name) for name in EDITABLE}, **named}
-    _check_flags(Tier(row.tier), flags["required_on_create"], flags["show_on_cards"])
+    tier, record_type = Tier(row.tier), RecordType(row.record_type)
+    _check_flags(tier, record_type, flags["required_on_create"], flags["show_on_cards"])
     return {name: value for name, value in named.items() if getattr(row, name) != value}
 
 
@@ -393,8 +408,9 @@ async def set_state(
 # ---- Promotion ----
 
 
-def _organisation_set(_row: Any) -> LimitSet:
-    return Tier.ORGANISATION, RecordType.TASK, None
+def _organisation_set(row: Any) -> LimitSet:
+    """CF-11, CF-14. Packet 163: the organisation set of the field's own record type."""
+    return Tier.ORGANISATION, RecordType(row.record_type), None
 
 
 async def promote_field(

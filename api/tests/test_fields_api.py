@@ -26,7 +26,6 @@ from field_support import (
     KEY_FORM,
     NOT_PROMOTABLE,
     OPTION_REMOVAL_NOT_ALLOWED,
-    RECORD_TYPE_NOT_AVAILABLE,
     SETTINGS_NOT_VALID,
     act,
     audit,
@@ -146,17 +145,13 @@ async def test_cf05_cf06_flags_refused(app: FastAPI, world: World) -> None:
     assert await definitions(world.engine) == []
 
 
-# AC2 (spec 065 section f, CF-02): another record type gets 422 `record_type_not_available`, for
-# the list and for the create. A project custom field on the project record is refused too.
-@pytest.mark.parametrize("record_type", ["project", "risk_issue"])
-async def test_cf02_record_type_not_available(app: FastAPI, world: World, record_type: str) -> None:
+# AC2 (spec 065 section f, CF-02). Packet 163 opens the record types `project` and `risk_issue`
+# (test_field_definitions_records.py). A project custom field on the project record stays refused.
+async def test_cf02_no_project_field_on_projects(app: FastAPI, world: World) -> None:
     admin = await world.browser(app, "admin")
-    listed = await list_fields(admin, f"record_type={record_type}")
-    created = await create_field(admin, "Other", record_type=record_type)
-    on_project = await create_field(admin, "Other", project=INTRANET, record_type=record_type)
-    assert [(r.status, r.json()) for r in (listed, created, on_project)] == [
-        (422, RECORD_TYPE_NOT_AVAILABLE)
-    ] * 3
+    on_project = await create_field(admin, "Other", project=INTRANET, record_type="project")
+    assert on_project.status == 422
+    assert "detail" in on_project.json()
     assert await definitions(world.engine) == []
 
 

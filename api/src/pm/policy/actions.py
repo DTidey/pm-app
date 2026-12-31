@@ -15,6 +15,7 @@ from enum import StrEnum
 from typing import Any
 
 from pm.auth.models import Role
+from pm.modules.fields.enums import RecordType
 from pm.modules.projects.enums import LifecycleStatus
 from pm.policy.actor import Actor
 
@@ -159,23 +160,31 @@ class CommentRecord:
 
 @dataclass(frozen=True)
 class FieldRecord:
-    """Packet 084: the policy inputs of a field definition on tasks. `project` is the visible
-    project of a project custom field, or None for an organisation field. `retired`: the
-    definition is retired (CF-09)."""
+    """Packet 084: the policy inputs of a field definition. `project` is the visible project of a
+    project custom field, or None for an organisation field. `retired`: the definition is retired
+    (CF-09). Packet 163: `record_type` and `contributors_only` of the definition, for the reads of
+    a Portfolio viewer (AC-23 rule 9)."""
 
     project: ProjectRecord | None
     retired: bool = False
+    record_type: RecordType = RecordType.TASK
+    contributors_only: bool = False
 
 
 @dataclass(frozen=True)
 class PickerRecord:
     """Packet 094 (AC-26 rule 8): the record of a people search. `task` for an existing task, read
     with the actor. Or no task and the visible `project` of a new task. Packet 102: or neither,
-    with `operational`, for a new operational task."""
+    with `operational`, for a new operational task.
+
+    Packet 163: `record_type` `project` with the visible `project` for the project record, or with
+    no project for a new project. `record_type` `risk_issue` with the visible `project` of an
+    existing published risk/issue or of a new one."""
 
     task: TaskRecord | None
     project: ProjectRecord | None
     operational: bool = False
+    record_type: RecordType = RecordType.TASK
 
 
 def is_manager(actor: Actor, project: ProjectRecord) -> bool:
@@ -297,13 +306,22 @@ def _field_manage(actor: Actor, record: FieldRecord) -> bool:
     return _field_authority(actor, record) and not archived
 
 
+def _viewer_field_read(record: FieldRecord) -> bool:
+    """Packet 163. AC-23 rule 9: a Portfolio viewer reads an active organisation field on projects
+    or risks/issues that is not "Contributors only" (AC-25 rules 2, 3 and 5). AC-25 rule 4: no task
+    field. AC-24 rule 4 and DEC-62.17: no project custom field definition."""
+    if record.record_type is RecordType.TASK or record.project is not None:
+        return False
+    return not record.retired and not record.contributors_only
+
+
 def _field_read(actor: Actor, record: FieldRecord) -> bool:
     """Packet 084. AC-23 rule 9, AC-24 rules 4 and 6, AC-25 rule 4: a Contributor or an
-    administrator reads the task fields. The caller found the project with `visible_projects()`.
+    administrator reads the definitions. The caller found the project with `visible_projects()`.
     01 section 6.2 (P): a retired definition only for its defining authority. Round 2: also on an
     archived project, where the authority reads but cannot change it (AC-24 rule 9)."""
     if not actor.is_contributor:
-        return False
+        return _viewer_field_read(record)
     return not record.retired or _field_authority(actor, record)
 
 
@@ -314,9 +332,22 @@ def _field_promote(actor: Actor, record: FieldRecord) -> bool:
     return actor.is_administrator and project is not None and not project.archived
 
 
+def _record_people_read(actor: Actor, record: PickerRecord) -> bool:
+    """Packet 163, AC-26 rule 8. A project: the edit authority of AC-10 and AC-25 rule 12, or the
+    create authority for a new project. A risk/issue: the authority of AC-11 and AC-25 rule 13 in
+    its project, for an existing and a new one. LIF-02: not on an archived project."""
+    project = record.project
+    if record.record_type is RecordType.PROJECT and project is None:
+        return actor.is_contributor
+    return project is not None and is_manager(actor, project) and not project.archived
+
+
 def _people_read(actor: Actor, record: PickerRecord) -> bool:
     """Packet 094, AC-26 rule 8: the edit authority of the task (AC-08, AC-17, AC-25 rules 11 and
-    14, LIF-03). For a new task, the create authority in the project (AC-06, LIF-01, LIF-02)."""
+    14, LIF-03). For a new task, the create authority in the project (AC-06, LIF-01, LIF-02).
+    Packet 163: a project or a risk/issue (`_record_people_read()`)."""
+    if record.record_type is not RecordType.TASK:
+        return _record_people_read(actor, record)
     if record.task is not None:
         return _task_move(actor, record.task)
     if record.operational:
@@ -375,11 +406,13 @@ _RULES: dict[str, Rule] = {
     Action.COMMENT_EDIT: ((CommentRecord,), _comment_edit),
     # AC-09, LIF-03: administrators hide and unhide in every state (moderation, not an edit).
     Action.COMMENT_HIDE: ((TaskRecord,), lambda actor, _record: actor.is_administrator),
-    # Packet 084: the field definitions on tasks (AC-23, AC-24, AC-25 rule 4).
+    # Packet 084: the field definitions (AC-23, AC-24, AC-25 rule 4). Packet 163: also on projects
+    # and risks/issues, with the viewer reads of AC-23 rule 9.
     Action.FIELD_READ: ((FieldRecord,), _field_read),
     Action.FIELD_MANAGE: ((FieldRecord,), _field_manage),
     Action.FIELD_PROMOTE: ((FieldRecord,), _field_promote),
-    # Packet 094: the people search of a person field (AC-26 rule 8).
+    # Packet 094: the people search of a person field (AC-26 rule 8). Packet 163: also on projects
+    # and risks/issues.
     Action.FIELD_PEOPLE_READ: ((PickerRecord,), _people_read),
     # Packet 084 (ACT-01, spec 065 section d): the administrator audit, administrators only.
     Action.AUDIT_READ: _no_record(lambda actor: actor.is_administrator),

@@ -159,18 +159,21 @@ async def insert_fields(
     project: uuid.UUID | None = None,
     state: str = "active",
     start: int = 1,
+    record_type: str = "task",
 ) -> None:
     """`count` text definitions on tasks in one statement, for the CF-11 limits. The keys are
-    `f_` and the number in 6 hexadecimal digits, which fit the key form."""
+    `f_` and the number in 6 hexadecimal digits, which fit the key form. Packet 163: another
+    `record_type`."""
     tier = "organisation" if project is None else "project"
     await run(
         engine,
         "INSERT INTO field_definition (id, key, tier, record_type, project_id, label, type,"
         " display_order, state, created_by, updated_by)"
-        " SELECT gen_random_uuid(), 'f_' || lpad(to_hex(n), 6, '0'), :tier, 'task', :project,"
-        " 'Field ' || n, 'text', n, :state, :u, :u"
+        " SELECT gen_random_uuid(), 'f_' || lpad(to_hex(n), 6, '0'), :tier, :record_type,"
+        " :project, 'Field ' || n, 'text', n, :state, :u, :u"
         " FROM generate_series(CAST(:start AS integer), CAST(:stop AS integer)) AS n",
         tier=tier,
+        record_type=record_type,
         project=project,
         state=state,
         u=creator,

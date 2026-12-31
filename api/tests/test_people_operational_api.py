@@ -27,12 +27,6 @@ from pm.modules.fields.people import OPERATIONAL, people_context
 from task_support import INVALID_CURSOR, NOT_FOUND
 from value_support import field
 
-RECORD_TYPE_NOT_AVAILABLE = {
-    "type": "record_type_not_available",
-    "title": "Custom fields on this record type are not available yet.",
-    "status": 422,
-}
-
 
 def operational(definition: dict[str, Any], extra: str = "") -> str:
     return f"field_id={definition['id']}&record_type=task{extra}"
@@ -139,8 +133,8 @@ async def test_operational_cursor_is_bound(app: FastAPI, world: World) -> None:
     assert (await people(owner, operational(reviewer, f"&q=Picker&cursor={own}"))).status == 200
 
 
-# AC7 adversarial: another record type gets `record_type_not_available`. `record_type` with a
-# task still gets 422 before any read (packet 094 rule).
+# AC7 adversarial: an unknown record type gets 422 before any read. Packet 163:
+# `record_type=project` alone is the search of a new project, so an unknown field gets 404.
 async def test_operational_search_record_type(app: FastAPI, world: World) -> None:
     owner = await world.browser(app, "owner")
     other = await people(owner, "field_id=019ae4c0-0000-7000-8000-00000000ffff&record_type=risk")
@@ -148,4 +142,4 @@ async def test_operational_search_record_type(app: FastAPI, world: World) -> Non
     project = await people(
         owner, "field_id=019ae4c0-0000-7000-8000-00000000ffff&record_type=project"
     )
-    assert (project.status, project.json()) == (422, RECORD_TYPE_NOT_AVAILABLE)
+    assert (project.status, project.json()) == (404, NOT_FOUND)
