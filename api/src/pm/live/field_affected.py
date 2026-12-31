@@ -17,7 +17,9 @@ The `access.changed` payload of a retirement or a restore names the field and it
 flag at the change (`_bump()` in `pm.modules.fields.service`). The tier, the project and the key
 never change after a retirement, so they come from this snapshot. A promotion changes no view:
 it removes no value, and packet 102 writes its board event. A `contributors_only` change names
-no field and affects no view (AC-25 rule 8).
+no field and affects no view (AC-25 rule 8). Packet 158: a grant or visibility change names
+no field either. A task page or a project board stays wholly readable or closes, so it gets no
+`view.refetch` from such a change.
 """
 
 from __future__ import annotations

@@ -160,6 +160,17 @@ export type ProjectHistoryEntry =
       fields: string[];
       from_status: LifecycleStatus;
       to_status: LifecycleStatus;
+    })
+  // Packet 158 (DEC-62.12): the grant and visibility entries. The access screen comes with I4-11.
+  | (HistoryEntryBase & {
+      action: "project.grant_added" | "project.grant_removed";
+      grantee_type: "user" | "team";
+      grantee: { id: string; name: string };
+    })
+  | (HistoryEntryBase & {
+      action: "project.visibility_changed";
+      from_visibility: Visibility;
+      to_visibility: Visibility;
     });
 
 export interface ProjectHistoryPage {

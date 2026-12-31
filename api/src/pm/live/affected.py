@@ -15,6 +15,11 @@ the examination together, newest first, from the `access.changed` payload keys (
 - `user_id`, `team_id`: the user's own membership changes direction: a member now joined, a
   non-member left. The undo runs on the evolving state, so two changes of one team stay right
 - `team_id` only: the team was not retired. Its grants count again (`restored_team_ids`)
+- packet 158 (spec 147 section d), by `kind`: `project.grant_added` with `project_id` and
+  `user_id` or `team_id`: the grant was absent (`hidden_grants`). `project.grant_removed`: the
+  grant was present (`restored_grants`). `project.visibility_changed` with `project_id` only: the
+  project had the other visibility (`replaced_visibility`). The route writes no payload for an
+  unchanged visibility, so each payload swaps the two values, starting from this snapshot
 Any other payload changes nothing here: the examination then only closes subscriptions.
 
 Packet 056: `inboxes_affected()` decides the inboxes of every user of an examination in the same
@@ -36,13 +41,24 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from pm.auth.models import Role
 from pm.live.checks import ID_BATCH, Scope, batches
 from pm.live.set_checks import Pacer, readable_tasks, scopes_readable, streamed
+from pm.modules.activity.enums import ActivityAction
 from pm.modules.notifications.models import notification
+from pm.modules.projects.enums import Visibility
+from pm.modules.projects.models import project
 from pm.modules.teams.models import team, team_membership
-from pm.policy.actor import Actor
+from pm.policy.actor import Actor, ProjectGrant
 
 Change = Mapping[str, Any]
 SCOPE_KEYS = frozenset({"task_id", "from_team_id", "to_team_id"})
 LINK_KEYS = frozenset({"task_id", "from_project_id", "team_id"})
+# Packet 158: the `kind` values of the grant and visibility changes (spec 147 section d)
+GRANT_ADDED = ActivityAction.PROJECT_GRANT_ADDED.value
+GRANT_REMOVED = ActivityAction.PROJECT_GRANT_REMOVED.value
+VISIBILITY_CHANGED = ActivityAction.PROJECT_VISIBILITY_CHANGED.value
+OTHER_VISIBILITY = {
+    Visibility.ORGANISATION: Visibility.RESTRICTED,
+    Visibility.RESTRICTED: Visibility.ORGANISATION,
+}
 
 
 def _uuid(value: Any) -> uuid.UUID | None:
@@ -57,8 +73,19 @@ class _Before:
     members: set[uuid.UUID]  # memberships, retired teams included
     retired: set[uuid.UUID]
     scopes: dict[uuid.UUID, Scope] = field(default_factory=dict)
+    # Packet 158: the grants that the undone changes name. True: the grant was present
+    grants: dict[ProjectGrant, bool] = field(default_factory=dict)
+    # Packet 158: the visibility of each project that a change names, from the snapshot on
+    visibility: dict[uuid.UUID, Visibility] = field(default_factory=dict)
 
     def undo(self, actor: Actor, change: Change) -> None:
+        kind = change.get("kind")
+        if kind in (GRANT_ADDED, GRANT_REMOVED):
+            self._old_grant(change, present=kind == GRANT_REMOVED)
+            return
+        if kind == VISIBILITY_CHANGED:
+            self._old_visibility(change)
+            return
         keys = set(change) - {"kind"}
         if SCOPE_KEYS <= keys:
             self._old_scope(change)
@@ -81,6 +108,23 @@ class _Before:
         scope = Scope(_uuid(change.get("project_id")), uuid.UUID(change["from_team_id"]))
         self.scopes[uuid.UUID(change["task_id"])] = scope
 
+    def _old_grant(self, change: Change, *, present: bool) -> None:
+        """Packet 158: before an addition the grant was absent, before a removal present. The
+        undo runs newest first, so the oldest change of one grant decides."""
+        grant = ProjectGrant(
+            uuid.UUID(change["project_id"]),
+            _uuid(change.get("user_id")),
+            _uuid(change.get("team_id")),
+        )
+        if (grant.user_id is None) != (grant.team_id is None):
+            self.grants[grant] = present
+
+    def _old_visibility(self, change: Change) -> None:
+        """Packet 158: before the change the project had the other visibility."""
+        project_id = uuid.UUID(change["project_id"])
+        if project_id in self.visibility:
+            self.visibility[project_id] = OTHER_VISIBILITY[self.visibility[project_id]]
+
     def actor(self, actor: Actor, retired_now: set[uuid.UUID]) -> Actor | None:
         if self.role is None:
             return None
@@ -89,6 +133,9 @@ class _Before:
             role=self.role,
             team_ids=frozenset(self.members - self.retired),
             restored_team_ids=frozenset(retired_now - self.retired),
+            restored_grants=frozenset(grant for grant, present in self.grants.items() if present),
+            hidden_grants=frozenset(grant for grant, present in self.grants.items() if not present),
+            replaced_visibility=frozenset(self.visibility.items()),
         )
 
 
@@ -151,11 +198,32 @@ async def _starts(
     for part in batches(named, ID_BATCH):
         statement = select(team.c.id).where(team.c.id.in_(part), team.c.retired.is_(True))
         retired |= set((await connection.execute(statement)).scalars())
+    visibility = await _visibility(connection, changes, pacer)
     befores: list[_Before] = []
     for (actor, _start), teams in zip(cases, candidates, strict=True):
-        await pacer.step(len(teams))
-        befores.append(_Before(actor.role, set(members[actor.user_id]), retired & teams))
+        await pacer.step(len(teams) + len(visibility))
+        before = _Before(actor.role, set(members[actor.user_id]), retired & teams)
+        before.visibility = dict(visibility)
+        befores.append(before)
     return befores
+
+
+async def _visibility(
+    connection: AsyncConnection, changes: Sequence[Change], pacer: Pacer
+) -> dict[uuid.UUID, Visibility]:
+    """Packet 158: the visibility in this snapshot of each project of a visibility change. One
+    paced pass over the changes, shared by every case."""
+    found_ids: set[uuid.UUID] = set()
+    for change in changes:
+        await pacer.step()
+        if change.get("kind") == VISIBILITY_CHANGED:
+            found_ids.add(uuid.UUID(change["project_id"]))
+    named = sorted(found_ids)
+    found: dict[uuid.UUID, Visibility] = {}
+    for part in batches(named, ID_BATCH):
+        statement = select(project.c.id, project.c.visibility).where(project.c.id.in_(part))
+        found |= {row.id: Visibility(row.visibility) for row in await connection.execute(statement)}
+    return found
 
 
 async def inboxes_affected(

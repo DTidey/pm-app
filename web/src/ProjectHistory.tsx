@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 import { type ApiResult, type OnSignedOut } from "./api";
-import { LIFECYCLE_LABELS } from "./labels";
+import { LIFECYCLE_LABELS, VISIBILITY_LABELS } from "./labels";
 import { RagBadge } from "./ProjectRag";
 import { type ProjectHistoryEntry, type ProjectHistoryPage, getProjectHistory } from "./projectsApi";
 import { serverTime } from "./TaskActivity";
@@ -125,20 +125,42 @@ function fieldList(fields: string[]): string {
   return fields.map((field) => FIELD_LABELS[field] ?? field).join(", ");
 }
 
+// Packet 158: a grant entry names the user or the team. An empty name never shows the ID.
+function granteeText(entry: { grantee_type: "user" | "team"; grantee: { name: string } }): string {
+  const name = entry.grantee.name.trim();
+  if (name === "") {
+    return entry.grantee_type === "team" ? "a team" : "a user";
+  }
+  return `the ${entry.grantee_type === "team" ? "team" : "user"} ${name}`;
+}
+
 function EntryText({ entry }: { entry: ProjectHistoryEntry }) {
-  if (entry.action === "project.rag_changed") {
-    return (
-      <>
-        set the RAG rating to <RagBadge rating={entry.rating} />
-        {". Reason: "}
-        <span className="whitespace-pre-wrap">{entry.reason}</span>
-      </>
-    );
+  switch (entry.action) {
+    case "project.rag_changed":
+      return (
+        <>
+          set the RAG rating to <RagBadge rating={entry.rating} />
+          {". Reason: "}
+          <span className="whitespace-pre-wrap">{entry.reason}</span>
+        </>
+      );
+    case "project.lifecycle_changed": {
+      const from = LIFECYCLE_LABELS[entry.from_status];
+      const to = LIFECYCLE_LABELS[entry.to_status];
+      return <>{`changed the status from ${from} to ${to} (${fieldList(entry.fields)}).`}</>;
+    }
+    case "project.edited":
+      return <>{`edited the ${fieldList(entry.fields)}.`}</>;
+    // Packet 158 (DEC-62.12): the grant and visibility entries, with a short neutral text.
+    case "project.grant_added":
+      return <>{`granted access to ${granteeText(entry)}.`}</>;
+    case "project.grant_removed":
+      return <>{`removed access from ${granteeText(entry)}.`}</>;
+    case "project.visibility_changed":
+      return <>{`changed the visibility to ${VISIBILITY_LABELS[entry.to_visibility] ?? "another value"}.`}</>;
+    default:
+      // Packet 158: an action that this page does not know, for example one of a later packet.
+      // A neutral text, and no field of the entry is read.
+      return <>changed the project.</>;
   }
-  if (entry.action === "project.lifecycle_changed") {
-    const from = LIFECYCLE_LABELS[entry.from_status];
-    const to = LIFECYCLE_LABELS[entry.to_status];
-    return <>{`changed the status from ${from} to ${to} (${fieldList(entry.fields)}).`}</>;
-  }
-  return <>{`edited the ${fieldList(entry.fields)}.`}</>;
 }

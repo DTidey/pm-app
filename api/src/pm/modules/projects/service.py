@@ -189,6 +189,13 @@ async def _grants(connection: AsyncConnection, actor: Actor, project_id: uuid.UU
     return list((await connection.execute(statement)).all())
 
 
+async def grant_views(
+    connection: AsyncConnection, actor: Actor, project_id: uuid.UUID
+) -> list[GrantView]:
+    """Packet 158: the grant list of a project that the caller already checked (AC-12)."""
+    return [_grant_view(row) for row in await _grants(connection, actor, project_id)]
+
+
 def _grant_view(row: Any) -> GrantView:
     if row.user_id is not None:
         return GrantView(
