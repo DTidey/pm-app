@@ -31,12 +31,6 @@ from pm.modules.fields.people import people_context
 from task_support import INVALID_CURSOR, NOT_FOUND
 from value_support import field
 
-RECORD_TYPE_NOT_AVAILABLE = {
-    "type": "record_type_not_available",
-    "title": "Custom fields on this record type are not available yet.",
-    "status": 422,
-}
-
 
 def on_task(definition: dict[str, Any], task: dict[str, Any], extra: str = "") -> str:
     return f"field_id={definition['id']}&task_id={task['id']}{extra}"
@@ -237,15 +231,18 @@ async def test_at80_denials_answer_missing_record(app: FastAPI, world: World) ->
         assert (result.status, result.json()) == (404, NOT_FOUND), query
 
 
-# AC4 adversarial: a request that names no record, both records, a project without the record type
-# or a task with it gets 422 before any read. Another record type gets `record_type_not_available`.
+# AC4 adversarial: a request that names no record, both records or a task with the record type
+# gets 422 before any read. Packet 163: `project_id` alone names the project record, so the 422
+# cases add a new project with a project and a new risk/issue without one.
 @pytest.mark.parametrize(
     "extra",
     [
         "",
         f"&task_id={uuid.uuid7()}&project_id={INTRANET}&record_type=task",
-        f"&project_id={INTRANET}",
         f"&task_id={uuid.uuid7()}&record_type=task",
+        f"&project_id={INTRANET}&record_type=project",
+        "&record_type=risk_issue",
+        f"&task_id={uuid.uuid7()}&risk_issue_id={uuid.uuid7()}",
     ],
 )
 async def test_query_names_one_record(app: FastAPI, world: World, extra: str) -> None:
@@ -253,13 +250,6 @@ async def test_query_names_one_record(app: FastAPI, world: World, extra: str) ->
     result = await people(owner, f"field_id={uuid.uuid7()}{extra}")
     assert result.status == 422
     assert "detail" in result.json()
-
-
-async def test_record_type_not_available(app: FastAPI, world: World) -> None:
-    owner = await world.browser(app, "owner")
-    query = f"field_id={uuid.uuid7()}&project_id={INTRANET}&record_type=project"
-    result = await people(owner, query)
-    assert (result.status, result.json()) == (422, RECORD_TYPE_NOT_AVAILABLE)
 
 
 # ---- AC6: the fixture (FIX-01, N-021) ----

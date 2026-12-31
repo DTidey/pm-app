@@ -2,6 +2,9 @@
 
 - C (AC-23 rule 9, AC-24 rules 4 and 6, AC-25 rule 4): Contributors and administrators read the
   task field definitions. A Portfolio viewer never receives one: its list is empty.
+- Packet 163 (spec 147 section f): also the definitions on projects and risks/issues. A Portfolio
+  viewer reads their active organisation fields that are not "Contributors only" (AC-23 rule 9).
+  No project custom field definition (AC-24 rule 4, DEC-62.17).
 - C (AC-24 rule 6, AT-72): a project that the actor cannot read gets the answer of a missing
   record, for its definitions and for each of its fields. A known and an unknown ID get one answer.
 - P (01 section 6.2): retired definitions only for the defining authority (`state=retired`).
@@ -17,7 +20,7 @@ from typing import Any
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from pm.common.problems import FIELD_NOT_PROMOTABLE, RECORD_TYPE_NOT_AVAILABLE, ConflictError
+from pm.common.problems import FIELD_NOT_PROMOTABLE, ConflictError
 from pm.modules.fields.apply import change_states
 from pm.modules.fields.enums import (
     ORGANISATION_FIELDS_MAX,
@@ -42,12 +45,6 @@ PROMOTION_STATEMENT = (
     "The label, the help text and the options of this field become visible across the"
     " organisation. Stored values stay on their records and keep the visibility of the record."
 )
-
-
-def require_task(record_type: RecordType) -> None:
-    """Spec 065 section f: Increment 3 serves custom fields on tasks only."""
-    if record_type is not RecordType.TASK:
-        raise ConflictError(RECORD_TYPE_NOT_AVAILABLE)
 
 
 def view_from_row(row: Any) -> FieldView:
@@ -93,12 +90,22 @@ def _change_view(row: Any) -> FieldChangeView:
 
 
 def in_set(tier: Tier, record_type: RecordType, project_id: uuid.UUID | None) -> Any:
-    """The definitions of one tier, record type and project (the CF-11 limit set)."""
+    """The definitions of one tier, record type and project (the display order set)."""
     return (
         (field_definition.c.tier == tier.value)
         & (field_definition.c.record_type == record_type.value)
         & field_definition.c.project_id.is_not_distinct_from(project_id)
     )
+
+
+def in_limit_set(tier: Tier, record_type: RecordType, project_id: uuid.UUID | None) -> Any:
+    """The CF-11 limit set. Organisation fields: one set for each record type. Packet 163
+    (DEC-62.9): the project custom fields of one project on tasks and risks/issues together."""
+    if tier is Tier.PROJECT:
+        return (field_definition.c.tier == tier.value) & (
+            field_definition.c.project_id == project_id
+        )
+    return in_set(tier, record_type, project_id)
 
 
 async def visible_project(
@@ -112,21 +119,32 @@ async def visible_project(
     return ProjectRecord.from_row(row), list(row.card_field_keys)
 
 
+def record_of(row: Any, project_record: ProjectRecord | None) -> FieldRecord:
+    """The policy record of a definition row with its visible project, or None."""
+    return FieldRecord(
+        project_record,
+        row.state == FieldState.RETIRED.value,
+        RecordType(row.record_type),
+        row.contributors_only,
+    )
+
+
 async def field_record(
     connection: AsyncConnection, actor: Actor, row: Any
 ) -> tuple[FieldRecord, list[str]]:
     """The policy record of a definition row. 404 when its project is not visible."""
     if row.project_id is None:
-        return FieldRecord(None, row.state == FieldState.RETIRED.value), []
+        return record_of(row, None), []
     found, card_keys = await visible_project(connection, actor, row.project_id)
-    return FieldRecord(found, row.state == FieldState.RETIRED.value), card_keys
+    return record_of(row, found), card_keys
 
 
 async def readable_row(connection: AsyncConnection, actor: Actor, field_id: uuid.UUID) -> Any:
-    """The definition row, or 404 when it is missing or the actor cannot read it (AT-72)."""
+    """The definition row, or 404 when it is missing or the actor cannot read it (AT-72). Packet
+    163: every record type. AT-77: a hidden "Contributors only" field reads as an unknown one."""
     statement = select(field_definition).where(field_definition.c.id == field_id)
     row = (await connection.execute(statement)).one_or_none()
-    if row is None or row.record_type != RecordType.TASK.value:
+    if row is None:
         raise NotFoundError()
     record, _ = await field_record(connection, actor, row)
     if not authorize(actor, Action.FIELD_READ, record):
@@ -138,24 +156,45 @@ def _rows(state: FieldState, where: Any) -> Select[tuple[object, ...]]:
     return select(field_definition).where(where, field_definition.c.state == state.value)
 
 
+async def _readable(
+    connection: AsyncConnection,
+    actor: Actor,
+    state: FieldState,
+    where: Any,
+    project_record: ProjectRecord | None,
+) -> list[FieldView]:
+    """The definitions of one set that the actor reads, each checked with `field.read`. A
+    Portfolio viewer gets no task field (AC-25 rule 4) and no "Contributors only" field (AC-23
+    rule 9, AC-25 rule 10: absent, never empty)."""
+    rows = await connection.execute(_rows(state, where).order_by(*ORDER))
+    return [
+        view_from_row(row)
+        for row in rows
+        if authorize(actor, Action.FIELD_READ, record_of(row, project_record))
+    ]
+
+
 async def _listed(
-    connection: AsyncConnection, actor: Actor, state: FieldState, project_id: uuid.UUID | None
+    connection: AsyncConnection,
+    actor: Actor,
+    record_type: RecordType,
+    state: FieldState,
+    project_id: uuid.UUID | None,
 ) -> FieldList:
+    """Packet 163: the sets of the requested record type. `card_field_keys` only for tasks, and
+    only for a Contributor or an administrator (CF-06, AC-25 rule 4)."""
     record = None
     card_keys: list[str] | None = None
     if project_id is not None:
         record, card_keys = await visible_project(connection, actor, project_id)
-    if not actor.is_contributor:
-        return FieldList(items=[], card_field_keys=None)  # AC-25 rule 4: no task fields
-    retired = state is FieldState.RETIRED
-    items: list[FieldView] = []
-    if authorize(actor, Action.FIELD_READ, FieldRecord(None, retired)):
-        statement = _rows(state, in_set(Tier.ORGANISATION, RecordType.TASK, None)).order_by(*ORDER)
-        items += [view_from_row(row) for row in await connection.execute(statement)]
-    if record is not None and authorize(actor, Action.FIELD_READ, FieldRecord(record, retired)):
-        statement = _rows(state, in_set(Tier.PROJECT, RecordType.TASK, record.id)).order_by(*ORDER)
-        items += [view_from_row(row) for row in await connection.execute(statement)]
-    if card_keys is not None:
+    organisation = in_set(Tier.ORGANISATION, record_type, None)
+    items = await _readable(connection, actor, state, organisation, None)
+    if record is not None:
+        own = in_set(Tier.PROJECT, record_type, record.id)
+        items += await _readable(connection, actor, state, own, record)
+    if record_type is not RecordType.TASK or not actor.is_contributor:
+        card_keys = None
+    elif card_keys is not None:
         active = set(await active_project_keys(connection, project_id))
         card_keys = [key for key in card_keys if key in active]
     return FieldList(items=await with_changes(connection, items), card_field_keys=card_keys)
@@ -164,7 +203,8 @@ async def _listed(
 async def active_project_keys(
     connection: AsyncConnection, project_id: uuid.UUID | None
 ) -> list[str]:
-    """The keys of the active project custom fields on tasks of one project."""
+    """The keys of the active project custom fields on tasks of one project. Packet 163: stays
+    task-only, because only task fields go on cards (CF-06)."""
     statement = select(field_definition.c.key).where(
         in_set(Tier.PROJECT, RecordType.TASK, project_id),
         field_definition.c.state == FieldState.ACTIVE.value,
@@ -179,10 +219,10 @@ async def list_fields(
     project_id: uuid.UUID | None,
     state: FieldState,
 ) -> FieldList:
-    """CF-06, KX-07: organisation fields first, then the project's custom fields."""
-    require_task(record_type)
+    """CF-06, KX-07: organisation fields first, then the project's custom fields. Packet 163: every
+    record type of CF-02 (spec 147 section f)."""
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
-        return await _listed(connection, actor, state, project_id)
+        return await _listed(connection, actor, record_type, state, project_id)
 
 
 async def read_field(engine: AsyncEngine, actor: Actor, field_id: uuid.UUID) -> FieldView:
@@ -195,8 +235,10 @@ async def read_field(engine: AsyncEngine, actor: Actor, field_id: uuid.UUID) -> 
 async def count_active(
     connection: AsyncConnection, tier: Tier, record_type: RecordType, project_id: uuid.UUID | None
 ) -> int:
+    """CF-11 (C): the active fields of the limit set (`in_limit_set()`)."""
     statement = select(func.count()).where(
-        in_set(tier, record_type, project_id), field_definition.c.state == FieldState.ACTIVE.value
+        in_limit_set(tier, record_type, project_id),
+        field_definition.c.state == FieldState.ACTIVE.value,
     )
     return int(await connection.scalar(statement) or 0)
 
@@ -215,12 +257,14 @@ def check_promotable(actor: Actor, record: FieldRecord, row: Any) -> None:
 async def promotion_preview(
     engine: AsyncEngine, actor: Actor, field_id: uuid.UUID
 ) -> PromotionPreview:
-    """AC-24 rule 10 (C): an administrator reads the preview of a promotion (CF-14)."""
+    """AC-24 rule 10 (C): an administrator reads the preview of a promotion (CF-14). Packet 163
+    (CF-11, CF-14): the count is the organisation set of the field's own record type."""
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         row = await readable_row(connection, actor, field_id)
         record, _ = await field_record(connection, actor, row)
         check_promotable(actor, record, row)
-        count = await count_active(connection, Tier.ORGANISATION, RecordType.TASK, None)
+        record_type = RecordType(row.record_type)
+        count = await count_active(connection, Tier.ORGANISATION, record_type, None)
         return PromotionPreview(
             field=view_from_row(row),
             statement=PROMOTION_STATEMENT,

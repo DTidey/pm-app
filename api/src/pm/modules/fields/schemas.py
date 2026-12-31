@@ -54,6 +54,14 @@ class FieldCreate(_Strict):
     contributors_only: bool = False
     show_in_summary: bool = False
 
+    @model_validator(mode="after")
+    def _no_project_field_on_projects(self) -> FieldCreate:
+        """CF-02 (C), packet 163: a project custom field targets tasks or risks/issues, never the
+        project record (`ck_field_definition_project`)."""
+        if self.project_id is not None and self.record_type is RecordType.PROJECT:
+            raise ValueError("a project custom field cannot target the project record")
+        return self
+
 
 class FieldEdit(_Strict):
     """An edit with `If-Match`. Only the named attributes change. `help_text: null` clears it.
