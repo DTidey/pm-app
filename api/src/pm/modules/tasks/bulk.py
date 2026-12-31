@@ -5,15 +5,18 @@ POL-01 selectors, so the revisions, the assignees and the result describe one co
 
 The write is one `run_protected_write()` transaction, with the `timeouts` of spec 065 section g
 before its first lock. Lock order (C, DEC-29.4, ARCHITECTURE.md 4.5):
-1. `disclosure_revision`: FOR UPDATE for a team change (an access change, AC-25 rule 20 and
-   "a change made by a bulk action counts the same as a single change"), FOR SHARE for an
-   assignee replacement
+1. `disclosure_revision`: FOR UPDATE for a team change and an archive (access changes, AC-25
+   rule 20 and "a change made by a bulk action counts the same as a single change"), FOR SHARE
+   for an assignee replacement
 2. the projects of the selected tasks, FOR SHARE, in ID order
 3. a team change: every column of the old and the new team boards, in key order, one list
 4. the selected task rows, FOR NO KEY UPDATE, in ID order, before any UPDATE
 5. a replacement: the actor and added `user` rows (FOR KEY SHARE), then the assignment rows.
 Then the checks of `bulk_checks.py`, the revision check (C, DEC-52.7: `change_revision`, one
 difference gives `409 bulk_stale`), and the changes. One failure changes nothing (BK-02).
+
+Packet 161 (spec 147 section e): an archive takes no column lock, because an archive keeps the
+ranks (packet 157). It uses the access-change timeouts of the single archive (DEC-62.15).
 """
 
 from __future__ import annotations
@@ -37,10 +40,14 @@ from pm.modules.activity.service import (
 )
 from pm.modules.notifications.service import record_assignment_notification
 from pm.modules.projects.models import project
+from pm.modules.tasks.archive import ARCHIVE_TIMEOUTS
+from pm.modules.tasks.archive import _live_events as _archive_events
 from pm.modules.tasks.assignees import _assignee_events, _touch
 from pm.modules.tasks.assignment import lock_users
 from pm.modules.tasks.bulk_checks import Body, Plan, plan_batch, read_rows, result
 from pm.modules.tasks.bulk_schemas import (
+    Archive,
+    ArchiveWrite,
     AssigneeReplacement,
     AssigneeReplacementWrite,
     BulkResult,
@@ -70,7 +77,7 @@ from pm.policy.write import (
 
 # Spec 065 section g: lock_timeout 2 s and statement_timeout 30 s, before the first lock.
 BULK_TIMEOUTS = Timeouts(lock="2s", statement="30s")
-WriteBody = AssigneeReplacementWrite | TeamChangeWrite
+WriteBody = AssigneeReplacementWrite | TeamChangeWrite | ArchiveWrite
 
 
 def _require_contributor(actor: Actor) -> None:
@@ -186,6 +193,49 @@ async def _apply_team(
         await bump_disclosure_revision(connection, events, change)
 
 
+async def _apply_archive(
+    connection: AsyncConnection, actor: Actor, plans: list[Plan], events: OutboxEvents
+) -> None:
+    """Packet 161: the values, the activity and the live events of the single archive (packet
+    157) for each changed task, in ID order. DEC-58.3: a no-op item gets nothing. AC-25 rule 20:
+    one increment for the batch, and none when no task changes. The scope records keep the scope
+    of each task (`from_team_id` equals `to_team_id`): an archive changes no access route."""
+    records: list[dict[str, Any]] = []
+    for plan in sorted((plan for plan in plans if plan.changed), key=lambda plan: plan.row.id):
+        row = plan.row
+        await connection.execute(
+            task.update()
+            .where(task.c.id == row.id)
+            .values(
+                archived=True,
+                scope_revision=task.c.scope_revision + 1,  # CON-01
+                change_revision=task.c.change_revision + 1,  # DEC-45.9
+                updated_at=func.now(),
+                updated_by=actor.user_id,
+            )
+        )
+        await record_task_activity(
+            connection,
+            actor_id=actor.user_id,
+            action=ActivityAction.TASK_ARCHIVED,
+            task_id=row.id,
+            project_id=row.project_id,
+            details={},
+        )
+        _archive_events(events, row, True, [])  # task.left_board and task.changed {archive}
+        records.append(
+            {
+                "task_id": row.id,
+                "project_id": row.project_id,
+                "from_team_id": row.team_id,
+                "to_team_id": row.team_id,
+            }
+        )
+    if records:
+        change = {"kind": ActivityAction.TASK_ARCHIVED.value, "tasks": records}
+        await bump_disclosure_revision(connection, events, change)
+
+
 async def _replace_one(
     connection: AsyncConnection,
     actor: Actor,
@@ -254,6 +304,8 @@ async def _write(
     _check_revisions(body, seen, locked)
     if isinstance(body, TeamChange):
         await _apply_team(connection, actor, plans, body.team_id, authority.events)
+    elif isinstance(body, Archive):
+        await _apply_archive(connection, actor, plans, authority.events)
     else:
         await _apply_replacement(connection, actor, plans, body, authority.events)
     # DEC-45.9: each changed task raised its `change_revision` by exactly 1 under its row lock
@@ -267,7 +319,8 @@ async def run_bulk(engine: AsyncEngine, actor: Actor, body: WriteBody) -> BulkRe
     async def work(connection: AsyncConnection, authority: WriteAuthority) -> BulkResult:
         return await _write(connection, authority, body)
 
-    access_change = isinstance(body, TeamChange)
+    access_change = isinstance(body, TeamChange | Archive)
+    timeouts = ARCHIVE_TIMEOUTS if isinstance(body, Archive) else BULK_TIMEOUTS
     return await run_protected_write(
-        engine, actor.user_id, {}, work, access_change=access_change, timeouts=BULK_TIMEOUTS
+        engine, actor.user_id, {}, work, access_change=access_change, timeouts=timeouts
     )

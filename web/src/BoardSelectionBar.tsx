@@ -1,6 +1,8 @@
 // Packet 096 (BK-01, DEC-52.5, DEC-52.6, DEC-52.8): the bar of the board select mode. It shows the
 // count, Clear selection and the two Increment 3 actions: replace a person (or remove them) and
 // change the responsible team. Preview sends the selected IDs only, never a filter (BK-01).
+// Packet 161 (BK-01, DEC-52.5): the archive of Done tasks. It has no value to choose. The preview
+// names each task that is not Done, and nothing changes.
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -89,6 +91,9 @@ interface ActionState {
 // The chosen action and its values. Null while a value is missing, or when the person to remove
 // is no longer on a selected card.
 function chosenAction(state: ActionState, assignees: Person[]): BulkAction | null {
+  if (state.kind === "archive") {
+    return { action: "archive" };
+  }
   if (state.kind === "change_team") {
     return state.teamId === "" ? null : { action: "change_team", team_id: state.teamId };
   }
@@ -132,6 +137,9 @@ function PersonSelect(props: {
 
 // The values of the chosen action: the two people of a replacement, or the new team.
 function ActionFields({ state, assignees, choices }: { state: ActionState; assignees: Person[]; choices: Choices }) {
+  if (state.kind === "archive") {
+    return <p className="field">Only Done tasks can be archived.</p>;
+  }
   if (state.kind === "change_team") {
     return (
       <div className="field">
@@ -182,6 +190,7 @@ export function BoardSelectionBar({ target, selection, flow, run, onSignedOut }:
           <NativeSelect id="bulk-action" value={state.kind} onChange={(e) => state.setKind(e.target.value as ActionKind)}>
             <option value="replace_assignee">Replace assignee</option>
             <option value="change_team">Change team</option>
+            <option value="archive">Archive Done tasks</option>
           </NativeSelect>
         </div>
         <ActionFields state={state} assignees={assignees} choices={choices} />

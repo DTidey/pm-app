@@ -1,7 +1,8 @@
 """Request and response schemas of the bulk actions (packet 087, BK-01, BK-02, spec 065 section e).
 
 C (BK-01): at most 100 explicit task IDs, never a filter. Duplicates and more than 100 IDs give
-`422`. C (DEC-52.5): the assignee replacement and the responsible-team change only.
+`422`. C (DEC-52.5): the assignee replacement and the responsible-team change in Increment 3,
+and the archive of Done tasks in Increment 4 (packet 161). There is no bulk restore.
 C (DEC-52.7): the write sends the `change_revision` of each task that the preview returned.
 """
 
@@ -56,6 +57,12 @@ class TeamChange(_Body):
     team_id: uuid.UUID
 
 
+class Archive(_Body):
+    """Packet 161 (BK-01, DEC-52.5): archive each selected task. Done tasks only."""
+
+    action: Literal["archive"]
+
+
 class _Revisions(BaseModel):
     """C (DEC-52.7): `change_revisions[n]` is the preview revision of `task_ids[n]`."""
 
@@ -76,8 +83,16 @@ class TeamChangeWrite(TeamChange, _Revisions):
     pass
 
 
-BulkPreviewRequest = Annotated[AssigneeReplacement | TeamChange, Field(discriminator="action")]
-BulkRequest = Annotated[AssigneeReplacementWrite | TeamChangeWrite, Field(discriminator="action")]
+class ArchiveWrite(Archive, _Revisions):
+    pass
+
+
+BulkPreviewRequest = Annotated[
+    AssigneeReplacement | TeamChange | Archive, Field(discriminator="action")
+]
+BulkRequest = Annotated[
+    AssigneeReplacementWrite | TeamChangeWrite | ArchiveWrite, Field(discriminator="action")
+]
 
 
 class BulkItem(BaseModel):
@@ -99,7 +114,7 @@ class BulkResult(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    action: Literal["replace_assignee", "change_team"]
+    action: Literal["replace_assignee", "change_team", "archive"]
     count: int
     changed_count: int
     items: list[BulkItem]

@@ -596,3 +596,112 @@ test("bk02 the dialog takes the focus and gives it back after Cancel, Escape and
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Select$/ })),
   );
 });
+
+// Packet 161 AC7 (AT-141.69, AT-141.70, BK-01, DEC-58.3): three Done cards and Archive Done tasks,
+// which has no value to choose. The preview shows the action and the count before confirmation,
+// and names each changed task and each no-op item (already archived). Confirm sends the IDs and
+// the preview revisions, and the board reloads.
+test("AT-141.69, AT-141.70: bulk archive preview with changed and no-op items, then confirm", async () => {
+  const [one, two, three] = [card(1, "done"), card(2, "done"), card(3, "done")];
+  const preview = result(
+    [
+      item(one, { change_revision: 3, team: PLATFORM }),
+      item(two, { change_revision: 5, team: PLATFORM }),
+      item(three, { change_revision: 6, changed: false }),
+    ],
+    "archive",
+  );
+  const written = result(
+    [item(one, { change_revision: 4 }), item(two, { change_revision: 6 }), item(three, { change_revision: 6, changed: false })],
+    "archive",
+  );
+  const fetchMock = stubApi({
+    [BOARD]: answers(board([one, two, three]), board([])),
+    [PREVIEW]: () => json(preview),
+    [WRITE]: () => json(written),
+    ...CHOICES,
+  });
+  renderBoard();
+  await screen.findByText("T-3");
+  const bar = await selectMode();
+  pick("T-1");
+  pick("T-2");
+  pick("T-3");
+  fireEvent.change(within(bar).getByLabelText("Action"), { target: { value: "archive" } });
+  expect(within(bar).getByText("Only Done tasks can be archived.")).toBeTruthy();
+  fireEvent.click(within(bar).getByRole("button", { name: "Preview" }));
+  const dialog = await screen.findByRole("dialog", { name: "Archive Done tasks" });
+  expect(within(dialog).getByRole("heading", { name: "Archive Done tasks" })).toBeTruthy();
+  expect(within(dialog).getByText("3 selected. 2 will change.")).toBeTruthy();
+  expect(within(dialog).getByText("T-1: becomes archived")).toBeTruthy();
+  expect(within(dialog).getByText("T-3: already archived, no change")).toBeTruthy();
+  const ids = [one.id, two.id, three.id];
+  expect(bodyOf(callsTo(fetchMock, PREVIEW)[0])).toEqual({ action: "archive", task_ids: ids });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(bodyOf(callsTo(fetchMock, WRITE)[0])).toEqual({ action: "archive", task_ids: ids, change_revisions: [3, 5, 6] });
+  await screen.findByText("2 of 3 selected tasks changed.");
+  await waitFor(() => expect(callsTo(fetchMock, BOARD)).toHaveLength(2));
+});
+
+// Packet 161 AC7 (AT-141.55, BK-01, BK-02): a task that is not Done stops the preview. The message names its
+// display ID with the archive reason, and no dialog opens.
+test("AT-141.55: bulk archive of a task that is not Done stops the preview", async () => {
+  const [one, two] = [card(1, "done"), card(2, "in_progress")];
+  const rejected = { type: "bulk_rejected", title: "t", status: 422, items: [{ position: 0, reason: "invalid" }] }; // board order: T-2 first
+  const fetchMock = stubApi({
+    [BOARD]: () => json(board([one, two])),
+    [PREVIEW]: () => json(rejected, 422),
+    ...CHOICES,
+  });
+  renderBoard();
+  await screen.findByText("T-2");
+  const bar = await selectMode();
+  pick("T-1");
+  pick("T-2");
+  fireEvent.change(within(bar).getByLabelText("Action"), { target: { value: "archive" } });
+  fireEvent.click(within(bar).getByRole("button", { name: "Preview" }));
+  const alert = await within(bar).findByRole("alert");
+  expect(alert.textContent).toBe("Not Done, so it cannot be archived: T-2. Nothing changed.");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(callsTo(fetchMock, WRITE)).toHaveLength(0);
+});
+
+// Packet 161 AC7 (AT-78 bulk archive, DEC-52.7): a stale archive batch names the changed task and
+// disables Confirm.
+test("AT-78 bulk archive: a stale batch disables Confirm", async () => {
+  const one = card(1, "done");
+  const stale = { type: "bulk_stale", title: "t", status: 409, items: [{ position: 0, reason: "stale" }] };
+  stubApi({
+    [BOARD]: () => json(board([one])),
+    [PREVIEW]: () => json(result([item(one)], "archive")),
+    [WRITE]: () => json(stale, 409),
+    ...CHOICES,
+  });
+  renderBoard();
+  await screen.findByText("T-1");
+  const bar = await selectMode();
+  pick("T-1");
+  fireEvent.change(within(bar).getByLabelText("Action"), { target: { value: "archive" } });
+  fireEvent.click(within(bar).getByRole("button", { name: "Preview" }));
+  const dialog = await screen.findByRole("dialog", { name: "Archive Done tasks" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  const alert = await within(dialog).findByRole("alert");
+  expect(alert.textContent).toBe("Changed after the preview: T-1. Nothing changed. Cancel, then preview again.");
+  expect((within(dialog).getByRole("button", { name: "Confirm" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+// Packet 161 AC7 (AC-02, LIF-03 UI control): a Portfolio viewer has no select mode, so no archive
+// action. A Contributor sees the action in the list.
+test("AT-141 bulk archive: the action shows for a Contributor only", async () => {
+  stubApi({ [BOARD]: () => json(board([card(1, "done")])), ...CHOICES });
+  renderBoard();
+  const bar = await selectMode();
+  expect(within(bar).getByRole("option", { name: "Archive Done tasks" })).toBeTruthy();
+  cleanup();
+  stubApi({ [BOARD]: () => json(board([card(1, "done")])) });
+  renderBoard(VIEWER);
+  await screen.findByText("T-1");
+  expect(screen.queryByRole("button", { name: "Select" })).toBeNull();
+  expect(screen.queryByRole("option", { name: "Archive Done tasks" })).toBeNull();
+});
