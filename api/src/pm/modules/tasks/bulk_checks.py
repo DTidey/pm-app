@@ -7,6 +7,8 @@ refusal that the write gives. For each selected task, in request order:
   single team write (AC-08, AC-17). A replacement uses the assignee add and remove rule
 - destination eligibility: an added person who is not eligible on that task now is `invalid`
   (TK-03.P, AC-17).
+- an archive (packet 161): the rule of the single task archive (AC-14, AC-17), then BK-01: a task
+  that is not Done is `invalid`. A Done task that is already archived is a no-op item (DEC-58.3).
 One failed item refuses the whole batch (BK-02). The answer names positions and classes only.
 """
 
@@ -22,8 +24,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from pm.auth.models import user
 from pm.common.problems import BULK_REJECTED_TYPE, ConflictError, bulk_problem
-from pm.modules.tasks.bulk_schemas import AssigneeReplacement, BulkItem, BulkResult, TeamChange
-from pm.modules.tasks.enums import DISPLAY_PREFIX
+from pm.modules.tasks.bulk_schemas import (
+    Archive,
+    AssigneeReplacement,
+    BulkItem,
+    BulkResult,
+    TeamChange,
+)
+from pm.modules.tasks.enums import DISPLAY_PREFIX, WorkflowState
 from pm.modules.tasks.models import task
 from pm.modules.tasks.schemas import TeamRef, UserRef
 from pm.modules.tasks.service import assignees_of, card_statement
@@ -38,7 +46,7 @@ from pm.policy.actor import Actor
 from pm.policy.selectors import eligible_assignees
 
 NOT_FOUND, DENIED, INVALID = "not_found", "denied", "invalid"
-Body = AssigneeReplacement | TeamChange
+Body = AssigneeReplacement | TeamChange | Archive
 
 
 @dataclass(frozen=True)
@@ -117,6 +125,18 @@ def _team_plan(
     return Plan(position, row, new_team is not None, team, people), None
 
 
+def _archive_plan(
+    actor: Actor, position: int, row: Any, record: TaskRecord, people: list[UserRef]
+) -> tuple[Plan | None, str | None]:
+    """AC-14, AC-17: the rule of the single task archive (packet 157). BK-01 (C): Done tasks only,
+    so any other state is `invalid`. DEC-58.3: a task that is already archived does not change."""
+    if not authorize(actor, Action.TASK_ARCHIVE, record):
+        return None, DENIED
+    if row.workflow_state != WorkflowState.DONE:
+        return None, INVALID
+    return Plan(position, row, not row.archived, _team_ref(row), people), None
+
+
 async def _replacement_plan(
     actor: Actor,
     body: AssigneeReplacement,
@@ -167,7 +187,9 @@ async def plan_batch(
             failures.append({"position": position, "reason": NOT_FOUND})
             continue
         record = _record(row, projects)
-        if isinstance(body, TeamChange):
+        if isinstance(body, Archive):
+            plan, reason = _archive_plan(actor, position, row, record, people[task_id])
+        elif isinstance(body, TeamChange):
             assert destination is not None  # nosec B101: the caller read the team first
             plan, reason = _team_plan(
                 actor, body, destination, position, row, record, people[task_id]

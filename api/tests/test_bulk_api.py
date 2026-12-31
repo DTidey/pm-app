@@ -190,7 +190,7 @@ def _ids(count: int) -> list[str]:
         ("preview", team_body([*_ids(1)] * 2, DATA)),
         ("preview", team_body([], DATA)),
         ("preview", {**team_body(_ids(1), DATA), "filter": {"team": str(PLATFORM)}}),
-        ("preview", {**team_body(_ids(1), DATA), "action": "archive"}),
+        ("preview", {**team_body(_ids(1), DATA), "action": "restore"}),
         ("preview", replace_body(_ids(1), PLATFORM, PLATFORM)),
         ("bulk", {**team_body(_ids(2), DATA), "change_revisions": [1]}),
         ("bulk", team_body(_ids(1), DATA)),

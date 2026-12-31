@@ -2,7 +2,8 @@
 // Confirm. The boards and the team retirement checklist share it. Confirm sends the revisions of
 // the preview. A refusal names the positions of the request through the display IDs that the user
 // selected, except `not_found`: such a task can be hidden now, so it is only counted (AC-27 rule 4
-// principle).
+// principle). Packet 161: the archive of Done tasks (BK-01). A Done task that is already archived
+// is a no-op item (DEC-58.3). A task that is not Done stops the batch (`invalid`).
 import { useCallback, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,14 @@ import {
 } from "@/components/ui/dialog";
 
 import type { ApiResult, BulkProblemItem, BulkReason, OnSignedOut } from "./api";
-import { type BulkBody, type BulkResult, type Requester, previewBulk, runBulk } from "./bulkApi";
+import {
+  type BulkAction,
+  type BulkBody,
+  type BulkResult,
+  type Requester,
+  previewBulk,
+  runBulk,
+} from "./bulkApi";
 import { personName } from "./taskApi";
 
 // Runs one request. The boards drop the answer of an older access generation (null).
@@ -30,15 +38,23 @@ const REASON_TEXT: Record<Exclude<BulkReason, "not_found">, string> = {
   stale: "Changed after the preview:",
 };
 
+// BK-01: the `invalid` class of an archive is a task that is not Done.
+const ARCHIVE_INVALID = "Not Done, so it cannot be archived:";
+
 // The message of a bulk refusal. `displayIds[n]` is the display ID of `task_ids[n]`.
-export function refusalMessage(items: BulkProblemItem[], displayIds: string[]): string {
+export function refusalMessage(
+  items: BulkProblemItem[],
+  displayIds: string[],
+  action?: BulkAction["action"],
+): string {
   const parts: string[] = [];
   for (const reason of ["stale", "denied", "invalid"] as const) {
     const named = items
       .filter((item) => item.reason === reason)
       .map((item) => displayIds[item.position] ?? `item ${item.position + 1}`);
     if (named.length > 0) {
-      parts.push(`${REASON_TEXT[reason]} ${named.join(", ")}.`);
+      const text = reason === "invalid" && action === "archive" ? ARCHIVE_INVALID : REASON_TEXT[reason];
+      parts.push(`${text} ${named.join(", ")}.`);
     }
   }
   const missing = items.filter((item) => item.reason === "not_found").length;
@@ -50,12 +66,12 @@ export function refusalMessage(items: BulkProblemItem[], displayIds: string[]): 
 
 type Failure = Exclude<ApiResult<BulkResult>, { kind: "ok" }>;
 
-function failureText(result: Failure, ids: string[]): string {
+function failureText(result: Failure, ids: string[], action?: BulkAction["action"]): string {
   switch (result.kind) {
     case "bulk-refused":
       return result.problem === "bulk_stale"
-        ? `${refusalMessage(result.items, ids)} Cancel, then preview again.`
-        : refusalMessage(result.items, ids);
+        ? `${refusalMessage(result.items, ids, action)} Cancel, then preview again.`
+        : refusalMessage(result.items, ids, action);
     case "invalid-reference":
       return "The team or the person is not available. Nothing changed.";
     case "forbidden":
@@ -158,7 +174,7 @@ function useConfirm(call: Call, latest: { current: FlowOptions }, dialog: Dialog
       setOpen(null);
       latest.current.onDone(result.data);
     } else {
-      setAlert(failureText(result, current.displayIds));
+      setAlert(failureText(result, current.displayIds, current.body.action));
       setBlocked(blocksConfirm(result));
     }
   }, [call, latest, setOpen, setAlert, setBlocked]);
@@ -182,7 +198,7 @@ export function useBulkFlow(options: FlowOptions): BulkFlow {
         setBlocked(false);
         setOpen({ body, displayIds, preview: result.data });
       } else if (result !== null) {
-        setMessage(failureText(result, displayIds));
+        setMessage(failureText(result, displayIds, body.action));
       }
     },
     [call],
@@ -203,6 +219,9 @@ export function useBulkFlow(options: FlowOptions): BulkFlow {
 
 // The result line of one task in the preview.
 function itemText(preview: BulkResult, item: BulkResult["items"][number]): string {
+  if (preview.action === "archive") {
+    return item.changed ? `${item.display_id}: becomes archived` : `${item.display_id}: already archived, no change`;
+  }
   if (!item.changed) {
     return `${item.display_id}: no change`;
   }
@@ -216,6 +235,7 @@ function itemText(preview: BulkResult, item: BulkResult["items"][number]): strin
 const TITLES: Record<BulkResult["action"], string> = {
   replace_assignee: "Replace assignee",
   change_team: "Change team",
+  archive: "Archive Done tasks",
 };
 
 // The first enabled control of the IDs, for the focus after the Dialog closes.
