@@ -66,10 +66,10 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
 
 
 # AC1: one head, and 0021 is on 0019 (spec 147 section i row `0019`, renumbered by merge order).
-# Packet 158: 0020 is on 0021, so 0020 is the head now
+# Packet 158: 0020 is on 0021. Packet 166: 0022 is on 0020, so 0022 is the head now
 def test_revision_chain() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0020"]
+    assert script.get_heads() == ["0022"]
     revision = script.get_revision("0021")
     assert revision is not None and revision.down_revision == "0019"
 
@@ -97,6 +97,8 @@ def test_grants_and_lists() -> None:
         "project.grant_removed",
         "project.visibility_changed",
         "project.owner_changed",
+        "project.archived",  # packet 166, revision 0022
+        "project.restored",
     }
     assert sorted(migration.NEW_ACTIONS) == sorted({a.value for a in ActivityAction} - newer)
     assert not hasattr(migration, "NEW_EVENT_TYPES")

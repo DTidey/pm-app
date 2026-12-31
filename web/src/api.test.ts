@@ -172,6 +172,9 @@ test.each([
   // Packet 157: the unchanged archive and restore refusals.
   [422, { type: "task_already_archived" }, { kind: "archive-unchanged" }],
   [422, { type: "task_not_archived" }, { kind: "archive-unchanged" }],
+  // Packet 166: the unchanged project archive and restore refusals.
+  [422, { type: "project_already_archived" }, { kind: "archive-unchanged" }],
+  [422, { type: "project_not_archived" }, { kind: "archive-unchanged" }],
 ])("requestJson maps status %i (%j)", async (status, body, expected) => {
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
   expect(await requestJson("/api/v1/x", { interaction: "background" })).toEqual(expected);

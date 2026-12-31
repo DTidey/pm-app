@@ -145,6 +145,23 @@ export function setProjectRag(
   });
 }
 
+// Packet 166 (AC-13, spec 147 section e): archive (`archive=true`) or restore the project, with
+// the revision that the user saw (CON-01). The answer is the manager view.
+export function changeProjectArchive(
+  projectId: string,
+  revision: number,
+  archive: boolean,
+  csrfToken: string,
+): Promise<ApiResult<ProjectDetail>> {
+  const verb = archive ? "archive" : "restore";
+  return requestJson<ProjectDetail>(`/api/v1/projects/${encodeURIComponent(projectId)}/${verb}`, {
+    interaction: "user",
+    method: "POST",
+    csrfToken,
+    ifMatch: revision,
+  });
+}
+
 // Packet 154 (DEC-62.12, AC-10 note 6): the project history, for the owner and administrators.
 interface HistoryEntryBase {
   id: string;
@@ -171,7 +188,9 @@ export type ProjectHistoryEntry =
       action: "project.visibility_changed";
       from_visibility: Visibility;
       to_visibility: Visibility;
-    });
+    })
+  // Packet 166 (DEC-62.12): a project archive or restore. The entry holds the actor and the time.
+  | (HistoryEntryBase & { action: "project.archived" | "project.restored" });
 
 export interface ProjectHistoryPage {
   items: ProjectHistoryEntry[];

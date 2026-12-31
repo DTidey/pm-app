@@ -158,6 +158,11 @@ function EntryText({ entry }: { entry: ProjectHistoryEntry }) {
       return <>{`removed access from ${granteeText(entry)}.`}</>;
     case "project.visibility_changed":
       return <>{`changed the visibility to ${VISIBILITY_LABELS[entry.to_visibility] ?? "another value"}.`}</>;
+    // Packet 166 (DEC-62.12): the archive entries.
+    case "project.archived":
+      return <>archived the project.</>;
+    case "project.restored":
+      return <>restored the project.</>;
     default:
       // Packet 158: an action that this page does not know, for example one of a later packet.
       // A neutral text, and no field of the entry is read.

@@ -137,7 +137,8 @@ export function TeamBoard({ teamId, ...props }: TeamBoardProps) {
 }
 
 // Packet 153: the project page change types that the board header shows.
-const HEADER_CHANGES: ReadonlySet<string> = new Set(["detail"]);
+// Packet 166: `archive`, so an open board learns of a project archive or restore.
+const HEADER_CHANGES: ReadonlySet<string> = new Set(["detail", "archive"]);
 
 // Packet 076: the key of a board in the text memory and in the column choice. A project board
 // keeps its project ID as the key.

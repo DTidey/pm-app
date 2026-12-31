@@ -20,7 +20,7 @@ import asyncio
 import contextlib
 import logging
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -30,6 +30,7 @@ from pm.live.connection import LiveConnection
 from pm.live.enums import Channel
 from pm.live.fanout import Outgoing, safe_event_frames
 from pm.live.hub import HubEvent, HubMessage
+from pm.live.project_archive import ProjectArchiveResolver
 from pm.live.protocol import CloseReason
 from pm.live.stats import LiveStats
 from pm.live.team_screen import TeamBoardScreen
@@ -71,6 +72,8 @@ class LiveRegistry:
         self.topics = TopicIndex()  # packet 028: the open subscriptions by topic
         # Packet 081: the screen of team board frames. The hub awaits `prepare()` for each read
         self.team_screen = TeamBoardScreen(self.check_engine, self.topics)
+        # Packet 166: the resolver of the project archive rows. It runs before the team screen
+        self.project_archive = ProjectArchiveResolver(self.check_engine, self.topics)
         # Packet 028 round 2: the outbox position of the event that the hub gives now. The app
         # sets it to the hub cursor. None: no cutoff applies.
         self.position: Callable[[], int | None] = lambda: None
@@ -121,8 +124,19 @@ class LiveRegistry:
         elif message.channel is Channel.DISCLOSURE_CHANGED:
             self._reconcile_now.set()
 
+    async def prepare(self, events: Sequence[HubEvent]) -> None:
+        """The hub batch hook. Packet 166: resolve the project archive rows first, so the team
+        screen (packet 081) screens their expanded team board frames too."""
+        await self.project_archive.prepare(events)
+        await self.team_screen.prepare(self.project_archive.expand_all(events))
+
     def _fan_out(self, event: HubEvent) -> None:
-        """Queue the frames of one event on every subscription of its topic (packet 028)."""
+        """Queue the frames of one event on every subscription of its topic (packet 028). Packet
+        166: a project archive row gives its expanded events too."""
+        for item in self.project_archive.expand(event):
+            self._fan_out_one(item)
+
+    def _fan_out_one(self, event: HubEvent) -> None:
         outgoing = safe_event_frames(
             event.event_id, event.event_type, event.payload, self.topics.watched
         )

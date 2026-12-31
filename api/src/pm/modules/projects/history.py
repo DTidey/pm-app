@@ -49,6 +49,8 @@ READABLE_ACTIONS = tuple(
 GRANT_ACTIONS = frozenset(
     {ActivityAction.PROJECT_GRANT_ADDED, ActivityAction.PROJECT_GRANT_REMOVED}
 )
+# Packet 166: the archive entries hold no detail.
+ARCHIVE_ACTIONS = frozenset({ActivityAction.PROJECT_ARCHIVED, ActivityAction.PROJECT_RESTORED})
 
 
 def cursor_context(project_id: uuid.UUID) -> str:
@@ -120,6 +122,8 @@ def _entry(row: Any, names: dict[tuple[str, uuid.UUID], str]) -> dict[str, Any]:
         "actor": {"id": row.actor_id, "name": names.get(("user", row.actor_id), "")},
     }
     details = row.details
+    if row.action in ARCHIVE_ACTIONS:
+        return entry
     if row.action == ActivityAction.PROJECT_RAG_CHANGED:
         entry.update(rating=details["rating"], reason=details["reason"])
         return entry
