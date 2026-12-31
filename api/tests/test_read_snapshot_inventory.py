@@ -205,6 +205,7 @@ PREVIEW_COMMENT = uuid.UUID("019ae4c0-0000-7000-8000-0000000c0077")
 INVENTORY_FIELD = uuid.UUID("019ae4c0-0000-7000-8000-0000000f0084")  # packet 084
 INVENTORY_PERSON = uuid.UUID("019ae4c0-0000-7000-8000-0000000f0094")  # packet 094
 INVENTORY_UPDATE = uuid.UUID("019ae4c0-0000-7000-8000-0000000f0155")  # packet 155
+INVENTORY_RISK = uuid.UUID("019ae4c0-0000-7000-8000-0000000f0159")  # packet 159
 
 # Each GET route and a valid request for an administrator.
 REQUESTS: dict[str, Paths] = {
@@ -274,6 +275,20 @@ REQUESTS: dict[str, Paths] = {
     "/api/v1/projects/{project_id}/updates": lambda w, t: f"/api/v1/projects/{RESEARCH}/updates",
     "/api/v1/progress-updates/{update_id}/revisions": lambda w, t: (
         f"/api/v1/progress-updates/{INVENTORY_UPDATE}/revisions"
+    ),
+    # Packet 159: the register, one risk/issue, its revisions and history, and the candidates.
+    "/api/v1/projects/{project_id}/risks-issues": lambda w, t: (
+        f"/api/v1/projects/{RESEARCH}/risks-issues"
+    ),
+    "/api/v1/risks-issues/{risk_issue_id}": lambda w, t: f"/api/v1/risks-issues/{INVENTORY_RISK}",
+    "/api/v1/risks-issues/{risk_issue_id}/revisions": lambda w, t: (
+        f"/api/v1/risks-issues/{INVENTORY_RISK}/revisions"
+    ),
+    "/api/v1/risks-issues/{risk_issue_id}/history": lambda w, t: (
+        f"/api/v1/risks-issues/{INVENTORY_RISK}/history"
+    ),
+    "/api/v1/projects/{project_id}/responsible-candidates": lambda w, t: (
+        f"/api/v1/projects/{RESEARCH}/responsible-candidates"
     ),
 }
 
@@ -351,6 +366,14 @@ async def _unguarded(
         "INSERT INTO progress_update (id, project_id, author_id, body, updated_by)"
         " VALUES (:id, :p, :u, 'Inventory', :u)",
         id=INVENTORY_UPDATE,
+        p=RESEARCH,
+        u=world.users["admin"],
+    )
+    await run(  # packet 159: a risk/issue of Research pipeline, for the risk/issue reads
+        world.engine,
+        "INSERT INTO risk_issue (id, project_id, kind, title, created_by, updated_by)"
+        " VALUES (:id, :p, 'risk', 'Inventory', :u, :u)",
+        id=INVENTORY_RISK,
         p=RESEARCH,
         u=world.users["admin"],
     )

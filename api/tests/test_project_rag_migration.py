@@ -53,6 +53,8 @@ def test_lists_match_the_enum() -> None:
     migration = _migration("0017_project_rag")
     assert migration.NEW_ACTIONS == _migration("0019_task_archive").OLD_ACTIONS
     newer = {"task.archived", "task.restored"}
+    # Packet 159: revision 0021 adds the `risk_issue.*` actions.
+    newer |= {action.value for action in ActivityAction if action.value.startswith("risk_issue.")}
     assert sorted(migration.NEW_ACTIONS) == sorted(set(ActivityAction) - newer)
     assert migration.OLD_ACTIONS == _migration("0016_project_edit").NEW_ACTIONS
     assert set(migration.NEW_ACTIONS) - set(migration.OLD_ACTIONS) == {"project.rag_changed"}

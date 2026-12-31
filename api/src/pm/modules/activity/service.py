@@ -69,6 +69,31 @@ async def record_project_activity(
     )
 
 
+async def record_risk_issue_activity(
+    connection: AsyncConnection,
+    *,
+    actor_id: uuid.UUID,
+    action: ActivityAction,
+    risk_issue_id: uuid.UUID,
+    project_id: uuid.UUID,
+    details: dict[str, Any],
+) -> None:
+    """Packet 159 (spec 147 sections b and g): append one risk/issue history entry for the owner
+    and administrators. The reader checks the audience against the current owner at each request
+    (CF-12, AC-10 note 6). The details hold no text and no reason."""
+    await connection.execute(
+        activity.insert().values(
+            id=uuid.uuid7(),
+            actor_id=actor_id,
+            action=action.value,
+            audience=Audience.PROJECT_OWNER_AND_ADMINISTRATORS.value,
+            project_id=project_id,
+            risk_issue_id=risk_issue_id,
+            details=details,
+        )
+    )
+
+
 async def record_task_activities(
     connection: AsyncConnection,
     actor_id: uuid.UUID,

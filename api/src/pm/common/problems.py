@@ -541,3 +541,49 @@ ARCHIVE_RESPONSES: dict[int | str, dict[str, Any]] = {
     },
     **IF_MATCH_REQUIRED_RESPONSE,
 }
+
+
+# Packet 159 (spec 147 section b, Decision 2): a risk/issue PATCH names PUB-01 text fields and
+# managed fields together. A correction then never carries a managed edit.
+CORRECTION_WITH_MANAGED_EDIT: dict[str, Any] = {
+    "type": "correction_with_managed_edit",
+    "title": "Correct the text without other fields.",
+    "status": 422,
+}
+# Packet 159 (PUB-01): the state of a risk/issue does not allow the write. Administrators only:
+# for another reader a withdrawn risk/issue does not exist (404).
+RISK_ISSUE_WITHDRAWN: dict[str, Any] = {
+    "type": "risk_issue_withdrawn",
+    "title": "The risk or issue is withdrawn.",
+    "status": 409,
+}
+RISK_ISSUE_NOT_WITHDRAWN: dict[str, Any] = {
+    "type": "risk_issue_not_withdrawn",
+    "title": "The risk or issue is not withdrawn.",
+    "status": 409,
+}
+RISK_ISSUE_WRITE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    409: {
+        **conflict_response(REVISION_CONFLICT, RISK_ISSUE_WITHDRAWN)[409],
+        "description": "The expected revision is stale (`current` holds the risk or issue), or"
+        " the risk or issue is withdrawn.",
+    },
+    **IF_MATCH_REQUIRED_RESPONSE,
+}
+RISK_ISSUE_PATCH_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **RISK_ISSUE_WRITE_RESPONSES,
+    422: {
+        "description": "The body is not valid (`detail` list), it names text fields and managed"
+        " fields together, or the responsible person is not a candidate.",
+        "content": {
+            MEDIA_TYPE: {
+                "examples": {
+                    "correction_with_managed_edit": {"value": CORRECTION_WITH_MANAGED_EDIT},
+                    "invalid_reference": {"value": INVALID_REFERENCE},
+                }
+            },
+            # A route-level 422 replaces the generated entry, so the route names it again.
+            "application/json": {"schema": {"$ref": "#/components/schemas/HTTPValidationError"}},
+        },
+    },
+}

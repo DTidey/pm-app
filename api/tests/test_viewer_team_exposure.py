@@ -136,6 +136,23 @@ API_GET_ROUTES: dict[str, list[str]] = {
     "/api/v1/progress-updates/{update_id}/revisions": [
         f"/api/v1/progress-updates/{uuid.uuid7()}/revisions"
     ],
+    # Packet 159: the register of each project, the candidates (managers only), and one missing
+    # risk/issue for the record reads.
+    "/api/v1/projects/{project_id}/risks-issues": [
+        f"/api/v1/projects/{record}/risks-issues"
+        for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+    ],
+    "/api/v1/projects/{project_id}/responsible-candidates": [
+        f"/api/v1/projects/{record}/responsible-candidates"
+        for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+    ],
+    "/api/v1/risks-issues/{risk_issue_id}": [f"/api/v1/risks-issues/{uuid.uuid7()}"],
+    "/api/v1/risks-issues/{risk_issue_id}/revisions": [
+        f"/api/v1/risks-issues/{uuid.uuid7()}/revisions"
+    ],
+    "/api/v1/risks-issues/{risk_issue_id}/history": [
+        f"/api/v1/risks-issues/{uuid.uuid7()}/history"
+    ],
 }
 # Packet 012 AC14: the API routes without a GET method. `POST /api/v1/projects` shares its path
 # with the list. Viewers get 403 or 404 on each of them (test_demo_slice.py, the move tests).
@@ -188,6 +205,10 @@ API_WRITE_ROUTES = {
     # Packet 157: the task archive and restore. Viewers get 404 (test_task_archive_api.py).
     "/api/v1/tasks/{task_id}/archive",
     "/api/v1/tasks/{task_id}/restore",
+    # Packet 159: the risk/issue writes. Viewers get 403 or 404 (test_risks_issues_api.py). The
+    # create shares its path with the register, and the PATCH with the record read.
+    "/api/v1/risks-issues/{risk_issue_id}/withdraw",
+    "/api/v1/risks-issues/{risk_issue_id}/restore",
 }
 # The routes outside /api/v1. None of them reads a team table.
 OTHER_ROUTES = {

@@ -297,6 +297,17 @@ def eligible_project_people(project_id: uuid.UUID) -> Select[tuple[object, ...]]
     )
 
 
+def responsible_candidates(project_id: uuid.UUID) -> Select[tuple[object, ...]]:
+    """Packet 159 (DEC-10, spec 147 Decision 10): the users who can become the responsible person
+    of a risk/issue of the project now. An unsuspended user who can read the project, Portfolio
+    viewers included: an administrator, or a user with a route of `_reads_project()`. Wider than
+    `eligible_project_people()`, which holds only Contributors and administrators."""
+    administrator = user.c.role == Role.SERVICE_ADMINISTRATOR.value
+    return select(user.c.id, user.c.name).where(
+        user.c.suspended.is_(False), or_(administrator, _reads_project(project_id))
+    )
+
+
 def needs_active_assignee() -> ColumnElement[bool]:
     """Packet 096 (ON-03, DEC-52.9): the condition that the outer task is not Done and no stored
     assignee is currently eligible. Eligible is the rule of `eligible_assignees()` (ON-02 P
