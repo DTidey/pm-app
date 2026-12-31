@@ -5,9 +5,10 @@
 //
 // Packet 162 (spec 147 sections b and g, CF-12): the neutral text of the five `risk_issue.*`
 // actions, for the history Dialog of a risk/issue. The project history route returns `project.*`
-// entries only (spec 159). An entry with an unknown action, without an action or without the
-// fields of its action shows "made a change." and never fails the list. A `project.*` entry of
-// that kind shows the packet 158 text "changed the project." instead.
+// entries only (spec 159). The list, not the action, chooses the texts. In the Dialog, an entry
+// with an unknown action, without an action or without the fields of its action shows "made a
+// change.". In the project history, such an entry shows the packet 158 text "changed the
+// project.". Neither list fails.
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -105,7 +106,7 @@ export function ProjectHistory({ projectId, revision, refreshes, onSignedOut }: 
         <ol aria-label="Project history entries" role="list">
           {shown.items.map((entry) => (
             <li key={entry.id}>
-              <HistoryEntry entry={entry} />
+              <HistoryEntry view="project" entry={entry} />
             </li>
           ))}
         </ol>
@@ -119,11 +120,21 @@ export function ProjectHistory({ projectId, revision, refreshes, onSignedOut }: 
   );
 }
 
-export function HistoryEntry({ entry }: { entry: ProjectHistoryEntry | RiskHistoryEntry }) {
+// Packet 162: the list decides the text, never the action. The project history shows only the
+// project texts and falls back to "changed the project.". The history Dialog of a risk/issue shows
+// only the risk/issue texts and falls back to "made a change.".
+export type HistoryView = "project" | "risk-issue";
+
+interface HistoryEntryProps {
+  view: HistoryView;
+  entry: ProjectHistoryEntry | RiskHistoryEntry;
+}
+
+export function HistoryEntry({ view, entry }: HistoryEntryProps) {
   return (
     <p className="break-words">
       <time dateTime={entry.occurred_at}>{serverTime(String(entry.occurred_at))}</time> {entry.actor?.name ?? "Unknown user"}{" "}
-      {typeof entry.action === "string" && entry.action.startsWith("project.") ? (
+      {view === "project" ? (
         <EntryText entry={entry as ProjectHistoryEntry} />
       ) : (
         <RiskEntryText entry={entry as RiskHistoryEntry} />
@@ -131,6 +142,8 @@ export function HistoryEntry({ entry }: { entry: ProjectHistoryEntry | RiskHisto
     </p>
   );
 }
+
+const PROJECT_FALLBACK = "changed the project.";
 
 const UNKNOWN_CHANGE = "made a change.";
 
@@ -204,12 +217,21 @@ function RiskEntryText({ entry }: { entry: RiskHistoryEntry }) {
 }
 
 // Packet 158: a grant entry names the user or the team. An empty name never shows the ID.
-function granteeText(entry: { grantee_type: "user" | "team"; grantee: { name: string } }): string {
-  const name = entry.grantee.name.trim();
-  if (name === "") {
+// Packet 162: an entry without its grantee name gives null, so the list shows the fallback text.
+function granteeText(entry: { grantee_type: "user" | "team"; grantee: { name: string } }): string | null {
+  const name = (entry.grantee as { name?: unknown } | null | undefined)?.name;
+  if (typeof name !== "string") {
+    return null;
+  }
+  if (name.trim() === "") {
     return entry.grantee_type === "team" ? "a team" : "a user";
   }
-  return `the ${entry.grantee_type === "team" ? "team" : "user"} ${name}`;
+  return `the ${entry.grantee_type === "team" ? "team" : "user"} ${name.trim()}`;
+}
+
+function grantText(verb: string, entry: Parameters<typeof granteeText>[0]): string | null {
+  const grantee = granteeText(entry);
+  return grantee === null ? null : `${verb} ${grantee}.`;
 }
 
 function EntryText({ entry }: { entry: ProjectHistoryEntry }) {
@@ -242,16 +264,27 @@ function EntryText({ entry }: { entry: ProjectHistoryEntry }) {
       }
       return <>{`edited the ${fieldList(fields as string[])}.`}</>;
     // Packet 158 (DEC-62.12): the grant and visibility entries, with a short neutral text.
-    case "project.grant_added":
-      return <>{`granted access to ${granteeText(entry)}.`}</>;
-    case "project.grant_removed":
-      return <>{`removed access from ${granteeText(entry)}.`}</>;
+    case "project.grant_added": {
+      const text = grantText("granted access to", entry);
+      if (text === null) {
+        break;
+      }
+      return <>{text}</>;
+    }
+    case "project.grant_removed": {
+      const text = grantText("removed access from", entry);
+      if (text === null) {
+        break;
+      }
+      return <>{text}</>;
+    }
     case "project.visibility_changed":
       return <>{`changed the visibility to ${VISIBILITY_LABELS[entry.to_visibility] ?? "another value"}.`}</>;
     default:
       break;
   }
   // Packet 158: an action that this page does not know, for example one of a later packet.
-  // A neutral text, and no field of the entry is read.
-  return <>changed the project.</>;
+  // A neutral text, and no field of the entry is read. Packet 162: the one fallback of the
+  // project history, also for an incomplete entry.
+  return <>{PROJECT_FALLBACK}</>;
 }

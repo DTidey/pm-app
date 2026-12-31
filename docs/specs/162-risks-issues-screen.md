@@ -76,7 +76,7 @@ Out of scope / non-goals:
 - `web/src/RiskIssueRecords.tsx` (new): the revisions and history Dialogs.
 - `web/src/usePagedList.ts` (new): the list rules of `useUpdateList.ts`, shared by both sections. `useUpdateList.ts` keeps its interface.
 - `web/src/ProjectOverview.tsx`: shows the section and routes the live changes to it.
-- `web/src/ProjectHistory.tsx`: the history text of the five `risk_issue.*` actions. An unknown action shows "made a change." An unknown `project.*` action keeps the packet 158 text "changed the project."
+- `web/src/ProjectHistory.tsx`: the history text of the five `risk_issue.*` actions. The list chooses the texts, not the action. In the history Dialog of a risk/issue, an unknown or incomplete entry shows "made a change." In the project history, it shows the packet 158 text "changed the project."
 - `web/src/api.ts`: the `422 correction_with_managed_edit` body gives the result `mixed-edit`.
 - `web/src/projectsApi.ts`: `ProjectDetail` gets `risk_count` and `issue_count`.
 

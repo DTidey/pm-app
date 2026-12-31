@@ -492,6 +492,30 @@ test("AC6: the owner reads the history of a record with neutral text", async () 
 });
 
 // Adversarial: an unknown action and an entry without its fields never fail the history
+// Packet 162 (AC6): the history Dialog chooses its texts by the list, not by the action. An unknown
+// action with or without the `project.` prefix and a grant entry without its grantee each show
+// "made a change.", and the Dialog does not fail
+test("AC6: unknown and project entries in the history Dialog show the risk fallback text", async () => {
+  const entries = [
+    { id: "h3", occurred_at: "2027-01-09T10:00:00Z", actor: OWNER, action: "custom.something_new" },
+    { id: "h2", occurred_at: "2027-01-08T10:00:00Z", actor: OWNER, action: "project.something_new" },
+    { id: "h1", occurred_at: "2027-01-07T10:00:00Z", actor: OWNER, action: "project.grant_added", grantee_type: "user" },
+  ];
+  stubApi({
+    [READ]: () => json(MANAGED),
+    [REGISTER]: () => json(page([VENDOR])),
+    [`GET ${record(2, "history")}`]: () => json(page(entries)),
+  });
+  renderPage();
+  const dialog = await openDialog(await openDetail("RI-2"), "History RI-2", "History of RI-2");
+  const list = await within(dialog).findByRole("list", { name: "History entries" });
+  expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "2027-01-09 10:00 UTC Olive Owner made a change.",
+    "2027-01-08 10:00 UTC Olive Owner made a change.",
+    "2027-01-07 10:00 UTC Olive Owner made a change.",
+  ]);
+});
+
 test("AC6: an unknown history action shows neutral text and never fails", async () => {
   const entries = [
     { id: "h2", occurred_at: "2027-01-08T10:00:00Z", actor: OWNER, action: "risk_issue.custom_values_changed" },

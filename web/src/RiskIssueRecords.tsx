@@ -124,7 +124,7 @@ function HistoryDialog({ record, onClose, onSignedOut, finalFocus }: RecordDialo
   );
   return (
     <RecordShell title={`History of ${record.display_id}`} note="Newest first." pages={pages} label="History entries" more="Load more history" onClose={onClose} finalFocus={finalFocus}>
-      {(entry: RiskHistoryEntry) => <HistoryEntry entry={entry} />}
+      {(entry: RiskHistoryEntry) => <HistoryEntry view="risk-issue" entry={entry} />}
     </RecordShell>
   );
 }

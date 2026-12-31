@@ -84,3 +84,18 @@ test("a known entry without its fields shows the neutral text and does not fail"
   expect(texts).toHaveLength(2);
   expect(texts.every((text) => text.endsWith("changed the project."))).toBe(true);
 });
+
+// Packet 162 (AC6): the project history chooses its texts by the list, not by the action. An
+// unknown action with or without the `project.` prefix, a risk/issue action and a grant entry
+// without its grantee each show the one fallback text, and the list does not fail.
+test("unknown and incomplete entries show the project fallback text", async () => {
+  const texts = await shown([
+    { ...BASE, id: "h5", action: "custom.something_new" },
+    { ...BASE, id: "h4", action: "project.something_new" },
+    { ...BASE, id: "h3", action: "risk_issue.created", kind: "risk", status: "open" },
+    { ...BASE, id: "h2", action: "project.grant_added", grantee_type: "user" },
+    { ...BASE, id: "h1", action: "project.grant_removed", grantee_type: "team", grantee: null },
+  ]);
+  expect(texts).toHaveLength(5);
+  expect(texts.every((text) => text.endsWith(`${OWNER.name} changed the project.`))).toBe(true);
+});
