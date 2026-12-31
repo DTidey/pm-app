@@ -69,6 +69,7 @@ The web tests are in `web/src/RiskIssues.test.tsx` and `web/src/RiskIssuesLive.t
   - `AC6: a withdrawn list page with no withdrawn record names it above Load more`
   - `AC6: a history entry without an action or its fields shows neutral text`
   - `AC6: unknown and project entries in the history Dialog show the risk fallback text` (an unknown action with and without the `project.` prefix, and a `project.grant_added` entry without a grantee)
+  - `AC6: a managed edit without a valid fields list shows the fallback, the others still show` (no `fields`, a string, an empty list and a list with a number, then a valid change with a missing value and a valid correction in the same list)
 - AC7:
   - `AT-62.40: a risks_issues event shows a new record and the new counts after one read`
   - `AC7: a withdrawn event removes the record from the register and the detail`
@@ -91,6 +92,12 @@ The web tests are in `web/src/RiskIssues.test.tsx` and `web/src/RiskIssuesLive.t
 - `web/src/RiskIssues.test.tsx`: `AC6: an unknown project history action shows neutral text and never fails` expects the packet 158 text "changed the project." for a `project.*` entry.
 - `web/src/ProjectHistory.test.tsx`: a `project.edited` or `project.lifecycle_changed` entry without its fields shows "changed the project." (merge with packet 158).
 - `web/src/ProjectHistory.test.tsx`: `unknown and incomplete entries show the project fallback text`. An unknown action with and without the `project.` prefix, a `risk_issue.created` entry and grant entries without a grantee each show "changed the project.".
+- `web/src/ProjectHistory.test.tsx`: `%s shows the project fallback text`, one case for each invalid entry:
+  - a RAG change with no reason, a non-string reason, a blank reason or an unknown rating
+  - a visibility change with no or an unknown `to_visibility`
+  - a status change with an unknown status, and an edit with a non-string field
+  - a grant added or removed with no or an unknown `grantee_type`, with no grantee or with a grantee without a name.
+- `web/src/ProjectHistory.test.tsx`: `a list with invalid entries still shows the valid entries`.
 
 ## Adversarial cases
 

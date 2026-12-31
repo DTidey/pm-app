@@ -491,7 +491,6 @@ test("AC6: the owner reads the history of a record with neutral text", async () 
   expect(callsTo(fetchMock, ADMIN_LIST)).toHaveLength(0);
 });
 
-// Adversarial: an unknown action and an entry without its fields never fail the history
 // Packet 162 (AC6): the history Dialog chooses its texts by the list, not by the action. An unknown
 // action with or without the `project.` prefix and a grant entry without its grantee each show
 // "made a change.", and the Dialog does not fail
@@ -516,6 +515,39 @@ test("AC6: unknown and project entries in the history Dialog show the risk fallb
   ]);
 });
 
+// Packet 162 (AC6): a managed edit shows its changes only with a valid `fields` list. Without it,
+// or with a list that is not a list of field names, the entry shows "made a change.". A missing
+// value inside a valid change shows "unknown". The valid entries of the same list still show
+test("AC6: a managed edit without a valid fields list shows the fallback, the others still show", async () => {
+  const at = (n: number) => `2027-01-${String(10 - n).padStart(2, "0")}T10:00:00Z`;
+  const status = { from_value: "open", to_value: "closed" };
+  const entries = [
+    { id: "h6", occurred_at: at(0), actor: OWNER, action: "risk_issue.edited", status },
+    { id: "h5", occurred_at: at(1), actor: OWNER, action: "risk_issue.edited", fields: "status", status },
+    { id: "h4", occurred_at: at(2), actor: OWNER, action: "risk_issue.edited", fields: [], status },
+    { id: "h3", occurred_at: at(3), actor: OWNER, action: "risk_issue.edited", fields: [7], status },
+    { id: "h2", occurred_at: at(4), actor: OWNER, action: "risk_issue.edited", fields: ["status"], status: { from_value: "open" } },
+    { id: "h1", occurred_at: at(5), actor: OWNER, action: "risk_issue.corrected", fields: ["title"] },
+  ];
+  stubApi({
+    [READ]: () => json(MANAGED),
+    [REGISTER]: () => json(page([VENDOR])),
+    [`GET ${record(2, "history")}`]: () => json(page(entries)),
+  });
+  renderPage();
+  const dialog = await openDialog(await openDetail("RI-2"), "History RI-2", "History of RI-2");
+  const list = await within(dialog).findByRole("list", { name: "History entries" });
+  expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "2027-01-10 10:00 UTC Olive Owner made a change.",
+    "2027-01-09 10:00 UTC Olive Owner made a change.",
+    "2027-01-08 10:00 UTC Olive Owner made a change.",
+    "2027-01-07 10:00 UTC Olive Owner made a change.",
+    "2027-01-06 10:00 UTC Olive Owner changed the status from Open to unknown.",
+    "2027-01-05 10:00 UTC Olive Owner corrected the title.",
+  ]);
+});
+
+// Adversarial: an unknown action and an entry without its fields never fail the history
 test("AC6: an unknown history action shows neutral text and never fails", async () => {
   const entries = [
     { id: "h2", occurred_at: "2027-01-08T10:00:00Z", actor: OWNER, action: "risk_issue.custom_values_changed" },

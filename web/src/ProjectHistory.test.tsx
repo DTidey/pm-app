@@ -5,6 +5,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { ProjectHistory } from "./ProjectHistory";
+import { serverTime } from "./TaskActivity";
 import { OWNER, PROJECT_ID, json, stubApi } from "./testSupport";
 
 const HISTORY = `GET /api/v1/projects/${PROJECT_ID}/history`;
@@ -98,4 +99,47 @@ test("unknown and incomplete entries show the project fallback text", async () =
   ]);
   expect(texts).toHaveLength(5);
   expect(texts.every((text) => text.endsWith(`${OWNER.name} changed the project.`))).toBe(true);
+});
+
+// Packet 162 (AC6): each project action checks its fields first. A wrong type, a missing field or
+// a value outside the known values shows "changed the project.", never an empty label.
+const INVALID: [string, object][] = [
+  ["a RAG change with no reason", { action: "project.rag_changed", rating: "red" }],
+  ["a RAG change with a non-string reason", { action: "project.rag_changed", rating: "red", reason: 7 }],
+  ["a RAG change with a blank reason", { action: "project.rag_changed", rating: "red", reason: "  " }],
+  ["a RAG change with an unknown rating", { action: "project.rag_changed", rating: "purple", reason: "Budget" }],
+  ["a visibility change with no to_visibility", { action: "project.visibility_changed", from_visibility: "organisation" }],
+  ["a visibility change with an unknown to_visibility", { action: "project.visibility_changed", to_visibility: "public" }],
+  ["a status change with an unknown status", { action: "project.lifecycle_changed", fields: ["lifecycle_status"], from_status: "planned", to_status: "x" }],
+  ["an edit with a non-string field", { action: "project.edited", fields: [3] }],
+  ...["project.grant_added", "project.grant_removed"].flatMap((action): [string, object][] => [
+    [`${action} with no grantee_type`, { action, grantee: { id: USER_ID, name: "Robin" } }],
+    [`${action} with an unknown grantee_type`, { action, grantee_type: "group", grantee: { id: USER_ID, name: "Robin" } }],
+    [`${action} with no grantee`, { action, grantee_type: "user" }],
+    [`${action} with a grantee without a name`, { action, grantee_type: "team", grantee: { id: TEAM_ID } }],
+  ]),
+];
+
+test.each(INVALID)("%s shows the project fallback text", async (_name, entry) => {
+  const texts = await shown([{ ...BASE, id: "h1", ...entry }]);
+  expect(texts).toEqual([`${serverTime(BASE.occurred_at)} ${OWNER.name} changed the project.`]);
+  expect(texts[0]).not.toContain(USER_ID);
+});
+
+// Packet 162 (AC6): a whole list with invalid entries. The valid entries still show their texts
+test("a list with invalid entries still shows the valid entries", async () => {
+  const texts = await shown([
+    { ...BASE, id: "h5", action: "project.visibility_changed", to_visibility: "restricted" },
+    { ...BASE, id: "h4", action: "project.rag_changed", rating: "red", reason: null },
+    { ...BASE, id: "h3", action: "project.grant_added", grantee_type: "team", grantee: { id: TEAM_ID, name: "Data" } },
+    { ...BASE, id: "h2", action: "project.grant_removed", grantee_type: "robot", grantee: { id: USER_ID, name: "R" } },
+    { ...BASE, id: "h1", action: "project.edited", fields: ["name"] },
+  ]);
+  expect(texts.map((text) => text.slice(text.indexOf(OWNER.name)))).toEqual([
+    `${OWNER.name} changed the visibility to Restricted.`,
+    `${OWNER.name} changed the project.`,
+    `${OWNER.name} granted access to the team Data.`,
+    `${OWNER.name} changed the project.`,
+    `${OWNER.name} edited the name.`,
+  ]);
 });
