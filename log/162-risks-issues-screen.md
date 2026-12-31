@@ -75,3 +75,19 @@
   - Web: a live access loss calls the purge of `ProjectOverview`. It drops the shown project, so the register, the counts and the detail unmount before the reread answers. A new Vitest case holds the reread and checks this for `subscription.closed {access}` and `view.refetch`. With the purge body removed, both cases fail. Without a held reread the `404` alone hides the page, so the held reread is necessary.
 - Checks on the merge commit: `make lint`, `make test` (pytest 6,183, Vitest 1,811), `make security` and `make changelog-check` passed. `alembic heads` gives one head, `0020`.
 - `make e2e-dev`: 152 passed and 3 failed, at a host load of about 4.7. The failures were `at108-account-switch`, `at108-back-forward` and `at108-two-tabs`, each in the sign-in of the second user. Main changed only `ProjectHistory.tsx`, `projectsApi.ts` and a history test in `web/`, so the merge does not touch the sign-in path. The `at108` project alone then passed 52 of 52. Round 3 recorded the same kind of AT-108 sign-in failure.
+
+## 2026-12-31: fix round after the merge
+
+- Second merge: `origin/main` moved to `0f1142a` (packet 163, custom field definitions on projects and risks, no migration). A new merge commit on `8f81c004` brings it in, with no conflict. Packet 163 changes only API, policy and field files. `alembic heads` stays one head, `0020`.
+- Review finding, blocking: the first merge chose the history texts by the action prefix.
+  - An unknown action without `project.` got the risk/issue text in the project history.
+  - A `project.grant_added` entry without `grantee` threw in the history Dialog of a risk/issue. That broke AC6.
+- Fix: `HistoryEntry` takes the list as `view` (`project` or `risk-issue`), never the action prefix.
+  - The project history shows only the project texts. Each unknown or incomplete entry, a `risk_issue.*` entry included, shows "changed the project.".
+  - The Dialog shows only the risk/issue texts. Each unknown or incomplete entry, a `project.*` entry included, shows "made a change.".
+  - A grant entry without its grantee name now falls to the project fallback. Before, it read `grantee.name` and threw.
+  - One new Vitest case for each list. With the old prefix choice put back, both cases fail.
+- Review findings, not blocking:
+  - The comment in `test_risks_issues_restricted.py` and the test plan said the owner reads the revisions. The revisions are for administrators only (AC-20). The comment and the test plan now say so.
+  - After the grant, the test now asserts that the grantee gets `403 forbidden` on the history. The grantee is a reader, and the history is for the owner and administrators.
+- Checks on `540a030`: `make lint`, `make test` (pytest 6,229, Vitest 1,813), `make security` and `make changelog-check` passed. `make e2e-dev` passed 155 of 155, every AT-108 case included.

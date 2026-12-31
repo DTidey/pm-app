@@ -24,7 +24,7 @@
 - Web (changed):
   - `ProjectOverview.tsx`: shows the section and routes `risks_issues` and `withdrawn` to it and to the project read.
   - `useUpdateList.ts`: a thin wrapper of `usePagedList.ts`. Its interface and messages do not change.
-  - `ProjectHistory.tsx`: the neutral text of the five `risk_issue.*` actions, and "made a change." for an unknown action. After the merge with packet 158, a `project.*` entry keeps the packet 158 texts, with "changed the project." for an unknown `project.*` action.
+  - `ProjectHistory.tsx`: the neutral text of the five `risk_issue.*` actions. `HistoryEntry` takes the list as `view`, never the action prefix. The history Dialog of a risk/issue shows only the risk/issue texts, with "made a change." for an unknown or incomplete entry. The project history shows only the packet 158 project texts, with "changed the project." for such an entry. A grant entry without its grantee falls to that text.
   - `api.ts`: the result `mixed-edit` for `422 correction_with_managed_edit`.
   - `projectsApi.ts`: `risk_count` and `issue_count` on `ProjectDetail`.
   - `testSupport.ts`: an empty default answer for the register.
@@ -32,7 +32,7 @@
   - New: `web/src/RiskIssues.test.tsx`, `web/src/RiskIssuesLive.test.tsx` and `e2e/tests/risks-issues.spec.ts`, with its entry at the end of the projects of `e2e/playwright.config.ts`.
   - Changed: `web/src/ProjectLive.test.tsx`. Its example of a change type that the page does not show is now `fields`.
   - Changed: `web/src/ProjectUpdatesLive.test.tsx`. A `withdrawn` frame reads the project once more, for the counts.
-  - Merge with packet 158: `api/tests/test_risks_issues_restricted.py` (new), one new case in `web/src/RiskIssuesLive.test.tsx` and in `web/src/ProjectHistory.test.tsx`. `web/src/RiskIssues.test.tsx` expects "changed the project." for an unknown `project.*` entry.
+  - Merge with packet 158: `api/tests/test_risks_issues_restricted.py` (new), one new case in `web/src/RiskIssuesLive.test.tsx`, two in `web/src/ProjectHistory.test.tsx` and one more in `web/src/RiskIssues.test.tsx` for the fallback of each list. `web/src/RiskIssues.test.tsx` expects "changed the project." for an unknown `project.*` entry.
 - Packet files: the spec, the test plan, this draft, `docs/changelog/unreleased/162-risks-issues-screen.md` and `log/162-risks-issues-screen.md`.
 - No API change, no migration and no new dependency. No change to a requirement document, the register, ARCHITECTURE.md, an ADR, spec 147 or the Increment 4 catalogue.
 
@@ -90,15 +90,15 @@ AT cases:
 
 ## Checks
 
-The checks of the merge round ran on the merge commit of `origin/main` (`2fa5515`, packet 158) into `baf12a8`. The earlier rounds are in the log file.
+The checks of the fix round ran on `540a030`. That commit holds a second merge of `origin/main` (`0f1142a`, packet 163) and the two fix commits, all on top of `8f81c004`. The earlier rounds are in the log file.
 
-- Conflict: `web/src/ProjectHistory.tsx` only. The resolution keeps both sides. The `risk_issue.*` texts come from this branch. The grant and visibility texts come from packet 158. Only a `project.*` action reaches the project texts. Each list keeps one fallback text. `web/src/projectsApi.ts` merged with no conflict.
-- `uv run --no-sync alembic heads`: one head, `0020`. No change to the migrations of main.
+- Merge of `0f1142a`: no conflict. Packet 163 changes only API, policy and field files, and none of them is a file of this packet.
+- Fallback fix: `HistoryEntry` takes the list as `view`. Each list has one fallback text for an unknown or incomplete entry. A grant entry without its grantee no longer fails a list.
+- `uv run --no-sync alembic heads`: one head, `0020`.
 - `UV_NO_SYNC=1 make lint`: passed.
-- `UV_NO_SYNC=1 make test`: passed. pytest 6,183 passed. Vitest 1,811 passed in 90 files. The build and the no-eval check passed.
+- `UV_NO_SYNC=1 make test`: passed. pytest 6,229 passed. Vitest 1,813 passed in 90 files. The build and the no-eval check passed.
 - `UV_NO_SYNC=1 make security`: passed. No known vulnerability.
-- `UV_NO_SYNC=1 make changelog-check`: passed, 17 fragment files.
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 152 passed and 3 failed, at a host load of about 4.7. The three failures are AT-108 cases, each in the sign-in of the second user. Both `risks-issues` tests and the five axe-core scans passed.
-- The `at108` project alone (`run_e2e.py -- --project at108`) then passed 52 of 52, the three cases included. The merge changes no file in the sign-in path.
+- `UV_NO_SYNC=1 make changelog-check`: passed, 18 fragment files.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 155 passed, every AT-108 case included. Both `risks-issues` tests and the five axe-core scans passed. No project failed at sign-in, so no project ran again.
 - `.github/scripts/validate_pr.py` with a fake event (base `origin/main`, head `HEAD`): passed.
-- `git merge-base --is-ancestor baf12a8 HEAD`: passed.
+- `git merge-base --is-ancestor 8f81c004 HEAD` and `git merge-base --is-ancestor baf12a8 HEAD`: passed.
