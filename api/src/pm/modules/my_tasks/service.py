@@ -26,7 +26,7 @@ from pm.modules.my_tasks.schemas import (
 )
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.projects.models import project
-from pm.modules.tasks.enums import DISPLAY_PREFIX
+from pm.modules.tasks.enums import DISPLAY_PREFIX, archive_labels
 from pm.modules.tasks.models import task, task_assignment
 from pm.modules.tasks.schemas import ProjectRef, TeamRef
 from pm.modules.tasks.service import card_statement
@@ -123,6 +123,7 @@ def _item(row: Any) -> MyTask:
         status=row.workflow_state,
         team=TeamRef(id=row.team_id, name=row.team_name),
         project=_project_ref(row),
+        archive_labels=archive_labels(row.archived, row.project_archived),
     )
 
 

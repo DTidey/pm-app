@@ -5,7 +5,7 @@
 import { type ApiResult, type Interaction, currentSession, requestJson } from "./api";
 import type { Person } from "./boardApi";
 import type { FieldChangeState } from "./fieldsApi";
-import type { Visibility, WorkflowState } from "./labels";
+import type { ArchiveLabel, Visibility, WorkflowState } from "./labels";
 
 export interface TaskDetail {
   id: string;
@@ -14,6 +14,9 @@ export interface TaskDetail {
   description: string | null;
   status: WorkflowState;
   archived: boolean;
+  // Packet 157 (D-06): `archived`, `project_archived` or both. The server always sends it.
+  // Optional here, so the task fixtures of earlier packets stay valid.
+  archive_labels?: ArchiveLabel[];
   project: { id: string; display_id: string; name: string } | null;
   team: { id: string; name: string };
   assignees: Person[];
@@ -107,6 +110,8 @@ export type ActivityEntry = EntryBase &
     | { action: "task.assignee_replaced"; removed_assignee: Person; added_assignee: Person }
     // Packet 077: a new comment. The entry holds no text (NT-02).
     | { action: "task.comment_added" }
+    // Packet 157 (ACT-01): a task archive or restore. No other data.
+    | { action: "task.archived" | "task.restored" }
     // Packet 086 (CF-12, CF-17): value changes, and the values that a project move removed.
     | { action: "task.custom_values_changed"; changes: ValueItem[] }
     | { action: "task.custom_values_removed"; project: ProjectLabel }
@@ -257,6 +262,26 @@ export function linkProject(
   });
 }
 
+// Packet 157 (AC-14, CON-01): archive or restore the task. `scopeRevision` is the scope revision
+// that the user saw, sent in `If-Match`. The answer is the task detail.
+export function changeArchive(
+  taskId: string,
+  scopeRevision: number,
+  archive: boolean,
+  csrfToken: string,
+): Promise<ApiResult<TaskDetail>> {
+  const path = taskPath(taskId, archive ? "/archive" : "/restore");
+  if (path === null) {
+    return failed();
+  }
+  return requestJson<TaskDetail>(path, {
+    interaction: "user",
+    method: "POST",
+    csrfToken,
+    ifMatch: scopeRevision,
+  });
+}
+
 export function addAssignee(
   taskId: string,
   userId: string,
@@ -342,6 +367,12 @@ export function isTaskDetail(value: unknown, taskId: string): value is TaskDetai
   }
   const record = value as Partial<TaskDetail>;
   return record.id === taskId && typeof record.detail_revision === "number";
+}
+
+// Packet 157 (D-06): the task flag or the project flag. LIF-02 refuses every write except archive,
+// restore and moderation then.
+export function effectivelyArchived(task: TaskDetail): boolean {
+  return task.archived || (task.archive_labels?.includes("project_archived") ?? false);
 }
 
 export function personName(person: Person): string {

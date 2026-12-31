@@ -30,6 +30,10 @@ class ActivityAction(StrEnum):
     # Packet 154 (PR-05, migration 0017): the rating and its reason. PR-05 keeps the reason in the
     # entry. The audience is the owner and administrators, as above.
     PROJECT_RAG_CHANGED = "project.rag_changed"
+    # Packet 157 (ACT-01, spec 147 section e, migration 0019): a task archive and a restore.
+    # Audience `task_readers`. The details are empty.
+    TASK_ARCHIVED = "task.archived"
+    TASK_RESTORED = "task.restored"
     # Packet 158 (spec 147 section d, DEC-62.12, migration 0020): the grant and visibility changes.
     # The details hold IDs and visibility values only. I4-10 writes `project.owner_changed`.
     PROJECT_GRANT_ADDED = "project.grant_added"

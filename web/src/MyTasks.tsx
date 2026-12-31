@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 
 import type { ApiResult } from "./api";
+import { ArchiveLabels } from "./ArchiveLabels";
 import { cleanIds } from "./boardFilters";
 import { WORKFLOW_LABELS, WORKFLOW_STATES, type WorkflowState } from "./labels";
 import { Link } from "./Link";
@@ -218,6 +219,7 @@ function MyTaskRow({ task, navigate }: { task: MyTask; navigate: Navigate }) {
       </p>
       <p>
         <StatusBadge status={task.status}>Status: {WORKFLOW_LABELS[task.status]}</StatusBadge>
+        <ArchiveLabels labels={task.archive_labels} />
       </p>
       <p>{task.project === null ? "Operational" : `Project: ${task.project.name} (${task.project.display_id})`}</p>
       <p className="card-team">Team: {task.team.name}</p>

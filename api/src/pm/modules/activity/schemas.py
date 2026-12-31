@@ -92,6 +92,12 @@ class CommentAddedEntry(_Entry):
     action: Literal["task.comment_added"]
 
 
+class ArchiveEntry(_Entry):
+    """Packet 157 (ACT-01): a task archive or restore. No other data."""
+
+    action: Literal["task.archived", "task.restored"]
+
+
 class ValueItem(_Strict):
     """Packet 086 (CF-12, AC-25 rule 22): one field of a value change. `values_shown` is false for
     a retired field (Decision 10 A, DEC-52.10) and for long text (CF-12: an edit, no text). Then
@@ -129,6 +135,7 @@ ActivityEntry = Annotated[
     | AssigneeEntry
     | AssigneeReplacedEntry
     | CommentAddedEntry
+    | ArchiveEntry
     | ValuesChangedEntry
     | ValuesRemovedEntry,
     Field(discriminator="action"),

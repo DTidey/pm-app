@@ -134,9 +134,11 @@ def test_at108_project() -> None:
     ("old", "new", "missing"),
     [
         ('      dependencies: ["leak-check"],\n      timeout', "      timeout", "leak-check"),
+        # Packet 160: anchored on the at108 timeout, not on the end of the list, because later
+        # projects follow at108.
         (
-            f"      use: {{ launchOptions: {{ {BFCACHE_SWITCH} }} }},\n    }},\n  ],",
-            "    },\n  ],",
+            f"      timeout: 240_000,\n      use: {{ launchOptions: {{ {BFCACHE_SWITCH} }} }},",
+            "      timeout: 240_000,",
             BFCACHE_SWITCH,
         ),
     ],

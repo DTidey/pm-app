@@ -58,9 +58,9 @@ Out of scope / non-goals:
 
 ## Assumptions
 
-- Main ends at `0018_progress_update.py` at `df5bd5b`, with packet 155 merged.
-- This packet adds `0020` on `0018`. `0018` does not change `ck_activity_action`, so the old action list of `0020` is the list of `0017`.
-- Packet 157 holds `0019` on a parallel branch. It is not on main. The packet that merges later re-points its `down_revision` (the `0005` rule).
+- Main ends at `0019_task_archive.py` at `05593f0`, with packets 155, 157 and 160 merged.
+- This packet adds `0020` on `0019`. Revision numbers follow the merge order (the `0005` rule).
+- `0019` adds `task.archived` and `task.restored` to `ck_activity_action`. So the old action list of `0020` is the new list of `0019`.
 
 ## Proposed behavior / API
 
@@ -164,9 +164,10 @@ Out of scope / non-goals:
 ### Migration `0020`
 
 - `GRANT INSERT, DELETE ON project_access_grant` to the runtime role, as `0005` does for `team_membership`.
-- `ck_activity_action` adds `project.grant_added`, `project.grant_removed`, `project.visibility_changed` and `project.owner_changed`. It holds every action of `0017` and `0018` too. `0018` adds no action.
+- `ck_activity_action` adds `project.grant_added`, `project.grant_removed`, `project.visibility_changed` and `project.owner_changed`. It holds every action of `0019` too, the task archive actions included.
 - The downgrade revokes the grants. It restores the older check as `NOT VALID`, so no history entry goes.
-- `down_revision` is `0018`. Refer to "Assumptions".
+- `down_revision` is `0019`. Refer to "Assumptions".
+- The downgrade restores the check of `0019` as `NOT VALID`, so it keeps `task.archived` and `task.restored`.
 
 ### Examples
 
@@ -238,7 +239,7 @@ The answer is `200` with `"visibility": "restricted"`, `"revision": 2` and `ETag
 ## Test guidance
 
 - AC1 -> `api/tests/test_project_grants_migration.py`, `test_access_migration.py::test_runtime_role_access_privileges`, `test_database.py::test_alembic_upgrade_and_downgrade`
-- AC2 -> `test_project_grants_api.py`: `test_at14_24_user_grant_added`, `test_at14_team_grant_added`, `test_add_refusals`, `test_add_body_refused`, `test_add_both_grantees_refused`
+- AC2 -> `test_project_grants_api.py`: `test_at14_24_user_grant_added`, `test_at14_team_grant_added`, `test_add_refusals`, `test_add_body_refused`, `test_add_both_grantees_refused`, `test_add_unknown_key_refused`
 - AC3 -> `test_project_grants_api.py`: `test_at24_grant_removed`, `test_remove_other_grant_not_found`
 - AC4 -> `test_project_grants_api.py`: `test_visibility_changed`, `test_visibility_revision_rules`, `test_visibility_value_refused`
 - AC5 -> `test_project_grants_api.py`: `test_non_manager_forbidden`, `test_non_manager_forbidden_before_grantee_checks`, `test_at38_56_57_viewer_cannot_remove_own_grant`, `test_unreadable_not_found`, `test_archived_project_accepts_access_changes`, `test_at14_viewer_grant_confers_no_role`
@@ -255,6 +256,7 @@ The answer is `200` with `"visibility": "restricted"`, `"revision": 2` and `ETag
 
 - 2026-12-30: Migration number `0020`, as spec 147 section i. The first round put it on `0017`, because `0018` and `0019` were on parallel branches.
 - 2026-12-30 (round 2): packet 155 merged with `0018`. The merge of main re-points `0020` to `0018`. `0018` adds no action, so the action lists stay.
+- 2026-12-31 (round 4): packet 157 merged with `0019`, which adds two task actions. The merge of main re-points `0020` to `0019`. The old action list of `0020` gets the two task actions.
 - 2026-12-30: P detail: the undo branches dispatch on `kind`, not on the payload keys. A team grant payload has the keys of no earlier branch, but the `kind` is the clear signal.
 - 2026-12-30: P detail: the visibility undo swaps the two values from the snapshot value. Spec 147 gives the payload `project_id` only. So the route writes no payload for an unchanged visibility.
 - 2026-12-30: P detail: a visibility change writes `project.changed {change: detail}`. `ProjectView` shows the visibility, so open project pages read the new value.

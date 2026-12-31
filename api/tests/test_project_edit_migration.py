@@ -65,8 +65,10 @@ def test_single_head() -> None:
 def test_lists_match_the_enums() -> None:
     migration = _migration("0016_project_edit")
     assert migration.NEW_ACTIONS == _migration("0017_project_rag").OLD_ACTIONS
-    newer = {
+    newer = {  # packets 154, 157 and 158
         "project.rag_changed",
+        "task.archived",
+        "task.restored",
         "project.grant_added",
         "project.grant_removed",
         "project.visibility_changed",

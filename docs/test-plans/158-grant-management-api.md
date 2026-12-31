@@ -25,11 +25,14 @@ Path: `docs/test-plans/158-grant-management-api.md`
 The tests are in `api/tests/`.
 
 - AC1: `test_project_grants_migration.py`: `test_runtime_role_privileges`, `test_down_revision`, `test_lists_match_the_enum`, `test_check_holds_the_actions`, `test_upgrade_downgrade_upgrade`, `test_adversarial_runtime_role_limits`. `test_access_migration.py::test_runtime_role_access_privileges`. `test_database.py::test_alembic_upgrade_and_downgrade` (head `0020`).
+  - `0020` is on `0019` of packet 157. `test_upgrade_downgrade_upgrade` checks that the task archive actions stay at each step.
+  - `test_task_archive_migration.py`, `test_project_rag_migration.py`, `test_progress_update_migration.py` and `test_project_edit_migration.py` follow the new head and action lists.
 - AC2: `test_project_grants_api.py`:
   - `test_at14_24_user_grant_added` (AT-14.1, AT-14.14, AT-24.10)
   - `test_at14_team_grant_added` (AT-14.2, AT-14.3, AT-14.25)
   - `test_add_refusals` (AT-14.8 to AT-14.13)
   - `test_add_body_refused`, `test_add_both_grantees_refused`
+  - `test_add_unknown_key_refused`: a valid grantee with a `role` key gets `422`, and no grant row is added
   - `test_at37_34_no_grant_limit` (AT-37.34).
 - AC3: `test_project_grants_api.py`: `test_at24_grant_removed` (AT-14.4, AT-14.15, AT-14.17, AT-14.22, AT-14.26), `test_remove_other_grant_not_found`.
 - AC4: `test_project_grants_api.py`: `test_visibility_changed` (AT-14.16, AT-14.27, AT-24.12, AT-24.13), `test_visibility_revision_rules`, `test_visibility_value_refused`.

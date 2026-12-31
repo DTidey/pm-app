@@ -41,6 +41,9 @@ from pm.policy.snapshot import actor_snapshot
 # example one that a later revision added and a downgrade kept (NOT VALID), is left out of the
 # page and the total. It names no data and never raises.
 READABLE_ACTIONS = frozenset(action.value for action in ActivityAction)
+NO_DETAILS = frozenset(
+    {ActivityAction.TASK_COMMENT_ADDED, ActivityAction.TASK_ARCHIVED, ActivityAction.TASK_RESTORED}
+)
 
 HIDDEN_TEAM = TeamLabel(id=None, name=None)
 HIDDEN_PROJECT = ProjectLabel(id=None, display_id=None, name=None)
@@ -132,7 +135,9 @@ def _entry(row: Any, labels: Labels) -> dict[str, Any]:
             removed_assignee=labels.user(details["removed_user_id"]),
             added_assignee=labels.user(details["added_user_id"]),
         )
-    elif action is not ActivityAction.TASK_COMMENT_ADDED:  # packet 077: no text, no comment ID
+    elif action in NO_DETAILS:  # packet 077: no text, no comment ID. Packet 157: no details
+        pass
+    else:
         entry.update(assignee=labels.user(details["user_id"]))
     return entry
 

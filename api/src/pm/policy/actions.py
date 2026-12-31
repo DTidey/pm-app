@@ -49,6 +49,9 @@ class Action(StrEnum):
     TASK_ASSIGN = "task.assign"
     TASK_UNASSIGN = "task.unassign"
     TASK_LINK_PROJECT = "task.link_project"
+    # Packet 157 (spec 147 section e, AC-14): the task archive and restore.
+    TASK_ARCHIVE = "task.archive"
+    TASK_RESTORE = "task.restore"
     COMMENT_ADD = "comment.add"
     COMMENT_EDIT = "comment.edit"
     COMMENT_HIDE = "comment.hide"
@@ -255,6 +258,15 @@ def _task_link_project(actor: Actor, record: ProjectLinkRecord) -> bool:
     )
 
 
+def _task_archive(actor: Actor, record: TaskRecord) -> bool:
+    """Packet 157, AC-14: a Contributor or administrator who can read the task. AC-17 for an
+    operational task. No lifecycle check: LIF-03 allows archive and restore in every state. The
+    caller read the task with the fresh actor, and it checks the archive flag itself."""
+    if not actor.is_contributor:
+        return False
+    return record.project is not None or _operational(actor, record.team_id)
+
+
 def _comment_edit(actor: Actor, record: CommentRecord) -> bool:
     """Packet 077, AC-09 and CO-01: the author, with the current role and task access. LIF-03:
     the Open state only, as for a new comment."""
@@ -346,6 +358,9 @@ _RULES: dict[str, Rule] = {
     Action.TASK_UNASSIGN: ((TaskRecord,), _task_move),
     # Packet 043: AC-15, section 2.1 and AC-17 ("Change project link into or out of the project").
     Action.TASK_LINK_PROJECT: ((ProjectLinkRecord,), _task_link_project),
+    # Packet 157: AC-14, AC-17 and LIF-03 ("Archive or restore a task", every state).
+    Action.TASK_ARCHIVE: ((TaskRecord,), _task_archive),
+    Action.TASK_RESTORE: ((TaskRecord,), _task_archive),
     # Packet 077: AC-09 and LIF-03. A Contributor or administrator who reads the task adds a
     # comment in the Open state only. The caller read the task with the fresh actor.
     Action.COMMENT_ADD: ((TaskRecord,), _task_move),

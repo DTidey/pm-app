@@ -195,6 +195,9 @@ API_WRITE_ROUTES = {
     "/api/v1/progress-updates/{update_id}/correct",
     "/api/v1/progress-updates/{update_id}/withdraw",
     "/api/v1/progress-updates/{update_id}/restore",
+    # Packet 157: the task archive and restore. Viewers get 404 (test_task_archive_api.py).
+    "/api/v1/tasks/{task_id}/archive",
+    "/api/v1/tasks/{task_id}/restore",
     # Packet 158: the grant removal and the visibility change. Viewers get 403 or 404
     # (test_project_grants_api.py). The grant add shares its path with the grant list above.
     "/api/v1/projects/{project_id}/grants/{grant_id}",

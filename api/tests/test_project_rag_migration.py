@@ -37,7 +37,8 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
     assert _granted(owner_engine, "activity") == {"SELECT", "INSERT"}
 
 
-# AC1: one head, and 0017 is on 0016. Packet 155: 0018 is on 0017. Packet 158: 0020 is the head
+# AC1: one head, and 0017 is on 0016. Packet 155: 0018 is on 0017. Packet 157: 0019 is on
+# 0018. Packet 158: 0020 is the head
 def test_single_head() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
     assert len(script.get_heads()) == 1
@@ -46,12 +47,14 @@ def test_single_head() -> None:
 
 
 # AC1: the action list is exactly the enum, from which the model derives the check. The old list
-# is the list of revision 0016. Packet 158: revision 0020 adds four actions, so the actions are
-# those of 0020 before it
+# is the list of revision 0016. Packets 157 and 158: revisions 0019 and 0020 add the task
+# archive actions and four project actions, so the actions are those of 0019 before it
 def test_lists_match_the_enum() -> None:
     migration = _migration("0017_project_rag")
-    assert migration.NEW_ACTIONS == _migration("0020_project_grants").OLD_ACTIONS
+    assert migration.NEW_ACTIONS == _migration("0019_task_archive").OLD_ACTIONS
     newer = {
+        "task.archived",
+        "task.restored",
         "project.grant_added",
         "project.grant_removed",
         "project.visibility_changed",

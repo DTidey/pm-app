@@ -191,6 +191,21 @@ async def test_add_body_refused(app: FastAPI, world: World, body: dict[str, Any]
     assert await state(world.engine) == before
 
 
+# AC-01 adversarial: a valid grantee with an unknown key, for example a role, gets 422. A grant
+# never confers a role, so the body takes no role. No grant row is added, and the role stays
+async def test_add_unknown_key_refused(app: FastAPI, world: World) -> None:
+    admin = await world.browser(app, "admin")
+    user = world.users["stranger"]
+    before = await state(world.engine)
+    body = {"user_id": str(user), "role": "service_administrator"}
+    result = await send(admin, "POST", f"/api/v1/projects/{PRIVATE}/grants", body)
+    assert result.status == 422, result.body
+    assert await state(world.engine) == before
+    assert await grant_id(world, PRIVATE, user=user) is None
+    role = await value(world.engine, 'SELECT role FROM "user" WHERE id = :u', u=user)
+    assert role == Role.CONTRIBUTOR.value
+
+
 async def test_add_both_grantees_refused(app: FastAPI, world: World) -> None:
     """Adversarial: a body that names a user and a team gets 422, and nothing changes."""
     admin = await world.browser(app, "admin")

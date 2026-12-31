@@ -49,14 +49,14 @@
 ## Items for the approver
 
 - Migration number and `down_revision`:
-  - The migration is `0020`, as spec 147 section i. The merge of main re-points its `down_revision` to `0018` (packet 155). `alembic heads` shows one head, `0020`.
-  - `0018` does not change `ck_activity_action`, so the `0020` action lists keep the `0017` list as the old list.
-  - Packet 157 (`0019`) is not on main. The packet that merges later re-points its `down_revision`.
-  - A re-point of `0020` changes these tests:
-    - `api/tests/test_project_grants_migration.py`: `test_down_revision` and the base revision of the `fresh_database` fixture and of the downgrade
-    - `api/tests/test_project_rag_migration.py::test_single_head`
-    - `api/tests/test_progress_update_migration.py::test_single_head`
-    - `api/tests/test_database.py::test_alembic_upgrade_and_downgrade`, if the head changes.
+  - The migration is `0020`, as spec 147 section i. The merge of main at `05593f0` re-points its `down_revision` to `0019` (packet 157). `alembic heads` shows one head, `0020`.
+  - `0019` adds `task.archived` and `task.restored` to `ck_activity_action`. The old action list of `0020` holds them, so the upgrade and the `NOT VALID` downgrade keep them.
+  - The re-point onto `0019` changed these tests:
+    - `api/tests/test_project_grants_migration.py`: `test_down_revision`, `test_lists_match_the_enum`, the base revision of the `fresh_database` fixture and of the downgrade, and the task action checks
+    - `api/tests/test_task_archive_migration.py`: `test_single_head` and `test_lists_match_the_enum`
+    - `api/tests/test_project_rag_migration.py`: `test_single_head` and `test_lists_match_the_enum`
+    - `api/tests/test_progress_update_migration.py::test_single_head` and `test_project_edit_migration.py::test_lists_match_the_enum`
+    - `api/tests/test_database.py::test_alembic_upgrade_and_downgrade` (head `0020`).
 - Access paths:
   - Every route: `404` for a user who cannot read the project, then `403` for a non-manager. The checks run on the project row that the fresh actor reads, after `disclosure_revision` `FOR UPDATE`.
   - Grants open a project through `project_visible()`, which already reads user and team grants. A retired team opens nothing (DEC-32.1). A grant never changes a role.
@@ -85,14 +85,18 @@
 
 ## Checks
 
-The checks ran on the tip `dddca09`. The amend that records them changes only this PR draft.
+The checks ran on the merge tip `95f6a14`, after the merge of `origin/main` at `05593f0`. The amend that records them changes only this PR draft and the packet log.
 
-- `UV_NO_SYNC=1 make lint`: passed. Ruff, format check, mypy, import-linter, tsc and ESLint.
-- `UV_NO_SYNC=1 make test`: passed. 5,934 pytest tests, 1,651 Vitest tests in 85 files, the web build and the no-eval check.
+- `UV_NO_SYNC=1 make lint`: passed.
+- `UV_NO_SYNC=1 make test`: passed. 6,011 pytest tests, 1,741 Vitest tests in 88 files, the web build and the no-eval check.
 - `UV_NO_SYNC=1 make security`: passed. Bandit reports no finding. pip-audit and npm audit in `web/` and `e2e/` find no vulnerability.
-- `UV_NO_SYNC=1 make changelog-check`: passed, 12 fragments.
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: passed, 148 Playwright tests.
+- `UV_NO_SYNC=1 make changelog-check`: passed, 14 fragments.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 151 passed, 1 failed.
+  - The failed test is `at108-two-tabs.spec.ts:46`. The sign-in of the second user did not show "Signed in as" within 20 seconds.
+  - Rerun of the `at108` project alone on this branch: 51 passed, 1 failed. `at108-two-tabs` passed. `at108-restored-tab.spec.ts:36` failed with the same sign-in wait.
+  - The same rerun on an export of `origin/main` (`05593f0`): 51 passed, 1 failed. `at108-back-forward.spec.ts:44` failed with a test timeout of 240 seconds.
+  - So the AT-108 sign-in steps fail on `origin/main` too. This packet changes no sign-in code. Every run removed its stack.
 - `uv run --no-sync alembic heads`: one head, `0020`.
-- `.github/scripts/validate_pr.py` with head `HEAD`: passed on the amended tip.
+- `.github/scripts/validate_pr.py` with base `05593f0` and head `HEAD`: passed on the amended tip.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

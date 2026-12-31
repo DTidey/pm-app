@@ -2,8 +2,8 @@
 
 Spec 147 section i, the `0020` row: the runtime role gets INSERT and DELETE on
 `project_access_grant`. `ck_activity_action` adds `project.grant_added`, `project.grant_removed`,
-`project.visibility_changed` and `project.owner_changed`. Revision 0020 is on 0018 of packet 155,
-which does not change `ck_activity_action`.
+`project.visibility_changed` and `project.owner_changed`. Revision 0020 is on 0019 of packet 157,
+so its old action list holds `task.archived` and `task.restored`.
 """
 
 from __future__ import annotations
@@ -41,20 +41,21 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
     assert _granted(owner_engine, "admin_audit") == {"SELECT", "INSERT"}
 
 
-# AC1: one head, and 0020 is on 0018
+# AC1: one head, and 0020 is on 0019
 def test_down_revision() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
     revision = script.get_revision("0020")
-    assert revision is not None and revision.down_revision == "0018"
+    assert revision is not None and revision.down_revision == "0019"
     assert script.get_heads() == ["0020"]
 
 
 # AC1: the action list is exactly the enum, from which the model derives the check. The old list
-# is the list of revision 0017, because revision 0018 does not change the check
+# is the new list of revision 0019, with the task archive actions of packet 157
 def test_lists_match_the_enum() -> None:
     migration = _migration("0020_project_grants")
     assert sorted(migration.NEW_ACTIONS) == sorted(action.value for action in ActivityAction)
-    assert migration.OLD_ACTIONS == _migration("0017_project_rag").NEW_ACTIONS
+    assert migration.OLD_ACTIONS == _migration("0019_task_archive").NEW_ACTIONS
+    assert {"task.archived", "task.restored"} <= set(migration.OLD_ACTIONS)
     assert set(migration.NEW_ACTIONS) - set(migration.OLD_ACTIONS) == NEW
 
 
@@ -68,7 +69,7 @@ def test_check_holds_the_actions(owner_engine: Engine) -> None:
 def fresh_database(
     owner_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[Config, Engine]]:
-    """A new database at revision 0018, migrated with the runtime role grants."""
+    """A new database at revision 0019, migrated with the runtime role grants."""
     name = f"pm_project_grants_{uuid.uuid4().hex[:12]}"
     admin = create_engine(owner_url, isolation_level="AUTOCOMMIT")
     try:
@@ -80,7 +81,7 @@ def fresh_database(
     monkeypatch.setenv("PM_MIGRATION_DATABASE_URL", url)
     monkeypatch.setenv("PM_RUNTIME_DATABASE_ROLE", RUNTIME_ROLE)
     config = Config(str(ALEMBIC_INI))
-    command.upgrade(config, "0018")
+    command.upgrade(config, "0019")
     engine = create_engine(url)
     yield config, engine
     engine.dispose()
@@ -117,28 +118,39 @@ def _entry(engine: Engine, user_id: uuid.UUID, project_id: uuid.UUID, action: st
     )
 
 
-# AC1: 0018 refuses the new actions and gives no grant write. After the upgrade the actions are
+# AC1: 0019 refuses the new actions and gives no grant write. After the upgrade the actions are
 # accepted and the runtime role writes grants. The downgrade keeps the history rows (NOT VALID
-# check) and revokes the writes, and the upgrade runs again with the same privileges
+# check) and revokes the writes, and the upgrade runs again with the same privileges. The check
+# keeps the task archive actions of 0019 at each step
 def test_upgrade_downgrade_upgrade(fresh_database: tuple[Config, Engine]) -> None:
     config, engine = fresh_database
     user_id, project_id = _project(engine)
     with pytest.raises(IntegrityError, match="ck_activity_action"):
         _entry(engine, user_id, project_id, "project.grant_added")
     assert _granted(engine, "project_access_grant") == {"SELECT"}
+    assert _task_actions_allowed(engine)
     command.upgrade(config, "0020")
     for action in sorted(NEW):
         _entry(engine, user_id, project_id, action)
     assert _granted(engine, "project_access_grant") == {"SELECT", "INSERT", "DELETE"}
-    command.downgrade(config, "0018")
+    assert _task_actions_allowed(engine)
+    command.downgrade(config, "0019")
     assert scalar(engine, "SELECT count(*) FROM activity") == len(NEW)
     assert scalar(engine, VALIDATED, name="ck_activity_action") is False
+    assert _task_actions_allowed(engine)
     assert _granted(engine, "project_access_grant") == {"SELECT"}
     with pytest.raises(IntegrityError, match="ck_activity_action"):
         _entry(engine, user_id, project_id, "project.visibility_changed")
     command.upgrade(config, "0020")
     assert _granted(engine, "project_access_grant") == {"SELECT", "INSERT", "DELETE"}
     assert _granted(engine, "project") == {"SELECT", "INSERT", "UPDATE"}
+    assert _task_actions_allowed(engine)
+
+
+def _task_actions_allowed(engine: Engine) -> bool:
+    """Packet 157: the check holds `task.archived` and `task.restored`."""
+    check = scalar(engine, CHECK, name="ck_activity_action")
+    return "task.archived" in check and "task.restored" in check
 
 
 # AC1 adversarial: the runtime role still cannot change a grant row, delete a project or a team,

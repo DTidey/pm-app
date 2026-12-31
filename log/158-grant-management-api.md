@@ -62,3 +62,13 @@
   - with the three branches removed: `8 failed, 1 passed, 18 deselected in 43.37s`
   - after the restore: `9 passed, 18 deselected in 21.22s`
   - `git diff --quiet HEAD -- api/src/pm/live/affected.py` reported no difference after the restore.
+
+## 2026-12-31: merge of main at `05593f0` and re-point onto `0019`
+
+- Main holds packets 157 (`0019_task_archive.py`) and 160. The merge keeps both sides in nine files. Shared inventories keep the lines of main first.
+- `activity/enums.py` keeps the task archive actions of packet 157, then the four project actions of this packet.
+- Re-point: `0020` now has `down_revision` `0019`. `0019` adds `task.archived` and `task.restored`. So `OLD_ACTIONS` of `0020` is the `NEW_ACTIONS` list of `0019`. The upgrade and the `NOT VALID` downgrade keep the two task actions.
+- The archive writes of packet 157 bump with `{kind, task_id, project_id, team_id}`. The undo dispatch by `kind` gives them no grant or visibility branch, and the key branches of main stay as they were.
+- `test_task_archive_migration.py` no longer pins `0019` as the head. Its action list check excludes the four project actions of `0020`.
+- Review nit: `test_add_unknown_key_refused` sends a valid grantee with a `role` key. The answer is `422`, no grant row is added, and the role stays.
+- E2E on `95f6a14`: 151 passed, 1 failed (`at108-two-tabs`, the sign-in of the second user). The `at108` project alone gave 51 passed and 1 failed on this branch (`at108-restored-tab`). On an export of `origin/main` it gave 51 passed and 1 failed (`at108-back-forward`). A different AT-108 sign-in step fails in each run, on main too. This packet changes no sign-in code.
