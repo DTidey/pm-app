@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from pm.auth.models import user
 from pm.modules.fields.task_values import task_fields
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
-from pm.modules.tasks.enums import DISPLAY_PREFIX
+from pm.modules.tasks.enums import DISPLAY_PREFIX, archive_labels
 from pm.modules.tasks.schemas import FieldValue, ProjectRef, TaskDetail, TeamRef, UserRef
 from pm.modules.tasks.service import _read_row, assignees_of
 from pm.policy.actor import Actor
@@ -40,6 +40,7 @@ def detail_from_row(
         description=row.description,
         status=row.workflow_state,
         archived=row.archived,
+        archive_labels=archive_labels(row.archived, row.project_archived),
         project=project_ref,
         team=TeamRef(id=row.team_id, name=row.team_name),
         assignees=assignees,

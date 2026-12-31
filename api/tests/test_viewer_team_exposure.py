@@ -202,6 +202,9 @@ API_WRITE_ROUTES = {
     "/api/v1/progress-updates/{update_id}/correct",
     "/api/v1/progress-updates/{update_id}/withdraw",
     "/api/v1/progress-updates/{update_id}/restore",
+    # Packet 157: the task archive and restore. Viewers get 404 (test_task_archive_api.py).
+    "/api/v1/tasks/{task_id}/archive",
+    "/api/v1/tasks/{task_id}/restore",
     # Packet 159: the risk/issue writes. Viewers get 403 or 404 (test_risks_issues_api.py). The
     # create shares its path with the register, and the PATCH with the record read.
     "/api/v1/risks-issues/{risk_issue_id}/withdraw",

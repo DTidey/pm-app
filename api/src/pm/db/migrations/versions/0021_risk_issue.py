@@ -1,8 +1,10 @@
 """Risks and issues and their revisions (packet 159, the `0019` row of spec 147 section i, I4-07).
 
-Spec 147 section i numbers this row `0019`. Revision numbers follow the merge order, and packets
-157 and 158 hold `0019` and `0020`. So this revision is `0021` on `0018`, the head at the base of
-packet 159. The packet that merges later re-points its `down_revision` (the `0005` rule).
+Spec 147 section i numbers this row `0019`. Revision numbers follow the merge order (the `0005`
+rule), and packets 157 and 158 hold `0019` and `0020`. So this revision is `0021`. Packet 157
+merged first, so it is on `0019`, the head of main at the merge. Revision `0019` adds
+`task.archived` and `task.restored` to `ck_activity_action`, so the old action list is the list of
+revision `0019`.
 
 Tables `risk_issue` and `risk_issue_revision`, the sequence `risk_issue_display_number_seq` of the
 `RI-` display IDs (DEC-27(7), AT-98), the checks of kind, status, title and the text limits
@@ -15,7 +17,7 @@ SELECT and INSERT on `risk_issue_revision` (append-only, PUB-01), USAGE on the s
 nextval() in the column default. No `custom_values` column: I4-15b adds it.
 
 Revision ID: 0021
-Revises: 0018
+Revises: 0019
 Create Date: 2026-12-30
 
 """
@@ -29,7 +31,7 @@ from sqlalchemy.dialects.postgresql import UUID
 
 # revision identifiers, used by Alembic.
 revision: str = "0021"
-down_revision: str | Sequence[str] | None = "0018"
+down_revision: str | Sequence[str] | None = "0019"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -59,6 +61,8 @@ OLD_ACTIONS = (
     "project.edited",
     "project.lifecycle_changed",
     "project.rag_changed",
+    "task.archived",
+    "task.restored",
 )
 NEW_ACTIONS = (
     *OLD_ACTIONS,
@@ -178,8 +182,8 @@ def downgrade() -> None:
     # no record, and they would fail `ck_activity_risk_issue` at the next upgrade. The runbook
     # allows an image rollback only, once a risk/issue exists. The grants go with the tables.
     op.execute("DELETE FROM activity WHERE risk_issue_id IS NOT NULL")
-    # NOT VALID, as the pattern of revisions 0006, 0013, 0015, 0016 and 0017: the check applies to
-    # new rows only.
+    # NOT VALID, as the pattern of revisions 0006, 0013, 0015, 0016, 0017 and 0019: the check
+    # applies to new rows only.
     op.drop_constraint("ck_activity_action", "activity", type_="check")
     check = _in("action", OLD_ACTIONS)
     op.execute(f"ALTER TABLE activity ADD CONSTRAINT ck_activity_action CHECK ({check}) NOT VALID")

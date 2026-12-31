@@ -113,6 +113,9 @@ const PROJECT_OWNER_READ = /^GET \/api\/v1\/projects\/([^/?]+)$/;
 // Packet 109: every readable board reads the fields of its filters and Sort by once. A test that
 // does not name the route gets no field.
 const BOARD_FIELD_READ = /^GET \/api\/v1\/fields\?record_type=task(&project_id=[^&]+)?&state=active$/;
+// Packet 160: the project page reads the written updates. A test that does not name the route gets
+// no update.
+const PROJECT_UPDATES = /^GET \/api\/v1\/projects\/[^/?]+\/updates(\?.*)?$/;
 
 function defaultHandler(key: string): Handler | undefined {
   if (key === UNREAD_COUNT) {
@@ -129,7 +132,11 @@ function defaultHandler(key: string): Handler | undefined {
   if (PROJECT_HISTORY.test(key)) {
     return () => json({ items: [], total: 0, next_cursor: null });
   }
-  return COMMENT_LIST.test(key) ? () => json({ items: [], total: 0, next_cursor: null }) : undefined;
+  if (COMMENT_LIST.test(key)) {
+    return () => json({ items: [], total: 0, next_cursor: null });
+  }
+  // Packet 160: the update lists of the project page are empty unless a test answers them.
+  return PROJECT_UPDATES.test(key) ? () => json({ items: [], total: 0, next_cursor: null }) : undefined;
 }
 
 // Packet 154: the RAG entry of a project that was never rated (`ProjectView.rag`).

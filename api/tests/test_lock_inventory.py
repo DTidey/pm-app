@@ -29,6 +29,7 @@ import test_lock_order_concurrency
 import test_lock_order_fields
 import test_lock_order_values
 import test_operator_access
+import test_task_archive_live
 from pm.db.tables import metadata
 
 SOURCE = Path(pm.__file__).parent
@@ -105,6 +106,10 @@ PATHS: dict[str, list[str]] = {
     "field change job": ["test_field_change_job_lock_order"],
     # Not a column or task lock. The tests of the packet that added each one cover it.
     "other table": [],
+    # Packet 157: the task archive and restore, access-change writes. A restore that enters a board
+    # takes the columns of its state, then the task row. An archive takes no column.
+    "task archive": ["test_archive_lock_order", "test_archive_against_move"],
+    "task restore": ["test_restore_lock_order"],
 }
 DROP_PATHS = ["move with a drop position", "move drop respace", "move drop repair"]
 TASK_PATHS = [
@@ -306,6 +311,13 @@ SITES: dict[Site, list[str]] = {
     # Packet 155: a correction, a withdrawal and a restoration lock one `progress_update` row FOR
     # UPDATE, after `disclosure_revision` and the project row FOR SHARE. No task row.
     ("pm.modules.progress_updates.service", "_locked_update", "for"): ["other table"],
+    # Packet 157: step 3 for a restore that enters a board, step 4 the task row, then one UPDATE
+    ("pm.modules.tasks.archive", "change_archive.work", "lock_columns"): ["task restore"],
+    ("pm.modules.tasks.archive", "change_archive.work", "_lock_task"): [
+        "task archive",
+        "task restore",
+    ],
+    ("pm.modules.tasks.archive", "_apply", "task.update"): ["task archive", "task restore"],
     # Packet 159: a correction, a managed edit, a withdrawal and a restoration lock one
     # `risk_issue` row FOR UPDATE, after `disclosure_revision` and the project row FOR SHARE. A
     # risk/issue history entry has no `task_id`, so its foreign key check locks no task row.
@@ -404,6 +416,7 @@ def test_every_path_has_tests() -> None:
         test_lock_order_fields,
         test_lock_order_values,
         test_operator_access,
+        test_task_archive_live,
     )
     for paths in SITES.values():
         assert set(paths) <= set(PATHS), paths

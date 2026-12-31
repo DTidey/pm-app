@@ -27,3 +27,20 @@ class Board(StrEnum):
 
     PROJECT = "project"
     TEAM = "team"
+
+
+class ArchiveLabel(StrEnum):
+    """Packet 157 (D-06, spec 147 section e): why a task is effectively archived. A task can have
+    both labels: its own flag and the flag of its project."""
+
+    ARCHIVED = "archived"
+    PROJECT_ARCHIVED = "project_archived"
+
+
+def archive_labels(archived: bool, project_archived: bool | None) -> list[ArchiveLabel]:
+    """The D-06 labels of a task, in a fixed order. `project_archived` is None for operational
+    work."""
+    labels = [ArchiveLabel.ARCHIVED] if archived else []
+    if project_archived:
+        labels.append(ArchiveLabel.PROJECT_ARCHIVED)
+    return labels

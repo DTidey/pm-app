@@ -45,6 +45,7 @@ from pm.modules.projects.models import project
 from pm.modules.search.schemas import SearchPage, SearchProject, SearchResult, SearchTask
 from pm.modules.search.terms import SearchTerm, number_match, parse_term
 from pm.modules.tasks.enums import DISPLAY_PREFIX as TASK_PREFIX
+from pm.modules.tasks.enums import archive_labels
 from pm.modules.tasks.models import task
 from pm.modules.tasks.schemas import ProjectRef, TeamRef
 from pm.modules.tasks.service import card_statement
@@ -205,6 +206,7 @@ def _task_result(row: Any) -> SearchTask:
         status=row.workflow_state,
         team=TeamRef(id=row.team_id, name=row.team_name),
         project=project_ref,
+        archive_labels=archive_labels(row.archived, row.project_archived),
     )
 
 

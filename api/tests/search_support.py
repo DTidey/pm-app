@@ -19,6 +19,7 @@ from identity_support import Browser
 PAGE_KEYS = {"items", "total", "next_cursor"}
 PROJECT_KEYS = {"type", "id", "display_id", "name"}
 TASK_KEYS = {"type", "id", "display_id", "title", "status", "team", "project"}
+TASK_KEYS = TASK_KEYS | {"archive_labels"}  # packet 157 (D-06)
 EMPTY = {"items": [], "total": 0, "next_cursor": None}
 
 

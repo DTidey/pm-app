@@ -15,6 +15,14 @@ export const WORKFLOW_LABELS: Record<WorkflowState, string> = {
   done: "Done",
 };
 
+// Packet 157 (D-06): why a task is effectively archived, in the order of the server list.
+export type ArchiveLabel = "archived" | "project_archived";
+
+export const ARCHIVE_LABELS: Record<ArchiveLabel, string> = {
+  archived: "Archived",
+  project_archived: "Project archived",
+};
+
 export const LIFECYCLE_LABELS: Record<LifecycleStatus, string> = {
   planned: "Planned",
   active: "Active",

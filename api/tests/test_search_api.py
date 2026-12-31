@@ -159,6 +159,7 @@ async def test_exact_display_id_of_new_task(app: FastAPI, world: World) -> None:
         "status": "todo",
         "team": {"id": str(PLATFORM), "name": "Platform"},
         "project": None,
+        "archive_labels": [],  # packet 157 (D-06)
     }
 
 

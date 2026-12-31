@@ -236,7 +236,12 @@ export type ApiResult<T> =
   | { kind: "dates-not-valid" }
   // Packet 154: the `rag_unchanged` (422) body. Not rated on a project that is Not rated.
   | { kind: "rag-unchanged" }
-  | { kind: "failed" };
+  // Packet 157: the `task_already_archived` and `task_not_archived` (422) bodies. The archive
+  // or restore changes nothing.
+  | { kind: "archive-unchanged" }
+  // Packet 157: `retry` is true for the retryable 503 `write_conflict_retry`. Nothing changed, and
+  // the same request can succeed later.
+  | { kind: "failed"; retry?: true };
 
 export type FieldProblem =
   | "field_settings_not_valid"
@@ -372,7 +377,14 @@ async function otherFailureOf<T>(response: Response): Promise<ApiResult<T>> {
       if (type === "rag_unchanged") {
         return { kind: "rag-unchanged" };
       }
+      if (type === "task_already_archived" || type === "task_not_archived") {
+        return { kind: "archive-unchanged" };
+      }
       return type === "invalid_reference" ? { kind: "invalid-reference" } : { kind: "failed" };
+    }
+    case 503: {
+      const body = (await readBody(response)) as { type?: unknown } | null;
+      return body?.type === "write_conflict_retry" ? { kind: "failed", retry: true } : { kind: "failed" };
     }
     default:
       return { kind: "failed" };

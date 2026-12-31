@@ -36,6 +36,7 @@ DETAIL_KEYS = {
     "change_revision",  # packet 030 (DEC-45.9)
     "updated_by",  # packet 030 (DEC-45.9)
     "custom_fields",  # packet 086 (CF-06, KX-07)
+    "archive_labels",  # packet 157 (D-06)
 }
 ENTRY_KEYS = {"id", "occurred_at", "action", "actor"}
 ENTRY_FIELDS = {
@@ -48,6 +49,8 @@ ENTRY_FIELDS = {
     "task.assignee_removed": {"assignee"},
     "task.custom_values_changed": {"changes"},  # packet 086
     "task.custom_values_removed": {"project"},  # packet 086 (CF-17)
+    "task.archived": set(),  # packet 157 (ACT-01)
+    "task.restored": set(),
 }
 IF_MATCH_REQUIRED = {
     "type": "if_match_required",

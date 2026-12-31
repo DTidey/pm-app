@@ -21,6 +21,8 @@ import pm.modules
 import risk_support
 from access_support import World
 from admin_support import DATA, PLATFORM, send
+from archive_support import archive
+from archive_support import restore as restore_task
 from asgi_client import Result
 from bulk_support import BULK, PREVIEW, bulk, team_body
 from comment_support import add_comment, edit_comment, enable_comments, moderate
@@ -34,7 +36,7 @@ from pm.operator.access_fixture import project_id
 from pm.policy import write
 from pm.policy.dependencies import InteractiveActor
 from rag_support import put_rag
-from task_support import create_task, move, post, reorder
+from task_support import create_task, insert_task, move, post, reorder
 from test_project_edit_api import patch_project
 from update_support import correct, publish, restore, withdraw
 
@@ -132,6 +134,14 @@ async def _create_team(browser: Browser, world: World, made: dict[str, Any]) -> 
     return await send(browser, "POST", "/api/v1/teams", {"name": "Inventory"})
 
 
+async def _archive(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    """Packet 157: a new task row of Intranet refresh, written outside the API, then archived."""
+    made["archived"] = await insert_task(
+        world.engine, PLATFORM, project_id("Intranet refresh"), created_by=world.users["admin"]
+    )
+    return await archive(browser, made["archived"], 1)
+
+
 # Each unsafe route and a valid request, in this order (the move needs the created task).
 REQUESTS: dict[tuple[str, str], Call] = {
     ("POST", "/api/v1/projects"): lambda b, w, m: post(b, "/api/v1/projects", {"name": "Inv"}),
@@ -218,6 +228,10 @@ REQUESTS: dict[tuple[str, str], Call] = {
     ("POST", "/api/v1/progress-updates/{update_id}/restore"): lambda b, w, m: restore(
         b, m["update"], "Inventory"
     ),
+    # Packet 157: the task archive and restore, each one access-change write, on a task row that
+    # the test writes outside the API.
+    ("POST", "/api/v1/tasks/{task_id}/archive"): _archive,
+    ("POST", "/api/v1/tasks/{task_id}/restore"): lambda b, w, m: restore_task(b, m["archived"], 2),
     # Packet 159: create, correct, withdraw and restore one risk/issue, in this order.
     ("POST", "/api/v1/projects/{project_id}/risks-issues"): _create_risk,
     ("PATCH", "/api/v1/risks-issues/{risk_issue_id}"): lambda b, w, m: risk_support.patch(

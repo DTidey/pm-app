@@ -8,6 +8,7 @@ import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 
 import type { ApiResult } from "./api";
+import { ArchiveLabels } from "./ArchiveLabels";
 import { WORKFLOW_LABELS } from "./labels";
 import { Link } from "./Link";
 import { type Navigate, projectPath, taskPath } from "./route";
@@ -171,7 +172,10 @@ function TaskRow({ task, navigate }: { task: SearchTask; navigate: Navigate }) {
           {task.title}
         </Link>
       </p>
-      <p>Task. Status: {WORKFLOW_LABELS[task.status]}</p>
+      <p>
+        Task. Status: {WORKFLOW_LABELS[task.status]}
+        <ArchiveLabels labels={task.archive_labels} />
+      </p>
       <p>{task.project === null ? "Operational" : `Project: ${task.project.name} (${task.project.display_id})`}</p>
       <p className="card-team">Team: {task.team.name}</p>
     </li>

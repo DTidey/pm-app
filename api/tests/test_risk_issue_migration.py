@@ -1,7 +1,7 @@
 """Alembic revision 0021: the risk/issue tables -- packet 159 AC1.
 
 The `0019` row of spec 147 section i (I4-07). Packets 157 and 158 hold `0019` and `0020`, so this
-revision is `0021` on `0018`, the head at the base of packet 159. Tables `risk_issue` and
+revision is `0021` on `0019`, the head of main after packet 157 merged. Tables `risk_issue` and
 `risk_issue_revision`, the sequence `risk_issue_display_number_seq`, the checks of kind, status,
 title and limits, the index `ix_risk_issue_project`, and `activity.risk_issue_id` with
 `ck_activity_risk_issue` and `ix_activity_risk_issue`. `ck_activity_action` adds the five
@@ -65,15 +65,16 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
     assert _granted(owner_engine, "activity") == {"SELECT", "INSERT"}
 
 
-# AC1: 0021 is on 0018 (spec 147 section i row `0019`, renumbered by merge order)
+# AC1: one head, and 0021 is on 0019 (spec 147 section i row `0019`, renumbered by merge order)
 def test_revision_chain() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
+    assert script.get_heads() == ["0021"]
     revision = script.get_revision("0021")
-    assert revision is not None and revision.down_revision == "0018"
+    assert revision is not None and revision.down_revision == "0019"
 
 
 # AC1: the grant list and the action list of the migration are the spec row. The new check holds
-# every action of revision 0018 plus the five risk/issue actions
+# every action of revision 0019 plus the five risk/issue actions
 def test_grants_and_lists() -> None:
     migration = _migration("0021_risk_issue")
     assert migration.RUNTIME_GRANTS == {
@@ -87,7 +88,7 @@ def test_grants_and_lists() -> None:
         10000,
     )
     assert set(migration.NEW_ACTIONS) - set(migration.OLD_ACTIONS) == NEW_ACTIONS
-    assert migration.OLD_ACTIONS == _migration("0017_project_rag").NEW_ACTIONS
+    assert migration.OLD_ACTIONS == _migration("0019_task_archive").NEW_ACTIONS
     assert sorted(migration.NEW_ACTIONS) == sorted(action.value for action in ActivityAction)
     assert not hasattr(migration, "NEW_EVENT_TYPES")
 
@@ -122,7 +123,7 @@ def test_checks_and_indexes(owner_engine: Engine) -> None:
 def fresh_database(
     owner_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[Config, Engine]]:
-    """A new database at revision 0018 (packet 155), migrated with the runtime role grants."""
+    """A new database at revision 0019 (packet 157), migrated with the runtime role grants."""
     name = f"pm_risk_issue_{uuid.uuid4().hex[:12]}"
     admin = create_engine(owner_url, isolation_level="AUTOCOMMIT")
     try:
@@ -134,7 +135,7 @@ def fresh_database(
     monkeypatch.setenv("PM_MIGRATION_DATABASE_URL", url)
     monkeypatch.setenv("PM_RUNTIME_DATABASE_ROLE", RUNTIME_ROLE)
     config = Config(str(ALEMBIC_INI))
-    command.upgrade(config, "0018")
+    command.upgrade(config, "0019")
     engine = create_engine(url)
     yield config, engine
     engine.dispose()
@@ -189,7 +190,7 @@ def _history(engine: Engine, user_id: uuid.UUID, risk_id: uuid.UUID | None) -> N
     )
 
 
-# AC1: 0018 has no risk/issue table. The upgrade creates the tables, the sequence and the column
+# AC1: 0019 has no risk/issue table. The upgrade creates the tables, the sequence and the column
 # with the exact grants. A new row is Open and gets the next `RI-` number. The downgrade drops them
 # with their history entries (spec 147 section i: it deletes data) and restores the older action
 # check as NOT VALID. The upgrade runs again
@@ -204,7 +205,7 @@ def test_upgrade_downgrade_upgrade(fresh_database: tuple[Config, Engine]) -> Non
     assert scalar(engine, "SELECT status FROM risk_issue WHERE id = :id", id=first) == "open"
     _history(engine, user_id, first)
     _exact_grants(engine)
-    command.downgrade(config, "0018")
+    command.downgrade(config, "0019")
     for name in ("risk_issue", "risk_issue_revision", "risk_issue_display_number_seq"):
         assert scalar(engine, TABLE, name=name) is None
     assert scalar(engine, VALIDATED, name="ck_activity_action") is False

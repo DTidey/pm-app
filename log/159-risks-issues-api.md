@@ -79,3 +79,11 @@
 - `test_concurrent_restorations` holds `disclosure_revision` `FOR UPDATE` in a test transaction until both restorations wait, then releases it.
 - The second restoration waits behind the first in the row lock queue. So the wait counts every blocked backend, not only the backends blocked by the holder.
 - The `correction_with_managed_edit` answer uses `ConflictError`. Its handler answers with the status of the problem body, 422 here, as `rag_unchanged` does.
+
+## 2026-12-31: merge main after packet 157
+
+- Packet 157 merged first with `0019_task_archive.py` on `0018`. So `0021` now has `down_revision` `0019`, and one head exists.
+- `OLD_ACTIONS` of `0021` is now the `NEW_ACTIONS` of `0019`, with `task.archived` and `task.restored`. The downgrade restores this list as `NOT VALID`.
+- The head pins in `test_database.py`, `test_progress_update_migration.py`, `test_task_archive_migration.py` and `test_risk_issue_migration.py` name `0021`. The action-list tests of `0016`, `0017` and `0019` leave out the later actions.
+- Every conflict kept both sides, main first: problem types, `Change`, `ActivityAction`, the lock, write and viewer inventories.
+- No interaction: the task archive writes only the `task` row and its `task_readers` history entry. The risk/issue service reads no task. `Action.TASK_ARCHIVE` has no lifecycle check (LIF-03), and the risk/issue actions keep their own project state rules.

@@ -12,11 +12,15 @@
 //
 // Packet 082 (KX-07, spec 065 section b): the Discussion section comes after the description and
 // before the activity (TaskDiscussion). A purge unmounts it with every unsaved comment draft.
+//
+// Packet 157 (D-06, AC-14): the status shows "Archived", "Project archived" or both. The archive
+// and restore control comes after the project-link control (TaskArchive).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
 import { type OnSignedOut, type ApiResult, type Me, canWrite } from "./api";
+import { ArchiveLabels } from "./ArchiveLabels";
 import { pageQuery, parseFilters } from "./boardFilters";
 import { parseOrder } from "./boardSort";
 import { WORKFLOW_LABELS } from "./labels";
@@ -36,9 +40,10 @@ import {
   teamBoardReturn,
 } from "./route";
 import { TaskActivity } from "./TaskActivity";
+import { TaskArchive } from "./TaskArchive";
 import { TaskAssignees } from "./TaskAssignees";
 import { TaskDiscussion } from "./TaskDiscussion";
-import type { TaskDetail as Task } from "./taskApi";
+import { type TaskDetail as Task, effectivelyArchived } from "./taskApi";
 import { TaskEditForm } from "./TaskEditForm";
 import { TaskFields, fieldsChanging } from "./TaskFields";
 import { TaskProjectLink } from "./TaskProjectLink";
@@ -178,6 +183,8 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
     }
   }, [opening, taskId]);
   const writer = canWrite(me.role);
+  // Packet 157 (AT-27.18, LIF-02): an effectively archived task offers Archive or Restore only.
+  const editable = writer && task !== null && !effectivelyArchived(task);
   const back = backLink(task, opening, !writer || page.latestTask !== "ok");
 
   return (
@@ -204,17 +211,15 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
               <dl className="task-facts">
                 <dt>Status</dt>
                 <dd>
-                  <StatusBadge status={task.status}>
-                    {WORKFLOW_LABELS[task.status]}
-                    {task.archived && " (archived)"}
-                  </StatusBadge>
+                  <StatusBadge status={task.status}>{WORKFLOW_LABELS[task.status]}</StatusBadge>
+                  <ArchiveLabels labels={task.archive_labels} />
                 </dd>
                 <dt>Project</dt>
                 <dd>{task.project === null ? "Operational" : `${task.project.name} (${task.project.display_id})`}</dd>
                 <dt>Responsible team</dt>
                 <dd>{task.team.name}</dd>
               </dl>
-              {writer && (
+              {editable && (
                 <TaskProjectLink
                   task={task}
                   busy={page.busy}
@@ -225,9 +230,19 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
                   report={report}
                 />
               )}
+              {writer && (
+                <TaskArchive
+                  task={task}
+                  busy={page.busy}
+                  csrfToken={csrfToken}
+                  write={page.write}
+                  reload={() => void page.reload("background")}
+                  report={report}
+                />
+              )}
               <TaskAssignees
                 task={task}
-                writer={writer}
+                writer={editable}
                 busy={page.busy}
                 csrfToken={csrfToken}
                 request={page.request}
@@ -236,7 +251,7 @@ export function TaskDetail({ taskId, me, navigate, onSignedOut }: TaskDetailProp
               />
               <TaskFields
                 task={task}
-                writer={writer}
+                writer={editable}
                 busy={page.busy}
                 csrfToken={csrfToken}
                 request={page.request}
@@ -300,7 +315,7 @@ interface TaskMainProps {
 // The main panel in the KX-07 order: the description, its editor, then the discussion (packet
 // 082, moved out of TaskDetail in round 2 with no change of behaviour).
 function TaskMain({ task, me, page, csrfToken, editing, setEditing, report }: TaskMainProps) {
-  const writer = canWrite(me.role);
+  const writer = canWrite(me.role) && !effectivelyArchived(task);
   const { reload } = page;
   const reloadPage = useCallback(() => void reload("background"), [reload]);
   const editButton = useEditorFocus(editing);

@@ -64,8 +64,8 @@ Out of scope / non-goals:
 
 ## Assumptions
 
-- Main holds `0018_progress_update.py` of packet 155. This packet adds `0021` on top of it.
-- Packets 157 and 158 hold `0019` and `0020` and are not merged at the base of this packet.
+- Main holds `0018_progress_update.py` of packet 155 and `0019_task_archive.py` of packet 157. This packet adds `0021` on top of `0019`.
+- Packet 158 holds `0020` and is not merged.
 - The project page topic of packet 153 exists. `project.changed` with empty `changed_keys` reaches every reader of the page.
 
 ## Proposed behavior / API
@@ -163,14 +163,14 @@ Out of scope / non-goals:
 ### Migration `0021`
 
 - Spec 147, section i, lists this content as row `0019`. Revision numbers follow the merge order (the `0005` rule). Packets 157 and 158 hold `0019` and `0020`.
-- So this revision is `0021`, with `down_revision` `0018`, the head at the base of this packet. Until the merge-main round, the repository can have several heads. Hermes re-points the `down_revision` of the packet that merges later.
+- So this revision is `0021`, with `down_revision` `0019`. Packet 157 merged first, so the merge-main round put `0021` on `0019`. The repository has one head, `0021`.
 - Table `risk_issue`: `id`, `project_id`, `display_number`, `kind`, `title`, `description`, `responsible_person_id`, `status`, `action_notes`, `withdrawn`, `withdrawn_at`, `withdrawn_by`, `edited_at`, `revision`, `created_at`, `created_by`, `updated_at` and `updated_by`. No `custom_values` column.
 - Sequence `risk_issue_display_number_seq`, owned by `risk_issue.display_number`.
 - Checks: `ck_risk_issue_kind`, `ck_risk_issue_status`, `ck_risk_issue_title` (nonblank, at most 250), `ck_risk_issue_description` (at most 20,000) and `ck_risk_issue_action_notes` (at most 10,000).
 - Index `ix_risk_issue_project` on (`project_id`, `withdrawn`, `status`).
 - Table `risk_issue_revision`: `id`, `risk_issue_id`, `kind`, `title`, `description`, `action_notes`, `reason`, `actor_id` and `occurred_at`.
 - Column `activity.risk_issue_id` with `ck_activity_risk_issue` (a `risk_issue.*` action needs it) and index `ix_activity_risk_issue` on (`risk_issue_id`, `occurred_at`, `id`).
-- `ck_activity_action` holds every action of revision `0018` and the five `risk_issue.*` actions.
+- `ck_activity_action` holds every action of revision `0019` and the five `risk_issue.*` actions. Revision `0019` adds `task.archived` and `task.restored`.
 - Grants to the runtime role: `SELECT, INSERT, UPDATE` on `risk_issue`, `SELECT, INSERT` on `risk_issue_revision` and `USAGE` on the sequence.
 - The downgrade deletes the `risk_issue.*` history entries, drops the column and both tables, and restores the older action check as `NOT VALID`. Spec 147, section i: the runbook allows an image rollback only, once a risk/issue exists.
 
@@ -193,7 +193,7 @@ DEC-62.18 keeps the New statements of spec 147 as P. This packet sets these deta
 
 ## Acceptance criteria
 
-- AC1: Migration `0021` creates the tables, the sequence, the checks, the column and the indexes of section "Migration `0021`", on `0018`. The runtime role has exactly `SELECT, INSERT, UPDATE` on `risk_issue`, `SELECT, INSERT` on `risk_issue_revision` and `USAGE` on the sequence. The upgrade, the downgrade and a second upgrade succeed.
+- AC1: Migration `0021` creates the tables, the sequence, the checks, the column and the indexes of section "Migration `0021`", on `0019`. The runtime role has exactly `SELECT, INSERT, UPDATE` on `risk_issue`, `SELECT, INSERT` on `risk_issue_revision` and `USAGE` on the sequence. The upgrade, the downgrade and a second upgrade succeed.
 - AC2: The owner with the Contributor role and administrators create a risk/issue with a kind and a nonblank title. The default status is Open. The display ID has the prefix `RI-` and comes from its own sequence (AT-98). A Portfolio viewer and a Contributor who is not the owner get `403`. A user who cannot read the project gets `404`. The limits refuse longer text with `422`, and the limits themselves are stored unchanged.
 - AC3: A create and a managed edit succeed in the Open and Closed states. They get `403` on an archived project, for the owner and for an administrator (LIF-03).
 - AC4: Every reader of the project reads its non-withdrawn risks/issues, Portfolio viewers included. The register lists Open and In Progress by default, filters by kind and status, and pages by 50 with at most 200.
@@ -255,6 +255,7 @@ DEC-62.18 keeps the New statements of spec 147 as P. This packet sets these deta
 ## Decision log
 
 - 2026-12-30: The migration is `0021` on `0018`. Packets 157 and 158 hold `0019` and `0020`.
+- 2026-12-31: Packet 157 merged first. The merge-main round puts `0021` on `0019`. The downgrade restores the action list of `0019`.
 - 2026-12-30: The history uses `activity` with `risk_issue_id`, audience `project_owner_and_administrators` (spec 147, section g). The project history route keeps its `project.*` filter, so it shows no risk/issue entry.
 - 2026-12-30: The candidates route uses the same `404` answer for a non-manager reader and a non-reader, as spec 147 asks.
 - 2026-12-30: The `access.changed` kinds name the change and the project only. They change no access route, so `_Before.undo()` needs no branch.

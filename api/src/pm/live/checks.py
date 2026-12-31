@@ -254,11 +254,19 @@ def team_boards_readable(actor: Actor, teams: dict[uuid.UUID, TeamRecord]) -> se
 async def task_teams(
     connection: AsyncConnection, ids: set[uuid.UUID]
 ) -> dict[uuid.UUID, uuid.UUID]:
-    """Packet 081: the responsible team of each existing task among `ids`, for `off_team`."""
+    """Packet 081: the responsible team of each existing task among `ids`, for `off_team`.
+
+    Packet 157 (D-06): only a task that a team board shows has a team here. An archived task and
+    a task of an archived project are on no team board, so a departure frame of an archive
+    passes."""
     found: dict[uuid.UUID, uuid.UUID] = {}
+    parent_shown = task.c.project_id.is_(None) | project.c.archived.is_(False)
+    shown = task.c.archived.is_(False) & parent_shown
     for part in batches(sorted(ids), ID_BATCH):
         rows = await connection.execute(
-            select(task.c.id, task.c.team_id).where(task.c.id.in_(part))
+            select(task.c.id, task.c.team_id)
+            .outerjoin(project, project.c.id == task.c.project_id)
+            .where(task.c.id.in_(part), shown)
         )
         found.update({row.id: row.team_id for row in rows})
     return found

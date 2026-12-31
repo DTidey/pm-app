@@ -13,6 +13,10 @@
 // Packet 153 (spec 147 section h, AT-62): the page subscribes to `project:{project_id}`. A `detail`
 // or `counts` change reloads it after the 300 ms window. An access closure or a refetch purges the
 // shown project in every tab, then the page reads again (AC-29).
+//
+// Packet 160 (spec 147 sections a and c, I4-06): the written updates section for every reader. An
+// `updates` or `withdrawn` change reads the update lists again, not the project. A `withdrawn`
+// change whose read fails hides the list (AC-29).
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -31,13 +35,18 @@ import { ProjectEditForm } from "./ProjectEditForm";
 import { ProjectHistory } from "./ProjectHistory";
 import { RagSection } from "./ProjectRag";
 import { type ProjectDetail, getProjectDetail } from "./projectsApi";
+import { ProjectUpdates } from "./ProjectUpdates";
 import { type Navigate, PROJECTS_PATH, projectPath } from "./route";
 import { TableScroll } from "./TableScroll";
 import { useApiData } from "./useApiData";
 import { useLiveProject } from "./useLiveProject";
+import type { UpdateSignal } from "./useUpdateList";
 
 // Packet 153: the change types that the page shows. Later packets add their own.
-const PAGE_CHANGES: ReadonlySet<string> = new Set(["detail", "counts"]);
+const PAGE_CHANGES: ReadonlySet<string> = new Set(["detail", "counts", "updates", "withdrawn"]);
+// Packet 160: the change types that read the project again. The others read the update lists.
+const PROJECT_CHANGES: readonly string[] = ["detail", "counts"];
+const UPDATE_CHANGES: readonly string[] = ["updates", "withdrawn"];
 
 // Packet 153 (AC-29): an answer with the purge generation of its request. After a purge, the page
 // shows no answer to a request that it sent before, also one that arrived but did not render yet.
@@ -103,12 +112,13 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
   }
   const editButton = useEditFocus(editing && editable);
   const background = () => void reload("background");
+  const updates = useUpdateRouting(background);
   useLiveProject(
     useLiveClient(),
     projectId,
     {
       changes: PAGE_CHANGES,
-      reload: background,
+      reload: updates.reload,
       // AC-29: no shown data and no open form stay after an access loss. Then the page reads again.
       purge: () => {
         generationRef.current += 1;
@@ -117,7 +127,8 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
         setEditing(false);
         background();
       },
-      subscribed: background,
+      // RT-07: a confirmed subscription reads the project and the update lists.
+      subscribed: updates.subscribed,
     },
     project,
   );
@@ -165,6 +176,14 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
             onSignedOut={onSignedOut}
           />
           <TaskCountTable project={project} />
+          <ProjectUpdates
+            project={project}
+            me={me}
+            signal={updates.signal}
+            refreshes={refreshes}
+            onDenied={background}
+            onSignedOut={onSignedOut}
+          />
           <div className="actions">
             {editable && !editing && (
               <Button
@@ -213,6 +232,26 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
       )}
     </section>
   );
+}
+
+// Packet 160: routes the live change types. `detail` and `counts` read the project, `updates` and
+// `withdrawn` give the update lists a new signal. A reload after an access loss names no change type.
+function useUpdateRouting(background: () => void) {
+  const [signal, setSignal] = useState<UpdateSignal>({ withdrawn: false });
+  const reload = (changes: ReadonlySet<string>) => {
+    const has = (names: readonly string[]) => changes.size === 0 || names.some((name) => changes.has(name));
+    if (has(PROJECT_CHANGES)) {
+      background();
+    }
+    if (has(UPDATE_CHANGES)) {
+      setSignal({ withdrawn: changes.has("withdrawn") });
+    }
+  };
+  const subscribed = () => {
+    background();
+    setSignal({ withdrawn: false });
+  };
+  return { signal, reload, subscribed };
 }
 
 // KX-09: a failed load and a project that the reader cannot read give different messages. A
