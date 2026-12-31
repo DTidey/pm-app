@@ -10,6 +10,10 @@ project. The transaction writes a `field_change` row in `pending_dispatch` and t
 `field.change_requested`. The relay jobs consumer creates the job. New (admission): one active
 change for each field (`uq_field_change_active`). A second request gets 409
 `field_change_pending`.
+
+Packet 163 (spec 147 section f): an allowed change of a field on projects or risks/issues gets 422
+`record_type_not_available` after the authority and request checks. A change that CF-10 does not
+allow still gets `field_type_change_not_allowed` (AT-58.21). CF-10 for these records is I4-15b.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ from pm.common.problems import (
     FIELD_CHANGE_PENDING,
     FIELD_SETTINGS_NOT_VALID,
     FIELD_TYPE_CHANGE_NOT_ALLOWED,
+    RECORD_TYPE_NOT_AVAILABLE,
     ConflictError,
 )
 from pm.live.outbox import field_change_requested
@@ -34,6 +39,7 @@ from pm.modules.fields.enums import (
     ChangeKind,
     ChangeState,
     FieldType,
+    RecordType,
 )
 from pm.modules.fields.models import field_change
 from pm.modules.fields.schemas import FieldChangeView, FieldConvert, OptionRemoval
@@ -110,6 +116,8 @@ async def _request(
         manage(fresh, record)
         await refuse_when_pending(connection, field_id)
         request = build(row)
+        if row.record_type != RecordType.TASK.value:  # packet 163: CF-10 comes with I4-15b
+            raise ConflictError(RECORD_TYPE_NOT_AVAILABLE)
         view = await _insert(connection, fresh, field_id, kind, request)
         field_change_requested(authority.events, view.id)
         return view

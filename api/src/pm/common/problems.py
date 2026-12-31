@@ -264,7 +264,9 @@ LINK_RESPONSES: dict[int | str, dict[str, Any]] = {
 }
 
 
-# Packet 084 (spec 065 section f): the field definition outcomes.
+# Packet 084 (spec 065 section f): the field definition outcomes. Packet 163: definitions take
+# every record type, and only a CF-10 change of a project or risk/issue field gets
+# `record_type_not_available` until values on these records exist (spec 147, I4-15b).
 RECORD_TYPE_NOT_AVAILABLE: dict[str, Any] = {
     "type": "record_type_not_available",
     "title": "Custom fields on this record type are not available yet.",
@@ -368,7 +370,6 @@ FIELD_WRITE_RESPONSES: dict[int | str, dict[str, Any]] = {
                 "examples": {
                     body["type"]: {"value": body}
                     for body in (
-                        RECORD_TYPE_NOT_AVAILABLE,
                         FIELD_SETTINGS_NOT_VALID,
                         OPTION_REMOVAL_NOT_ALLOWED,
                         field_key_not_available("f_0000aa"),
@@ -379,13 +380,11 @@ FIELD_WRITE_RESPONSES: dict[int | str, dict[str, Any]] = {
     },
 }
 # Packet 094: the 422 answers of `GET /api/v1/people`. A wrong combination of the query
-# parameters is the FastAPI `detail` list. Another record type is a problem body.
+# parameters is the FastAPI `detail` list. Packet 163: every record type is available.
 PEOPLE_REQUEST_RESPONSE: dict[int | str, dict[str, Any]] = {
     422: {
-        "description": "The record type is not available (problem body), or the query names"
-        " the record wrongly (`detail` list).",
+        "description": "The query names the record wrongly (`detail` list).",
         "content": {
-            MEDIA_TYPE: {"example": RECORD_TYPE_NOT_AVAILABLE},
             "application/json": {"schema": {"$ref": "#/components/schemas/HTTPValidationError"}},
         },
     }
@@ -441,10 +440,18 @@ FIELD_CHANGE_RESPONSES: dict[int | str, dict[str, Any]] = {
         **conflict_response(FIELD_CHANGE_PENDING)[409],
         "description": "A change of this field is in progress.",
     },
-    422: _response(
-        "The type change is not allowed, or the option or its target is not valid.",
-        FIELD_TYPE_CHANGE_NOT_ALLOWED,
-    ),
+    422: {
+        "description": "The type change is not allowed, or the option or its target is not"
+        " valid. Packet 163: a field on projects or risks/issues takes no CF-10 change yet.",
+        "content": {
+            MEDIA_TYPE: {
+                "examples": {
+                    body["type"]: {"value": body}
+                    for body in (FIELD_TYPE_CHANGE_NOT_ALLOWED, RECORD_TYPE_NOT_AVAILABLE)
+                }
+            }
+        },
+    },
 }
 
 
