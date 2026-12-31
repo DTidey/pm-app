@@ -68,6 +68,7 @@ The web tests are in `web/src/RiskIssues.test.tsx` and `web/src/RiskIssuesLive.t
   - `AC6: a restore refused with 409 risk_issue_not_withdrawn shows its message`
   - `AC6: a withdrawn list page with no withdrawn record names it above Load more`
   - `AC6: a history entry without an action or its fields shows neutral text`
+  - `AC6: unknown and project entries in the history Dialog show the risk fallback text` (an unknown action with and without the `project.` prefix, and a `project.grant_added` entry without a grantee)
 - AC7:
   - `AT-62.40: a risks_issues event shows a new record and the new counts after one read`
   - `AC7: a withdrawn event removes the record from the register and the detail`
@@ -77,7 +78,7 @@ The web tests are in `web/src/RiskIssues.test.tsx` and `web/src/RiskIssuesLive.t
   - `AC7: an administrator's open detail closes when the record is withdrawn elsewhere`
   - `AC7: %s on the project clears the register and the detail` (`subscription.closed {access}` and `view.refetch`, merge with packet 158)
 - AC6 and AC8 with packet 158 (pytest, `api/tests/test_risks_issues_restricted.py`):
-  - `test_restricted_visibility_hides_the_risks_and_issues`: after the packet 158 visibility route makes a project restricted, the project read, the register, the record, the revisions and the history answer `404` to an organisation member without a grant. A named grant gives the reads back.
+  - `test_restricted_visibility_hides_the_risks_and_issues`: after the packet 158 visibility route makes a project restricted, the project read, the register, the record, the revisions and the history answer `404` to an organisation member without a grant. A named grant gives back the project read, the register and the record. The revisions are for administrators only and the history for the owner and administrators (AC-20). So the grantee gets `403` on both after the grant.
 - AC8 (Playwright, project `risks-issues`):
   - `AT-02.23, AT-12.42, AT-12.43: the owner creates, edits, corrects and withdraws a risk/issue`, with axe-core scans of the register, the detail, the create Dialog and the correction Dialog
   - `AT-38.48, AT-98.20: a viewer reads the register with no write control`, with an axe-core scan of the viewer page.
@@ -89,6 +90,7 @@ The web tests are in `web/src/RiskIssues.test.tsx` and `web/src/RiskIssuesLive.t
 - `web/src/ProjectUpdatesLive.test.tsx`: a `withdrawn` frame reads the project once more, for the unresolved counts.
 - `web/src/RiskIssues.test.tsx`: `AC6: an unknown project history action shows neutral text and never fails` expects the packet 158 text "changed the project." for a `project.*` entry.
 - `web/src/ProjectHistory.test.tsx`: a `project.edited` or `project.lifecycle_changed` entry without its fields shows "changed the project." (merge with packet 158).
+- `web/src/ProjectHistory.test.tsx`: `unknown and incomplete entries show the project fallback text`. An unknown action with and without the `project.` prefix, a `risk_issue.created` entry and grant entries without a grantee each show "changed the project.".
 
 ## Adversarial cases
 
