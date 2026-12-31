@@ -46,6 +46,9 @@ class Change(StrEnum):
     # Packet 157 (spec 147 section h, P ARCHITECTURE.md 6.1): a task archive or restore. Board
     # events of a restore, and the task page event of both.
     ARCHIVE = "archive"
+    # Packet 159 (spec 147 sections b and h): a risk/issue was created, edited, corrected or
+    # restored. A withdrawal writes `withdrawn`. The frame holds no text (AC-27 rule 6)
+    RISKS_ISSUES = "risks_issues"
 
 
 class Channel(StrEnum):

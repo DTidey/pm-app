@@ -21,3 +21,13 @@
 - `refusalMessage()` gets an optional action. The `invalid` text of the other actions is "The chosen person or team cannot take". That text is wrong for an archive.
 - Lock inventory: the first full `make test` failed in `test_lock_inventory.py`. The spec 035 list did not hold the new `_apply_archive` UPDATE site. The list now has the path "bulk archive" with a recorder test of the DEC-29.4 order (`test_bulk_archive_lock_order`) and the move race test.
 - Shared `.venv`: every Python run used `UV_NO_SYNC=1`, `uv run --no-sync` and `PYTHONPATH=api/src`.
+
+## 2026-12-31: merge of main (packet 159)
+
+- Main received packet 159 (risks and issues API, migration `0021_risk_issue.py`) after this PR opened. The merge has one merge commit on top of the packet commit. No rebase.
+- Conflict: `api/tests/test_lock_inventory.py` only. Both sides added rows at the end of the spec 035 list. The merge keeps both: the packet 159 rows first, then the `_apply_archive` row of this packet.
+- Re-point: none. This packet has no migration. `alembic heads` gives one head, `0021`, the head of main.
+- Interaction check: the risks and issues module imports only shared task helpers. It locks and writes no task row. The bulk archive locks no `risk_issue` row. The full lock inventory test passes with both row sets.
+- The head pins of main (`test_database.py` and `test_progress_update_migration.py`) name `0021`. This packet adds no head pin.
+- The first `make test` loaded `pm` from the main checkout through the shared `.venv` and failed at collection. The run with `PYTHONPATH=api/src` is the result.
+- `make e2e-dev`: two AT-108 sign-in timeouts. This packet does not change sign-in. Both tests passed in a rerun with `bulk-archive.spec.ts`.

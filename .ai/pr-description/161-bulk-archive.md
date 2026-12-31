@@ -89,4 +89,16 @@ AT cases (test names in `api/tests/test_bulk_archive_api.py` unless stated):
   - The failure: `at108-two-tabs.spec.ts`, a sign-in that did not show in 20 seconds. This packet does not change sign-in.
   - A rerun of that test with `bulk-archive.spec.ts` on an idle host: 43 passed (the sign-in and leak-check dependencies included). The cleanup of both runs left nothing.
 - [x] `.github/scripts/validate_pr.py` with a fake event (base `origin/main`, head `HEAD`) passes.
+
+Merge of main (packet 159), with one merge commit on top of the packet commit:
+
+- Conflict: `api/tests/test_lock_inventory.py` only. The merge keeps both row sets, the packet 159 rows first. No re-point: this packet has no migration.
+- [x] `alembic heads`: one head, `0021`, the head of main.
+- [x] `make lint` passes.
+- [x] `make test`: pytest 6,100 passed. Vitest 1,741 tests in 87 files, the web build and the no-eval check pass.
+- [x] `make security` and `make changelog-check` pass.
+- [x] `flock /dev/shm/pm-e2e.lock make e2e-dev`: 151 passed and 2 failed. The `bulk-archive` test passed.
+  - The failures: `at108-back-forward.spec.ts` and `at108-two-tabs.spec.ts`, sign-in timeouts. This packet does not change sign-in.
+  - A rerun of both tests with `bulk-archive.spec.ts`: 44 passed. The cleanup of both runs left nothing.
+- [x] `.github/scripts/validate_pr.py` with a fake event (base `origin/main`, head `HEAD`) passes.
 - The required checks for `main` are `test`, `analyze (python)`, `analyze (javascript-typescript)`, `analyze (actions)` and `Validate PR title`.

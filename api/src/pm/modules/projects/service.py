@@ -29,6 +29,8 @@ from pm.modules.projects.schemas import (
     RagView,
     TaskCounts,
 )
+from pm.modules.risks_issues.enums import UNRESOLVED, Kind
+from pm.modules.risks_issues.models import risk_issue
 from pm.policy.actions import Action, ProjectRecord, authorize
 from pm.policy.actor import Actor
 from pm.policy.errors import ForbiddenError, NotFoundError
@@ -73,7 +75,7 @@ def rag_view(row: Any) -> RagView:
     )
 
 
-def _view_fields(row: Any, counts: TaskCounts) -> dict[str, Any]:
+def _view_fields(row: Any, counts: TaskCounts, risks: RiskCounts) -> dict[str, Any]:
     return {
         "id": row.id,
         "display_id": f"{DISPLAY_PREFIX}{row.display_number}",
@@ -88,7 +90,35 @@ def _view_fields(row: Any, counts: TaskCounts) -> dict[str, Any]:
         "priority": row.priority,
         "task_counts": counts,
         "rag": rag_view(row),
+        "risk_count": risks.get(row.id, {}).get(Kind.RISK.value, 0),
+        "issue_count": risks.get(row.id, {}).get(Kind.ISSUE.value, 0),
     }
+
+
+# Packet 159: the unresolved risk and issue counts of each project, by kind.
+RiskCounts = dict[uuid.UUID, dict[str, int]]
+
+
+async def _risk_counts(connection: AsyncConnection, project_ids: list[uuid.UUID]) -> RiskCounts:
+    """Packet 159 (02 `risk_count` and `issue_count`, DEC-10, PUB-03): the Open and In Progress
+    risks/issues of each project that are not withdrawn. The callers pass visible projects only,
+    and every reader of a project reads its risks/issues (AC-04). A risk/issue changes no task
+    count (AT-12)."""
+    if not project_ids:
+        return {}
+    statement = (
+        select(risk_issue.c.project_id, risk_issue.c.kind, func.count())
+        .where(
+            risk_issue.c.project_id.in_(project_ids),
+            risk_issue.c.withdrawn.is_(False),
+            risk_issue.c.status.in_([status.value for status in UNRESOLVED]),
+        )
+        .group_by(risk_issue.c.project_id, risk_issue.c.kind)
+    )
+    found: RiskCounts = {}
+    for project_id, kind, count in (await connection.execute(statement)).all():
+        found.setdefault(project_id, {})[kind] = int(count)
+    return found
 
 
 async def _task_counts(
@@ -140,9 +170,12 @@ async def list_projects(
             page = page.where(project.c.display_number > after)
         total = await connection.scalar(select(func.count()).select_from(scoped.subquery()))
         rows = (await connection.execute(page)).all()
-        counts = await _task_counts(connection, actor, [row.id for row in rows[:limit]])
+        shown = [row.id for row in rows[:limit]]
+        counts = await _task_counts(connection, actor, shown)
+        risks = await _risk_counts(connection, shown)
     items = [
-        ProjectView(**_view_fields(row, counts.get(row.id, TaskCounts()))) for row in rows[:limit]
+        ProjectView(**_view_fields(row, counts.get(row.id, TaskCounts()), risks))
+        for row in rows[:limit]
     ]
     next_cursor = None
     if len(rows) > limit:
@@ -179,11 +212,14 @@ async def get_project(
         if not authorize(actor, Action.PROJECT_READ, record):
             raise ForbiddenError()
         counts = await _page_counts(connection, actor, project_id, record.archived)
+        risks = await _risk_counts(connection, [project_id])
         if not authorize(actor, Action.PROJECT_MANAGE_ACCESS, record):
-            return ProjectView(**_view_fields(row, counts))
+            return ProjectView(**_view_fields(row, counts, risks))
         grants = await _grants(connection, actor, project_id)
     return ProjectManagerView(
-        **_view_fields(row, counts), revision=row.revision, grants=[_grant_view(g) for g in grants]
+        **_view_fields(row, counts, risks),
+        revision=row.revision,
+        grants=[_grant_view(g) for g in grants],
     )
 
 
@@ -195,9 +231,12 @@ async def manager_view(
     statement = _with_owner(visible_projects(actor)).where(project.c.id == project_id)
     row = (await connection.execute(statement)).one()
     counts = await _page_counts(connection, actor, project_id, row.archived)
+    risks = await _risk_counts(connection, [project_id])
     grants = await _grants(connection, actor, project_id)
     return ProjectManagerView(
-        **_view_fields(row, counts), revision=row.revision, grants=[_grant_view(g) for g in grants]
+        **_view_fields(row, counts, risks),
+        revision=row.revision,
+        grants=[_grant_view(g) for g in grants],
     )
 
 
@@ -241,7 +280,7 @@ async def create_project(
         statement = _with_owner(visible_projects(fresh)).where(project.c.id == project_id)
         row = (await connection.execute(statement)).one()
         return ProjectManagerView(
-            **_view_fields(row, TaskCounts()), revision=row.revision, grants=[]
+            **_view_fields(row, TaskCounts(), {}), revision=row.revision, grants=[]
         )
 
     return await run_protected_write(engine, actor.user_id, {}, work)
