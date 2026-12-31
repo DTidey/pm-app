@@ -3,6 +3,7 @@
 // - `project.changed` of this project with a change type that the view names opens a 300 ms window
 //   (C, DEC-31.4). When it ends, the view reloads once. The window starts at the first frame and
 //   does not restart. The frame names the change type only, never a field, value or count.
+//   Packet 160: `reload` gets the change types of the window, so the page reads only those parts.
 // - `subscribed`: the view can reload, because the server sends events only after its subscribe
 //   snapshot (RT-07).
 // - `subscription.closed {access}`, a denied subscribe (`error {code: not_found}`) and
@@ -27,8 +28,9 @@ export function projectTopic(projectId: string): string {
 export interface LiveProjectActions {
   // The `project.changed` change types that make the view reload, for example `detail`.
   changes: ReadonlySet<string>;
-  // One background reload. The newest load wins.
-  reload: () => void;
+  // One background reload. The newest load wins. Packet 160: `changes` holds the change types of
+  // the window, empty for a reload after an access loss.
+  reload: (changes: ReadonlySet<string>) => void;
   // AC-29: drop the shown project data, then read again. Only a view that holds project page data.
   purge?: () => void;
   // The server confirmed the subscription. The project page reloads here (RT-07).
@@ -55,15 +57,19 @@ export function useLiveProject(
       return undefined;
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let pending = new Set<string>();
     const clear = () => {
       if (timer !== null) {
         clearTimeout(timer);
         timer = null;
       }
+      pending = new Set();
     };
     const flush = () => {
+      const changes = pending;
       timer = null;
-      latest.current.reload();
+      pending = new Set();
+      latest.current.reload(changes);
     };
     const onFrame = (frame: LiveFrame) => {
       if (
@@ -72,6 +78,7 @@ export function useLiveProject(
         typeof frame.change === "string" &&
         latest.current.changes.has(frame.change)
       ) {
+        pending.add(frame.change);
         timer ??= setTimeout(flush, REFETCH_DEBOUNCE_MS);
       }
     };
@@ -90,7 +97,7 @@ export function useLiveProject(
       if (holdsData) {
         purges.purge(projectId);
       } else {
-        latest.current.reload();
+        latest.current.reload(new Set());
       }
     };
     const page = client.subscribe(projectTopic(projectId), {
