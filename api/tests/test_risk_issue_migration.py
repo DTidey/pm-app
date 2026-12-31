@@ -65,10 +65,11 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
     assert _granted(owner_engine, "activity") == {"SELECT", "INSERT"}
 
 
-# AC1: one head, and 0021 is on 0019 (spec 147 section i row `0019`, renumbered by merge order)
+# AC1: one head, and 0021 is on 0019 (spec 147 section i row `0019`, renumbered by merge order).
+# Packet 158: 0020 is on 0021, so 0020 is the head now
 def test_revision_chain() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0021"]
+    assert script.get_heads() == ["0020"]
     revision = script.get_revision("0021")
     assert revision is not None and revision.down_revision == "0019"
 
@@ -89,7 +90,15 @@ def test_grants_and_lists() -> None:
     )
     assert set(migration.NEW_ACTIONS) - set(migration.OLD_ACTIONS) == NEW_ACTIONS
     assert migration.OLD_ACTIONS == _migration("0019_task_archive").NEW_ACTIONS
-    assert sorted(migration.NEW_ACTIONS) == sorted(action.value for action in ActivityAction)
+    # Packet 158: revision 0020 adds four project actions on top of this list
+    assert migration.NEW_ACTIONS == _migration("0020_project_grants").OLD_ACTIONS
+    newer = {
+        "project.grant_added",
+        "project.grant_removed",
+        "project.visibility_changed",
+        "project.owner_changed",
+    }
+    assert sorted(migration.NEW_ACTIONS) == sorted({a.value for a in ActivityAction} - newer)
     assert not hasattr(migration, "NEW_EVENT_TYPES")
 
 

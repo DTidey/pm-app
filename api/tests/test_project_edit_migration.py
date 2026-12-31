@@ -65,7 +65,15 @@ def test_single_head() -> None:
 def test_lists_match_the_enums() -> None:
     migration = _migration("0016_project_edit")
     assert migration.NEW_ACTIONS == _migration("0017_project_rag").OLD_ACTIONS
-    newer = {"project.rag_changed", "task.archived", "task.restored"}  # packets 154 and 157
+    newer = {  # packets 154, 157 and 158
+        "project.rag_changed",
+        "task.archived",
+        "task.restored",
+        "project.grant_added",
+        "project.grant_removed",
+        "project.visibility_changed",
+        "project.owner_changed",
+    }
     # Packet 159 (revision 0021): the risk/issue history actions.
     newer |= {action.value for action in ActivityAction if action.value.startswith("risk_issue.")}
     assert sorted(migration.NEW_ACTIONS) == sorted(set(ActivityAction) - newer)

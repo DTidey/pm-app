@@ -335,6 +335,10 @@ SITES: dict[Site, list[str]] = {
     ],
     # Packet 161: step 4 the task rows in ID order (`read_rows`), then one UPDATE of each task
     ("pm.modules.tasks.bulk", "_apply_archive", "task.update"): ["bulk archive"],
+    # Packet 158: a grant add locks the grantee user or team row FOR SHARE (DEC-29.4 step 5),
+    # after `disclosure_revision` and the project row. No column or task row.
+    ("pm.modules.projects.grants", "_grantee_user", "for"): ["other table"],
+    ("pm.modules.projects.grants", "_grantee_team", "for"): ["other table"],
 }
 
 

@@ -75,6 +75,9 @@ The web tests are in `web/src/RiskIssues.test.tsx` and `web/src/RiskIssuesLive.t
   - `AC7: a risks_issues event of another project reads nothing`
   - `AC7: an open Correct Dialog of a record withdrawn elsewhere shows it is gone`
   - `AC7: an administrator's open detail closes when the record is withdrawn elsewhere`
+  - `AC7: %s on the project clears the register and the detail` (`subscription.closed {access}` and `view.refetch`, merge with packet 158)
+- AC6 and AC8 with packet 158 (pytest, `api/tests/test_risks_issues_restricted.py`):
+  - `test_restricted_visibility_hides_the_risks_and_issues`: after the packet 158 visibility route makes a project restricted, the project read, the register, the record, the revisions and the history answer `404` to an organisation member without a grant. A named grant gives the reads back.
 - AC8 (Playwright, project `risks-issues`):
   - `AT-02.23, AT-12.42, AT-12.43: the owner creates, edits, corrects and withdraws a risk/issue`, with axe-core scans of the register, the detail, the create Dialog and the correction Dialog
   - `AT-38.48, AT-98.20: a viewer reads the register with no write control`, with an axe-core scan of the viewer page.
@@ -84,6 +87,8 @@ The web tests are in `web/src/RiskIssues.test.tsx` and `web/src/RiskIssuesLive.t
 
 - `web/src/ProjectLive.test.tsx`: its example of a change type that the page does not show is now `fields`. `risks_issues` is a page change now.
 - `web/src/ProjectUpdatesLive.test.tsx`: a `withdrawn` frame reads the project once more, for the unresolved counts.
+- `web/src/RiskIssues.test.tsx`: `AC6: an unknown project history action shows neutral text and never fails` expects the packet 158 text "changed the project." for a `project.*` entry.
+- `web/src/ProjectHistory.test.tsx`: a `project.edited` or `project.lifecycle_changed` entry without its fields shows "changed the project." (merge with packet 158).
 
 ## Adversarial cases
 
@@ -96,6 +101,7 @@ The web tests are in `web/src/RiskIssues.test.tsx` and `web/src/RiskIssuesLive.t
 - A frame of another project.
 - Failed reads of the register and the detail after a withdrawal frame.
 - A Correct Dialog that is open when the record is withdrawn in another tab.
+- A live access loss while the detail of a record is open, with the rereads held until the purge shows.
 
 ## Commands
 

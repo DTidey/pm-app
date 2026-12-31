@@ -42,6 +42,12 @@ class ActivityAction(StrEnum):
     RISK_ISSUE_CORRECTED = "risk_issue.corrected"  # a PUB-01 correction
     RISK_ISSUE_WITHDRAWN = "risk_issue.withdrawn"
     RISK_ISSUE_RESTORED = "risk_issue.restored"
+    # Packet 158 (spec 147 section d, DEC-62.12, migration 0020): the grant and visibility changes.
+    # The details hold IDs and visibility values only. I4-10 writes `project.owner_changed`.
+    PROJECT_GRANT_ADDED = "project.grant_added"
+    PROJECT_GRANT_REMOVED = "project.grant_removed"
+    PROJECT_VISIBILITY_CHANGED = "project.visibility_changed"
+    PROJECT_OWNER_CHANGED = "project.owner_changed"
 
 
 class Audience(StrEnum):

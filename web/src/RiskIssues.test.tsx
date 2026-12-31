@@ -593,7 +593,8 @@ test("AC1: Load more reads the next page", async () => {
 });
 
 // Adversarial (spec 147 section g): the project history route returns `project.*` entries only.
-// An unknown action there, or an entry without its fields, shows neutral text and never fails
+// An unknown action there, or an entry without its fields, shows the packet 158 neutral text
+// "changed the project." and never fails
 test("AC6: an unknown project history action shows neutral text and never fails", async () => {
   const entries = [
     { id: "p2", occurred_at: "2027-01-08T10:00:00Z", actor: OWNER, action: "project.archived" },
@@ -606,8 +607,8 @@ test("AC6: an unknown project history action shows neutral text and never fails"
   renderPage();
   const list = await screen.findByRole("list", { name: "Project history entries" });
   expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-    "2027-01-08 10:00 UTC Olive Owner made a change.",
-    "2027-01-07 10:00 UTC Olive Owner made a change.",
+    "2027-01-08 10:00 UTC Olive Owner changed the project.",
+    "2027-01-07 10:00 UTC Olive Owner changed the project.",
   ]);
 });
 

@@ -12,7 +12,7 @@ import { FakeServer, type FakeSocket } from "./liveTestSupport";
 import { ProjectOverview } from "./ProjectOverview";
 import { ProjectPurgeContext, ProjectPurges } from "./projectPurge";
 import { RISK_GONE_MESSAGE } from "./RiskIssueDialogs";
-import { ADMIN, CONTRIBUTOR, NOT_RATED_RAG, OWNER, PROJECT_ID, VIEWER, callsTo, json, stubApi } from "./testSupport";
+import { ADMIN, CONTRIBUTOR, NOT_RATED_RAG, OWNER, PROJECT_ID, VIEWER, callsTo, deferred, json, stubApi } from "./testSupport";
 
 const READ = `GET /api/v1/projects/${PROJECT_ID}`;
 const REGISTER = `GET /api/v1/projects/${PROJECT_ID}/risks-issues`;
@@ -234,4 +234,34 @@ test("AC7: an administrator's open detail closes when the record is withdrawn el
   expect(screen.queryByRole("button", { name: "Withdraw RI-2" })).toBeNull();
   await waitFor(() => expect(screen.queryByText("Secret risk")).toBeNull());
   expect(callsTo(fetchMock, RECORD)).toHaveLength(1);
+});
+
+// Merge with packet 158 (AC-29): a live access loss, for example a project made restricted, purges
+// the page. The register, the counts and an open detail go before the reread answers, and the 404
+// rereads then show none of them
+test.each([
+  ["subscription.closed", { type: "subscription.closed", reason: "access" }],
+  ["view.refetch", { type: "view.refetch" }],
+])("AC7: %s on the project clears the register and the detail", async (_name, frame) => {
+  const gone = deferred();
+  const notFound = () => json({ type: "not_found" }, 404);
+  let reads = 0;
+  const fetchMock = stubApi({
+    [READ]: () => (++reads >= 3 ? gone.promise.then(notFound) : json(VIEW)),
+    [REGISTER]: answers(page([SECRET]), page([SECRET]), notFound()),
+    [RECORD]: answers(SECRET, notFound()),
+  });
+  const socket = await livePage(fetchMock);
+  fireEvent.click(screen.getByRole("button", { name: "Open RI-2" }));
+  await screen.findByText("Hidden text");
+  socket.frame({ ...frame, sub: socket.subOf(TOPIC) });
+  expect(screen.queryByText("Secret risk")).toBeNull();
+  expect(screen.queryByText("Hidden text")).toBeNull();
+  expect(screen.queryByLabelText("Unresolved risks and issues")).toBeNull();
+  await waitFor(() => expect(callsTo(fetchMock, READ)).toHaveLength(3));
+  gone.resolve(notFound());
+  expect(await screen.findByText("This project was not found.")).toBeTruthy();
+  await wait(400);
+  expect(screen.queryByText("Secret risk")).toBeNull();
+  expect(screen.queryByText("Hidden text")).toBeNull();
 });

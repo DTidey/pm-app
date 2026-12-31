@@ -19,7 +19,7 @@ from fastapi.routing import APIRoute, iter_route_contexts
 
 import pm.modules
 import risk_support
-from access_support import World
+from access_support import World, value
 from admin_support import DATA, PLATFORM, send
 from archive_support import archive
 from archive_support import restore as restore_task
@@ -29,6 +29,7 @@ from comment_support import add_comment, edit_comment, enable_comments, moderate
 from detail_support import assign, patch_task, unassign
 from field_change_support import convert, remove_option
 from field_support import act, card_fields, create_field, edit_field, promote
+from grant_support import add_grant, put_visibility, remove_grant
 from identity_support import Browser
 from inbox_support import mark_all_read, mark_read, notify
 from link_support import link
@@ -41,6 +42,20 @@ from test_project_edit_api import patch_project
 from update_support import correct, publish, restore, withdraw
 
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+async def _remove_grant(browser: Browser, world: World, made: dict[str, Any]) -> Result:
+    """Packet 158: the removal of the Platform team grant to Research pipeline."""
+    project = project_id("Research pipeline")
+    grant = await value(
+        world.engine,
+        "SELECT id FROM project_access_grant WHERE project_id = :p AND team_id = :t",
+        p=project,
+        t=PLATFORM,
+    )
+    return await remove_grant(browser, project, grant)
+
+
 Call = Callable[[Browser, World, dict[str, Any]], Awaitable[Result]]
 
 
@@ -242,6 +257,15 @@ REQUESTS: dict[tuple[str, str], Call] = {
     ),
     ("POST", "/api/v1/risks-issues/{risk_issue_id}/restore"): lambda b, w, m: risk_support.restore(
         b, m["risk"], "Inventory"
+    ),
+    # Packet 158: the grant add, the grant removal and the visibility change, each an access
+    # change through the helper. No earlier entry raises the revision of Private budget.
+    ("POST", "/api/v1/projects/{project_id}/grants"): lambda b, w, m: add_grant(
+        b, project_id("Private budget"), user=w.users["outsider"]
+    ),
+    ("DELETE", "/api/v1/projects/{project_id}/grants/{grant_id}"): _remove_grant,
+    ("PUT", "/api/v1/projects/{project_id}/visibility"): lambda b, w, m: put_visibility(
+        b, project_id("Private budget"), "organisation"
     ),
 }
 

@@ -153,6 +153,16 @@ API_GET_ROUTES: dict[str, list[str]] = {
     "/api/v1/risks-issues/{risk_issue_id}/history": [
         f"/api/v1/risks-issues/{uuid.uuid7()}/history"
     ],
+    # Packet 158 (AC-12): managers only. A viewer gets 403 on a readable project and 404 on the
+    # others, also on a project with a grant to the viewer (Finance review).
+    "/api/v1/projects/{project_id}/grants": [
+        f"/api/v1/projects/{record}/grants" for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+    ],
+    "/api/v1/projects/{project_id}/grant-candidates": [
+        f"/api/v1/projects/{record}/grant-candidates?kind={kind}"
+        for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+        for kind in ("user", "team")
+    ],
 }
 # Packet 012 AC14: the API routes without a GET method. `POST /api/v1/projects` shares its path
 # with the list. Viewers get 403 or 404 on each of them (test_demo_slice.py, the move tests).
@@ -209,6 +219,10 @@ API_WRITE_ROUTES = {
     # create shares its path with the register, and the PATCH with the record read.
     "/api/v1/risks-issues/{risk_issue_id}/withdraw",
     "/api/v1/risks-issues/{risk_issue_id}/restore",
+    # Packet 158: the grant removal and the visibility change. Viewers get 403 or 404
+    # (test_project_grants_api.py). The grant add shares its path with the grant list above.
+    "/api/v1/projects/{project_id}/grants/{grant_id}",
+    "/api/v1/projects/{project_id}/visibility",
 }
 # The routes outside /api/v1. None of them reads a team table.
 OTHER_ROUTES = {

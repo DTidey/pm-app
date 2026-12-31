@@ -405,7 +405,8 @@ async def test_change_scan_yields_every_budget() -> None:
     await affected_module._starts(connection, cast(Any, changes), cases)
     stop.set()
     await running
-    assert sum(read.values()) == SCAN_CASES * SCAN_CHANGES
+    # Packet 158: one more paced pass over the changes finds the visibility changes
+    assert sum(read.values()) == SCAN_CASES * SCAN_CHANGES + SCAN_CHANGES
     assert max(read.values()) <= SPEC_YIELD_UNITS, read
     assert len(read) >= SCAN_CASES * SCAN_CHANGES // SPEC_YIELD_UNITS, read
 

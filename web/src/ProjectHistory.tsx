@@ -5,14 +5,15 @@
 //
 // Packet 162 (spec 147 sections b and g, CF-12): the neutral text of the five `risk_issue.*`
 // actions, for the history Dialog of a risk/issue. The project history route returns `project.*`
-// entries only (spec 159). An entry with an unknown action, or without the fields of its action,
-// shows "made a change." and never fails the list.
+// entries only (spec 159). An entry with an unknown action, without an action or without the
+// fields of its action shows "made a change." and never fails the list. A `project.*` entry of
+// that kind shows the packet 158 text "changed the project." instead.
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
 import { type ApiResult, type OnSignedOut } from "./api";
-import { LIFECYCLE_LABELS } from "./labels";
+import { LIFECYCLE_LABELS, VISIBILITY_LABELS } from "./labels";
 import { RagBadge } from "./ProjectRag";
 import { type ProjectHistoryEntry, type ProjectHistoryPage, getProjectHistory } from "./projectsApi";
 import { KIND_LABELS, RISK_STATUS_LABELS, type RiskHistoryEntry, personText } from "./riskIssuesApi";
@@ -122,10 +123,10 @@ export function HistoryEntry({ entry }: { entry: ProjectHistoryEntry | RiskHisto
   return (
     <p className="break-words">
       <time dateTime={entry.occurred_at}>{serverTime(String(entry.occurred_at))}</time> {entry.actor?.name ?? "Unknown user"}{" "}
-      {typeof entry.action === "string" && entry.action.startsWith("risk_issue.") ? (
-        <RiskEntryText entry={entry as RiskHistoryEntry} />
-      ) : (
+      {typeof entry.action === "string" && entry.action.startsWith("project.") ? (
         <EntryText entry={entry as ProjectHistoryEntry} />
+      ) : (
+        <RiskEntryText entry={entry as RiskHistoryEntry} />
       )}
     </p>
   );
@@ -202,25 +203,55 @@ function RiskEntryText({ entry }: { entry: RiskHistoryEntry }) {
   return <>{riskEntryText(entry)}</>;
 }
 
+// Packet 158: a grant entry names the user or the team. An empty name never shows the ID.
+function granteeText(entry: { grantee_type: "user" | "team"; grantee: { name: string } }): string {
+  const name = entry.grantee.name.trim();
+  if (name === "") {
+    return entry.grantee_type === "team" ? "a team" : "a user";
+  }
+  return `the ${entry.grantee_type === "team" ? "team" : "user"} ${name}`;
+}
+
 function EntryText({ entry }: { entry: ProjectHistoryEntry }) {
-  if (entry.action === "project.rag_changed" && typeof entry.rating === "string") {
-    return (
-      <>
-        set the RAG rating to <RagBadge rating={entry.rating} />
-        {". Reason: "}
-        <span className="whitespace-pre-wrap">{entry.reason}</span>
-      </>
-    );
-  }
-  if (entry.action === "project.lifecycle_changed" && Array.isArray(entry.fields)) {
-    const from = label(LIFECYCLE_LABELS, entry.from_status);
-    const to = label(LIFECYCLE_LABELS, entry.to_status);
-    return <>{`changed the status from ${from} to ${to} (${fieldList(entry.fields)}).`}</>;
-  }
-  // Packet 162: an unknown action, or an entry without its field names, never fails the list.
+  // Packet 162: an entry without the fields of its action falls to the neutral default text, so
+  // it never fails the list.
   const fields = (entry as { fields?: unknown }).fields;
-  if ((entry.action as string) !== "project.edited" || !Array.isArray(fields)) {
-    return <>{UNKNOWN_CHANGE}</>;
+  switch (entry.action) {
+    case "project.rag_changed":
+      if (typeof entry.rating !== "string") {
+        break;
+      }
+      return (
+        <>
+          set the RAG rating to <RagBadge rating={entry.rating} />
+          {". Reason: "}
+          <span className="whitespace-pre-wrap">{entry.reason}</span>
+        </>
+      );
+    case "project.lifecycle_changed": {
+      if (!Array.isArray(fields)) {
+        break;
+      }
+      const from = label(LIFECYCLE_LABELS, entry.from_status);
+      const to = label(LIFECYCLE_LABELS, entry.to_status);
+      return <>{`changed the status from ${from} to ${to} (${fieldList(fields as string[])}).`}</>;
+    }
+    case "project.edited":
+      if (!Array.isArray(fields)) {
+        break;
+      }
+      return <>{`edited the ${fieldList(fields as string[])}.`}</>;
+    // Packet 158 (DEC-62.12): the grant and visibility entries, with a short neutral text.
+    case "project.grant_added":
+      return <>{`granted access to ${granteeText(entry)}.`}</>;
+    case "project.grant_removed":
+      return <>{`removed access from ${granteeText(entry)}.`}</>;
+    case "project.visibility_changed":
+      return <>{`changed the visibility to ${VISIBILITY_LABELS[entry.to_visibility] ?? "another value"}.`}</>;
+    default:
+      break;
   }
-  return <>{`edited the ${fieldList(fields as string[])}.`}</>;
+  // Packet 158: an action that this page does not know, for example one of a later packet.
+  // A neutral text, and no field of the entry is read.
+  return <>changed the project.</>;
 }
