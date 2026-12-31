@@ -1,6 +1,6 @@
 // Packet 096 (BK-01, BK-02, DEC-52.7): the bulk routes of packet 087. The body holds the selected
 // task IDs only, never a filter. The write sends the `change_revision` of each task that the
-// preview returned, in the same order.
+// preview returned, in the same order. Packet 161 (BK-01, DEC-52.5): the archive of Done tasks.
 import { type ApiResult, requestJson } from "./api";
 import type { Person } from "./boardApi";
 
@@ -8,7 +8,8 @@ export const BULK_MAX = 100; // C (BK-01)
 
 export type BulkAction =
   | { action: "replace_assignee"; remove_user_id: string; add_user_id?: string }
-  | { action: "change_team"; team_id: string };
+  | { action: "change_team"; team_id: string }
+  | { action: "archive" };
 
 export type BulkBody = BulkAction & { task_ids: string[] };
 

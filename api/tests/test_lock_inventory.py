@@ -19,6 +19,8 @@ import ast
 from pathlib import Path
 
 import pm
+import test_bulk_archive_api
+import test_bulk_archive_live
 import test_bulk_concurrency
 import test_field_change_live
 import test_increment3_fixture
@@ -110,6 +112,8 @@ PATHS: dict[str, list[str]] = {
     # takes the columns of its state, then the task row. An archive takes no column.
     "task archive": ["test_archive_lock_order", "test_archive_against_move"],
     "task restore": ["test_restore_lock_order"],
+    # Packet 161: the bulk archive, an access-change write. No column: an archive writes no rank.
+    "bulk archive": ["test_bulk_archive_lock_order", "test_at78_bulk_archive_first_move_conflicts"],
 }
 DROP_PATHS = ["move with a drop position", "move drop respace", "move drop repair"]
 TASK_PATHS = [
@@ -215,7 +219,11 @@ SITES: dict[Site, list[str]] = {
     # Packet 087: step 3, every column of the old and the new team boards in one sorted list.
     # Step 4, the selected task rows in ID order. Then one UPDATE of each changed task row.
     ("pm.modules.tasks.bulk", "_write", "lock_columns"): ["bulk team change"],
-    ("pm.modules.tasks.bulk_checks", "read_rows", "for"): ["bulk team change", "bulk replacement"],
+    ("pm.modules.tasks.bulk_checks", "read_rows", "for"): [
+        "bulk team change",
+        "bulk replacement",
+        "bulk archive",
+    ],
     ("pm.modules.tasks.bulk", "_apply_team", "task.update"): ["bulk team change"],
     ("pm.modules.tasks.bulk", "_replace_one", "insert task_assignment"): ["bulk replacement"],
     # Packet 077: the revisions of a comment change, after the task row lock
@@ -325,6 +333,8 @@ SITES: dict[Site, list[str]] = {
     ("pm.modules.activity.service", "record_risk_issue_activity", "insert activity"): [
         "other table"
     ],
+    # Packet 161: step 4 the task rows in ID order (`read_rows`), then one UPDATE of each task
+    ("pm.modules.tasks.bulk", "_apply_archive", "task.update"): ["bulk archive"],
     # Packet 158: a grant add locks the grantee user or team row FOR SHARE (DEC-29.4 step 5),
     # after `disclosure_revision` and the project row. No column or task row.
     ("pm.modules.projects.grants", "_grantee_user", "for"): ["other table"],
@@ -421,6 +431,8 @@ def test_every_path_has_tests() -> None:
         test_lock_order_values,
         test_operator_access,
         test_task_archive_live,
+        test_bulk_archive_api,
+        test_bulk_archive_live,
     )
     for paths in SITES.values():
         assert set(paths) <= set(PATHS), paths

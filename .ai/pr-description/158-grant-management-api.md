@@ -86,18 +86,18 @@
 
 ## Checks
 
-The checks ran on the merge tip `95f6a14`, after the merge of `origin/main` at `05593f0`. The amend that records them changes only this PR draft and the packet log.
+The checks ran on the merge tip `6eed306`, after the merge of `origin/main` at `07b41fc` (packet 161). The amend that records them changes only this PR draft and the packet log.
 
 - `UV_NO_SYNC=1 make lint`: passed.
-- `UV_NO_SYNC=1 make test`: passed. 6,011 pytest tests, 1,741 Vitest tests in 88 files, the web build and the no-eval check.
+- `UV_NO_SYNC=1 make test`: passed. 6,182 pytest tests, 1,745 Vitest tests in 88 files, the web build and the no-eval check.
 - `UV_NO_SYNC=1 make security`: passed. Bandit reports no finding. pip-audit and npm audit in `web/` and `e2e/` find no vulnerability.
-- `UV_NO_SYNC=1 make changelog-check`: passed, 14 fragments.
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 151 passed, 1 failed.
-  - The failed test is `at108-two-tabs.spec.ts:46`. The sign-in of the second user did not show "Signed in as" within 20 seconds.
-  - Rerun of the `at108` project alone on this branch: 51 passed, 1 failed. `at108-two-tabs` passed. `at108-restored-tab.spec.ts:36` failed with the same sign-in wait.
-  - The same rerun on an export of `origin/main` (`05593f0`): 51 passed, 1 failed. `at108-back-forward.spec.ts:44` failed with a test timeout of 240 seconds.
-  - So the AT-108 sign-in steps fail on `origin/main` too. This packet changes no sign-in code. Every run removed its stack.
-- `uv run --no-sync alembic heads`: one head, `0020`.
-- `.github/scripts/validate_pr.py` with base `05593f0` and head `HEAD`: passed on the amended tip.
+- `UV_NO_SYNC=1 make changelog-check`: passed, 16 fragments.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 152 passed, 1 failed.
+  - The failed test is `at108-restored-tab.spec.ts:36`. The sign-in of the viewer did not show "Signed in as" within 20 seconds.
+  - Rerun of the `at108` project alone on the same tip: 52 passed.
+  - The previous round saw AT-108 sign-in steps fail on `origin/main` too. This packet changes no sign-in code. Every run removed its stack.
+- `uv run --no-sync alembic heads`: one head, `0020`. Packet 161 adds no migration, so no re-point.
+- `.github/scripts/validate_pr.py` with base `07b41fc` and head `HEAD`: passed on the amended tip.
+- Bulk archive of packet 161 reads tasks through `project_visible()`, which holds the grant routes of this packet. A task in a project that the actor cannot read is `not_found` and stays as it is. Both writes lock `disclosure_revision` first. No code change.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

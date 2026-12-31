@@ -84,3 +84,14 @@
 - Re-point: `0020` keeps its number and now has `down_revision` `0021`. `OLD_ACTIONS` of `0020` is the `NEW_ACTIONS` list of `0021`. The upgrade and the `NOT VALID` downgrade keep the task archive and risk/issue actions.
 - The migration chain tests pin head `0020`, and the action list checks exclude the later actions of each revision.
 - Packet 159 reads its risks and issues only through `visible_projects()` (`readable_project()`, `read_risk_issue()`, `risk_issue_project()`). Candidates and history use the same check. The live `project.changed {change: risks_issues}` frames use the project topic check. So a grant removal or a visibility change hides the risks and issues of the project too. No packet 159 code changes.
+
+## 2026-12-31: merge of main at `07b41fc`
+
+- Main holds packet 161 (bulk archive). It has no migration, so main still has head `0021`. No re-point: `0020` already has `down_revision` `0021`.
+- One conflict, in `api/tests/test_lock_inventory.py`. Both sides added rows at the end of the inventory. The merge keeps the packet 161 row `_apply_archive` first, then the two grantee FOR SHARE rows of this packet.
+- Bulk archive reads its tasks with `read_rows()`. That function uses `card_statement()`, so `visible_tasks()` and `project_visible()`. `project_visible()` holds the named grant and team grant routes of this packet.
+  - A task in a project that the actor cannot read gets no row. So `plan_batch()` gives it `not_found` and archives nothing.
+  - `lock_projects()` refuses a project that the actor cannot see.
+  - The tests `test_at141_62_63_restricted_task_as_missing` and `test_ac28_hidden_task_not_found` of packet 161 cover this.
+- Both a bulk archive and a grant change are access changes. Each takes the `disclosure_revision` row FOR UPDATE first. So the two writes run one after the other. No interaction needs a change, and no packet 161 code changes.
+- E2E on `6eed306`: 152 passed, 1 failed (`at108-restored-tab`, the sign-in of the viewer). The `at108` project alone then gave 52 passed. This is the same AT-108 sign-in failure as in the round before, which also failed on `origin/main`.
