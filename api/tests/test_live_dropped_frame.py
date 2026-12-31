@@ -115,15 +115,15 @@ async def test_queue_screen_drop_closes_the_subscription(monkeypatch: pytest.Mon
     connection._queue.pop_front(1)
     connection.enqueue(_task_frame(Change.COMMENTS), Check(task=TASK_ID), subscription=subscription)
 
-    async def nobody(_connection: Any, _user: uuid.UUID, snapshots: Any) -> list[bool]:
-        return [False for _ in snapshots]
+    async def nobody(_connection: Any, _user: uuid.UUID, snapshots: Any) -> list[list[bool]]:
+        return [[False for _ in checks] for checks in snapshots]  # packet 164: per check
 
     class _Engine:
         @asynccontextmanager
         async def connect(self) -> AsyncIterator[None]:
             yield None
 
-    monkeypatch.setattr(screen_module, "_passes", nobody)
+    monkeypatch.setattr(screen_module, "_results", nobody)
     await screen_queue(
         cast(Any, _Engine()),
         connection.user_id,

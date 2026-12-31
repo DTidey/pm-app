@@ -28,7 +28,8 @@ Packet 081 (spec 065 section a): a team board subscription closes when the user 
 `team.board.read`, for example after a membership removal or a team retirement. An administrator
 keeps it (AC-27 rules 18 and 20). A team board that stays readable gets `view.refetch {sub}` only
 when the change altered which of the team's tasks the user reads (AC-29 rule 2,
-`pm.live.team_affected`).
+`pm.live.team_affected`). Packet 164: the places of a board also hold the projects of its
+departures after its subscribe cutoff.
 
 Packet 100 (spec 065 section f): a field retirement or restore sends `view.refetch {sub}` to an
 open task page or board that stays readable only when that view showed the field (AC-29 rule 2,
@@ -448,7 +449,7 @@ class _Decision:
             low = min(low, entry[1].examined_up_to)
         changes = await self._changes_after(low)
         positions = [pos for pos, _payload in changes]
-        cases: list[tuple[Actor, int, uuid.UUID]] = []
+        cases: list[tuple[Actor, int, uuid.UUID, int]] = []
         pending: list[tuple[Entry, int]] = []
         for entry, actor in teams:
             await pacer.step()
@@ -456,7 +457,8 @@ class _Decision:
             start = bisect.bisect_right(positions, entry[1].examined_up_to)
             if start < len(changes):
                 pending.append((entry, len(cases)))
-                cases.append((actor, start, entry[1].topic.id))
+                # Packet 164: the cutoff bounds the departed places of the board
+                cases.append((actor, start, entry[1].topic.id, entry[1].cutoff))
         if not cases:
             return
         payloads = [payload for _pos, payload in changes]

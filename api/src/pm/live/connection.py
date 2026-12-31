@@ -385,6 +385,7 @@ class LiveConnection:
         # The frames are handled in queue order: each one went out or was dropped
         self._queue.pop_front(sent + screen.dropped_count)
         self._denied(screen.denied)
+        self._supersede(screen.superseded)
         reason = OUTCOME_REASONS.get(result.outcome) if result is not None else None
         if reason is not None:
             self.request_close(reason)
@@ -406,6 +407,17 @@ class LiveConnection:
             if self.subscribed(subscription):
                 self.close_subscription(subscription)
 
+    def _supersede(self, subscriptions: list[Subscription]) -> None:
+        """Packet 164 (AC-29 rule 2, AT-107): a screen denied a frame of each team board
+        subscription. The frame can be the departure of a card that the client shows, so the
+        board gets one standalone `view.refetch {sub}`. It replaces every queued frame and fold of
+        the subscription. A closed or closing subscription gets nothing: `subscription.closed`
+        purges it. The refetch carries no data: the board read applies current access."""
+        for subscription in subscriptions:
+            if self._close_reason is None and self.subscribed(subscription):
+                self._count_dropped(self._queue.supersede(subscription))
+                self._wakeup.set()
+
     async def _screen_once(self) -> None:
         """Round 2, finding 4: the queue is over its limit. Drop the pending items that fail
         their check first. Close as a slow client only when the ready items are still over the
@@ -420,6 +432,7 @@ class LiveConnection:
                 self._count_dropped,
                 self._denied,
                 self._decide_slow_client,
+                self._supersede,
             )
         )
         closing = asyncio.create_task(self._close_requested.wait())
