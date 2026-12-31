@@ -221,3 +221,26 @@ def test_my_tasks_read() -> None:
     assert authorize(_actor(ADMIN), Action.MY_TASKS_READ)
     assert not authorize(_actor(VIEWER), Action.MY_TASKS_READ)
     assert not authorize(_actor(CONTRIBUTOR), Action.MY_TASKS_READ, OWNED)
+
+
+# Packet 155 AC2-AC5 (AC-10, AC-20, PUB-01, LIF-03): the owner with the Contributor role and
+# administrators publish, but not on an archived project. They correct and withdraw in every
+# state. Only administrators restore and read revisions, in every state. A viewer owner, a
+# Contributor who is not the owner and a viewer get none of them
+def test_progress_update_actions() -> None:
+    owner, admin = _actor(CONTRIBUTOR), _actor(ADMIN)
+    viewer_owner = _actor(VIEWER)
+    publish, correct = Action.PROGRESS_UPDATE_PUBLISH, Action.PROGRESS_UPDATE_CORRECT
+    administrator_only = (Action.PROGRESS_UPDATE_RESTORE, Action.PROGRESS_UPDATE_REVISIONS_READ)
+    assert authorize(owner, publish, OWNED) and authorize(admin, publish, FOREIGN)
+    assert not authorize(owner, publish, OWNED_ARCHIVED)
+    assert not authorize(admin, publish, FOREIGN_ARCHIVED)
+    for record in (OWNED, OWNED_ARCHIVED):
+        assert authorize(owner, correct, record)
+        assert not any(authorize(owner, action, record) for action in administrator_only)
+    for record in (FOREIGN, FOREIGN_ARCHIVED):
+        assert authorize(admin, correct, record)
+        assert all(authorize(admin, action, record) for action in administrator_only)
+        assert not authorize(owner, correct, record)
+    for action in (publish, correct, *administrator_only):
+        assert not authorize(viewer_owner, action, OWNED)

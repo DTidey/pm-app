@@ -35,7 +35,7 @@
 - The candidate text limit: 200 characters pass, 201 get `422`.
 - Mutation check. The three `kind` branches of `_Before.undo()` were removed from a copy, the tests ran, and the file was restored from `/dev/shm/p158-affected.py`. `git diff --quiet HEAD -- api/src/pm/live/affected.py` then reported no difference. Command:
   `UV_NO_SYNC=1 PYTHONPATH=$PWD/api/src uv run --no-sync pytest api/tests/test_project_grants_access.py -q -k "refetch or at107 or purge_paths or mixed"`
-  Output, the failed tests:
+  Output, the failed tests (round 3 rerun, without the second `-q` so that pytest prints the count):
   - `test_undo_mixed_visibility_and_grant`
   - `test_purge_paths_close_every_lost_view[grant-removal]`
   - `test_purge_paths_close_every_lost_view[visibility-restrict]`
@@ -44,3 +44,21 @@
   - `test_removal_refetches_inbox_only_when_affected`
   - `test_grant_added_refetches_inbox`
   - `test_mixed_restrict_then_removal_refetches_once`
+
+## 2026-12-30: merge of main and re-point
+
+- Main is at `df5bd5b` with packet 155 (`0018_progress_update.py`). The merge keeps both sides in nine files. Shared inventories keep the lines of main first, then the lines of this packet.
+- Re-point: `0020` now has `down_revision` `0018`. `0018` does not change `ck_activity_action`, so `OLD_ACTIONS` stays the `0017` list. `alembic heads` shows one head, `0020`.
+- Written updates: the list and the writes read the project through `visible_projects()` and `lock_projects()`. So a grantee who loses the project gets `404` on both. The live path of updates is `project.changed` on the project page topic, which the purge closes. The `progress_update.*` payloads are `{kind, project_id}`. The undo dispatch by `kind` leaves them alone.
+- AT-45.2 is now testable, because written updates exist. It moves from the follow-ups to the tests.
+- `ACCESS_TIMEOUTS` exists in this packet and in packet 155 with the same value. This packet does not move it, to keep the merge small.
+
+## 2026-12-31: review round 3
+
+- Option A: a minimal web guard. `EntryText` in `web/src/ProjectHistory.tsx` now shows the grant and visibility entries with a neutral text. Any other action shows "changed the project." and reads no field. Without the guard, the panel read `entry.fields` of a grant entry and failed.
+- The grantee text uses the name. An empty name shows "a user" or "a team", never the ID.
+- The entry types of `projectsApi.ts` get the two new shapes. No new component.
+- Mutation check, round 3. The summary lines of the pytest runs of the command above, without the second `-q`:
+  - with the three branches removed: `8 failed, 1 passed, 18 deselected in 43.37s`
+  - after the restore: `9 passed, 18 deselected in 21.22s`
+  - `git diff --quiet HEAD -- api/src/pm/live/affected.py` reported no difference after the restore.

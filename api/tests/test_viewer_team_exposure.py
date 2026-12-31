@@ -129,6 +129,13 @@ API_GET_ROUTES: dict[str, list[str]] = {
     "/api/v1/projects/{project_id}/history": [
         f"/api/v1/projects/{record}/history" for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
     ],
+    # Packet 155: the update list of each project, and the revisions (administrators only).
+    "/api/v1/projects/{project_id}/updates": [
+        f"/api/v1/projects/{record}/updates" for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+    ],
+    "/api/v1/progress-updates/{update_id}/revisions": [
+        f"/api/v1/progress-updates/{uuid.uuid7()}/revisions"
+    ],
     # Packet 158 (AC-12): managers only. A viewer gets 403 on a readable project and 404 on the
     # others, also on a project with a grant to the viewer (Finance review).
     "/api/v1/projects/{project_id}/grants": [
@@ -183,6 +190,11 @@ API_WRITE_ROUTES = {
     "/api/v1/tasks/bulk",
     # Packet 154: the RAG change. Viewers get 403 or 404 (test_project_rag_api.py).
     "/api/v1/projects/{project_id}/rag",
+    # Packet 155: the update writes. Viewers get 403 or 404 (test_progress_updates_api.py). The
+    # publication shares its path with the update list above.
+    "/api/v1/progress-updates/{update_id}/correct",
+    "/api/v1/progress-updates/{update_id}/withdraw",
+    "/api/v1/progress-updates/{update_id}/restore",
     # Packet 158: the grant removal and the visibility change. Viewers get 403 or 404
     # (test_project_grants_api.py). The grant add shares its path with the grant list above.
     "/api/v1/projects/{project_id}/grants/{grant_id}",

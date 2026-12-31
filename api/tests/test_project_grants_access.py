@@ -49,9 +49,10 @@ from subscription_support import (
     token_of,
     user_topic,
 )
-from task_support import task_row
+from task_support import NOT_FOUND, task_row
 from test_project_link_access import _revoke_first
 from test_task_team_access import _hold_after, _ordered
+from update_support import publish, published, update_rows, updates
 
 CLOSURE_SECONDS = 5.0  # P (AC-27 rule 18)
 REFETCH = "view.refetch"
@@ -562,3 +563,47 @@ async def test_mixed_restrict_then_removal_refetches_once(
         assert await next_frame(client, CLOSURE_SECONDS) == {"type": REFETCH, "sub": "d"}
         assert await frames_for(client, 1.5) == []
         assert await frames_for(keeper, 0.5) == []
+
+
+# ---- Written updates (packet 155) and the grant routes ----
+
+
+# Spec 147 sections c and d: the updates of a project follow its project access. The grantee
+# reads the Research updates through the Platform grant. After the removal through the route,
+# the list and a publication both get the missing-project answer
+async def test_updates_follow_grant_removal(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    admin = await world.browser(app, "admin")
+    grantee = await world.browser(app, "contributor")
+    await published(owner, RESEARCH, "Research progress")
+    listed = await updates(grantee, RESEARCH)
+    assert listed.status == 200 and len(listed.json()["items"]) == 1, listed.body
+    assert (await remove_grant(admin, RESEARCH, await _platform_grant(world))).status == 204
+    for result in (await updates(grantee, RESEARCH), await publish(grantee, RESEARCH, "No")):
+        assert (result.status, result.json()) == (404, NOT_FOUND), result.body
+    assert len(await update_rows(world, RESEARCH)) == 1
+
+
+# AT-45.2 (C, AT-45 sentence 3): a grant change does not refresh a written update. The owner
+# publishes, then adds and removes a grant and changes the visibility twice. The update row,
+# with its publication time, is unchanged
+async def test_at45_2_grant_change_keeps_update_time(app: FastAPI, world: World) -> None:
+    owner = await world.browser(app, "owner")
+    await published(owner, INTRANET, "Intranet progress")
+    before = await update_rows(world, INTRANET)
+    added = await add_grant(owner, INTRANET, user=world.users["stranger"])
+    assert added.status == 201
+    assert (await remove_grant(owner, INTRANET, added.json()["id"])).status == 204
+    assert (await put_visibility(owner, INTRANET, "restricted")).status == 200
+    assert (await put_visibility(owner, INTRANET, "organisation", if_match=2)).status == 200
+    assert await update_rows(world, INTRANET) == before
+
+
+# Adversarial: the `{kind, project_id}` payloads of the update corrections, withdrawals and
+# restorations name no grant and no visibility change. The undo leaves the before-state alone
+@pytest.mark.parametrize("kind", ["corrected", "withdrawn", "restored"])
+def test_undo_ignores_update_payloads(kind: str) -> None:
+    change = {"kind": f"progress_update.{kind}", "project_id": str(RESEARCH)}
+    undone = _undone([change], {RESEARCH: Visibility.RESTRICTED})
+    assert undone.restored_grants == frozenset() and undone.hidden_grants == frozenset()
+    assert undone.replaced_visibility == {(RESEARCH, Visibility.RESTRICTED)}

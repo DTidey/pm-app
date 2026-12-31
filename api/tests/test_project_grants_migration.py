@@ -2,8 +2,8 @@
 
 Spec 147 section i, the `0020` row: the runtime role gets INSERT and DELETE on
 `project_access_grant`. `ck_activity_action` adds `project.grant_added`, `project.grant_removed`,
-`project.visibility_changed` and `project.owner_changed`. Revision 0020 is on 0017: packets 155
-and 157 hold 0018 and 0019, and the packet that merges later re-points its `down_revision`.
+`project.visibility_changed` and `project.owner_changed`. Revision 0020 is on 0018 of packet 155,
+which does not change `ck_activity_action`.
 """
 
 from __future__ import annotations
@@ -41,17 +41,16 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
     assert _granted(owner_engine, "admin_audit") == {"SELECT", "INSERT"}
 
 
-# AC1: 0020 is on 0017 in this branch. The heads are 0020 and the sibling revisions of packets
-# 155 and 157 until Hermes re-points the later one
+# AC1: one head, and 0020 is on 0018
 def test_down_revision() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
     revision = script.get_revision("0020")
-    assert revision is not None and revision.down_revision == "0017"
-    assert "0020" in script.get_heads()
+    assert revision is not None and revision.down_revision == "0018"
+    assert script.get_heads() == ["0020"]
 
 
 # AC1: the action list is exactly the enum, from which the model derives the check. The old list
-# is the list of revision 0017
+# is the list of revision 0017, because revision 0018 does not change the check
 def test_lists_match_the_enum() -> None:
     migration = _migration("0020_project_grants")
     assert sorted(migration.NEW_ACTIONS) == sorted(action.value for action in ActivityAction)
@@ -69,7 +68,7 @@ def test_check_holds_the_actions(owner_engine: Engine) -> None:
 def fresh_database(
     owner_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[Config, Engine]]:
-    """A new database at revision 0017, migrated with the runtime role grants."""
+    """A new database at revision 0018, migrated with the runtime role grants."""
     name = f"pm_project_grants_{uuid.uuid4().hex[:12]}"
     admin = create_engine(owner_url, isolation_level="AUTOCOMMIT")
     try:
@@ -81,7 +80,7 @@ def fresh_database(
     monkeypatch.setenv("PM_MIGRATION_DATABASE_URL", url)
     monkeypatch.setenv("PM_RUNTIME_DATABASE_ROLE", RUNTIME_ROLE)
     config = Config(str(ALEMBIC_INI))
-    command.upgrade(config, "0017")
+    command.upgrade(config, "0018")
     engine = create_engine(url)
     yield config, engine
     engine.dispose()
@@ -118,7 +117,7 @@ def _entry(engine: Engine, user_id: uuid.UUID, project_id: uuid.UUID, action: st
     )
 
 
-# AC1: 0017 refuses the new actions and gives no grant write. After the upgrade the actions are
+# AC1: 0018 refuses the new actions and gives no grant write. After the upgrade the actions are
 # accepted and the runtime role writes grants. The downgrade keeps the history rows (NOT VALID
 # check) and revokes the writes, and the upgrade runs again with the same privileges
 def test_upgrade_downgrade_upgrade(fresh_database: tuple[Config, Engine]) -> None:
@@ -131,7 +130,7 @@ def test_upgrade_downgrade_upgrade(fresh_database: tuple[Config, Engine]) -> Non
     for action in sorted(NEW):
         _entry(engine, user_id, project_id, action)
     assert _granted(engine, "project_access_grant") == {"SELECT", "INSERT", "DELETE"}
-    command.downgrade(config, "0017")
+    command.downgrade(config, "0018")
     assert scalar(engine, "SELECT count(*) FROM activity") == len(NEW)
     assert scalar(engine, VALIDATED, name="ck_activity_action") is False
     assert _granted(engine, "project_access_grant") == {"SELECT"}

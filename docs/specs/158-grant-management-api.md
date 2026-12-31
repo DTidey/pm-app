@@ -51,17 +51,16 @@ In scope:
 Out of scope / non-goals:
 
 - The owner transfer route and the payload keys `from_user_id` and `to_user_id` (I4-10).
-- The access screen of the project page (I4-11). No web change.
+- The access screen of the project page (I4-11). The only web change is the minimal history guard of section "Web history guard".
 - Updates, archive, custom fields and the other Increment 4 packets.
 - Any migration other than `0020`. Any new dependency.
 - Any change to a requirement document, the register, ARCHITECTURE.md, an ADR or spec 147.
 
 ## Assumptions
 
-- Main ends at `0017_project_rag.py` at `fc78745`.
-- Packets 155 and 157 run at the same time. They hold `0018` and `0019`, on `0017`.
-- This packet adds `0020` on `0017`. Two or more heads exist until the packets merge. Hermes re-points the `down_revision` of the packet that merges later (the `0005` rule).
-- If a sibling that changes `ck_activity_action` merges first, the re-point round adds its actions to the `0020` lists.
+- Main ends at `0018_progress_update.py` at `df5bd5b`, with packet 155 merged.
+- This packet adds `0020` on `0018`. `0018` does not change `ck_activity_action`, so the old action list of `0020` is the list of `0017`.
+- Packet 157 holds `0019` on a parallel branch. It is not on main. The packet that merges later re-points its `down_revision` (the `0005` rule).
 
 ## Proposed behavior / API
 
@@ -151,12 +150,23 @@ Out of scope / non-goals:
   - An inbox with a notification whose readability changes gets `view.refetch`.
 - No-purge cases: a watcher who keeps the cards gets nothing. A grant on an organisation-visible project gives no frame.
 
+### Web history guard
+
+- The project history panel of packet 154 shows the entries of the manager history. The new entries reach it at once.
+- `EntryText` in `web/src/ProjectHistory.tsx` shows each new action with a short neutral text:
+  - `project.grant_added`: "granted access to the team Data" or "the user" and the name
+  - `project.grant_removed`: "removed access from" and the same grantee text
+  - `project.visibility_changed`: "changed the visibility to" and the label of the new value.
+- An empty grantee name shows "a user" or "a team". The text never shows a grantee ID.
+- Any other action shows "changed the project." The text reads no field of such an entry.
+- No new component and no access screen.
+
 ### Migration `0020`
 
 - `GRANT INSERT, DELETE ON project_access_grant` to the runtime role, as `0005` does for `team_membership`.
-- `ck_activity_action` adds `project.grant_added`, `project.grant_removed`, `project.visibility_changed` and `project.owner_changed`. It holds every action of `0017` too.
+- `ck_activity_action` adds `project.grant_added`, `project.grant_removed`, `project.visibility_changed` and `project.owner_changed`. It holds every action of `0017` and `0018` too. `0018` adds no action.
 - The downgrade revokes the grants. It restores the older check as `NOT VALID`, so no history entry goes.
-- `down_revision` is `0017`. Refer to "Assumptions" for the re-point.
+- `down_revision` is `0018`. Refer to "Assumptions".
 
 ### Examples
 
@@ -190,8 +200,9 @@ The answer is `200` with `"visibility": "restricted"`, `"revision": 2` and `ETag
 - AC7: `GET /grants` and `GET /grant-candidates` serve managers only. Candidates are enabled users or teams that are not retired, 20 for each page, with the ID and the name only.
 - AC8: The AT-106 pairs pass through the grant route with controlled pauses. Removal first: the grantee's task edit gets `404`, and nothing commits. Edit first: it stays, and the next edit gets `404`. A RAG change commits in both orders.
 - AC9: The watcher closes the subscriptions of a user who loses the project (AT-88). The AT-102 cases pass with the grant route.
-- AC10: The undo branches give `view.refetch` to a team board or an inbox with partial loss (AT-107, the visibility test of spec 147 section d). A view that keeps its data gets nothing.
+- AC10: The undo branches give `view.refetch` to a team board or an inbox with partial loss. This covers AT-107 and the visibility test of spec 147 section d. A view that keeps its data gets nothing.
 - AC11: The AT-15 regression case passes. The removal of one of two routes keeps the task readable and writable. The removal of the last route denies the next read and edit.
+- AC12: The project history panel shows the grant and visibility entries with a neutral text and no grantee ID. An unknown action shows a neutral text and does not fail.
 
 ## Security considerations
 
@@ -201,7 +212,7 @@ The answer is `200` with `"visibility": "restricted"`, `"revision": 2` and `ETag
   - A grant changes no role (AC-01). The tests check the role and the task denial of a granted Portfolio viewer.
 - Access effects:
   - Each write bumps the disclosure revision, so the watcher re-checks every subscription (AC-25 rule 20).
-  - The undo branches find the partial views. The log of this packet records a mutation check: without the branches, the undo and refetch tests fail.
+  - The undo branches find the partial views. The log lists the tests that fail without the branches, with the pytest summary lines.
 - Data exposure or privacy impact:
   - The grant list and the candidates are manager values (AC-12, AC-29 rule 1). Viewers and non-owner Contributors get `403`.
   - Candidates hold the ID and the name only. No email, role or team list.
@@ -237,10 +248,13 @@ The answer is `200` with `"visibility": "restricted"`, `"revision": 2` and `ETag
 - AC9 -> `test_project_grants_access.py`: `test_at88_102_removal_closes`, `test_purge_paths_close_every_lost_view`, `api/tests/test_project_grants_handoff.py`
 - AC10 -> `test_project_grants_access.py`: `test_at107_removal_refetches_team_board`, `test_visibility_restricted_refetches_team_board`, `test_grant_on_organisation_project_no_refetch`, `test_removal_refetches_inbox_only_when_affected`, `test_grant_added_refetches_inbox`, `test_mixed_restrict_then_removal_refetches_once`, the four `test_undo_*` tests
 - AC11 -> `test_project_grants_access.py::test_at15_route_removes_one_of_two_routes`
+- AC12 -> `web/src/ProjectHistory.test.tsx`
+- Written updates (packet 155) -> `test_project_grants_access.py`: `test_updates_follow_grant_removal`, `test_at45_2_grant_change_keeps_update_time`, `test_undo_ignores_update_payloads`
 
 ## Decision log
 
-- 2026-12-30: Migration number `0020`, as spec 147 section i. `down_revision` is `0017`, because `0018` and `0019` are on parallel branches.
+- 2026-12-30: Migration number `0020`, as spec 147 section i. The first round put it on `0017`, because `0018` and `0019` were on parallel branches.
+- 2026-12-30 (round 2): packet 155 merged with `0018`. The merge of main re-points `0020` to `0018`. `0018` adds no action, so the action lists stay.
 - 2026-12-30: P detail: the undo branches dispatch on `kind`, not on the payload keys. A team grant payload has the keys of no earlier branch, but the `kind` is the clear signal.
 - 2026-12-30: P detail: the visibility undo swaps the two values from the snapshot value. Spec 147 gives the payload `project_id` only. So the route writes no payload for an unchanged visibility.
 - 2026-12-30: P detail: a visibility change writes `project.changed {change: detail}`. `ProjectView` shows the visibility, so open project pages read the new value.

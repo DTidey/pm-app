@@ -37,10 +37,10 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
     assert _granted(owner_engine, "activity") == {"SELECT", "INSERT"}
 
 
-# AC1: 0017 is on 0016. Packet 158: 0020 is a head on 0017 now
+# AC1: one head, and 0017 is on 0016. Packet 155: 0018 is on 0017. Packet 158: 0020 is the head
 def test_single_head() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert "0017" not in script.get_heads()
+    assert len(script.get_heads()) == 1
     revision = script.get_revision("0017")
     assert revision is not None and revision.down_revision == "0016"
 

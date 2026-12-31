@@ -6,12 +6,13 @@ The runtime role gets INSERT and DELETE on `project_access_grant`, as revision 0
 section d). `ck_activity_action` adds `project.grant_added`, `project.grant_removed`,
 `project.visibility_changed` and `project.owner_changed` (DEC-62.12).
 
-Revisions 0018 (packet 155) and 0019 (packet 157) are built at the same time on 0017. The packet
-that merges later re-points its `down_revision` at rebase (the `0005` docstring rule), and adds the
-actions of a sibling that also changes `ck_activity_action`.
+Revision 0020 follows 0018 of packet 155 (the progress updates). Revision 0018 does not change
+`ck_activity_action`, so the old action list is the list of revision 0017. Revision 0019 of
+packet 157 is not on main. The packet that merges later re-points its `down_revision` (the `0005`
+docstring rule).
 
 Revision ID: 0020
-Revises: 0017
+Revises: 0018
 Create Date: 2026-12-30
 
 """
@@ -22,7 +23,7 @@ from alembic import context, op
 
 # revision identifiers, used by Alembic.
 revision: str = "0020"
-down_revision: str | Sequence[str] | None = "0017"
+down_revision: str | Sequence[str] | None = "0018"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

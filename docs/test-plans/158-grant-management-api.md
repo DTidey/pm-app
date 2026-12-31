@@ -11,12 +11,14 @@ Path: `docs/test-plans/158-grant-management-api.md`
 
 ## Acceptance tests (06 and 03)
 
-- Spec 147, "Acceptance mapping", gives I4-09b these parts: AT-14 (grant management), AT-15 (new regression case), AT-24 (grant change), AT-88 (grant removal), AT-102 (grant removal), AT-106 (grant removal through the route) and AT-107 (grant removal).
+- Spec 147, "Acceptance mapping", gives I4-09b these parts:
+  - AT-14 (grant management), AT-15 (new regression case) and AT-24 (grant change)
+  - AT-88, AT-102 and AT-107 (grant removal)
+  - AT-106 (grant removal through the route).
 - The test names hold the child case IDs of `docs/acceptance/increment-4-catalogue.md` where one test covers a case.
 - Cases of other packets or not covered here:
   - AT-14.18 to AT-14.20 are I4-11 screen cases.
-  - AT-88.13 and the WEB parts of AT-107.21 to AT-107.27 need the access screen and a browser. This packet has no web change. The API and LIVE parts are covered.
-  - AT-45.2 needs written updates (I4-05, packet 155). It is a follow-up for the packet that merges later.
+  - AT-88.13 and the WEB parts of AT-107.21 to AT-107.27 need the access screen and a browser. The only web change of this packet is the history guard. The API and LIVE parts are covered.
 
 ## Acceptance criteria coverage
 
@@ -44,7 +46,11 @@ The tests are in `api/tests/`.
   - `test_at106_39_42_user_grant_route_pair` (AT-106.39 to AT-106.42)
   - `test_at106_route_removal_against_rag` (AT-106.43, AT-106.44)
   - The regression `test_gap_access_api.py::test_at106_7_12_grant_removal_rejects_grantee_edit`.
-- AC9: `test_project_grants_access.py`: `test_at88_102_removal_closes` (AT-88.10, AT-88.11, AT-88.15, with the task page), `test_purge_paths_close_every_lost_view` (each lost view of both purge paths, and the watcher who keeps them), `test_at88_14_remaining_route_keeps` (AT-88.14), `test_at88_16_visibility_change_closes` (AT-88.16). `test_project_grants_handoff.py` (AT-88.12, AT-102.12 to AT-102.16).
+- AC9: `test_project_grants_access.py`:
+  - `test_at88_102_removal_closes` (AT-88.10, AT-88.11, AT-88.15, with the task page)
+  - `test_purge_paths_close_every_lost_view`: each lost view of both purge paths, and the watcher who keeps them
+  - `test_at88_14_remaining_route_keeps` (AT-88.14), `test_at88_16_visibility_change_closes` (AT-88.16).
+  - `test_project_grants_handoff.py` (AT-88.12, AT-102.12 to AT-102.16).
 - AC10: `test_project_grants_access.py`:
   - `test_at107_removal_refetches_team_board` (AT-107.21 to AT-107.24, API part, and AT-107.28)
   - `test_visibility_restricted_refetches_team_board` (AT-107.29, AT-107.30)
@@ -53,6 +59,15 @@ The tests are in `api/tests/`.
   - `test_undo_grant_branches`, `test_undo_visibility_branch`, `test_undo_grant_keeps_other_state`, `test_undo_mixed_visibility_and_grant`
   - `test_mixed_restrict_then_removal_refetches_once` (a visibility change and a grant removal of one project).
 - AC11: `test_project_grants_access.py::test_at15_route_removes_one_of_two_routes` (AT-15.14 to AT-15.17).
+- AC12: `web/src/ProjectHistory.test.tsx`:
+  - the grant and visibility entries show a neutral text with the name, never the ID
+  - a grant entry with an empty name shows a neutral grantee and no ID
+  - an unknown action without fields shows a neutral text and does not fail
+  - the RAG, status and edit entries keep their text.
+- Written updates of packet 155, after the merge of main: `test_project_grants_access.py`:
+  - `test_updates_follow_grant_removal`: the update list and a publication get `404` after the grant removal
+  - `test_at45_2_grant_change_keeps_update_time` (AT-45.2)
+  - `test_undo_ignores_update_payloads`: the `progress_update.*` payloads change no before-state.
 
 ## Adversarial cases
 
@@ -63,7 +78,7 @@ The tests are in `api/tests/`.
 - The runtime role still cannot update a grant row.
 - A non-manager who names a missing user, a suspended user or a retired team gets `403`, not `422` or `409`.
 - A candidate text of 201 characters gets `422`. A text of 200 characters is read.
-- Mutation check: the log of this packet records the command and its output.
+- Mutation check: the log lists the tests that fail without the undo branches, with the pytest summary lines.
 
 ## Commands
 

@@ -4,7 +4,10 @@
 - Test plan: `docs/test-plans/158-grant-management-api.md`
 - PR draft path: `.ai/pr-description/158-grant-management-api.md`
 - Build packet I4-09b of `docs/specs/147-increment-4-design.md`, approved by DEC-62.18. The build plan marks it as risky, so it has its own PR.
-- Requirements covered: AC-01, AC-03, AC-12, AC-25 rule 20, AC-27 rules 17 and 18, AC-28, AC-29 rules 1 and 2, LIF-03, OPS-03, DEC-28.5, DEC-29.4, DEC-32.1, DEC-45.15, DEC-47.2, DEC-50.6, DEC-62.4, DEC-62.11, DEC-62.12, DEC-62.15 and DEC-62.18.
+- Requirements covered:
+  - AC-01, AC-03, AC-12, AC-25 rule 20, AC-27 rules 17 and 18, AC-28 and AC-29 rules 1 and 2
+  - LIF-03, OPS-03, DEC-28.5, DEC-29.4, DEC-32.1, DEC-45.15, DEC-47.2 and DEC-50.6
+  - DEC-62.4, DEC-62.11, DEC-62.12, DEC-62.15 and DEC-62.18.
 - Behaviour change:
   - The owner and administrators add and remove user and team grants, and change the project visibility, in every project state.
   - Each change is an access change: one bump, `access.changed`, one audit row and one project history entry.
@@ -25,7 +28,8 @@
   - New: `test_project_grants_migration.py`, `test_project_grants_api.py`, `test_project_grants_access.py`, `test_project_grants_handoff.py` and `grant_support.py`.
   - Updated: `test_access_migration.py` (grant privileges), `test_database.py` (head `0020`), `test_project_rag_migration.py` and `test_project_edit_migration.py` (action lists), and the five route and cursor inventories (appended).
 - Packet files: the spec, the test plan, this draft, `docs/changelog/unreleased/158-grant-management-api.md` and `log/158-grant-management-api.md`.
-- No web change. No new dependency. No change to a requirement document, the register, ARCHITECTURE.md, an ADR, spec 147 or the catalogue.
+- Web: a minimal history guard in `web/src/ProjectHistory.tsx` and the entry types in `projectsApi.ts`. The manager history panel then does not fail on the new entries. Test: `web/src/ProjectHistory.test.tsx`. No new component and no access screen.
+- No new dependency. No change to a requirement document, the register, ARCHITECTURE.md, an ADR, spec 147 or the catalogue.
 
 ## Tests
 
@@ -40,13 +44,19 @@
 - [x] AC9: The watcher closes the subscriptions of a user who loses the project (AT-88). The AT-102 cases pass with the grant route.
 - [x] AC10: The undo branches give `view.refetch` to a team board or an inbox with partial loss. A view that keeps its data gets nothing.
 - [x] AC11: The AT-15 regression case passes. The removal of one of two routes keeps the task readable and writable. The removal of the last route denies the next read and edit.
+- [x] AC12: The project history panel shows the grant and visibility entries with a neutral text and no grantee ID. An unknown action shows a neutral text and does not fail.
 
 ## Items for the approver
 
 - Migration number and `down_revision`:
-  - The migration is `0020`, as spec 147 section i. Its `down_revision` is `0017`.
-  - Packets 155 (`0018`) and 157 (`0019`) are also on `0017`. Two or more heads exist until they merge. Hermes re-points the `down_revision` of the packet that merges later.
-  - A sibling that changes `ck_activity_action` and merges first needs its actions added to the `0020` lists in the re-point round.
+  - The migration is `0020`, as spec 147 section i. The merge of main re-points its `down_revision` to `0018` (packet 155). `alembic heads` shows one head, `0020`.
+  - `0018` does not change `ck_activity_action`, so the `0020` action lists keep the `0017` list as the old list.
+  - Packet 157 (`0019`) is not on main. The packet that merges later re-points its `down_revision`.
+  - A re-point of `0020` changes these tests:
+    - `api/tests/test_project_grants_migration.py`: `test_down_revision` and the base revision of the `fresh_database` fixture and of the downgrade
+    - `api/tests/test_project_rag_migration.py::test_single_head`
+    - `api/tests/test_progress_update_migration.py::test_single_head`
+    - `api/tests/test_database.py::test_alembic_upgrade_and_downgrade`, if the head changes.
 - Access paths:
   - Every route: `404` for a user who cannot read the project, then `403` for a non-manager. The checks run on the project row that the fresh actor reads, after `disclosure_revision` `FOR UPDATE`.
   - Grants open a project through `project_visible()`, which already reads user and team grants. A retired team opens nothing (DEC-32.1). A grant never changes a role.
@@ -54,8 +64,11 @@
 - Purge and no-purge cases:
   - Closed: the project board, project page and task page of a user who loses the project. Within 5 seconds of the commit.
   - `view.refetch`: a team board that loses the cards of the project (AT-107), and an inbox whose notification readability changes.
-  - Nothing: a watcher who keeps the cards through ownership or a user grant, a grant on an organisation-visible project, and a task page that stays readable.
-  - The packet log records a mutation check with its command and output: without the undo branches, 8 undo and refetch tests fail.
+  - Nothing in these cases:
+    - a watcher who keeps the cards through ownership or a user grant
+    - a grant on an organisation-visible project
+    - a task page that stays readable.
+  - The log lists the tests that fail without the undo branches, with the pytest summary lines. The runs give 8 failed without the branches and 9 passed with them.
 - AT-106 pairs:
   - DEC-50.6, team grant and user grant routes: removal first, the grantee's edit gets `404`, nothing commits and the revision rises once. Edit first, it stays and the next edit gets `404`.
   - The owner's RAG change against the grant route commits in both orders. It proves the order only.
@@ -66,12 +79,20 @@
 
 - I4-10: the owner transfer route, `from_user_id` and `to_user_id`, and the history entry schema of `project.owner_changed`.
 - I4-11: the access screen. The WEB parts of AT-14.18 to AT-14.20, AT-88.13 and AT-107.21 to AT-107.27.
-- AT-45.2 (a grant change does not refresh a written update) needs I4-05 (packet 155). The packet that merges later adds it.
+- `ACCESS_TIMEOUTS` is defined twice with the same value, in `projects/grants.py` and `progress_updates/service.py`. A later packet can move one constant to `pm.policy.write`.
 - Other manager tabs do not see a grant change live. I4-11 can refetch the access section after its own write.
 - ARCHITECTURE.md 4.5 and 6.4: the grant routes, the access-change `Timeouts` in use and the undo branches, for the next docs packet.
 
 ## Checks
 
-- To record: the checks run on the final tip after the merge of `origin/main`.
+The checks ran on the tip `dddca09`. The amend that records them changes only this PR draft.
+
+- `UV_NO_SYNC=1 make lint`: passed. Ruff, format check, mypy, import-linter, tsc and ESLint.
+- `UV_NO_SYNC=1 make test`: passed. 5,934 pytest tests, 1,651 Vitest tests in 85 files, the web build and the no-eval check.
+- `UV_NO_SYNC=1 make security`: passed. Bandit reports no finding. pip-audit and npm audit in `web/` and `e2e/` find no vulnerability.
+- `UV_NO_SYNC=1 make changelog-check`: passed, 12 fragments.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: passed, 148 Playwright tests.
+- `uv run --no-sync alembic heads`: one head, `0020`.
+- `.github/scripts/validate_pr.py` with head `HEAD`: passed on the amended tip.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

@@ -491,6 +491,26 @@ RAG_RESPONSES: dict[int | str, dict[str, Any]] = {
 }
 
 
+# Packet 155 (spec 147 section c, PUB-01): the state of a progress update does not allow the
+# write. Administrators only: for another reader a withdrawn update does not exist (404).
+UPDATE_WITHDRAWN: dict[str, Any] = {
+    "type": "update_withdrawn",
+    "title": "The progress update is withdrawn.",
+    "status": 409,
+}
+UPDATE_NOT_WITHDRAWN: dict[str, Any] = {
+    "type": "update_not_withdrawn",
+    "title": "The progress update is not withdrawn.",
+    "status": 409,
+}
+UPDATE_WRITE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    409: {
+        **conflict_response(REVISION_CONFLICT, UPDATE_WITHDRAWN)[409],
+        "description": "The expected revision is stale (`current` holds the update), or the"
+        " update is withdrawn.",
+    },
+    **IF_MATCH_REQUIRED_RESPONSE,
+}
 # Packet 158 (spec 147 section d): the unique grant indexes already hold this grantee.
 GRANT_EXISTS: dict[str, Any] = {
     "type": "grant_exists",

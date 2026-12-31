@@ -204,6 +204,7 @@ Paths = Callable[[World, uuid.UUID], str]
 PREVIEW_COMMENT = uuid.UUID("019ae4c0-0000-7000-8000-0000000c0077")
 INVENTORY_FIELD = uuid.UUID("019ae4c0-0000-7000-8000-0000000f0084")  # packet 084
 INVENTORY_PERSON = uuid.UUID("019ae4c0-0000-7000-8000-0000000f0094")  # packet 094
+INVENTORY_UPDATE = uuid.UUID("019ae4c0-0000-7000-8000-0000000f0155")  # packet 155
 
 # Each GET route and a valid request for an administrator.
 REQUESTS: dict[str, Paths] = {
@@ -269,6 +270,11 @@ REQUESTS: dict[str, Paths] = {
     "/api/v1/admin/inactive-owner-projects": lambda w, t: "/api/v1/admin/inactive-owner-projects",
     # Packet 154 (AC-10 note 6): the project history.
     "/api/v1/projects/{project_id}/history": lambda w, t: f"/api/v1/projects/{RESEARCH}/history",
+    # Packet 155: the update list and the revisions of one update.
+    "/api/v1/projects/{project_id}/updates": lambda w, t: f"/api/v1/projects/{RESEARCH}/updates",
+    "/api/v1/progress-updates/{update_id}/revisions": lambda w, t: (
+        f"/api/v1/progress-updates/{INVENTORY_UPDATE}/revisions"
+    ),
     # Packet 158 (AC-12): the grant list and the grant candidates.
     "/api/v1/projects/{project_id}/grants": lambda w, t: f"/api/v1/projects/{RESEARCH}/grants",
     "/api/v1/projects/{project_id}/grant-candidates": lambda w, t: (
@@ -343,6 +349,14 @@ async def _unguarded(
         " VALUES (:id, 'f_000094', 'organisation', 'task', 'People', 'person',"
         ' \'{"cardinality": "multiple"}\', 0, :u, :u)',
         id=INVENTORY_PERSON,
+        u=world.users["admin"],
+    )
+    await run(  # packet 155: a progress update of Research pipeline, for the revisions read
+        world.engine,
+        "INSERT INTO progress_update (id, project_id, author_id, body, updated_by)"
+        " VALUES (:id, :p, :u, 'Inventory', :u)",
+        id=INVENTORY_UPDATE,
+        p=RESEARCH,
         u=world.users["admin"],
     )
     guarded, raw = _spy(monkeypatch, "actor_snapshot"), _spy(monkeypatch, "read_snapshot")

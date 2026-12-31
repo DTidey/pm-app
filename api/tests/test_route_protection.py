@@ -69,6 +69,8 @@ async def test_every_api_route_is_protected() -> None:
             ("/api/v1/tasks/{task_id}", {"GET", "PATCH"}),
             # Packet 150: the project read and the project edit share their path.
             ("/api/v1/projects/{project_id}", {"GET", "PATCH"}),
+            # Packet 155: the update list and the publication share their path.
+            ("/api/v1/projects/{project_id}/updates", {"GET", "POST"}),
         ):
             assert _method_classes(app, path) == dict.fromkeys(methods, {ActivityClass.INTERACTIVE})
         for path in (
@@ -111,6 +113,11 @@ async def test_every_api_route_is_protected() -> None:
             "/api/v1/teams/{team_id}/board/people",
             "/api/v1/teams/{team_id}/board/projects",
             "/api/v1/team-boards",
+            # Packet 155: the progress update writes and the revisions.
+            "/api/v1/progress-updates/{update_id}/correct",
+            "/api/v1/progress-updates/{update_id}/withdraw",
+            "/api/v1/progress-updates/{update_id}/restore",
+            "/api/v1/progress-updates/{update_id}/revisions",
         ):
             assert activity_class(app, path) is ActivityClass.INTERACTIVE
         # Packet 031 AC10 (SES-01 item 4, DEC-45.11): the unread count is the poll endpoint.

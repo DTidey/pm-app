@@ -50,6 +50,7 @@ from pm.modules.my_tasks import service as my_tasks_service
 from pm.modules.my_tasks.schemas import MyTaskFilter, WorkOrigin
 from pm.modules.notifications import inbox as inbox_service
 from pm.modules.notifications.enums import InboxState
+from pm.modules.progress_updates import reading as updates_reading
 from pm.modules.projects import grant_reads, inactive_owners
 from pm.modules.projects import history as project_history
 from pm.modules.projects.enums import ArchiveScope, GranteeKind
@@ -216,6 +217,10 @@ def _worst_cases() -> list[tuple[str, list[Any]]]:
     # Packet 031: the inbox holds only a notification ID, under a context for each filter.
     for state in InboxState:
         cases.append((inbox_service.cursor_context(state), [largest]))
+    # Packet 155: the update list and the revisions hold only a row ID.
+    for include in (False, True):
+        cases.append((updates_reading.cursor_context(uuid.UUID(largest), include), [largest]))
+    cases.append((updates_reading.revision_context(uuid.UUID(largest)), [largest]))
     return cases
 
 
@@ -248,6 +253,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         "modules/fields/people.py",  # packet 094
         "modules/my_tasks/service.py",  # packet 024
         "modules/notifications/inbox.py",  # packet 031
+        "modules/progress_updates/reading.py",  # packet 155
         "modules/projects/grant_reads.py",  # packet 158
         "modules/projects/history.py",  # packet 154
         "modules/projects/inactive_owners.py",  # packet 096
@@ -279,8 +285,11 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         people_service.people_context(largest, largest),
         inactive_owners.CURSOR_CONTEXT,
         project_history.cursor_context(largest),
+        updates_reading.revision_context(largest),
         *(grant_reads.candidates_context(largest, kind) for kind in GranteeKind),
-    } | {inbox_service.cursor_context(state) for state in InboxState}
+    } | {inbox_service.cursor_context(state) for state in InboxState} | {
+        updates_reading.cursor_context(largest, include) for include in (False, True)
+    }
 
 
 # AC6 (review round 3): one character over the limit gives the exact 400 body before decoding
