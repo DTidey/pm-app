@@ -1,0 +1,77 @@
+## Summary
+
+- Spec: `docs/specs/158-grant-management-api.md`
+- Test plan: `docs/test-plans/158-grant-management-api.md`
+- PR draft path: `.ai/pr-description/158-grant-management-api.md`
+- Build packet I4-09b of `docs/specs/147-increment-4-design.md`, approved by DEC-62.18. The build plan marks it as risky, so it has its own PR.
+- Requirements covered: AC-01, AC-03, AC-12, AC-25 rule 20, AC-27 rules 17 and 18, AC-28, AC-29 rules 1 and 2, LIF-03, OPS-03, DEC-28.5, DEC-29.4, DEC-32.1, DEC-45.15, DEC-47.2, DEC-50.6, DEC-62.4, DEC-62.11, DEC-62.12, DEC-62.15 and DEC-62.18.
+- Behaviour change:
+  - The owner and administrators add and remove user and team grants, and change the project visibility, in every project state.
+  - Each change is an access change: one bump, `access.changed`, one audit row and one project history entry.
+  - Managers read the grant list and the grant candidates.
+  - The live watcher closes lost subscriptions and refetches team boards and inboxes with partial loss.
+
+## Changes
+
+- API:
+  - `api/src/pm/modules/projects/grants.py` (new): grant add and removal, `access_changed()` and `ACCESS_TIMEOUTS`.
+  - `api/src/pm/modules/projects/visibility.py` (new): the visibility change with `If-Match`.
+  - `api/src/pm/modules/projects/grant_reads.py` (new): the grant list and the candidates.
+  - `api/src/pm/modules/projects/router.py`, `schemas.py`, `enums.py`, `service.py` and `history.py`: the routes, the schemas, `GranteeKind`, `grant_views()` and the new history entries.
+  - `api/src/pm/modules/activity/enums.py`: four actions. `api/src/pm/common/problems.py`: `409 grant_exists` and the OpenAPI responses.
+  - `api/src/pm/live/affected.py`: the `_Before.undo()` branches. Docstrings of `team_affected.py` and `field_affected.py`.
+- Migration: `api/src/pm/db/migrations/versions/0020_project_grants.py`.
+- Tests:
+  - New: `test_project_grants_migration.py`, `test_project_grants_api.py`, `test_project_grants_access.py`, `test_project_grants_handoff.py` and `grant_support.py`.
+  - Updated: `test_access_migration.py` (grant privileges), `test_database.py` (head `0020`), `test_project_rag_migration.py` and `test_project_edit_migration.py` (action lists), and the five route and cursor inventories (appended).
+- Packet files: the spec, the test plan, this draft, `docs/changelog/unreleased/158-grant-management-api.md` and `log/158-grant-management-api.md`.
+- No web change. No new dependency. No change to a requirement document, the register, ARCHITECTURE.md, an ADR, spec 147 or the catalogue.
+
+## Tests
+
+- [x] AC1: Migration `0020` gives the runtime role exactly `SELECT, INSERT, DELETE` on `project_access_grant` and adds the four actions to `ck_activity_action`. It upgrades and downgrades as the spec states.
+- [x] AC2: `POST /grants` adds a user or a team grant with `201`. A suspended or missing user and a missing team get `422 invalid_reference`. A retired team gets `409 team_retired`. A duplicate gets `409 grant_exists`. A refusal changes nothing.
+- [x] AC3: `DELETE /grants/{grant_id}` deletes the grant row with `204`. A grant of another project or an unknown ID gets `404`, and nothing changes.
+- [x] AC4: `PUT /visibility` with `If-Match` changes the visibility and raises the revision. No `If-Match` gets `428`, a stale one `409`. The current visibility changes nothing.
+- [x] AC5: Every route allows the owner with the Contributor role and administrators, in every project state. Another reader gets `403`. A user who cannot read the project gets `404`. A grant to a Portfolio viewer gives read access and no role.
+- [x] AC6: Each write runs as an access change with the `Timeouts` of DEC-62.15. It bumps the disclosure revision once and writes the `access.changed` payload, one audit row and one history entry.
+- [x] AC7: `GET /grants` and `GET /grant-candidates` serve managers only. Candidates are enabled users or teams that are not retired, 20 for each page, with the ID and the name only.
+- [x] AC8: The AT-106 pairs pass through the grant route with controlled pauses. Removal first: the grantee's task edit gets `404`, and nothing commits. Edit first: it stays, and the next edit gets `404`. A RAG change commits in both orders.
+- [x] AC9: The watcher closes the subscriptions of a user who loses the project (AT-88). The AT-102 cases pass with the grant route.
+- [x] AC10: The undo branches give `view.refetch` to a team board or an inbox with partial loss. A view that keeps its data gets nothing.
+- [x] AC11: The AT-15 regression case passes. The removal of one of two routes keeps the task readable and writable. The removal of the last route denies the next read and edit.
+
+## Items for the approver
+
+- Migration number and `down_revision`:
+  - The migration is `0020`, as spec 147 section i. Its `down_revision` is `0017`.
+  - Packets 155 (`0018`) and 157 (`0019`) are also on `0017`. Two or more heads exist until they merge. Hermes re-points the `down_revision` of the packet that merges later.
+  - A sibling that changes `ck_activity_action` and merges first needs its actions added to the `0020` lists in the re-point round.
+- Access paths:
+  - Every route: `404` for a user who cannot read the project, then `403` for a non-manager. The checks run on the project row that the fresh actor reads, after `disclosure_revision` `FOR UPDATE`.
+  - Grants open a project through `project_visible()`, which already reads user and team grants. A retired team opens nothing (DEC-32.1). A grant never changes a role.
+  - Access management works on an archived project (LIF-03, DEC-62.4).
+- Purge and no-purge cases:
+  - Closed: the project board, project page and task page of a user who loses the project. Within 5 seconds of the commit.
+  - `view.refetch`: a team board that loses the cards of the project (AT-107), and an inbox whose notification readability changes.
+  - Nothing: a watcher who keeps the cards through ownership or a user grant, a grant on an organisation-visible project, and a task page that stays readable.
+  - The packet log records a mutation check with its command and output: without the undo branches, 8 undo and refetch tests fail.
+- AT-106 pairs:
+  - DEC-50.6, team grant and user grant routes: removal first, the grantee's edit gets `404`, nothing commits and the revision rises once. Edit first, it stays and the next edit gets `404`.
+  - The owner's RAG change against the grant route commits in both orders. It proves the order only.
+  - `test_at106_7_12_grant_removal_rejects_grantee_edit` passes as a regression.
+- P details of this spec: a visibility change also writes `project.changed {change: detail}`. A grant change writes none. A missing team gets `422 invalid_reference`.
+
+## Not in this PR (Follow-ups)
+
+- I4-10: the owner transfer route, `from_user_id` and `to_user_id`, and the history entry schema of `project.owner_changed`.
+- I4-11: the access screen. The WEB parts of AT-14.18 to AT-14.20, AT-88.13 and AT-107.21 to AT-107.27.
+- AT-45.2 (a grant change does not refresh a written update) needs I4-05 (packet 155). The packet that merges later adds it.
+- Other manager tabs do not see a grant change live. I4-11 can refetch the access section after its own write.
+- ARCHITECTURE.md 4.5 and 6.4: the grant routes, the access-change `Timeouts` in use and the undo branches, for the next docs packet.
+
+## Checks
+
+- To record: the checks run on the final tip after the merge of `origin/main`.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)

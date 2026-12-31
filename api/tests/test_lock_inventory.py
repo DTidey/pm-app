@@ -303,6 +303,10 @@ SITES: dict[Site, list[str]] = {
     # Packet 150: a project history entry has no `task_id`, so its foreign key check locks no task
     # row. The project edit locks only `disclosure_revision`, the project row and the outbox.
     ("pm.modules.activity.service", "record_project_activity", "insert activity"): ["other table"],
+    # Packet 158: a grant add locks the grantee user or team row FOR SHARE (DEC-29.4 step 5),
+    # after `disclosure_revision` and the project row. No column or task row.
+    ("pm.modules.projects.grants", "_grantee_user", "for"): ["other table"],
+    ("pm.modules.projects.grants", "_grantee_team", "for"): ["other table"],
 }
 
 

@@ -27,6 +27,7 @@ from pm.modules.activity.enums import ActivityAction, Audience
 from pm.modules.activity.models import activity
 from pm.modules.projects.models import project
 from pm.modules.projects.schemas import ProjectHistoryPage
+from pm.modules.teams.models import team
 from pm.policy.actions import Action, ProjectRecord, authorize
 from pm.policy.actor import Actor
 from pm.policy.errors import ForbiddenError, NotFoundError
@@ -35,8 +36,18 @@ from pm.policy.snapshot import actor_snapshot
 
 # The project actions that this reader can show. A row of another action, for example one that a
 # later revision adds and a downgrade keeps (NOT VALID), is left out of the page and the total.
+# Packet 158: migration 0020 allows `project.owner_changed`, but its writer and its entry schema
+# come with I4-10.
+NOT_YET_READABLE = frozenset({ActivityAction.PROJECT_OWNER_CHANGED})
 READABLE_ACTIONS = tuple(
-    sorted(action.value for action in ActivityAction if action.value.startswith("project."))
+    sorted(
+        action.value
+        for action in ActivityAction
+        if action.value.startswith("project.") and action not in NOT_YET_READABLE
+    )
+)
+GRANT_ACTIONS = frozenset(
+    {ActivityAction.PROJECT_GRANT_ADDED, ActivityAction.PROJECT_GRANT_REMOVED}
 )
 
 
@@ -80,17 +91,47 @@ async def _after(
     return anchor
 
 
-def _entry(row: Any, names: dict[uuid.UUID, str]) -> dict[str, Any]:
+def _grantee(details: dict[str, Any]) -> tuple[str, uuid.UUID]:
+    """Packet 158: the grantee kind and ID of a grant entry."""
+    return details["grantee_type"], uuid.UUID(details["grantee_id"])
+
+
+async def _names(connection: AsyncConnection, shown: list[Any]) -> dict[tuple[str, uuid.UUID], str]:
+    """The current names of the actors and of the grantees of grant entries (packet 158)."""
+    wanted: dict[str, set[uuid.UUID]] = {"user": {row.actor_id for row in shown}, "team": set()}
+    for row in shown:
+        if row.action in GRANT_ACTIONS:
+            kind, grantee_id = _grantee(row.details)
+            wanted[kind].add(grantee_id)
+    people = select(user.c.id, user.c.name).where(user.c.id.in_(wanted["user"]))
+    found = {("user", r.id): r.name for r in (await connection.execute(people)).all()}
+    if wanted["team"]:
+        teams = select(team.c.id, team.c.name).where(team.c.id.in_(wanted["team"]))
+        found |= {("team", r.id): r.name for r in (await connection.execute(teams)).all()}
+    return found
+
+
+def _entry(row: Any, names: dict[tuple[str, uuid.UUID], str]) -> dict[str, Any]:
     """One entry as the schema input. The details of each action are its own keys."""
     entry: dict[str, Any] = {
         "id": row.id,
         "occurred_at": row.occurred_at,
         "action": row.action,
-        "actor": {"id": row.actor_id, "name": names.get(row.actor_id, "")},
+        "actor": {"id": row.actor_id, "name": names.get(("user", row.actor_id), "")},
     }
     details = row.details
     if row.action == ActivityAction.PROJECT_RAG_CHANGED:
         entry.update(rating=details["rating"], reason=details["reason"])
+        return entry
+    if row.action in GRANT_ACTIONS:
+        kind, grantee_id = _grantee(details)
+        grantee = {"id": grantee_id, "name": names.get((kind, grantee_id), "")}
+        entry.update(grantee_type=kind, grantee=grantee)
+        return entry
+    if row.action == ActivityAction.PROJECT_VISIBILITY_CHANGED:
+        entry.update(
+            from_visibility=details["from_visibility"], to_visibility=details["to_visibility"]
+        )
         return entry
     entry.update(fields=details["fields"])
     if row.action == ActivityAction.PROJECT_LIFECYCLE_CHANGED:
@@ -114,8 +155,7 @@ async def project_history(
         total = await connection.scalar(select(func.count()).select_from(entries.subquery()))
         rows = list((await connection.execute(page)).all())
         shown = rows[:limit]
-        people = select(user.c.id, user.c.name).where(user.c.id.in_({r.actor_id for r in shown}))
-        names = {person.id: person.name for person in (await connection.execute(people)).all()}
+        names = await _names(connection, shown)
     next_cursor = encode_cursor(context, [str(shown[-1].id)]) if len(rows) > limit else None
     items = [_entry(row, names) for row in shown]
     return ProjectHistoryPage.model_validate(

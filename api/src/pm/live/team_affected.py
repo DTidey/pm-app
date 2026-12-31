@@ -9,6 +9,8 @@ between the state before and the state after the changes. A place is a project l
 team, as in `scope_visible()`: each project that holds an unarchived task of the team, and the
 operational work of the team. Both states use the same policy inputs as the inbox rule
 (`pm.live.affected`): the state before undoes the role, membership and retirement changes.
+Packet 158: it also undoes grant and visibility changes. A `{kind, project_id}` visibility
+payload is not a whole-state change, so its undo branch decides the cards of that project.
 
 A task move (a team change or a project link) is not undone here. The move sends its own
 `task.left_board` and `column.changed` frames on the team boards (AC-27 rule 12). A change that

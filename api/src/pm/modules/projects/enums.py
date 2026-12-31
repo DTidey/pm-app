@@ -55,3 +55,10 @@ class RagRating(StrEnum):
 
 RAG_COLOURS = (RagRating.RED, RagRating.AMBER, RagRating.GREEN)  # the stored values
 RAG_REASON_MAX = 500  # PR-02 (C, DEC-62.11)
+
+
+class GranteeKind(StrEnum):
+    """Packet 158 (spec 147 section d): the grantee of a grant and the kind of a candidate page."""
+
+    USER = "user"
+    TEAM = "team"

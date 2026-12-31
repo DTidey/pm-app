@@ -489,3 +489,19 @@ RAG_RESPONSES: dict[int | str, dict[str, Any]] = {
     },
     **IF_MATCH_REQUIRED_RESPONSE,
 }
+
+
+# Packet 158 (spec 147 section d): the unique grant indexes already hold this grantee.
+GRANT_EXISTS: dict[str, Any] = {
+    "type": "grant_exists",
+    "title": "The project already has a grant to this user or team.",
+    "status": 409,
+}
+GRANT_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **INVALID_REFERENCE_RESPONSE,
+    **conflict_response(TEAM_RETIRED, GRANT_EXISTS),
+}
+VISIBILITY_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **REVISION_CONFLICT_RESPONSE,
+    **IF_MATCH_REQUIRED_RESPONSE,
+}

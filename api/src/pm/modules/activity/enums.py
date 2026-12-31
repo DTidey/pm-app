@@ -30,6 +30,12 @@ class ActivityAction(StrEnum):
     # Packet 154 (PR-05, migration 0017): the rating and its reason. PR-05 keeps the reason in the
     # entry. The audience is the owner and administrators, as above.
     PROJECT_RAG_CHANGED = "project.rag_changed"
+    # Packet 158 (spec 147 section d, DEC-62.12, migration 0020): the grant and visibility changes.
+    # The details hold IDs and visibility values only. I4-10 writes `project.owner_changed`.
+    PROJECT_GRANT_ADDED = "project.grant_added"
+    PROJECT_GRANT_REMOVED = "project.grant_removed"
+    PROJECT_VISIBILITY_CHANGED = "project.visibility_changed"
+    PROJECT_OWNER_CHANGED = "project.owner_changed"
 
 
 class Audience(StrEnum):

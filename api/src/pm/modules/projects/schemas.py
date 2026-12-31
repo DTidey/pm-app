@@ -21,6 +21,7 @@ from pm.common.text import StorableText
 from pm.modules.projects.enums import (
     PROJECT_NAME_MAX,
     RAG_REASON_MAX,
+    GranteeKind,
     LifecycleStatus,
     Priority,
     RagRating,
@@ -168,6 +169,50 @@ class GrantView(_Strict):
     grantee: NamedRef
 
 
+class GrantCreate(_Strict):
+    """Packet 158 (AC-12, spec 147 section d): `POST /api/v1/projects/{project_id}/grants`. The
+    body names exactly one grantee, a user or a team. A grant never confers a role (AC-01)."""
+
+    user_id: uuid.UUID | None = None
+    team_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def _one_grantee(self) -> Self:
+        if (self.user_id is None) == (self.team_id is None):
+            raise ValueError("name exactly one of user_id and team_id")
+        return self
+
+
+class GrantList(_Strict):
+    """Packet 158 (AC-12): the grants of a project, oldest first. Managers only. No limit
+    (DEC-62.11)."""
+
+    items: list[GrantView]
+
+
+class GrantCandidate(_Strict):
+    """Packet 158 (spec 147 section d): an enabled user or a team that is not retired. The ID and
+    the name only."""
+
+    id: uuid.UUID
+    name: str
+
+
+class GrantCandidatePage(_Strict):
+    """Packet 158: 20 candidates for each page, by name. No total."""
+
+    kind: GranteeKind
+    items: list[GrantCandidate]
+    next_cursor: str | None
+
+
+class VisibilityChange(_Strict):
+    """Packet 158 (AC-03, DEC-62.4): `PUT /api/v1/projects/{project_id}/visibility` with
+    `If-Match`."""
+
+    visibility: Visibility
+
+
 class ProjectManagerView(ProjectView):
     revision: int
     grants: list[GrantView]
@@ -229,8 +274,30 @@ class RagChangedEntry(_HistoryEntry):
     reason: str
 
 
+class GrantChangedEntry(_HistoryEntry):
+    """Packet 158 (DEC-62.12): a grant added or removed, with its grantee. The entry stores the
+    grantee ID only. The name is the current one at each read."""
+
+    action: Literal["project.grant_added", "project.grant_removed"]
+    grantee_type: GranteeKind
+    grantee: NamedRef
+
+
+class VisibilityChangedEntry(_HistoryEntry):
+    """Packet 158 (DEC-62.12): the visibility before and after the change."""
+
+    action: Literal["project.visibility_changed"]
+    from_visibility: Visibility
+    to_visibility: Visibility
+
+
 ProjectHistoryEntry = Annotated[
-    ProjectEditedEntry | LifecycleChangedEntry | RagChangedEntry, Field(discriminator="action")
+    ProjectEditedEntry
+    | LifecycleChangedEntry
+    | RagChangedEntry
+    | GrantChangedEntry
+    | VisibilityChangedEntry,
+    Field(discriminator="action"),
 ]
 
 

@@ -1,0 +1,46 @@
+# Packet 158: grant management API
+
+## 2026-12-30: build choices
+
+- Migration number: spec 147, section i, gives I4-09b `0020`. Packets 155 and 157 hold `0018` and `0019` on parallel branches. So `0020` is on `0017`, the head at `fc78745`. Hermes re-points the packet that merges later.
+- Migration content: the `0005` pattern for the grants (`_runtime_role()`, revoke on downgrade). The `0017` pattern for `ck_activity_action` (`NOT VALID` on downgrade).
+- `project.owner_changed` joins the enum, because the migration test compares the action list with the enum. The history reader leaves it out until I4-10 adds the entry schema.
+- Undo dispatch: by `kind`. A team grant payload `{kind, project_id, team_id}` matches no key-based branch on main. Without the `kind` branch, the undo did nothing for it.
+- Grant undo: a dictionary from `ProjectGrant` to "present before". The undo runs newest first, so the oldest change of one grant writes last and decides. The before-state actor then gets `restored_grants` and `hidden_grants`, which never overlap.
+- Visibility undo: the payload holds `project_id` only (spec 147). `_starts()` reads the snapshot visibility of each named project. Each payload swaps the value. This is exact only if every payload changes the value, so the route writes nothing for an unchanged visibility.
+- `team_boards_affected()` needs no own code change. It calls `_starts()` and `_Before.undo()`, so the new branches apply. A `{kind, project_id}` payload is not kind-only, so `_whole_state()` stays false.
+- `views_affected()` needs no branch. A grant or visibility change hides no field from a view that stays readable.
+- Project page: a visibility change writes `project.changed {change: detail}` with `changed_keys` `["visibility"]`. A grant change writes no `project.changed`. Viewers then get no event for a manager-only change (AC-27 rule 9).
+- Lock modes: the project row `FOR SHARE` for a grant change, because no project column changes. `FOR NO KEY UPDATE` for the visibility change. The grantee row `FOR SHARE` at step 5, so a suspension or a retirement is ordered with the add.
+- Check order: lock and read (`404`), then `project.manage_access` (`403`), then the body checks (`422`, `409`). A denied user learns nothing about the grantee.
+- Grant removal: the `DELETE` also matches `project_id`, so a grant of another project gets `404` and stays.
+- Inventory tests: the new routes are appended to the dictionaries and sets. The cursor caller list is sorted, so `grant_reads.py` takes its sorted place. The write inventory uses `outsider` as the grantee, because earlier entries retire Data and suspend `stranger`.
+- AT-102: `test_project_grants_handoff.py` reruns the packet 080 cases with `_remove` patched to the grant route. Its commit clock follows `DELETE FROM project_access_grant`.
+- Shared `.venv`: the editable install points at the main checkout. Every Python run used `PYTHONPATH=api/src` and `UV_NO_SYNC=1`.
+
+## 2026-12-30: fixes after the first full test run
+
+- The first full `make test` found 3 failures from this packet. All three are fixed.
+- `test_change_scan_yields_every_budget`: the first visibility scan of `_starts()` read every change in one event-loop turn. The scan is now one paced pass, shared by every case. The test counts one more pass over the changes.
+- `test_every_lock_site_is_listed`: the grantee row locks of the grant add join `SITES` as "other table" sites. Spec 035 is a merged packet, so this packet does not edit it.
+- `test_readme_grants_match_migrations`: the README grant list now gives `SELECT, INSERT, DELETE` on `project_access_grant`.
+- `bandit` flagged an `assert` in `grants.py`. A null team now gets `422 invalid_reference` instead.
+
+## 2026-12-30: review round 2
+
+- The task page joins the closure test of the grant route. A parametrised test covers both purge paths, the grant removal and the change to restricted. The loser's project board, project page and task page close, and its inbox gets `view.refetch`. The keeper gets no closure and no refetch. A visibility change gives the keeper's project page its `detail` frame.
+- A non-manager who names a missing user, a suspended user or a retired team gets `403`. The authority check runs before the grantee checks.
+- The granted Portfolio viewer gets `404` on the task read and the task edit, and `403` on the task create. Each test now pins one status.
+- Mixed undo: a visibility change and a grant removal of one project in one examination. The test evaluates `project_visible()` on the database for the before-state actors.
+- The candidate text limit: 200 characters pass, 201 get `422`.
+- Mutation check. The three `kind` branches of `_Before.undo()` were removed from a copy, the tests ran, and the file was restored from `/dev/shm/p158-affected.py`. `git diff --quiet HEAD -- api/src/pm/live/affected.py` then reported no difference. Command:
+  `UV_NO_SYNC=1 PYTHONPATH=$PWD/api/src uv run --no-sync pytest api/tests/test_project_grants_access.py -q -k "refetch or at107 or purge_paths or mixed"`
+  Output, the failed tests:
+  - `test_undo_mixed_visibility_and_grant`
+  - `test_purge_paths_close_every_lost_view[grant-removal]`
+  - `test_purge_paths_close_every_lost_view[visibility-restrict]`
+  - `test_at107_removal_refetches_team_board`
+  - `test_visibility_restricted_refetches_team_board`
+  - `test_removal_refetches_inbox_only_when_affected`
+  - `test_grant_added_refetches_inbox`
+  - `test_mixed_restrict_then_removal_refetches_once`

@@ -50,9 +50,9 @@ from pm.modules.my_tasks import service as my_tasks_service
 from pm.modules.my_tasks.schemas import MyTaskFilter, WorkOrigin
 from pm.modules.notifications import inbox as inbox_service
 from pm.modules.notifications.enums import InboxState
+from pm.modules.projects import grant_reads, inactive_owners
 from pm.modules.projects import history as project_history
-from pm.modules.projects import inactive_owners
-from pm.modules.projects.enums import ArchiveScope
+from pm.modules.projects.enums import ArchiveScope, GranteeKind
 from pm.modules.projects.service import cursor_context
 from pm.modules.search import service as search_service
 from pm.modules.tasks import assignees as assignees_service
@@ -191,6 +191,9 @@ def _worst_cases() -> list[tuple[str, list[Any]]]:
     cases.append((inactive_owners.CURSOR_CONTEXT, [largest]))
     # Packet 154: the project history holds one activity ID.
     cases.append((project_history.cursor_context(uuid.UUID(largest)), [largest]))
+    # Packet 158: the grant candidates hold one user or team ID.
+    for kind in GranteeKind:
+        cases.append((grant_reads.candidates_context(uuid.UUID(largest), kind), [largest]))
     # Packet 077: the discussion holds only a comment ID.
     cases.append((comments_reading.cursor_context(uuid.UUID(largest)), [largest]))
     # Packet 077 round 2: the preview comments hold a comment ID and two revisions.
@@ -245,6 +248,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         "modules/fields/people.py",  # packet 094
         "modules/my_tasks/service.py",  # packet 024
         "modules/notifications/inbox.py",  # packet 031
+        "modules/projects/grant_reads.py",  # packet 158
         "modules/projects/history.py",  # packet 154
         "modules/projects/inactive_owners.py",  # packet 096
         "modules/projects/service.py",
@@ -275,6 +279,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         people_service.people_context(largest, largest),
         inactive_owners.CURSOR_CONTEXT,
         project_history.cursor_context(largest),
+        *(grant_reads.candidates_context(largest, kind) for kind in GranteeKind),
     } | {inbox_service.cursor_context(state) for state in InboxState}
 
 

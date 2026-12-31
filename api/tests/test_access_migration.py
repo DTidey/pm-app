@@ -23,7 +23,8 @@ EXPECTED_GRANTS = {
     "team_membership": {"SELECT", "INSERT", "DELETE"},
     # Packet 012 (revision 0004) adds INSERT for POST /api/v1/projects. Still no DELETE.
     "project": {"SELECT", "INSERT", "UPDATE"},
-    "project_access_grant": {"SELECT"},
+    # Packet 158 (revision 0020) adds the grant writes of the grant routes. Still no UPDATE.
+    "project_access_grant": {"SELECT", "INSERT", "DELETE"},
     "disclosure_revision": {"SELECT", "UPDATE"},
 }
 ACCESS_TABLES = tuple(EXPECTED_GRANTS)
@@ -85,12 +86,14 @@ def test_runtime_role_access_privileges(owner_engine: Engine) -> None:
     assert {table: _granted(owner_engine, table) for table in ACCESS_TABLES} == EXPECTED_GRANTS
 
 
-# AC1 adversarial: the runtime role cannot add grants, or delete a project or a team. Packet 018
+# AC1 adversarial: the runtime role cannot change grants, or delete a project or a team. Packet 018
 # (revision 0005) allows membership writes, so a team delete replaces the membership insert.
+# Packet 158 (revision 0020) allows grant inserts and deletes, so a grant update replaces the
+# insert.
 @pytest.mark.parametrize(
     "statement",
     [
-        "INSERT INTO project_access_grant (id) VALUES (gen_random_uuid())",
+        "UPDATE project_access_grant SET created_by = created_by",
         "DELETE FROM team",
         "DELETE FROM project",
         "DELETE FROM disclosure_revision",

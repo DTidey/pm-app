@@ -2,7 +2,8 @@
 `POST /api/v1/projects` (interactive, AC-05, packet 012). Packet 150: `PATCH
 /api/v1/projects/{project_id}` with `If-Match` (AC-10, PR-02). Packet 154: `PUT
 /api/v1/projects/{project_id}/rag` with `If-Match` (PR-05, AC-10 notes 2 to 5) and `GET
-/api/v1/projects/{project_id}/history` (AC-10 note 6, DEC-62.12).
+/api/v1/projects/{project_id}/history` (AC-10 note 6, DEC-62.12). Packet 158: the grant
+routes, the visibility change and the access reads (AC-12, AC-03, spec 147 section d).
 
 Thin routes: the service applies the policy selectors (POL-01). No table import here
 (import-linter, ARCHITECTURE.md 4.5).
@@ -18,16 +19,32 @@ from fastapi import APIRouter, Header, Query, Request, Response, status
 from pm.common.pagination import DEFAULT_LIMIT, MAX_LIMIT
 from pm.common.problems import (
     FORBIDDEN_RESPONSE,
+    GRANT_RESPONSES,
     INVALID_CURSOR_RESPONSE,
     NOT_FOUND_RESPONSE,
     PROJECT_EDIT_RESPONSES,
     RAG_RESPONSES,
     UNAUTHENTICATED_RESPONSE,
+    VISIBILITY_RESPONSES,
     WRITE_RESPONSES,
 )
-from pm.modules.projects import edit, history, inactive_owners, rag, service
-from pm.modules.projects.enums import ArchiveScope
+from pm.common.text import StorableText
+from pm.modules.projects import (
+    edit,
+    grant_reads,
+    grants,
+    history,
+    inactive_owners,
+    rag,
+    service,
+    visibility,
+)
+from pm.modules.projects.enums import ArchiveScope, GranteeKind
 from pm.modules.projects.schemas import (
+    GrantCandidatePage,
+    GrantCreate,
+    GrantList,
+    GrantView,
     InactiveOwnerPage,
     ProjectCreate,
     ProjectHistoryPage,
@@ -36,9 +53,13 @@ from pm.modules.projects.schemas import (
     ProjectUpdate,
     ProjectView,
     RagChange,
+    VisibilityChange,
 )
 from pm.modules.tasks.router import expected_revision
 from pm.policy.dependencies import InteractiveActor
+
+# Packet 158: the longest name text of a candidate search, as `PEOPLE_TEXT_MAX`.
+CANDIDATE_TEXT_MAX = 200
 
 router = APIRouter(prefix="/api/v1", tags=["projects"])
 
@@ -136,6 +157,86 @@ async def project_history(
     with the Contributor role and administrators only, checked at each request."""
     engine = request.app.state.engine
     return await history.project_history(engine, actor, project_id, limit, cursor)
+
+
+@router.get(
+    "/projects/{project_id}/grants",
+    responses={**UNAUTHENTICATED_RESPONSE, **FORBIDDEN_RESPONSE, **NOT_FOUND_RESPONSE},
+)
+async def list_grants(
+    request: Request, actor: InteractiveActor, project_id: uuid.UUID
+) -> GrantList:
+    """Packet 158 (AC-12): the grants of the project, oldest first. Managers only."""
+    return await grant_reads.list_grants(request.app.state.engine, actor, project_id)
+
+
+@router.post(
+    "/projects/{project_id}/grants",
+    status_code=status.HTTP_201_CREATED,
+    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **GRANT_RESPONSES},
+)
+async def add_grant(
+    request: Request, actor: InteractiveActor, project_id: uuid.UUID, body: GrantCreate
+) -> GrantView:
+    """Packet 158 (AC-12, AC-01): the owner or an administrator grants read access to an enabled
+    user or a team that is not retired, in every project state. No role changes."""
+    return await grants.add_grant(request.app.state.engine, actor.user_id, project_id, body)
+
+
+@router.delete(
+    "/projects/{project_id}/grants/{grant_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE},
+)
+async def remove_grant(
+    request: Request, actor: InteractiveActor, project_id: uuid.UUID, grant_id: uuid.UUID
+) -> None:
+    """Packet 158 (AC-12): the owner or an administrator removes a grant of the project."""
+    await grants.remove_grant(request.app.state.engine, actor.user_id, project_id, grant_id)
+
+
+@router.put(
+    "/projects/{project_id}/visibility",
+    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **VISIBILITY_RESPONSES},
+)
+async def set_project_visibility(
+    request: Request,
+    response: Response,
+    actor: InteractiveActor,
+    project_id: uuid.UUID,
+    body: VisibilityChange,
+    if_match: Annotated[str | None, Header()] = None,
+) -> ProjectManagerView:
+    """Packet 158 (AC-03, DEC-62.4): the owner or an administrator changes the visibility, in
+    every project state. `If-Match` holds `revision`. The `ETag` header holds the revision."""
+    expected = expected_revision(if_match)
+    engine = request.app.state.engine
+    updated = await visibility.set_visibility(engine, actor.user_id, project_id, expected, body)
+    response.headers["ETag"] = f'"{updated.revision}"'
+    return updated
+
+
+@router.get(
+    "/projects/{project_id}/grant-candidates",
+    responses={
+        **UNAUTHENTICATED_RESPONSE,
+        **FORBIDDEN_RESPONSE,
+        **NOT_FOUND_RESPONSE,
+        **INVALID_CURSOR_RESPONSE,
+    },
+)
+async def grant_candidates(
+    request: Request,
+    actor: InteractiveActor,
+    project_id: uuid.UUID,
+    kind: GranteeKind,
+    q: Annotated[StorableText | None, Query(max_length=CANDIDATE_TEXT_MAX)] = None,
+    cursor: str | None = None,
+) -> GrantCandidatePage:
+    """Packet 158 (spec 147 section d): 20 enabled users or teams that are not retired for each
+    page, by name, with the ID and the name only. Managers only."""
+    engine = request.app.state.engine
+    return await grant_reads.grant_candidates(engine, actor, project_id, kind, q or None, cursor)
 
 
 @router.get(

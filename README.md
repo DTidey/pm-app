@@ -129,7 +129,7 @@ GRANT SELECT, INSERT, DELETE ON login_request TO <runtime-user>;
 GRANT SELECT, INSERT, UPDATE ON team TO <runtime-user>;
 GRANT SELECT, INSERT, DELETE ON team_membership TO <runtime-user>;
 GRANT SELECT, INSERT, UPDATE ON project TO <runtime-user>;
-GRANT SELECT ON project_access_grant TO <runtime-user>;
+GRANT SELECT, INSERT, DELETE ON project_access_grant TO <runtime-user>;
 GRANT SELECT, UPDATE ON disclosure_revision TO <runtime-user>;
 GRANT SELECT, INSERT, UPDATE ON task TO <runtime-user>;
 GRANT USAGE ON project_display_number_seq TO <runtime-user>;
