@@ -33,6 +33,7 @@ from grant_support import add_grant, put_visibility, remove_grant
 from identity_support import Browser
 from inbox_support import mark_all_read, mark_read, notify
 from link_support import link
+from owner_support import put_owner
 from pm.operator.access_fixture import project_id
 from pm.policy import write
 from pm.policy.dependencies import InteractiveActor
@@ -266,6 +267,11 @@ REQUESTS: dict[tuple[str, str], Call] = {
     ("DELETE", "/api/v1/projects/{project_id}/grants/{grant_id}"): _remove_grant,
     ("PUT", "/api/v1/projects/{project_id}/visibility"): lambda b, w, m: put_visibility(
         b, project_id("Private budget"), "organisation"
+    ),
+    # Packet 165: the owner transfer, an access change through the helper. The visibility change
+    # above raised the revision of Private budget to 2.
+    ("PUT", "/api/v1/projects/{project_id}/owner"): lambda b, w, m: put_owner(
+        b, project_id("Private budget"), w.users["contributor"], if_match=2
     ),
 }
 

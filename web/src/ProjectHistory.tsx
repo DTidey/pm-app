@@ -134,6 +134,11 @@ function granteeText(entry: { grantee_type: "user" | "team"; grantee: { name: st
   return `the ${entry.grantee_type === "team" ? "team" : "user"} ${name}`;
 }
 
+function personText(person: { name: string }): string {
+  const name = person.name.trim();
+  return name === "" ? "a user" : name;
+}
+
 function EntryText({ entry }: { entry: ProjectHistoryEntry }) {
   switch (entry.action) {
     case "project.rag_changed":
@@ -158,6 +163,9 @@ function EntryText({ entry }: { entry: ProjectHistoryEntry }) {
       return <>{`removed access from ${granteeText(entry)}.`}</>;
     case "project.visibility_changed":
       return <>{`changed the visibility to ${VISIBILITY_LABELS[entry.to_visibility] ?? "another value"}.`}</>;
+    // Packet 165 (DEC-62.12): the owner transfer names both owners. An empty name never shows the ID.
+    case "project.owner_changed":
+      return <>{`transferred the ownership from ${personText(entry.from_owner)} to ${personText(entry.to_owner)}.`}</>;
     default:
       // Packet 158: an action that this page does not know, for example one of a later packet.
       // A neutral text, and no field of the entry is read.

@@ -216,6 +216,21 @@ class VisibilityChange(_Strict):
     visibility: Visibility
 
 
+class OwnerChange(_Strict):
+    """Packet 165 (AC-12, D-02, DEC-62.3): `PUT /api/v1/projects/{project_id}/owner` with
+    `If-Match`. The new owner is an enabled Contributor or administrator."""
+
+    user_id: uuid.UUID
+
+
+class OwnerCandidatePage(_Strict):
+    """Packet 165: 20 enabled Contributors and administrators for each page, by name, without the
+    current owner. The ID and the name only. No total."""
+
+    items: list[GrantCandidate]
+    next_cursor: str | None
+
+
 class ProjectManagerView(ProjectView):
     revision: int
     grants: list[GrantView]
@@ -294,12 +309,22 @@ class VisibilityChangedEntry(_HistoryEntry):
     to_visibility: Visibility
 
 
+class OwnerChangedEntry(_HistoryEntry):
+    """Packet 165 (DEC-62.12): the former and the new owner. The entry stores the IDs only. The
+    names are the current ones at each read."""
+
+    action: Literal["project.owner_changed"]
+    from_owner: NamedRef
+    to_owner: NamedRef
+
+
 ProjectHistoryEntry = Annotated[
     ProjectEditedEntry
     | LifecycleChangedEntry
     | RagChangedEntry
     | GrantChangedEntry
-    | VisibilityChangedEntry,
+    | VisibilityChangedEntry
+    | OwnerChangedEntry,
     Field(discriminator="action"),
 ]
 

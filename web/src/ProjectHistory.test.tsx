@@ -49,8 +49,8 @@ test("a grant entry with an empty name shows a neutral grantee and no ID", async
 
 test("an unknown action without fields shows a neutral text and does not fail", async () => {
   const texts = await shown([
-    { ...BASE, id: "h2", action: "project.owner_changed" },
-    { ...BASE, id: "h1", action: "project.something_new" },
+    { ...BASE, id: "h2", action: "project.something_new" },
+    { ...BASE, id: "h1", action: "project.something_newer" },
   ]);
   expect(texts).toHaveLength(2);
   expect(texts.every((text) => text.endsWith("changed the project."))).toBe(true);
@@ -73,4 +73,29 @@ test("the RAG, status and edit entries keep their text", async () => {
   expect(texts[0]).toContain("Reason: Budget cut");
   expect(texts[1]).toContain("changed the status from Planned to Active (status).");
   expect(texts[2]).toContain("edited the name, target date.");
+});
+
+// Packet 165 (DEC-62.12, AT-39 historical references): the owner entry names both owners with
+// their current names. An empty name shows a neutral text, never the ID
+test("the owner entry names the former and the new owner, never an ID", async () => {
+  const texts = await shown([
+    {
+      ...BASE,
+      id: "h2",
+      action: "project.owner_changed",
+      from_owner: { id: USER_ID, name: "Robin" },
+      to_owner: { id: TEAM_ID, name: "" },
+    },
+    {
+      ...BASE,
+      id: "h1",
+      action: "project.owner_changed",
+      from_owner: { id: TEAM_ID, name: "Sam" },
+      to_owner: { id: USER_ID, name: "Robin" },
+    },
+  ]);
+  expect(texts[0]).toContain(`${OWNER.name} transferred the ownership from Robin to a user.`);
+  expect(texts[1]).toContain("transferred the ownership from Sam to Robin.");
+  expect(texts.join(" ")).not.toContain(USER_ID);
+  expect(texts.join(" ")).not.toContain(TEAM_ID);
 });

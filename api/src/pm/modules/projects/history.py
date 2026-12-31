@@ -36,15 +36,10 @@ from pm.policy.snapshot import actor_snapshot
 
 # The project actions that this reader can show. A row of another action, for example one that a
 # later revision adds and a downgrade keeps (NOT VALID), is left out of the page and the total.
-# Packet 158: migration 0020 allows `project.owner_changed`, but its writer and its entry schema
-# come with I4-10.
-NOT_YET_READABLE = frozenset({ActivityAction.PROJECT_OWNER_CHANGED})
+# Packet 165: `project.owner_changed` has its writer and its entry schema, so every project action
+# of the enum is readable.
 READABLE_ACTIONS = tuple(
-    sorted(
-        action.value
-        for action in ActivityAction
-        if action.value.startswith("project.") and action not in NOT_YET_READABLE
-    )
+    sorted(action.value for action in ActivityAction if action.value.startswith("project."))
 )
 GRANT_ACTIONS = frozenset(
     {ActivityAction.PROJECT_GRANT_ADDED, ActivityAction.PROJECT_GRANT_REMOVED}
@@ -96,6 +91,11 @@ def _grantee(details: dict[str, Any]) -> tuple[str, uuid.UUID]:
     return details["grantee_type"], uuid.UUID(details["grantee_id"])
 
 
+def _owners(details: dict[str, Any]) -> tuple[uuid.UUID, uuid.UUID]:
+    """Packet 165: the former and the new owner of an owner entry."""
+    return uuid.UUID(details["from_user_id"]), uuid.UUID(details["to_user_id"])
+
+
 async def _names(connection: AsyncConnection, shown: list[Any]) -> dict[tuple[str, uuid.UUID], str]:
     """The current names of the actors and of the grantees of grant entries (packet 158)."""
     wanted: dict[str, set[uuid.UUID]] = {"user": {row.actor_id for row in shown}, "team": set()}
@@ -103,6 +103,8 @@ async def _names(connection: AsyncConnection, shown: list[Any]) -> dict[tuple[st
         if row.action in GRANT_ACTIONS:
             kind, grantee_id = _grantee(row.details)
             wanted[kind].add(grantee_id)
+        elif row.action == ActivityAction.PROJECT_OWNER_CHANGED:  # packet 165
+            wanted["user"] |= set(_owners(row.details))
     people = select(user.c.id, user.c.name).where(user.c.id.in_(wanted["user"]))
     found = {("user", r.id): r.name for r in (await connection.execute(people)).all()}
     if wanted["team"]:
@@ -127,6 +129,13 @@ def _entry(row: Any, names: dict[tuple[str, uuid.UUID], str]) -> dict[str, Any]:
         kind, grantee_id = _grantee(details)
         grantee = {"id": grantee_id, "name": names.get((kind, grantee_id), "")}
         entry.update(grantee_type=kind, grantee=grantee)
+        return entry
+    if row.action == ActivityAction.PROJECT_OWNER_CHANGED:
+        old, new = _owners(details)
+        entry.update(
+            from_owner={"id": old, "name": names.get(("user", old), "")},
+            to_owner={"id": new, "name": names.get(("user", new), "")},
+        )
         return entry
     if row.action == ActivityAction.PROJECT_VISIBILITY_CHANGED:
         entry.update(

@@ -603,3 +603,28 @@ VISIBILITY_RESPONSES: dict[int | str, dict[str, Any]] = {
     **REVISION_CONFLICT_RESPONSE,
     **IF_MATCH_REQUIRED_RESPONSE,
 }
+
+
+# Packet 165 (spec 147 section d): an owner transfer that names the current owner.
+OWNER_UNCHANGED: dict[str, Any] = {
+    "type": "owner_unchanged",
+    "title": "The user is the owner of the project.",
+    "status": 422,
+}
+OWNER_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **VISIBILITY_RESPONSES,
+    422: {
+        "description": "The body is not valid (`detail` list), the user is not an enabled"
+        " Contributor or administrator, or the user is the owner of the project.",
+        "content": {
+            MEDIA_TYPE: {
+                "examples": {
+                    "invalid_reference": {"value": INVALID_REFERENCE},
+                    "owner_unchanged": {"value": OWNER_UNCHANGED},
+                }
+            },
+            # A route-level 422 replaces the generated entry, so the route names it again.
+            "application/json": {"schema": {"$ref": "#/components/schemas/HTTPValidationError"}},
+        },
+    },
+}

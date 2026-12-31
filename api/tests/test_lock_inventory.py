@@ -339,6 +339,9 @@ SITES: dict[Site, list[str]] = {
     # after `disclosure_revision` and the project row. No column or task row.
     ("pm.modules.projects.grants", "_grantee_user", "for"): ["other table"],
     ("pm.modules.projects.grants", "_grantee_team", "for"): ["other table"],
+    # Packet 165: an owner transfer locks the target user row FOR SHARE (DEC-29.4 step 5),
+    # after `disclosure_revision` and the project row. No column or task row.
+    ("pm.modules.projects.owner", "_check_target", "for"): ["other table"],
 }
 
 

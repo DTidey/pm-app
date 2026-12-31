@@ -17,6 +17,11 @@
 // Packet 160 (spec 147 sections a and c, I4-06): the written updates section for every reader. An
 // `updates` or `withdrawn` change reads the update lists again, not the project. A `withdrawn`
 // change whose read fails hides the list (AC-29).
+//
+// Packet 165 (spec 147 section d, I4-11): the access section for the owner and administrators
+// only, with the manager view. A save reads the project again. A `detail` change (an owner or
+// visibility change) and a `view.refetch` read it again too, and an access loss purges the page,
+// which closes the section.
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -32,6 +37,7 @@ import {
 import { Link } from "./Link";
 import { useLiveClient } from "./liveContext";
 import { ProjectEditForm } from "./ProjectEditForm";
+import { ProjectAccess } from "./ProjectAccess";
 import { ProjectHistory } from "./ProjectHistory";
 import { RagSection } from "./ProjectRag";
 import { type ProjectDetail, getProjectDetail } from "./projectsApi";
@@ -221,6 +227,10 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
           onSignedOut={onSignedOut}
         />
       )}
+      {/* AC-12: only the manager view (the owner and administrators) shows the access section. */}
+      {project?.revision !== undefined && (
+        <PageAccess project={project} csrfToken={me.csrf_token} apply={apply} reload={reload} onSignedOut={onSignedOut} />
+      )}
       {/* AC-10 note 6: only the manager view (the owner and administrators) shows the history. */}
       {project !== null && project.revision !== undefined && (
         <ProjectHistory
@@ -231,6 +241,39 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
         />
       )}
     </section>
+  );
+}
+
+// Packet 165: the access section. A save shows the answer of the route at once, when it is a
+// manager view, then reads the project again in the session of the write. A refusal that can mean
+// the project changed reads it again too.
+interface PageAccessProps {
+  project: ProjectDetail;
+  csrfToken: string;
+  apply: (saved: ProjectDetail) => void;
+  reload: (interaction: "user" | "background") => unknown;
+  onSignedOut: OnSignedOut;
+}
+
+function PageAccess({ project, csrfToken, apply, reload, onSignedOut }: PageAccessProps) {
+  if (project.revision === undefined) {
+    return null;
+  }
+  return (
+    <ProjectAccess
+      project={{ ...project, revision: project.revision }}
+      csrfToken={csrfToken}
+      onChanged={(session, saved) => {
+        if (saved !== null) {
+          apply(saved);
+        }
+        if (isCurrentSession(session)) {
+          void reload("background");
+        }
+      }}
+      onStale={() => void reload("background")}
+      onSignedOut={onSignedOut}
+    />
   );
 }
 
