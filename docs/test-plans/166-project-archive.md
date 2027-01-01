@@ -35,7 +35,7 @@ Path: `docs/test-plans/166-project-archive.md`
 | AT-78.8, AT-78.9 | `test_project_archive_api.py::test_at27_owner_and_admin_archive_and_restore`, `test_one_outbox_row_for_each_write` |
 | AT-95.33, AT-95.34 | `test_project_archive_ranks.py::test_at95_restore_keeps_the_old_relative_order` |
 | AT-106.49 to AT-106.53 | `test_project_archive_access.py::test_at106_restore_against_downgrade` |
-| AT-106.54 to AT-106.58 | `test_project_archive_access.py::test_at106_restore_against_owner_transfer` |
+| AT-106.54 to AT-106.58 | `test_project_archive_access.py::test_at106_restore_against_owner_transfer`. `test_project_archive_access.py::test_at106_restore_against_route_owner_transfer` (packet 165: both orders through the owner transfer route) |
 | AT-106.59, AT-106.60 | `test_project_archive_access.py::test_at106_restore_against_grant_removal` |
 
 ## Acceptance criteria coverage
