@@ -57,3 +57,9 @@
 - The definition lock of a risk/issue managed edit stays before the row lock and the authority check. The CF-10 job locks the definition, then the rows, so the reverse order can deadlock. A comment at the call of `_value_definitions()` names the reason.
 - The one-key save of the web and CF-05 together block a web repair of two or more missing required values. The spec and the PR draft record it for I4-16b.
 - `test_at77_viewer_naming_hidden_key` shows the authority-first order only. Its comment and the test plan say so.
+
+## 2027-01-01: round 2 checks
+
+- All checks ran on `0149fae5`: lint, the full `make test` (pytest 6,441, Vitest 2,217), security and the changelog check pass.
+- The full e2e run gave 162 passed and 1 failed. `record-values.spec.ts` passed with 0 axe violations.
+- The failure was `at108-account-switch-gap.spec.ts:165` at its Dex sign-in step. The same test alone passed (38 passed with its dependencies).

@@ -80,10 +80,13 @@ AT cases: the test plan maps the I4-15b child cases of `docs/acceptance/incremen
 
 ## Checks
 
+The checks ran on `0149fae5`. The next commit changes only this draft and the packet log, so the code checks still hold. `validate_pr.py` and `make changelog-check` ran again on the new tip.
+
 - [x] `UV_NO_SYNC=1 make lint`: ruff, ruff format, mypy, import-linter, tsc and ESLint pass.
-- [x] `UV_NO_SYNC=1 make test` (full): pytest 6,441 passed with no failure. Vitest 2,216 tests in 96 files pass. The web build and the no-eval check pass.
+- [x] `UV_NO_SYNC=1 make test` (full): pytest 6,441 passed with no failure. Vitest 2,217 tests in 97 files pass. The web build and the no-eval check pass.
 - [x] `UV_NO_SYNC=1 make security`: Bandit reports no issue. pip-audit and npm audit in `web/` and `e2e/` report no vulnerability.
 - [x] `UV_NO_SYNC=1 make changelog-check`: 23 fragment files and the Unreleased section pass.
-- [x] `flock /dev/shm/pm-e2e.lock make e2e-dev` (full): 162 passed, 1 failed. `record-values.spec.ts` passed, and its 3 axe-core scans report 0 violations. The failure is `at108-account-switch.spec.ts:54` at a Dex sign-in step, the flake of the packet 165 log.
-- [x] A rerun of the `at108` and `record-values` projects: 56 passed, 1 failed. The account switch passed. `at108-session-expiry.spec.ts:57` failed at its Dex sign-in step.
-- [x] `.github/scripts/validate_pr.py` with a fake event (base `origin/main` `b5d2796f`, head `HEAD`) prints "PR validation passed."
+- [x] `flock /dev/shm/pm-e2e.lock make e2e-dev` (full): 162 passed, 1 failed. `record-values.spec.ts` passed, and its 3 axe-core scans report 0 violations.
+  - The failure is `at108-account-switch-gap.spec.ts:165` at its Dex sign-in step.
+  - The same test alone (`--project=at108 -g "no frame of a background tab"`) gave 38 passed with its dependencies.
+- [x] `.github/scripts/validate_pr.py` with a fake event (base `b5d2796f`, head `HEAD`) prints "PR validation passed."
