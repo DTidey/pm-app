@@ -90,12 +90,13 @@ AT cases:
 
 ## Checks
 
-The checks of the second fix round ran on `3a61c51`, on `35001686`. Main is still `0f1142a`, so no new merge ran. The earlier rounds are in the log file.
+The checks of the third fix round ran on `96d98a3`, on `af0a51f1`. Main is still `0f1142a`, so no new merge ran. The earlier rounds are in the log file.
 
-- Entry checks: each history action has one text builder that checks the fields of its action first. An invalid or incomplete entry gives the fallback of its list. A managed edit of a risk/issue shows its changes only with a valid `fields` list.
+- History contract: `web/src/historyContract.ts` checks each history entry against the API contract of its action, in both lists. The log file lists the contract and its sources in the API code. An entry that fails shows the fallback of its list.
+- `web/src/historyContract.test.tsx`: 180 cases. Each key of each action is removed and given a wrong type. With the previous `ProjectHistory.tsx`, 106 of them fail.
 - `uv run --no-sync alembic heads`: one head, `0020`.
 - `UV_NO_SYNC=1 make lint`: passed.
-- `UV_NO_SYNC=1 make test`: passed. pytest 6,229 passed. Vitest 1,831 passed in 90 files. The build and the no-eval check passed.
+- `UV_NO_SYNC=1 make test`: passed. pytest 6,229 passed. Vitest 1,995 passed in 91 files. The build and the no-eval check passed.
 - `UV_NO_SYNC=1 make security`: passed. No known vulnerability.
 - `UV_NO_SYNC=1 make changelog-check`: passed, 18 fragment files.
 - `flock /dev/shm/pm-e2e.lock make e2e-dev`: 155 passed, every AT-108 case included. Both `risks-issues` tests passed. No project failed at sign-in, so no project ran again.

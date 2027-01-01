@@ -105,3 +105,35 @@
 - Tests: 17 new Vitest cases. With the previous `ProjectHistory.tsx`, 14 of them fail. The cases of a grant without a grantee passed before, because the first fix round covered them.
 - Test order: the first fix round put its Dialog test between an existing comment and the test that the comment belongs to. The comment is back above its own test.
 - Checks on `3a61c51`: `make lint`, `make test` (pytest 6,229, Vitest 1,831), `make security` and `make changelog-check` passed. `make e2e-dev` passed 155 of 155.
+
+## 2027-01-01: third fix round, the history contract
+
+- Review: two rounds fixed the named cases, and each review found the next missing field. This round checks each entry against the full API contract of its action. The contract comes from the API code, not from the review examples.
+- Module: `web/src/historyContract.ts`. One contract for each action: the checked keys, and for some actions a rule between keys. `checked()` gives the entry, or null when a key is missing or fails its check. `ProjectHistory.tsx` shows the text of the action only for a checked entry. Otherwise the project history shows "changed the project." and the Dialog shows "made a change.".
+- Sources in the API code:
+  - Project history: `_entry` in `api/src/pm/modules/projects/history.py`, and the entry schemas in `projects/schemas.py` (`_HistoryEntry`, `ProjectEditedEntry`, `LifecycleChangedEntry`, `RagChangedEntry`, `GrantChangedEntry`, `VisibilityChangedEntry`, `NamedRef`).
+  - Project field names: `EDITABLE` and `_history` in `projects/edit.py`. Enums: `Visibility`, `LifecycleStatus`, `RagRating` and `GranteeKind` in `projects/enums.py`.
+  - Risk/issue history: `_entry` and `_change` in `api/src/pm/modules/risks_issues/history.py`, and the schemas in `risks_issues/schemas.py` (`CreatedEntry`, `EditedEntry`, `CorrectedEntry`, `WithdrawnEntry`, `RestoredEntry`, `ValueChange`, `PersonChange`, `ResponsiblePerson`). `UserRef` is in `tasks/schemas.py`.
+  - Risk/issue field names: `TEXT_FIELDS` and `MANAGED_FIELDS` in `risks_issues/enums.py`, and `_managed_details` in `risks_issues/service.py`. Enums: `Kind` and `Status` in `risks_issues/enums.py`.
+- Keys of every entry: `id` (a UUID string), `occurred_at` (a string that parses as a time), `actor` (an object with `id`, a UUID, and `name`, a string that can be empty) and `action`.
+- Project history, for each action:
+  - `project.edited`: `fields`, a non-empty list of names from `EDITABLE` with no repeats. Rule: it does not name `lifecycle_status`, because such an edit is `project.lifecycle_changed` (`_history`).
+  - `project.lifecycle_changed`: `fields` as above, `from_status` and `to_status` from `LifecycleStatus`. Rule: `fields` names `lifecycle_status`.
+  - `project.rag_changed`: `rating` from `RagRating`, `reason` a nonblank string (`RagReason`).
+  - `project.grant_added` and `project.grant_removed`: `grantee_type` `user` or `team`, `grantee` an object with a UUID `id` and a string `name`. An empty name shows "a user" or "a team".
+  - `project.visibility_changed`: `from_visibility` and `to_visibility` from `Visibility`.
+- Dialog of a risk/issue, for each action:
+  - `risk_issue.created`: `kind` from `Kind`, `status` from `Status`, `responsible_person` null or a person (a UUID `id`, a string `name` and a boolean `active`).
+  - `risk_issue.edited`: `fields`, a non-empty list of names from `MANAGED_FIELDS` with no repeats. `kind`, `status` and `responsible_person` are each null or an object. Rule: a change is an object exactly when `fields` names its field (`kind`, `status`, `responsible_person_id`), as `_change` and `_entry` build it.
+  - `risk_issue.corrected`: `fields`, a non-empty list of names from `TEXT_FIELDS` with no repeats.
+  - `risk_issue.withdrawn` and `risk_issue.restored`: the keys of every entry only.
+- Inside a valid change, the earlier rounds keep "unknown":
+  - A missing or unknown `from_value` or `to_value` shows "unknown".
+  - A person shows "Not set" only for an explicit null. A missing or malformed `from_person` or `to_person` shows "unknown".
+  - This follows the review. The entry stays readable when only one value inside a matched change is wrong.
+- Not checked: extra keys. The API schemas forbid them, but the client ignores them, so a later API key does not hide the text.
+- No conversion before a check: the time and actor line reads `occurred_at` and `actor.name` only when they are strings. Otherwise it shows "Unknown time" and "Unknown user". The list keys of both lists use the entry ID only when it is a string, otherwise the place in the list. So a null entry does not fail a list.
+- The actor line now shows "Unknown user" also for a blank actor name. Before, a blank name showed nothing.
+- Fixtures: the history entries in `ProjectHistory.test.tsx`, `ProjectRag.test.tsx` and `RiskIssues.test.tsx` had IDs such as `h1` and `0190-owner`, and some lacked keys that the API always sends. They now use UUIDs and complete entries. One older expectation changes: an edit entry with no actor and no `status` key now shows "made a change.".
+- Tests: `web/src/historyContract.test.tsx`, 180 cases. For every action of each list, and every key of its entry, the entry without the key and the entry with a value of a wrong type show the fallback. The file also holds the review cases. With the `ProjectHistory.tsx` of `af0a51f1`, 106 of the 180 fail.
+- Checks on `96d98a3`: `make lint`, `make test` (pytest 6,229, Vitest 1,995 in 91 files), `make security` and `make changelog-check` passed. `make e2e-dev` passed 155 of 155. `alembic heads` gives one head, `0020`.
