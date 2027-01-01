@@ -90,15 +90,16 @@ AT cases:
 
 ## Checks
 
-The checks of the third fix round ran on `96d98a3`, on `af0a51f1`. Main is still `0f1142a`, so no new merge ran. The earlier rounds are in the log file.
+The checks of the fourth fix round ran on `800f8d2`. That commit holds a merge of `origin/main` (`40b63a6c`, packets 164 and 166) on `90c1c276`, and one fix commit. The earlier rounds are in the log file.
 
-- History contract: `web/src/historyContract.ts` checks each history entry against the API contract of its action, in both lists. The log file lists the contract and its sources in the API code. An entry that fails shows the fallback of its list.
-- `web/src/historyContract.test.tsx`: 180 cases. Each key of each action is removed and given a wrong type. With the previous `ProjectHistory.tsx`, 106 of them fail.
-- `uv run --no-sync alembic heads`: one head, `0020`.
+- Merge of `40b63a6c`: two conflicts, both resolved by keeping both sides. `ProjectHistory.tsx` adds the packet 166 archive texts to the project history view, with a contract for each action. `ProjectOverview.tsx` shows the risks and issues register and the archive control.
+- Blank check: `historyContract.ts` checks a blank RAG reason with the API rule, Python `str.strip()` in `_nonblank` (`api/src/pm/modules/projects/schemas.py`). It uses the 29 characters of `str.isspace()`, not JS `trim()`.
+- `uv run --no-sync alembic heads`: one head, `0022`.
 - `UV_NO_SYNC=1 make lint`: passed.
-- `UV_NO_SYNC=1 make test`: passed. pytest 6,229 passed. Vitest 1,995 passed in 91 files. The build and the no-eval check passed.
+- `UV_NO_SYNC=1 make test`: passed. pytest 6,314 passed. Vitest 2,066 passed in 92 files. The build and the no-eval check passed.
 - `UV_NO_SYNC=1 make security`: passed. No known vulnerability.
-- `UV_NO_SYNC=1 make changelog-check`: passed, 18 fragment files.
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 155 passed, every AT-108 case included. Both `risks-issues` tests passed. No project failed at sign-in, so no project ran again.
+- `UV_NO_SYNC=1 make changelog-check`: passed, 20 fragment files.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 156 passed and 1 failed. The failure was `at108-first-frame.spec.ts:210`, in the Dex sign-in of user B. Both `risks-issues` tests and the packet 166 archive tests passed.
+- The `at108` project alone then passed 52 of 52, the failed case included.
 - `.github/scripts/validate_pr.py` with a fake event (base `origin/main`, head `HEAD`): passed.
 - `git merge-base --is-ancestor 8f81c004 HEAD` and `git merge-base --is-ancestor baf12a8 HEAD`: passed.

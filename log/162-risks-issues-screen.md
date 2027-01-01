@@ -137,3 +137,25 @@
 - Fixtures: the history entries in `ProjectHistory.test.tsx`, `ProjectRag.test.tsx` and `RiskIssues.test.tsx` had IDs such as `h1` and `0190-owner`, and some lacked keys that the API always sends. They now use UUIDs and complete entries. One older expectation changes: an edit entry with no actor and no `status` key now shows "made a change.".
 - Tests: `web/src/historyContract.test.tsx`, 180 cases. For every action of each list, and every key of its entry, the entry without the key and the entry with a value of a wrong type show the fallback. The file also holds the review cases. With the `ProjectHistory.tsx` of `af0a51f1`, 106 of the 180 fail.
 - Checks on `96d98a3`: `make lint`, `make test` (pytest 6,229, Vitest 1,995 in 91 files), `make security` and `make changelog-check` passed. `make e2e-dev` passed 155 of 155. `alembic heads` gives one head, `0020`.
+
+## 2027-01-01: fourth fix round
+
+- Third merge: `origin/main` moved to `40b63a6c`. It holds packet 164 (team-board refetch) and packet 166 (project archive, migration `0022`). A new merge commit on `90c1c276` brings it in. `alembic heads` gives one head, `0022`.
+  - `web/src/ProjectHistory.tsx`: the view-based texts and the contract checks stay. The project history view adds the packet 166 texts "archived the project." and "restored the project.".
+  - Contract of the two archive actions: the keys of every entry only. This follows `ArchiveChangedEntry` in `projects/schemas.py` and `ARCHIVE_ACTIONS` in `_entry` of `projects/history.py`, which returns the entry with no detail.
+  - `web/src/ProjectOverview.tsx`: both stay. The page shows the risks and issues register and the archive and restore control. `PAGE_CHANGES` holds `risks_issues` and `archive`. `PROJECT_CHANGES` holds `detail`, `counts`, `risks_issues`, `withdrawn` and `archive`.
+  - Re-points: the packet 166 history fixture in `ProjectArchive.test.tsx` now uses UUIDs, as the API sends them. The unknown project action example in `RiskIssues.test.tsx` was `project.archived`, which is now known, so it is `project.later_action`.
+- Review finding, blocking: the contract checked a blank RAG reason with JS `trim()`.
+  - The API refuses a reason only when Python `str.strip()` gives an empty string (`_nonblank`, `api/src/pm/modules/projects/schemas.py` lines 42 to 46, used by `RagReason` on lines 51 to 53).
+  - `strip()` with no argument removes the characters where `str.isspace()` is true. On Python 3.14.11 these are 29 characters: U+0009 to U+000D, U+001C to U+001F, U+0020, U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F and U+3000.
+  - JS `trim()` also removes U+FEFF, and it keeps U+001C to U+001F and U+0085. So a reason of only U+FEFF, which the API accepts, showed "changed the project.".
+  - `historyContract.ts` now checks blank text with exactly this set (`API_WHITESPACE`). The RAG reason is the only blank check in the contract.
+  - Not changed: the time and actor line and the grantee text of `ProjectHistory.tsx` still use `trim()` for display. They choose between a name and "Unknown user" or "a user", and they are not contract checks. The API applies no blank rule to user and team names.
+- Tests:
+  - A pin of the 29 code points.
+  - A RAG reason of U+FEFF alone, twice and between spaces, and of U+200B, shows the RAG change.
+  - A reason of only each of the 29 characters, and a mixed one, falls back.
+  - With `trim()` put back, 9 of these cases fail.
+- Review note, not blocking: a Dialog test for a managed edit that changes only `kind`.
+- Checks on `800f8d2`: `make lint`, `make test` (pytest 6,314, Vitest 2,066 in 92 files), `make security` and `make changelog-check` passed. `alembic heads` gives one head, `0022`.
+- `make e2e-dev`: 156 passed and 1 failed. The failure was `at108-first-frame.spec.ts:210`, where user B signs in through Dex. This packet changes no file in the sign-in path. The `at108` project alone then passed 52 of 52, that case included.
