@@ -152,13 +152,13 @@ async def test_at106_restore_against_route_owner_transfer(
         assert await revision(world) == start + 1
         return
     hold = _hold_after(monkeypatch, archive_module, "record_project_activity")
-    restored, transfer = await _ordered(
+    restored, transferred = await _ordered(
         world,
         hold,
         restore_project(owner, INTRANET, 2),
         put_owner(admin, INTRANET, world.users["contributor"], if_match=3),
     )
-    assert (restored.status, transfer.status) == (200, 204), (restored.body, transfer.body)
+    assert (restored.status, transferred.status) == (200, 204), (restored.body, transferred.body)
     assert await project_state(world, INTRANET) == (False, 4)
     for send in (archive_project, restore_project):
         following = await send(owner, INTRANET, 4)
