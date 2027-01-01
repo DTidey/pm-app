@@ -134,6 +134,9 @@ export default defineConfig({
     { name: "project-updates", testMatch: "project-updates.spec.ts", dependencies: ["sign-in"] },
     // Packet 161 (I4-14): the bulk archive of Done tasks on the project board (AT-141).
     { name: "bulk-archive", testMatch: "bulk-archive.spec.ts", dependencies: ["sign-in"] },
+    // Packet 165 (I4-11): grant add and removal, the visibility change, the owner transfer and the
+    // viewer read-only view of the access section, with the axe-core scan (AT-14, AT-19, AT-143).
+    { name: "project-access", testMatch: "project-access.spec.ts", dependencies: ["sign-in"] },
     // Packet 162 (I4-08): create, managed edit, correct and withdraw a risk/issue, the viewer
     // read-only register and the axe-core scans of the register, the detail and two Dialogs.
     { name: "risks-issues", testMatch: "risks-issues.spec.ts", dependencies: ["sign-in"] },

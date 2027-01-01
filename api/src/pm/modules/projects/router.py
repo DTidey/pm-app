@@ -3,7 +3,8 @@
 /api/v1/projects/{project_id}` with `If-Match` (AC-10, PR-02). Packet 154: `PUT
 /api/v1/projects/{project_id}/rag` with `If-Match` (PR-05, AC-10 notes 2 to 5) and `GET
 /api/v1/projects/{project_id}/history` (AC-10 note 6, DEC-62.12). Packet 158: the grant
-routes, the visibility change and the access reads (AC-12, AC-03, spec 147 section d).
+routes, the visibility change and the access reads (AC-12, AC-03, spec 147 section d). Packet
+165: the owner transfer and its candidates (AC-12, D-02, DEC-62.3).
 Packet 166: `POST /api/v1/projects/{project_id}/archive` and `.../restore` with `If-Match` (AC-13,
 D-04, LIF-02, spec 147 section e).
 
@@ -24,6 +25,7 @@ from pm.common.problems import (
     GRANT_RESPONSES,
     INVALID_CURSOR_RESPONSE,
     NOT_FOUND_RESPONSE,
+    OWNER_RESPONSES,
     PROJECT_ARCHIVE_RESPONSES,
     PROJECT_EDIT_RESPONSES,
     RAG_RESPONSES,
@@ -39,6 +41,7 @@ from pm.modules.projects import (
     grants,
     history,
     inactive_owners,
+    owner,
     rag,
     service,
     visibility,
@@ -50,6 +53,8 @@ from pm.modules.projects.schemas import (
     GrantList,
     GrantView,
     InactiveOwnerPage,
+    OwnerCandidatePage,
+    OwnerChange,
     ProjectCreate,
     ProjectHistoryPage,
     ProjectManagerView,
@@ -293,6 +298,50 @@ async def grant_candidates(
     page, by name, with the ID and the name only. Managers only."""
     engine = request.app.state.engine
     return await grant_reads.grant_candidates(engine, actor, project_id, kind, q or None, cursor)
+
+
+@router.put(
+    "/projects/{project_id}/owner",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **OWNER_RESPONSES},
+)
+async def transfer_project_owner(
+    request: Request,
+    response: Response,
+    actor: InteractiveActor,
+    project_id: uuid.UUID,
+    body: OwnerChange,
+    if_match: Annotated[str | None, Header()] = None,
+) -> None:
+    """Packet 165 (AC-12, D-02, DEC-62.3): the owner or an administrator transfers the project to
+    an enabled Contributor or administrator, in every project state. `If-Match` holds `revision`.
+    The answer is 204 with the new revision in `ETag`. The former owner gets no grant."""
+    expected = expected_revision(if_match)
+    engine = request.app.state.engine
+    revision = await owner.transfer_owner(engine, actor.user_id, project_id, expected, body)
+    response.headers["ETag"] = f'"{revision}"'
+
+
+@router.get(
+    "/projects/{project_id}/owner-candidates",
+    responses={
+        **UNAUTHENTICATED_RESPONSE,
+        **FORBIDDEN_RESPONSE,
+        **NOT_FOUND_RESPONSE,
+        **INVALID_CURSOR_RESPONSE,
+    },
+)
+async def owner_candidates(
+    request: Request,
+    actor: InteractiveActor,
+    project_id: uuid.UUID,
+    q: Annotated[StorableText | None, Query(max_length=CANDIDATE_TEXT_MAX)] = None,
+    cursor: str | None = None,
+) -> OwnerCandidatePage:
+    """Packet 165 (D-02, DEC-62.3): 20 enabled Contributors and administrators for each page, by
+    name, without the current owner. The ID and the name only. Managers only."""
+    engine = request.app.state.engine
+    return await grant_reads.owner_candidates(engine, actor, project_id, q or None, cursor)
 
 
 @router.get(

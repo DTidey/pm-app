@@ -1,4 +1,5 @@
 // Packet 013: the project routes of packets 008 and 012.
+import type { GrantView } from "./accessApi";
 import { type ApiResult, type Interaction, currentSession, inSession, requestJson } from "./api";
 import type { LifecycleStatus, Priority, RagRating, Visibility } from "./labels";
 
@@ -115,6 +116,8 @@ export interface ProjectDetail extends Project {
   risk_count: number;
   issue_count: number;
   revision?: number;
+  // Packet 165 (AC-12): the grants of the manager view, oldest first. Absent for other readers.
+  grants?: GrantView[];
 }
 
 // Packet 154: the current RAG entry. A project that was never rated has `not_rated` and nulls.
@@ -193,6 +196,12 @@ export type ProjectHistoryEntry =
       action: "project.visibility_changed";
       from_visibility: Visibility;
       to_visibility: Visibility;
+    })
+  // Packet 165 (DEC-62.12): the owner transfer, with the current names of both owners.
+  | (HistoryEntryBase & {
+      action: "project.owner_changed";
+      from_owner: { id: string; name: string };
+      to_owner: { id: string; name: string };
     })
   // Packet 166 (DEC-62.12): a project archive or restore. The entry holds the actor and the time.
   | (HistoryEntryBase & { action: "project.archived" | "project.restored" });

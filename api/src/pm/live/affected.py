@@ -20,6 +20,9 @@ the examination together, newest first, from the `access.changed` payload keys (
   grant was present (`restored_grants`). `project.visibility_changed` with `project_id` only: the
   project had the other visibility (`replaced_visibility`). The route writes no payload for an
   unchanged visibility, so each payload swaps the two values, starting from this snapshot
+- packet 165 (spec 147 section d), by `kind`: `project.owner_changed` with `project_id`,
+  `from_user_id` and `to_user_id`: the project had the former owner (`replaced_owners`). The undo
+  runs newest first, so the oldest transfer of one project decides
 Any other payload changes nothing here: the examination then only closes subscriptions.
 
 Packet 056: `inboxes_affected()` decides the inboxes of every user of an examination in the same
@@ -55,6 +58,7 @@ LINK_KEYS = frozenset({"task_id", "from_project_id", "team_id"})
 GRANT_ADDED = ActivityAction.PROJECT_GRANT_ADDED.value
 GRANT_REMOVED = ActivityAction.PROJECT_GRANT_REMOVED.value
 VISIBILITY_CHANGED = ActivityAction.PROJECT_VISIBILITY_CHANGED.value
+OWNER_CHANGED = ActivityAction.PROJECT_OWNER_CHANGED.value  # packet 165
 OTHER_VISIBILITY = {
     Visibility.ORGANISATION: Visibility.RESTRICTED,
     Visibility.RESTRICTED: Visibility.ORGANISATION,
@@ -77,9 +81,14 @@ class _Before:
     grants: dict[ProjectGrant, bool] = field(default_factory=dict)
     # Packet 158: the visibility of each project that a change names, from the snapshot on
     visibility: dict[uuid.UUID, Visibility] = field(default_factory=dict)
+    # Packet 165: the owner of each project before the transfers that the undone changes name
+    owners: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
 
     def undo(self, actor: Actor, change: Change) -> None:
         kind = change.get("kind")
+        if kind == OWNER_CHANGED:
+            self.owners[uuid.UUID(change["project_id"])] = uuid.UUID(change["from_user_id"])
+            return
         if kind in (GRANT_ADDED, GRANT_REMOVED):
             self._old_grant(change, present=kind == GRANT_REMOVED)
             return
@@ -136,6 +145,7 @@ class _Before:
             restored_grants=frozenset(grant for grant, present in self.grants.items() if present),
             hidden_grants=frozenset(grant for grant, present in self.grants.items() if not present),
             replaced_visibility=frozenset(self.visibility.items()),
+            replaced_owners=frozenset(self.owners.items()),
         )
 
 

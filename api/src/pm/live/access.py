@@ -37,9 +37,11 @@ open task page or board that stays readable only when that view showed the field
 
 Packet 153 (spec 147 section h): a project page subscription closes when the user no longer
 reads the project (`topic_check()`, AC-27 rules 17 and 18). Its queued `project.changed` frames
-drain first, each with its own check. A project page that stays readable gets no frame here: the
-`view.refetch` cases of grant, visibility and owner changes come with later packets, and the
-project page shows no task field, so a field retirement leaves it alone.
+drain first, each with its own check. The project page shows no task field, so a field
+retirement leaves it alone. Packet 165 (spec 147 section d): a project page that stays readable
+gets `view.refetch {sub}` when a role change or an owner transfer changed whether the user
+manages the project, so the client purges the RAG history and the grant list (AC-29 rules 1 and
+2, `pm.live.project_affected`).
 
 Fail closed (AC-27 rule 18, P 5 seconds, round 2 finding 5): the deadline is absolute, 4 seconds
 after the start of the last confirmed tick. Every read and examination is bounded by it. When it
@@ -73,6 +75,7 @@ from pm.live.fanout import only_watched, safe_event_frames
 from pm.live.field_affected import views_affected
 from pm.live.hub import HubEvent, HubMessage, HubSignal
 from pm.live.models import outbox
+from pm.live.project_affected import project_pages_affected
 from pm.live.protocol import CloseReason
 from pm.live.registry import LiveRegistry
 from pm.live.set_checks import Pacer, permitted_many, union_stream
@@ -352,15 +355,7 @@ class _Decision:
         each inbox was examined. A change at or before it was already decided. Packet 062: each
         loop over the subscriptions, also in `permitted_many()`, takes a step of one Pacer."""
         pacer = Pacer()
-        checked: list[tuple[Entry, Actor]] = []
-        pairs: list[tuple[Actor | None, Check | None]] = []
-        for user_id, entries in by_user.items():
-            if (actor := self.actors.get(user_id)) is None:
-                continue
-            for entry in entries:
-                await pacer.step()
-                checked.append((entry, actor))
-                pairs.append((actor, topic_check(entry[1].topic)))
+        checked, pairs = await self._checks(by_user, pacer)
         allowed = await permitted_many(self.connection, pairs, pacer)
         closing: list[Entry] = []
         drained: list[Subscription] = []  # round 2: the drain input, built in this paced loop
@@ -368,6 +363,7 @@ class _Decision:
         pages: list[tuple[Entry, Actor]] = []  # packet 077: task pages of users who are not admins
         teams: list[tuple[Entry, Actor]] = []  # packet 081: team boards that stay readable
         views: list[Entry] = []  # packet 100: task pages and boards that stay readable
+        projects: list[tuple[Entry, Actor]] = []  # packet 165: project pages that stay readable
         for (entry, actor), readable in zip(checked, allowed, strict=True):
             await pacer.step()
             if not readable:
@@ -382,8 +378,10 @@ class _Decision:
                 self._lower(subscription.examined_up_to)
                 inboxes.append((entry, actor))
                 continue
-            if kind is TopicKind.PROJECT:
-                continue  # packet 153: no refetch rule for a project page yet
+            if kind is TopicKind.PROJECT:  # packet 165: the manager values of the page
+                self._lower(subscription.examined_up_to)
+                projects.append((entry, actor))
+                continue
             views.append(entry)
             self._lower(subscription.fields_examined_up_to)
             if kind is TopicKind.TASK and not actor.is_administrator:
@@ -394,6 +392,36 @@ class _Decision:
                 teams.append((entry, actor))
         result.closures.extend(closing)
         result.drains.update(await self._frame_rows(drained, pacer))
+        await self._refetch_rules(inboxes, pages, teams, views, projects, result, pacer)
+
+    async def _checks(
+        self, by_user: Mapping[uuid.UUID, list[Entry]], pacer: Pacer
+    ) -> tuple[list[tuple[Entry, Actor]], list[tuple[Actor | None, Check | None]]]:
+        """Packet 165 (split from examine()): each subscription of an enabled user, with its
+        actor and its topic check."""
+        checked: list[tuple[Entry, Actor]] = []
+        pairs: list[tuple[Actor | None, Check | None]] = []
+        for user_id, entries in by_user.items():
+            if (actor := self.actors.get(user_id)) is None:
+                continue
+            for entry in entries:
+                await pacer.step()
+                checked.append((entry, actor))
+                pairs.append((actor, topic_check(entry[1].topic)))
+        return checked, pairs
+
+    async def _refetch_rules(
+        self,
+        inboxes: list[tuple[Entry, Actor]],
+        pages: list[tuple[Entry, Actor]],
+        teams: list[tuple[Entry, Actor]],
+        views: list[Entry],
+        projects: list[tuple[Entry, Actor]],
+        result: Examination,
+        pacer: Pacer,
+    ) -> None:
+        """Packet 165 (split from examine()): the refetch rules, in this order, each for the
+        subscriptions that stay readable."""
         if inboxes:
             await self._refetches(inboxes, result, pacer)
         if pages:
@@ -402,6 +430,8 @@ class _Decision:
             await self._team_refetches(teams, result, pacer)
         if views:
             await self._field_refetches(views, result, pacer)
+        if projects:
+            await self._project_refetches(projects, result, pacer)
 
     def _lower(self, position: int) -> None:
         """Packet 100: the first read of the changes starts at the lowest position of all rules."""
@@ -463,6 +493,36 @@ class _Decision:
             return
         payloads = [payload for _pos, payload in changes]
         affected = await team_boards_affected(self.connection, payloads, cases)
+        for entry, n in pending:
+            await pacer.step()
+            if affected[n]:
+                result.refetches.append(entry)
+
+    async def _project_refetches(
+        self, projects: list[tuple[Entry, Actor]], result: Examination, pacer: Pacer
+    ) -> None:
+        """Packet 165 (AC-29 rules 1 and 2): the project pages whose user gained or lost the
+        manager status of the project with the access changes after the position up to which
+        each page was examined. The changes come from this snapshot, as for the team boards."""
+        low = projects[0][0][1].examined_up_to
+        for entry, _actor in projects:
+            await pacer.step()
+            low = min(low, entry[1].examined_up_to)
+        changes = await self._changes_after(low)
+        positions = [pos for pos, _payload in changes]
+        cases: list[tuple[Actor, int, uuid.UUID]] = []
+        pending: list[tuple[Entry, int]] = []
+        for entry, actor in projects:
+            await pacer.step()
+            result.seen.append((entry[1], self.highest))
+            start = bisect.bisect_right(positions, entry[1].examined_up_to)
+            if start < len(changes):
+                pending.append((entry, len(cases)))
+                cases.append((actor, start, entry[1].topic.id))
+        if not cases:
+            return
+        payloads = [payload for _pos, payload in changes]
+        affected = await project_pages_affected(self.connection, payloads, cases)
         for entry, n in pending:
             await pacer.step()
             if affected[n]:

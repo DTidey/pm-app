@@ -163,6 +163,11 @@ API_GET_ROUTES: dict[str, list[str]] = {
         for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
         for kind in ("user", "team")
     ],
+    # Packet 165 (D-02): managers only, as the grant candidates.
+    "/api/v1/projects/{project_id}/owner-candidates": [
+        f"/api/v1/projects/{record}/owner-candidates"
+        for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+    ],
     # Packet 167 (AC-02, AC-18): the archived task lists. A viewer gets 403 on a readable project,
     # 404 on the others and 404 on every team.
     "/api/v1/projects/{project_id}/archived-tasks": [
@@ -232,6 +237,8 @@ API_WRITE_ROUTES = {
     # (test_project_grants_api.py). The grant add shares its path with the grant list above.
     "/api/v1/projects/{project_id}/grants/{grant_id}",
     "/api/v1/projects/{project_id}/visibility",
+    # Packet 165: the owner transfer. Viewers get 403 or 404 (test_project_owner_api.py).
+    "/api/v1/projects/{project_id}/owner",
     # Packet 166: the project archive and restore. Viewers get 403 or 404
     # (test_project_archive_api.py).
     "/api/v1/projects/{project_id}/archive",

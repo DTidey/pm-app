@@ -311,7 +311,8 @@ async def test_examine_yields_every_budget_when_all_close(
 # Round 3: with the access change, the refetch loop of the 40,000 affected inboxes comes last. The
 # second value says whether inboxes_affected() ran before the step
 STALLS = [
-    (25_000, ("examine", False)),  # the pairs of each subscription
+    # Packet 165: the pairs moved from examine() into _checks(), with the same steps
+    (25_000, ("_checks", False)),  # the pairs of each subscription
     (75_000, ("permitted_many", False)),  # the task and board IDs of each actor
     (125_000, ("_readable_old_scopes", False)),  # the old scopes
     # Packet 110: the CF-10 part of each pair. The later steps move by one pass over the pairs

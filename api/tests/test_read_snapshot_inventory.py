@@ -295,6 +295,10 @@ REQUESTS: dict[str, Paths] = {
     "/api/v1/projects/{project_id}/grant-candidates": lambda w, t: (
         f"/api/v1/projects/{RESEARCH}/grant-candidates?kind=team"
     ),
+    # Packet 165 (D-02): the owner candidates.
+    "/api/v1/projects/{project_id}/owner-candidates": lambda w, t: (
+        f"/api/v1/projects/{RESEARCH}/owner-candidates"
+    ),
     # Packet 167 (D-06, DEC-62.6): the archived task lists.
     "/api/v1/projects/{project_id}/archived-tasks": lambda w, t: (
         f"/api/v1/projects/{RESEARCH}/archived-tasks"

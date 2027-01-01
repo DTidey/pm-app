@@ -56,6 +56,8 @@ PAYLOAD_KEYS: dict[str, frozenset[str]] = {
             "tasks",  # packet 087: the scope records of a bulk team change
             "field_id",  # packet 100: the field of a retirement or a restore
             "show_on_cards",  # packet 100: its "show on cards" flag at the change
+            "from_user_id",  # packet 165: the former owner of an owner transfer
+            "to_user_id",  # packet 165: the new owner of an owner transfer
         }
     ),
     # Packet 110 (spec 065 section g): the change request for the relay jobs consumer.

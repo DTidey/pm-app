@@ -9,8 +9,8 @@ owner's restore against each revocation, in both orders.
 - Grant removal: the owner's restore does not depend on the grant, so it commits in both orders.
   The pair proves the commit order only (DEC-50.6).
 
-The owner transfer route is not on main (I4-10), so the transfer and the downgrade are the SQL
-access changes of `test_project_link_access.py`. No sleeps: holds and lock waits.
+Pairs 1 to 3 use the SQL access changes of `test_project_link_access.py`. Pair 4 sends the
+transfer through `PUT .../owner` (packet 165). No sleeps: holds and lock waits.
 """
 
 from __future__ import annotations
@@ -21,11 +21,13 @@ import pytest
 from fastapi import FastAPI
 
 import pm.modules.projects.archive as archive_module
+import pm.modules.projects.grants as grants_module
 from access_support import World
 from asgi_client import Result
 from detail_support import INTRANET, PLATFORM, RESEARCH, new_task
 from identity_support import Browser
 from link_support import revision
+from owner_support import put_owner
 from project_archive_support import (
     archive_entries,
     archive_project,
@@ -127,6 +129,43 @@ async def test_at106_restore_against_owner_transfer(
     await _assert_restore_stays(world, owner, restored)
     new_owner = await world.browser(app, "contributor")
     assert (await archive_project(new_owner, INTRANET, 3)).status == 200
+
+
+# AT-106 restore pair 4 (AC-28 rules 1, 5 and 8, spec 147 "Concurrency with owner-only actions"):
+# the owner transfer through the route. Transfer first: the former owner's restore gets 403 and
+# nothing of it commits. Restore first: the transfer commits on the new revision, and the next
+# archive or restore request of the former owner is denied
+@pytest.mark.parametrize("first", ["transfer", "restore"])
+async def test_at106_restore_against_route_owner_transfer(
+    app: FastAPI, world: World, monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    owner, tasks, start = await _archived(app, world, INTRANET)
+    admin = await world.browser(app, "admin")
+    if first == "transfer":
+        hold = _hold_after(monkeypatch, grants_module, "bump_disclosure_revision")
+        transfer = put_owner(admin, INTRANET, world.users["contributor"], if_match=2)
+        result = await _revoke_first(world, hold, transfer, restore_project(owner, INTRANET, 2))
+        assert (result.status, result.json()) == (403, FORBIDDEN)
+        assert await project_state(world, INTRANET) == (True, 3)  # the transfer only
+        assert await task_states(world, INTRANET) == tasks  # no rank changes
+        assert await archive_entries(world, INTRANET) == ["project.archived"]
+        assert await revision(world) == start + 1
+        return
+    hold = _hold_after(monkeypatch, archive_module, "record_project_activity")
+    restored, transferred = await _ordered(
+        world,
+        hold,
+        restore_project(owner, INTRANET, 2),
+        put_owner(admin, INTRANET, world.users["contributor"], if_match=3),
+    )
+    assert (restored.status, transferred.status) == (200, 204), (restored.body, transferred.body)
+    assert await project_state(world, INTRANET) == (False, 4)
+    for send in (archive_project, restore_project):
+        following = await send(owner, INTRANET, 4)
+        assert (following.status, following.json()) == (403, FORBIDDEN)
+    assert await project_state(world, INTRANET) == (False, 4)
+    assert await archive_entries(world, INTRANET) == ["project.archived", "project.restored"]
+    assert await revision(world) == start + 2
 
 
 # AT-106 restore pair 3 (DEC-50.6, spec 147 section e): the removal of the Platform team grant to
