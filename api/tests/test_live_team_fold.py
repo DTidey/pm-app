@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from access_support import World
 from admin_support import DATA, PLATFORM, send
+from handoff_hold_support import HeldHandOff, queued_kinds
 from live_support import live_client, set_absolute_deadline, until
 from subscription_support import (
     INTRANET,
@@ -125,11 +126,14 @@ def _types(frames: list[dict[str, Any]]) -> list[str]:
 # Spec 065 section a, round 7: "Test (I3-05): a revocation after the fold and before delivery
 # gives the same frame as the single change alone". The fold holds changes of two Research tasks
 # and one change of a task that stays readable. The revocation commits after the fold and before
-# the hand-off. Both runs give one `column.changed` of the readable task, then the
-# `view.refetch` of the access watcher (AC-29 rule 2). AC-27 rule 14
+# the hand-off. The single change alone gives one `column.changed` of the readable task, then the
+# `view.refetch` of the access watcher (AC-29 rule 2). AC-27 rule 14. Packet 164 (AT-107, AC5):
+# the hand-off is held until the watcher refetch is queued. In the burst run the fold holds
+# denied changes, so the board is superseded: the fold and the watcher refetch go, and exactly
+# one refetch leaves. Both runs end in one full board read
 @pytest.mark.parametrize("burst", [0, BURST])
 async def test_revocation_after_fold_same_as_single_change(
-    app: FastAPI, world: World, url: str, burst: int
+    app: FastAPI, world: World, url: str, burst: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _data_member(app, world)
     by = world.users["admin"]
@@ -140,8 +144,11 @@ async def test_revocation_after_fold_same_as_single_change(
     shown = await insert_task(world.engine, DATA, INTRANET, title="Shown", created_by=by)
     token = await token_of(world, app, "contributor")
     stats = app.state.live_registry.stats
+    hold = HeldHandOff(monkeypatch)
     async with live_client(url, token) as client:
         await subscribed(client, "d", f"team-board:{DATA}")
+        (watcher,) = app.state.live_registry.connections()
+        hold.armed = True
         connection, transaction = await _hold_revision(world)
         try:
             payloads = [_payload(research[n % 3], RESEARCH, DATA) for n in range(burst)]
@@ -154,11 +161,12 @@ async def test_revocation_after_fold_same_as_single_change(
             await transaction.commit()
         finally:
             await connection.close()
+        await until(lambda: "watcher refetch" in queued_kinds(watcher))
+        hold.release()
         frames = await frames_for(client, 3.0)
-    assert frames == [
-        {"type": "column.changed", "sub": "d", "column": "todo", "change": "detail"},
-        {"type": "view.refetch", "sub": "d"},
-    ]
+    refetch = {"type": "view.refetch", "sub": "d"}
+    single = {"type": "column.changed", "sub": "d", "column": "todo", "change": "detail"}
+    assert frames == ([refetch] if burst else [single, refetch])
     assert stats.closures["slow_client"] == 0
 
 

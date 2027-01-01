@@ -26,6 +26,10 @@ changes the order of the frames that leave, and never counts toward a slow-clien
   the `view.refetch` leaves.
 - packet 116: a retained check counts CHECK_BYTES, and a CF-10 check also 16 bytes for each task
   ID that it holds (`TaskIds`). The ceiling and the fold then bound the memory of those checks.
+- packet 164 (AC-29 rule 2): a denied team board frame supersedes its subscription. Every queued
+  frame of that subscription goes, and one standalone `view.refetch {sub}` with the topic check
+  queues at the end (`supersede()`). It never folds: it uses the refetch reserve. A later frame of
+  that subscription at the fold ceiling goes into it, because the refetch reads the board again.
 """
 
 from __future__ import annotations
@@ -35,7 +39,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from pm.live.checks import Check, collapsed_check
+from pm.live.checks import Check, collapsed_check, topic_check
 from pm.live.protocol import MAX_SUBSCRIPTIONS, frame
 from pm.live.topics import Subscription
 
@@ -85,6 +89,7 @@ class Queued:
     # Packet 081: a team fold. The folded changes (check, frame), at most MAX_CHECKS_PER_FRAME
     entries: list[tuple[Check, str]] | None = None
     overflow: bool = False  # packet 081: the team fold took more changes than it keeps
+    superseding: bool = False  # packet 164: the standalone refetch of a denied team board frame
 
     @property
     def pending(self) -> bool:
@@ -217,6 +222,12 @@ class OutQueue:
         target = self._index.get((id(subscription), text))
         if (
             target is not None
+            and target.superseding
+            and self._items.index(target) >= self.in_flight
+        ):
+            return self.within_ceiling()  # packet 164: the pending refetch reads the board again
+        if (
+            target is not None
             and self._items.index(target) >= self.in_flight
             and (target.entries is not None) == team
         ):
@@ -336,6 +347,18 @@ class OutQueue:
             else:
                 kept.append(item)
         self._items = kept
+        return dropped
+
+    def supersede(self, subscription: Subscription) -> int:
+        """Packet 164: remove the queued frames of `subscription` after the in-flight ones, then
+        queue one standalone `view.refetch {sub}` with its topic check. Return the frames that
+        went. A refetch never folds, so the subscription has exactly one pending refetch."""
+        dropped = self.drop(lambda item: item.subscription is subscription)
+        text = frame("view.refetch", sub=subscription.sub)
+        checks = [topic_check(subscription.topic)]
+        item = Queued(text, len(text.encode()), Binding.SUBSCRIPTION, subscription, checks)
+        item.superseding = True
+        self._append(item)
         return dropped
 
     def clear(self) -> int:

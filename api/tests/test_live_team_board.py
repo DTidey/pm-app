@@ -27,8 +27,9 @@ from sqlalchemy import text
 from access_support import World, run
 from admin_support import DATA, LEGACY, PLATFORM, send
 from detail_support import FINANCE, new_task, patch_task
+from handoff_hold_support import HeldHandOff, queued_kinds
 from link_support import link
-from live_support import live_client
+from live_support import live_client, registry_of, until
 from pm.live import team_screen as team_screen_module
 from pm.live.set_checks import permitted_many
 from subscription_support import (
@@ -360,7 +361,9 @@ async def test_unaffected_team_board_no_refetch(app: FastAPI, world: World, url:
 
 # Spec 065 section a ("A revocation between enqueue and hand-off drops the frame"): the screen
 # passes a frame, then a revocation commits before the hand-off. The hand-off checks it again
-# under the row lock (DEC-29.3), so the frame never leaves
+# under the row lock (DEC-29.3), so the frame never leaves. Packet 164 (AT-107): the hand-off is
+# held until both the screened frame and the watcher refetch of the membership removal are
+# queued. The denied frame supersedes the board, so both go and exactly one refetch leaves
 async def test_revocation_after_screen_drops_frame(
     app: FastAPI, world: World, url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -378,12 +381,17 @@ async def test_revocation_after_screen_drops_frame(
         return result
 
     monkeypatch.setattr(team_screen_module, "permitted_many", barrier)
+    hold = HeldHandOff(monkeypatch)
     async with live_client(url, token) as client:
         await subscribed(client, "d", team(DATA))
+        (connection,) = registry_of(app).connections()
+        hold.armed = True
         assert (await patch_task(admin, card["id"], {"title": "Screened"})).status == 200
         await asyncio.wait_for(screened.wait(), 10)
         await _leave_platform(app, world)  # commits after the screen, before the queue
         release.set()
+        await until(lambda: queued_kinds(connection) == {"screened", "watcher refetch"})
+        hold.release()
         frames = await frames_for(client, 2.0)
     assert frames == [{"type": "view.refetch", "sub": "d"}]
 
