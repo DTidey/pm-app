@@ -91,3 +91,17 @@
   - The comment in `test_risks_issues_restricted.py` and the test plan said the owner reads the revisions. The revisions are for administrators only (AC-20). The comment and the test plan now say so.
   - After the grant, the test now asserts that the grantee gets `403 forbidden` on the history. The grantee is a reader, and the history is for the owner and administrators.
 - Checks on `540a030`: `make lint`, `make test` (pytest 6,229, Vitest 1,813), `make security` and `make changelog-check` passed. `make e2e-dev` passed 155 of 155, every AT-108 case included.
+
+## 2027-01-01: second fix round
+
+- Review findings, blocking (AC6):
+  - Project history: the texts read fields with no type check. A RAG change with no reason showed an empty reason. A visibility change with an unknown value showed "another value". A grant with an unknown `grantee_type` showed that value.
+  - History Dialog of a risk/issue: a managed edit showed its changes without a valid `fields` list.
+- Fix: one text builder for each action, in a table for each list (`PROJECT_TEXTS` and `RISK_TEXTS`). Each builder checks the fields of its action first and gives null when a check fails. A null, or an action not in the table, gives the fallback of the list.
+  - Shared checks: `isKnown` (a string that is a key of the label table), `isFieldList` (a non-empty list of non-empty strings) and `isNonBlank`.
+  - Project history: a RAG change needs a known rating and a nonblank reason. A status change needs a valid `fields` list and known statuses. An edit needs a valid `fields` list. A visibility change needs a known `to_visibility`. A grant needs `grantee_type` `user` or `team` and a grantee with a string name. An empty name still shows "a user" or "a team" (packet 158).
+  - Dialog: a managed edit shows its changes only with a valid `fields` list. Inside a valid change, a missing or unknown value shows "unknown". A responsible person that is not an object shows "unknown", and a missing one shows "Not set", as before. A create needs a known kind and status. A correction needs a valid `fields` list.
+  - Packet 158 showed "another value" for an unknown visibility. That entry now shows "changed the project.", which the review asks for.
+- Tests: 17 new Vitest cases. With the previous `ProjectHistory.tsx`, 14 of them fail. The cases of a grant without a grantee passed before, because the first fix round covered them.
+- Test order: the first fix round put its Dialog test between an existing comment and the test that the comment belongs to. The comment is back above its own test.
+- Checks on `3a61c51`: `make lint`, `make test` (pytest 6,229, Vitest 1,831), `make security` and `make changelog-check` passed. `make e2e-dev` passed 155 of 155.

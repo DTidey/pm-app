@@ -90,15 +90,14 @@ AT cases:
 
 ## Checks
 
-The checks of the fix round ran on `540a030`. That commit holds a second merge of `origin/main` (`0f1142a`, packet 163) and the two fix commits, all on top of `8f81c004`. The earlier rounds are in the log file.
+The checks of the second fix round ran on `3a61c51`, on `35001686`. Main is still `0f1142a`, so no new merge ran. The earlier rounds are in the log file.
 
-- Merge of `0f1142a`: no conflict. Packet 163 changes only API, policy and field files, and none of them is a file of this packet.
-- Fallback fix: `HistoryEntry` takes the list as `view`. Each list has one fallback text for an unknown or incomplete entry. A grant entry without its grantee no longer fails a list.
+- Entry checks: each history action has one text builder that checks the fields of its action first. An invalid or incomplete entry gives the fallback of its list. A managed edit of a risk/issue shows its changes only with a valid `fields` list.
 - `uv run --no-sync alembic heads`: one head, `0020`.
 - `UV_NO_SYNC=1 make lint`: passed.
-- `UV_NO_SYNC=1 make test`: passed. pytest 6,229 passed. Vitest 1,813 passed in 90 files. The build and the no-eval check passed.
+- `UV_NO_SYNC=1 make test`: passed. pytest 6,229 passed. Vitest 1,831 passed in 90 files. The build and the no-eval check passed.
 - `UV_NO_SYNC=1 make security`: passed. No known vulnerability.
 - `UV_NO_SYNC=1 make changelog-check`: passed, 18 fragment files.
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 155 passed, every AT-108 case included. Both `risks-issues` tests and the five axe-core scans passed. No project failed at sign-in, so no project ran again.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 155 passed, every AT-108 case included. Both `risks-issues` tests passed. No project failed at sign-in, so no project ran again.
 - `.github/scripts/validate_pr.py` with a fake event (base `origin/main`, head `HEAD`): passed.
 - `git merge-base --is-ancestor 8f81c004 HEAD` and `git merge-base --is-ancestor baf12a8 HEAD`: passed.
