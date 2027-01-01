@@ -8,6 +8,7 @@
 // of its action gives null, and the list shows its fallback text.
 import { LIFECYCLE_LABELS, RAG_LABELS, VISIBILITY_LABELS } from "./labels";
 import { KIND_LABELS, RISK_STATUS_LABELS } from "./riskIssuesApi";
+import { isValueChange } from "./valueHistory";
 
 export type Entry = Record<string, unknown>;
 type Check = (value: unknown) => boolean;
@@ -97,6 +98,8 @@ export const PROJECT_CONTRACTS: Record<string, Contract> = {
   // every entry only.
   "project.archived": { keys: {} },
   "project.restored": { keys: {} },
+  // Packet 168 (CF-12, `CustomValuesChangedEntry`): one changed custom value (`valueHistory.ts`).
+  "project.custom_values_changed": { keys: { change: isValueChange } },
 };
 
 // A managed edit names exactly the fields of its changes (`_change` in `risks_issues/history.py`):
@@ -123,6 +126,8 @@ export const RISK_CONTRACTS: Record<string, Contract> = {
   "risk_issue.corrected": { keys: { fields: fieldList(TEXT_FIELDS) } },
   "risk_issue.withdrawn": { keys: {} },
   "risk_issue.restored": { keys: {} },
+  // Packet 168 (CF-12, `CustomValuesChangedEntry`): one changed custom value (`valueHistory.ts`).
+  "risk_issue.custom_values_changed": { keys: { change: isValueChange } },
 };
 
 // The entry when it meets the contract of its action, or null. A key must be present, so a

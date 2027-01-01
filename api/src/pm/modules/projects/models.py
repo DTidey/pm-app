@@ -23,7 +23,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 
 from pm.auth.models import metadata
 from pm.modules.projects.enums import (
@@ -76,6 +76,8 @@ project = Table(
     Column("rag_reason", Text, nullable=True),
     Column("rag_set_at", DateTime(timezone=True), nullable=True),
     Column("rag_set_by", UUID(as_uuid=True), ForeignKey("user.id"), nullable=True),
+    # Packet 168 (CF-02, migration 0023): custom field values, the encoding of `task.custom_values`.
+    Column("custom_values", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
     CheckConstraint(
         f"btrim(name) <> '' AND char_length(name) <= {PROJECT_NAME_MAX}", name="ck_project_name"
     ),
@@ -107,6 +109,13 @@ project = Table(
         "num_nonnulls(rag_reason, rag_set_at, rag_set_by) IN (0, 3)", name="ck_project_rag_entry"
     ),
     Index("ix_project_owner_id", "owner_id"),
+    # Packet 168 (spec 147 section f, migration 0023): the custom values, as `task.custom_values`.
+    Index(
+        "ix_project_custom_values",
+        "custom_values",
+        postgresql_using="gin",
+        postgresql_ops={"custom_values": "jsonb_path_ops"},
+    ),
 )
 
 project_access_grant = Table(

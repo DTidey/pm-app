@@ -30,9 +30,9 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID, distinct_on
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from pm.auth.bootstrap import api_operator_account, write_audit
-from pm.live.outbox import field_values_changed
+from pm.live.outbox import OutboxEvents, field_values_changed
 from pm.modules.activity.enums import ActivityAction
-from pm.modules.activity.service import record_task_activities
+from pm.modules.activity.service import record_owner_activities, record_task_activities
 from pm.modules.fields import enums
 from pm.modules.fields.enums import (
     CHANGE_RUNS_MAX,
@@ -41,9 +41,17 @@ from pm.modules.fields.enums import (
     ChangeState,
     FieldState,
     FieldType,
+    RecordType,
     Tier,
 )
 from pm.modules.fields.models import field_change, field_definition
+from pm.modules.fields.record_apply import (
+    adapter_of,
+    lock_records,
+    record_events,
+    update_records,
+)
+from pm.modules.fields.record_values import RecordAdapter
 from pm.modules.tasks.models import task
 from pm.policy.actions import Action, FieldRecord, authorize
 from pm.policy.errors import NotFoundError
@@ -174,16 +182,31 @@ async def apply_field_change(engine: AsyncEngine, execution: Execution) -> None:
         plan = change_plan(change.kind, change.request, definition)
         if plan is None:
             raise _Refused(ChangeError.NOT_APPLICABLE)
-        changed = await _apply_values(connection, definition, plan, change.actor_id)
+        adapter = adapter_of(definition)
+        if adapter is None:
+            changed = await _apply_values(connection, definition, plan, change.actor_id)
+        else:  # packet 168: a project or risk/issue field
+            changed = await _apply_record_values(connection, adapter, definition, plan, change)
         await _change_definition(connection, definition, plan, change.actor_id)
         await connection.execute(
             field_change.update()
             .where(field_change.c.id == execution.change_id)
             .values(state=ChangeState.DONE.value, finished_at=func.now(), error=None)
         )
-        field_values_changed(authority.events, changed)
+        _events(authority.events, adapter, definition.key, changed)
 
     await run_protected_write(engine, change.actor_id, projects, work, timeouts=JOB_TIMEOUTS)
+
+
+def _events(
+    events: OutboxEvents, adapter: RecordAdapter | None, key: str, changed: list[Any]
+) -> None:
+    """Decision 14 A (DEC-52.14): one `field.values_changed` row for a task field. Packet 168: one
+    `project.changed` row for each affected project of a project or risk/issue field."""
+    if adapter is None:
+        field_values_changed(events, changed)
+    else:
+        record_events(events, adapter, key, changed)
 
 
 async def _lock_definition(connection: AsyncConnection, field_id: uuid.UUID) -> Any:
@@ -203,6 +226,30 @@ async def _fence(connection: AsyncConnection, execution: Execution) -> None:
         raise _Fenced()
 
 
+async def _apply_record_values(
+    connection: AsyncConnection,
+    adapter: RecordAdapter,
+    definition: Any,
+    plan: ChangePlan,
+    change: Any,
+) -> list[Any]:
+    """Packet 168 (CF-10, CF-12): the values of a project or risk/issue field. One history entry
+    for each changed record, as a value edit writes it."""
+    holds = None if plan.holds is None else plan.holds(adapter.column)
+    rows = await lock_records(connection, adapter, definition.key, holds)
+    if not rows:
+        return []
+    after = [plan.mapping(row.value, row.value_text) for row in rows]
+    await update_records(connection, adapter, definition.key, [row.id for row in rows], after)
+    entries = []
+    for row, mapped in zip(rows, after, strict=True):
+        before = row.value_text if plan.mapping is _as_text else row.value
+        risk_issue_id = None if adapter.record_type is RecordType.PROJECT else row.id
+        entries.append((row.project_id, risk_issue_id, _item(definition, plan, before, mapped)))
+    await record_owner_activities(connection, change.actor_id, adapter.action, entries)
+    return rows
+
+
 # ---- The plan of one change ----
 
 
@@ -217,7 +264,9 @@ class ChangePlan:
     type: FieldType
     settings: dict[str, Any]
     mapping: Mapping
-    holds: Any  # the extra task condition beyond `custom_values ? key`, or None
+    # The extra condition beyond `custom_values ? key` as a function of the `custom_values`
+    # column (packet 168: tasks, projects and risks/issues), or None
+    holds: Callable[[Any], Any] | None
     audit_action: str
     audit: dict[str, Any]
 
@@ -276,14 +325,18 @@ def _removal_plan(request: dict[str, Any], definition: Any) -> ChangePlan | None
     settings = {"options": [{**option, "order": order} for order, option in enumerate(kept)]}
     key = definition.key
     if definition.type == FieldType.SINGLE_SELECT.value:
-        holds = task.c.custom_values[key].astext == option_id
+
+        def holds(column: Any) -> Any:
+            return column[key].astext == option_id
 
         def single(value: Any, _text: str | None) -> Any:
             return target
 
         mapping: Mapping = single
     else:
-        holds = task.c.custom_values[key].has_key(option_id)
+
+        def holds(column: Any) -> Any:
+            return column[key].has_key(option_id)
 
         def multiple(value: Any, _text: str | None) -> Any:
             mapped = [item for item in value if item != option_id]
@@ -310,7 +363,7 @@ async def _apply_values(
     key = definition.key
     condition = task.c.custom_values.has_key(key)
     if plan.holds is not None:
-        condition = condition & plan.holds
+        condition = condition & plan.holds(task.c.custom_values)
     statement = (
         select(
             task.c.id,

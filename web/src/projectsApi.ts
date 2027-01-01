@@ -2,6 +2,7 @@
 import type { GrantView } from "./accessApi";
 import { type ApiResult, type Interaction, currentSession, inSession, requestJson } from "./api";
 import type { LifecycleStatus, Priority, RagRating, Visibility } from "./labels";
+import type { RecordFieldValue } from "./RecordFields";
 
 // The API maximum page size (ARCHITECTURE.md 10.2). Load more waits for Increment 2.
 export const PROJECT_PAGE_LIMIT = 200;
@@ -118,6 +119,9 @@ export interface ProjectDetail extends Project {
   revision?: number;
   // Packet 165 (AC-12): the grants of the manager view, oldest first. Absent for other readers.
   grants?: GrantView[];
+  // Packet 168 (spec 147 section f): the readable organisation project fields with their values.
+  // Optional for older fixtures.
+  custom_values?: RecordFieldValue[];
 }
 
 // Packet 154: the current RAG entry. A project that was never rated has `not_rated` and nulls.
@@ -244,6 +248,8 @@ export interface ProjectUpdateBody {
   target_date?: string | null;
   priority?: Priority;
   lifecycle_status?: LifecycleStatus;
+  // Packet 168: the named keys only. Null clears one key.
+  custom_values?: Record<string, unknown>;
 }
 
 // True when `value` is a project record of `projectId`, for example the `current` of a 409.

@@ -33,6 +33,18 @@ from pm.live.enums import Change
 from pm.live.outbox import project_changed
 from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import record_risk_issue_activity
+from pm.modules.fields.record_values import (
+    RISK_ISSUE_VALUES,
+    changed_keys,
+    plan_record_values,
+    record_value_history,
+)
+from pm.modules.fields.task_values import (
+    ValuePlan,
+    lock_definitions,
+    value_timeouts,
+    values_expression,
+)
 from pm.modules.risks_issues.enums import AccessKind, RevisionKind
 from pm.modules.risks_issues.models import risk_issue, risk_issue_revision
 from pm.modules.risks_issues.reading import read_risk_issue
@@ -144,6 +156,11 @@ async def create_risk_issue(
         if not authorize(fresh, Action.RISK_ISSUE_WRITE, authority.projects[project_id]):
             raise ForbiddenError()
         await _check_responsible(connection, project_id, body.responsible_person_id)
+        requested = body.custom_values or {}
+        definitions = await lock_definitions(connection, list(requested))
+        plan = await plan_record_values(
+            connection, RISK_ISSUE_VALUES, project_id, definitions, requested, {}
+        )
         at = await clock(connection)
         values = {
             "id": uuid.uuid7(),
@@ -154,6 +171,7 @@ async def create_risk_issue(
             "status": body.status.value,
             "responsible_person_id": body.responsible_person_id,
             "action_notes": body.action_notes,
+            "custom_values": plan.set,
         }
         stamps = {"created_at": at, "updated_at": at}
         people = {"created_by": fresh.user_id, "updated_by": fresh.user_id}
@@ -168,10 +186,14 @@ async def create_risk_issue(
             "responsible_person_id": _id(created.responsible_person_id),
         }
         await history(connection, authority, created, ActivityAction.RISK_ISSUE_CREATED, details)
+        record = (project_id, created.id)
+        await record_value_history(connection, fresh.user_id, RISK_ISSUE_VALUES, record, plan)
         project_changed(authority.events, project_id, Change.RISKS_ISSUES, [])
         return await read_risk_issue(connection, fresh, created.id)
 
-    return await run_protected_write(engine, actor.user_id, {project_id: LockMode.SHARE}, work)
+    locks = {project_id: LockMode.SHARE}
+    timeouts = value_timeouts(body.custom_values)  # packet 168: a value write waits 2 s a lock
+    return await run_protected_write(engine, actor.user_id, locks, work, timeouts=timeouts)
 
 
 async def locked_risk_issue(
@@ -246,29 +268,72 @@ def _managed_details(row: Any, changed: dict[str, Any]) -> dict[str, Any]:
     return details
 
 
+async def _value_definitions(
+    connection: AsyncConnection, actor: Actor, risk_issue_id: uuid.UUID, keys: list[str]
+) -> dict[str, Any]:
+    """Packet 168 (DEC-29.4, spec 065 section f): the project FOR SHARE, then the definitions of
+    the named keys FOR SHARE, before the risk/issue row. The same order as the CF-10 job, which
+    locks the definition before the records. `checked_risk_issue()` then locks the row."""
+    if not keys:
+        return {}
+    named = select(risk_issue.c.project_id).where(risk_issue.c.id == risk_issue_id)
+    project_id = await connection.scalar(named)
+    if project_id is None:
+        raise NotFoundError()
+    await lock_projects(connection, actor, {project_id: LockMode.SHARE})
+    return await lock_definitions(connection, keys)
+
+
+async def _write_values(
+    connection: AsyncConnection, authority: WriteAuthority, row: Any, plan: ValuePlan
+) -> None:
+    """Packet 168 (CF-12): the history entry of each changed value."""
+    record = (row.project_id, row.id)
+    await record_value_history(connection, authority.actor.user_id, RISK_ISSUE_VALUES, record, plan)
+
+
 async def _managed_edit(
     engine: AsyncEngine, actor: Actor, risk_issue_id: uuid.UUID, expected: int, body: RiskIssuePatch
 ) -> RiskIssueView:
-    """AC-11 (Decision 2): the kind, the status or the responsible person, without a reason. LIF-03:
-    not on an archived project (403). The same values: the current record, and nothing changes.
-    A risk/issue is never a card: no task and no task count changes (DEC-10, AT-12)."""
+    """AC-11 (Decision 2): the kind, the status, the responsible person or (packet 168) custom
+    values, without a reason. LIF-03: not on an archived project (403). The same values: the
+    current record, and nothing changes. A risk/issue is never a card: no task and no task count
+    changes (DEC-10, AT-12). Packet 168: the managed edit is the next ordinary edit of CF-05."""
 
     async def work(connection: AsyncConnection, authority: WriteAuthority) -> RiskIssueView:
         fresh = authority.actor
         action = Action.RISK_ISSUE_WRITE
+        requested = body.custom_values or {}
+        # The definitions are locked before the row, so before the authority check. The CF-10 job
+        # locks the definition, then the rows. Locking the row first would reverse that order and
+        # allow a deadlock. The lock is FOR SHARE and reveals nothing: every answer comes later.
+        definitions = await _value_definitions(connection, fresh, risk_issue_id, list(requested))
         row = await checked_risk_issue(connection, fresh, risk_issue_id, action, expected)
         wanted = {name: _stored(getattr(body, name)) for name in body.managed_fields}
         changed = {name: value for name, value in wanted.items() if value != row._mapping[name]}
         if "responsible_person_id" in changed:
             await _check_responsible(connection, row.project_id, changed["responsible_person_id"])
+        plan = await plan_record_values(
+            connection, RISK_ISSUE_VALUES, row.project_id, definitions, requested, row.custom_values
+        )
+        values = dict(changed)
+        if plan.changes:
+            values["custom_values"] = values_expression(plan, risk_issue.c.custom_values)
+        if values:
+            await update_row(connection, authority, row, values)
         if changed:
-            await update_row(connection, authority, row, changed)
             details = _managed_details(row, changed)
             await history(connection, authority, row, ActivityAction.RISK_ISSUE_EDITED, details)
-            project_changed(authority.events, row.project_id, Change.RISKS_ISSUES, [])
+        if values:
+            await _write_values(connection, authority, row, plan)
+            # Packet 168: a change of values alone names their keys, so the hub skips a Portfolio
+            # viewer for "Contributors only" fields alone (AC-27 rule 9).
+            keys = [] if changed else changed_keys(plan)
+            project_changed(authority.events, row.project_id, Change.RISKS_ISSUES, keys)
         return await read_risk_issue(connection, fresh, risk_issue_id)
 
-    return await run_protected_write(engine, actor.user_id, {}, work)
+    timeouts = value_timeouts(body.custom_values)  # packet 168: a value write waits 2 s a lock
+    return await run_protected_write(engine, actor.user_id, {}, work, timeouts=timeouts)
 
 
 async def access_write[T](

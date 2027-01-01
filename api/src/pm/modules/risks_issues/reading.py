@@ -25,6 +25,9 @@ from pm.common.pagination import (
     key_parts,
     uuid_key,
 )
+from pm.modules.fields.enums import RecordType
+from pm.modules.fields.reading import readable_fields
+from pm.modules.fields.record_values import record_field_values
 from pm.modules.projects.models import project
 from pm.modules.risks_issues.enums import DISPLAY_PREFIX, UNRESOLVED, Kind, RevisionKind, Status
 from pm.modules.risks_issues.models import risk_issue, risk_issue_revision
@@ -124,6 +127,21 @@ def view_from_row(row: Any) -> RiskIssueView:
     )
 
 
+async def views_with_values(
+    connection: AsyncConnection, actor: Actor, project_id: uuid.UUID, rows: list[Any]
+) -> list[RiskIssueView]:
+    """Packet 168 (spec 147 section f, AT-76, Decision 17 A): the views of risks/issues of one
+    project with their readable custom values, from one definition query (`readable_fields()`)."""
+    if not rows:
+        return []
+    fields = await readable_fields(connection, actor, RecordType.RISK_ISSUE, project_id)
+    found = await record_field_values(connection, actor, fields, [r.custom_values for r in rows])
+    return [
+        view_from_row(row).model_copy(update={"custom_values": values})
+        for row, values in zip(rows, found, strict=True)
+    ]
+
+
 async def readable_project(
     connection: AsyncConnection, actor: Actor, project_id: uuid.UUID
 ) -> ProjectRecord:
@@ -149,7 +167,8 @@ async def read_risk_issue(
     row = (await connection.execute(statement)).one_or_none()
     if row is None:
         raise NotFoundError()
-    return view_from_row(row)
+    (view,) = await views_with_values(connection, actor, row.project_id, [row])
+    return view
 
 
 async def get_risk_issue(
@@ -240,13 +259,12 @@ async def risk_issue_page(
         ordered = rows_statement.order_by(risk_issue.c.display_number.desc()).limit(limit + 1)
         rows = list((await connection.execute(ordered)).all())
         total = int(await connection.scalar(select(func.count()).where(listed)) or 0)
-    shown = rows[:limit]
+        shown = rows[:limit]
+        items = await views_with_values(connection, actor, project_id, shown)
     next_cursor = None
     if len(rows) > limit:
         next_cursor = encode_cursor(context, [shown[-1].display_number])
-    return RiskIssuePage(
-        items=[view_from_row(row) for row in shown], total=total, next_cursor=next_cursor
-    )
+    return RiskIssuePage(items=items, total=total, next_cursor=next_cursor)
 
 
 def revision_context(risk_issue_id: uuid.UUID) -> str:

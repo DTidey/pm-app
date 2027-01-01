@@ -28,6 +28,7 @@ import {
   personText,
 } from "./riskIssuesApi";
 import { serverTime } from "./TaskActivity";
+import { valueChangeText } from "./valueHistory";
 
 const FIELD_LABELS: Record<string, string> = {
   name: "name",
@@ -227,6 +228,8 @@ function riskText(value: unknown): string {
       return "withdrew the risk or issue.";
     case "risk_issue.restored":
       return "restored the risk or issue.";
+    case "risk_issue.custom_values_changed":
+      return valueChangeText(entry);
     default:
       return UNKNOWN_CHANGE;
   }
@@ -274,6 +277,9 @@ function projectText(value: unknown): ReactNode {
       return "archived the project.";
     case "project.restored":
       return "restored the project.";
+    // Packet 168 (CF-12): one changed custom value.
+    case "project.custom_values_changed":
+      return valueChangeText(entry);
     default:
       return PROJECT_FALLBACK;
   }

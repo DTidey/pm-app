@@ -198,7 +198,21 @@ export function RiskIssueRegister(props: RegisterProps) {
           requestAnimationFrame(() => section.detailHeading.current?.focus());
         }}
       />
-      <RiskIssueDetail selection={selection} controls={controls} heading={section.detailHeading} />
+      <RiskIssueDetail
+        selection={selection}
+        controls={controls}
+        heading={section.detailHeading}
+        fieldWrite={{
+          csrfToken: props.me.csrf_token,
+          onSaved: (record) => {
+            selection.replace(record);
+            section.setNotice(`${record.display_id} saved.`);
+            props.onChanged();
+          },
+          onStale: () => section.readAll(),
+          onSignedOut: props.onSignedOut,
+        }}
+      />
       {controls.admin && (
         <WithdrawnRegister open={lists.withdrawnOpen} setOpen={lists.setWithdrawnOpen} list={lists.withdrawn} controls={controls} />
       )}

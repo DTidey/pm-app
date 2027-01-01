@@ -22,6 +22,7 @@ import {
 } from "./riskIssuesApi";
 import { serverTime } from "./TaskActivity";
 import type { ListSignal } from "./usePagedList";
+import { type RiskFieldWrite, RiskIssueFieldValues } from "./RiskIssueFieldValues";
 
 export const STATUS_BADGES: Record<RiskStatus, "todo" | "in_progress" | "done"> = {
   open: "todo",
@@ -123,6 +124,14 @@ export interface DetailControls {
   open: (kind: RiskAction | RecordView, record: RiskIssueView | null, opener: HTMLElement) => void;
 }
 
+// Packet 168: no writer without a write, so this save never runs.
+const NO_FIELD_WRITE: RiskFieldWrite = {
+  csrfToken: "",
+  onSaved: () => undefined,
+  onStale: () => undefined,
+  onSignedOut: () => undefined,
+};
+
 function Created({ record }: { record: RiskIssueView }) {
   return (
     <>
@@ -183,9 +192,11 @@ interface DetailProps {
   selection: Selection;
   controls: DetailControls;
   heading: React.RefObject<HTMLHeadingElement | null>;
+  // Packet 168: the value write of the custom field section. Absent: the values show only.
+  fieldWrite?: RiskFieldWrite;
 }
 
-export function RiskIssueDetail({ selection, controls, heading }: DetailProps) {
+export function RiskIssueDetail({ selection, controls, heading, fieldWrite }: DetailProps) {
   const { record, hidden, problem } = selection;
   if (record === null || hidden) {
     return problem === "" ? null : <p role="alert">{problem}</p>;
@@ -196,6 +207,14 @@ export function RiskIssueDetail({ selection, controls, heading }: DetailProps) {
       <h4 id={headingId} ref={heading} tabIndex={-1}>{`${record.display_id}: ${record.title}`}</h4>
       {problem !== "" && <p role="alert">{problem}</p>}
       <DetailFacts record={record} />
+      {/* Packet 168: the key remounts the section for another record, so an open editor and its
+          draft never reach the save of the next record. */}
+      <RiskIssueFieldValues
+        key={record.id}
+        record={record}
+        writer={fieldWrite !== undefined && controls.manage && controls.editable}
+        write={fieldWrite ?? NO_FIELD_WRITE}
+      />
       <h5>Description</h5>
       <p className="whitespace-pre-wrap break-words">{record.description ?? "No description."}</p>
       <h5>Action notes</h5>

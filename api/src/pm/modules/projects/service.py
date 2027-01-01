@@ -17,6 +17,16 @@ from pm.auth.models import user
 from pm.common.pagination import bigint_key, decode_cursor, encode_cursor, key_parts
 from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import record_project_activity
+from pm.modules.fields.enums import RecordType
+from pm.modules.fields.reading import readable_fields
+from pm.modules.fields.record_values import (
+    PROJECT_VALUES,
+    plan_record_values,
+    record_field_values,
+    record_value_history,
+)
+from pm.modules.fields.schemas import RecordFieldValue
+from pm.modules.fields.task_values import lock_definitions, value_timeouts
 from pm.modules.projects.enums import DISPLAY_PREFIX, ArchiveScope, LifecycleStatus, RagRating
 from pm.modules.projects.models import project, project_access_grant
 from pm.modules.projects.schemas import (
@@ -93,6 +103,18 @@ def _view_fields(row: Any, counts: TaskCounts, risks: RiskCounts) -> dict[str, A
         "risk_count": risks.get(row.id, {}).get(Kind.RISK.value, 0),
         "issue_count": risks.get(row.id, {}).get(Kind.ISSUE.value, 0),
     }
+
+
+async def custom_values(
+    connection: AsyncConnection, actor: Actor, rows: list[Any]
+) -> dict[uuid.UUID, list[RecordFieldValue]]:
+    """Packet 168 (spec 147 section f, AT-76): the readable custom values of each project, from
+    one definition query for the whole answer (`readable_fields()`)."""
+    if not rows:
+        return {}
+    fields = await readable_fields(connection, actor, RecordType.PROJECT)
+    found = await record_field_values(connection, actor, fields, [r.custom_values for r in rows])
+    return {row.id: values for row, values in zip(rows, found, strict=True)}
 
 
 # Packet 159: the unresolved risk and issue counts of each project, by kind.
@@ -183,8 +205,12 @@ async def list_projects(
         shown = [row.id for row in rows[:limit]]
         counts = await _task_counts(connection, actor, shown, scope)
         risks = await _risk_counts(connection, shown)
+        values = await custom_values(connection, actor, list(rows[:limit]))
     items = [
-        ProjectView(**_view_fields(row, counts.get(row.id, TaskCounts()), risks))
+        ProjectView(
+            **_view_fields(row, counts.get(row.id, TaskCounts()), risks),
+            custom_values=values[row.id],
+        )
         for row in rows[:limit]
     ]
     next_cursor = None
@@ -234,11 +260,13 @@ async def get_project(
             raise ForbiddenError()
         counts = await _page_counts(connection, actor, project_id, record.archived, scope)
         risks = await _risk_counts(connection, [project_id])
+        values = (await custom_values(connection, actor, [row]))[project_id]
         if not authorize(actor, Action.PROJECT_MANAGE_ACCESS, record):
-            return ProjectView(**_view_fields(row, counts, risks))
+            return ProjectView(**_view_fields(row, counts, risks), custom_values=values)
         grants = await _grants(connection, actor, project_id)
     return ProjectManagerView(
         **_view_fields(row, counts, risks),
+        custom_values=values,
         revision=row.revision,
         grants=[_grant_view(g) for g in grants],
     )
@@ -254,8 +282,10 @@ async def manager_view(
     counts = await _page_counts(connection, actor, project_id, row.archived)
     risks = await _risk_counts(connection, [project_id])
     grants = await _grants(connection, actor, project_id)
+    values = (await custom_values(connection, actor, [row]))[project_id]
     return ProjectManagerView(
         **_view_fields(row, counts, risks),
+        custom_values=values,
         revision=row.revision,
         grants=[_grant_view(g) for g in grants],
     )
@@ -273,6 +303,11 @@ async def create_project(
         fresh = authority.actor
         if not authorize(fresh, Action.PROJECT_CREATE):
             raise ForbiddenError()
+        requested = body.custom_values or {}
+        definitions = await lock_definitions(connection, list(requested))
+        plan = await plan_record_values(
+            connection, PROJECT_VALUES, None, definitions, requested, {}
+        )
         project_id = uuid.uuid7()
         await connection.execute(
             project.insert().values(
@@ -288,8 +323,11 @@ async def create_project(
                 created_by=fresh.user_id,
                 updated_by=fresh.user_id,
                 **_first_rating(body, fresh.user_id),
+                custom_values=plan.set,
             )
         )
+        record = (project_id, None)
+        await record_value_history(connection, fresh.user_id, PROJECT_VALUES, record, plan)
         if body.rag is not None:
             await record_project_activity(
                 connection,
@@ -300,11 +338,16 @@ async def create_project(
             )
         statement = _with_owner(visible_projects(fresh)).where(project.c.id == project_id)
         row = (await connection.execute(statement)).one()
+        values = (await custom_values(connection, fresh, [row]))[project_id]
         return ProjectManagerView(
-            **_view_fields(row, TaskCounts(), {}), revision=row.revision, grants=[]
+            **_view_fields(row, TaskCounts(), {}),
+            custom_values=values,
+            revision=row.revision,
+            grants=[],
         )
 
-    return await run_protected_write(engine, actor.user_id, {}, work)
+    timeouts = value_timeouts(body.custom_values)  # packet 168: a value write waits 2 s a lock
+    return await run_protected_write(engine, actor.user_id, {}, work, timeouts=timeouts)
 
 
 def _first_rating(body: ProjectCreate, actor_id: uuid.UUID) -> dict[str, Any]:

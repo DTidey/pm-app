@@ -25,6 +25,7 @@ from pm.common.pagination import (
 )
 from pm.modules.activity.enums import ActivityAction, Audience
 from pm.modules.activity.models import activity
+from pm.modules.fields.record_values import history_changes
 from pm.modules.risks_issues.reading import person, risk_issue_project
 from pm.modules.risks_issues.schemas import HistoryPage
 from pm.policy.actions import Action, authorize
@@ -100,7 +101,14 @@ def _change(details: dict[str, Any], name: str) -> dict[str, Any] | None:
     return {"from_value": details[f"from_{name}"], "to_value": details[f"to_{name}"]}
 
 
-def _entry(row: Any, people: _People) -> dict[str, Any]:
+async def _value_changes(connection: AsyncConnection, shown: list[Any]) -> dict[uuid.UUID, Any]:
+    """Packet 168 (CF-12): the display data of each custom value entry of the page."""
+    rows = [row for row in shown if row.action == ActivityAction.RISK_ISSUE_CUSTOM_VALUES_CHANGED]
+    changes = await history_changes(connection, [row.details for row in rows])
+    return {row.id: change for row, change in zip(rows, changes, strict=True)}
+
+
+def _entry(row: Any, people: _People, values: dict[uuid.UUID, Any]) -> dict[str, Any]:
     """One entry as the schema input. The details of each action are its own keys."""
     entry: dict[str, Any] = {
         "id": row.id,
@@ -109,7 +117,9 @@ def _entry(row: Any, people: _People) -> dict[str, Any]:
         "actor": people.actor(row.actor_id),
     }
     details = row.details
-    if row.action == ActivityAction.RISK_ISSUE_CREATED:
+    if row.id in values:  # packet 168
+        entry.update(change=values[row.id])
+    elif row.action == ActivityAction.RISK_ISSUE_CREATED:
         entry.update(
             kind=details["kind"],
             status=details["status"],
@@ -153,8 +163,9 @@ async def risk_issue_history(
         shown = rows[:limit]
         people = _People(shown)
         await people.load(connection)
+        values = await _value_changes(connection, shown)
     next_cursor = encode_cursor(context, [str(shown[-1].id)]) if len(rows) > limit else None
-    items = [_entry(row, people) for row in shown]
+    items = [_entry(row, people, values) for row in shown]
     return HistoryPage.model_validate(
         {"items": items, "total": int(total or 0), "next_cursor": next_cursor}
     )

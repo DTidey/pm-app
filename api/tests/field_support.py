@@ -38,11 +38,6 @@ FIELD_LIMIT_REACHED = {
     "title": "The limit of active fields is reached.",
     "status": 409,
 }
-RECORD_TYPE_NOT_AVAILABLE = {
-    "type": "record_type_not_available",
-    "title": "Custom fields on this record type are not available yet.",
-    "status": 422,
-}
 SETTINGS_NOT_VALID = {
     "type": "field_settings_not_valid",
     "title": "The settings or flags are not valid for this field.",

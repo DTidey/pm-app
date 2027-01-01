@@ -19,6 +19,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from pm.common.text import StorableText
+from pm.modules.fields.schemas import CustomValueChange, RecordFieldValue
 from pm.modules.risks_issues.enums import (
     ACTION_NOTES_MAX,
     DESCRIPTION_MAX,
@@ -30,7 +31,7 @@ from pm.modules.risks_issues.enums import (
     RevisionKind,
     Status,
 )
-from pm.modules.tasks.schemas import UserRef, nonblank
+from pm.modules.tasks.schemas import CustomValues, UserRef, nonblank
 
 
 class _Strict(BaseModel):
@@ -54,6 +55,9 @@ class RiskIssueCreate(_Strict):
     status: Status = Status.OPEN
     responsible_person_id: uuid.UUID | None = None
     action_notes: ActionNotes | None = None
+    # Packet 168 (CF-02, CF-05): values of organisation risk/issue fields and of the project
+    # custom fields on risks/issues of the project. Each active required field needs a value.
+    custom_values: CustomValues | None = None
 
 
 class RiskIssuePatch(_Strict):
@@ -67,6 +71,9 @@ class RiskIssuePatch(_Strict):
     description: Description | None = None
     action_notes: ActionNotes | None = None
     reason: Reason | None = None
+    # Packet 168 (spec 147 section b, Decision 2): custom values are a managed edit. Only the
+    # named keys change, and null clears one key.
+    custom_values: CustomValues | None = None
 
     @property
     def text_fields(self) -> list[str]:
@@ -76,14 +83,19 @@ class RiskIssuePatch(_Strict):
     def managed_fields(self) -> list[str]:
         return [name for name in MANAGED_FIELDS if name in self.model_fields_set]
 
+    @property
+    def managed_edit(self) -> bool:
+        """Packet 168: managed fields or custom values."""
+        return bool(self.managed_fields) or "custom_values" in self.model_fields_set
+
     @model_validator(mode="after")
     def _shape(self) -> Self:
         """No null for a required field. A correction needs a reason, a managed edit takes none.
         A body with both kinds of field passes here, and the route refuses it."""
-        for name in ("kind", "status", "title", "reason"):
+        for name in ("kind", "status", "title", "reason", "custom_values"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} must not be null")
-        text, managed = self.text_fields, self.managed_fields
+        text, managed = self.text_fields, self.managed_edit
         if text and managed:
             return self
         if not text and not managed:
@@ -139,6 +151,9 @@ class RiskIssueView(_Strict):
     revision: int
     withdrawn: bool
     withdrawal: Withdrawal | None
+    # Packet 168 (spec 147 section f, AT-76, Decision 17 A): the readable active fields with their
+    # values. A "Contributors only" field is absent for a Portfolio viewer (AC-25 rule 10).
+    custom_values: list[RecordFieldValue] = []
 
 
 class RiskIssuePage(_Strict):
@@ -216,6 +231,13 @@ class CorrectedEntry(_HistoryEntry):
     fields: list[str]
 
 
+class CustomValuesChangedEntry(_HistoryEntry):
+    """Packet 168 (CF-12): one changed custom value of the risk/issue."""
+
+    action: Literal["risk_issue.custom_values_changed"]
+    change: CustomValueChange
+
+
 class WithdrawnEntry(_HistoryEntry):
     action: Literal["risk_issue.withdrawn"]
 
@@ -225,7 +247,12 @@ class RestoredEntry(_HistoryEntry):
 
 
 HistoryEntry = Annotated[
-    CreatedEntry | EditedEntry | CorrectedEntry | WithdrawnEntry | RestoredEntry,
+    CreatedEntry
+    | EditedEntry
+    | CorrectedEntry
+    | WithdrawnEntry
+    | RestoredEntry
+    | CustomValuesChangedEntry,
     Field(discriminator="action"),
 ]
 

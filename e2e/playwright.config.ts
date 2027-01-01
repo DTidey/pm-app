@@ -143,5 +143,7 @@ export default defineConfig({
     // Packet 167 (I4-13): the archived task list with Restore, the board of an archived project,
     // the project page counts by scope and the "Include archived" switch, with axe-core scans.
     { name: "archive-views", testMatch: "archive-views.spec.ts", dependencies: ["sign-in"] },
+    // Packet 168 (I4-15b): custom values on the project page and on a risk/issue, with axe scans.
+    { name: "record-values", testMatch: "record-values.spec.ts", dependencies: ["sign-in"] },
   ],
 });

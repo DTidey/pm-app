@@ -264,9 +264,9 @@ LINK_RESPONSES: dict[int | str, dict[str, Any]] = {
 }
 
 
-# Packet 084 (spec 065 section f): the field definition outcomes. Packet 163: definitions take
-# every record type, and only a CF-10 change of a project or risk/issue field gets
-# `record_type_not_available` until values on these records exist (spec 147, I4-15b).
+# Packet 084 (spec 065 section f): the field definition outcomes. Packet 168: no route answers
+# `record_type_not_available` any more, because CF-10 changes take every record type (I4-15b).
+# The body stays while ARCHITECTURE.md (section 5.2 and the errors row) names it.
 RECORD_TYPE_NOT_AVAILABLE: dict[str, Any] = {
     "type": "record_type_not_available",
     "title": "Custom fields on this record type are not available yet.",
@@ -441,13 +441,11 @@ FIELD_CHANGE_RESPONSES: dict[int | str, dict[str, Any]] = {
         "description": "A change of this field is in progress.",
     },
     422: {
-        "description": "The type change is not allowed, or the option or its target is not"
-        " valid. Packet 163: a field on projects or risks/issues takes no CF-10 change yet.",
+        "description": "The type change is not allowed, or the option or its target is not valid.",
         "content": {
             MEDIA_TYPE: {
                 "examples": {
-                    body["type"]: {"value": body}
-                    for body in (FIELD_TYPE_CHANGE_NOT_ALLOWED, RECORD_TYPE_NOT_AVAILABLE)
+                    body["type"]: {"value": body} for body in (FIELD_TYPE_CHANGE_NOT_ALLOWED,)
                 }
             }
         },

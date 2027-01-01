@@ -351,6 +351,11 @@ SITES: dict[Site, list[str]] = {
     ("pm.modules.projects.archive", "_lock_returning", "lock_columns"): ["project restore"],
     ("pm.modules.projects.archive", "_lock_returning", "for"): ["project restore"],
     ("pm.modules.projects.archive", "_restore_ranks", "task.update"): ["project restore"],
+    # Packet 168: the CF-10 job of a project or risk/issue field locks the project or risk/issue
+    # rows in ID order after the definition, then writes one history entry for each. No column
+    # or task row.
+    ("pm.modules.fields.record_apply", "lock_records", "for"): ["other table"],
+    ("pm.modules.activity.service", "record_owner_activities", "insert activity"): ["other table"],
 }
 
 

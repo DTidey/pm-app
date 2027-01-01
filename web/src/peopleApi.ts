@@ -5,7 +5,14 @@
 // enabled users only (CF-08).
 import { type ApiResult, type Interaction, requestJson } from "./api";
 
-export type PickerRecord = { taskId: string } | { projectId: string } | { operational: true };
+// Packet 168 (AC-26 rule 8): `projectRecordId` is the project record itself, `riskIssueId` a
+// published risk/issue.
+export type PickerRecord =
+  | { taskId: string }
+  | { projectId: string }
+  | { operational: true }
+  | { projectRecordId: string }
+  | { riskIssueId: string };
 
 export interface PersonCandidate {
   id: string;
@@ -24,6 +31,12 @@ function recordQuery(record: PickerRecord): string {
   }
   if ("projectId" in record) {
     return `record_type=task&project_id=${encodeURIComponent(record.projectId)}`;
+  }
+  if ("projectRecordId" in record) {
+    return `project_id=${encodeURIComponent(record.projectRecordId)}`;
+  }
+  if ("riskIssueId" in record) {
+    return `risk_issue_id=${encodeURIComponent(record.riskIssueId)}`;
   }
   return "record_type=task";
 }

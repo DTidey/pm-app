@@ -30,12 +30,13 @@ NEW = {"project.archived", "project.restored"}
 NEW_EVENT = "project.archive_changed"
 
 
-# AC10: one head, and 0022 is on 0020, the head of main before this packet
+# AC10: one head, and 0022 is on 0020, the head of main before this packet. Packet 168: 0023
+# follows
 def test_down_revision() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
     revision = script.get_revision("0022")
     assert revision is not None and revision.down_revision == "0020"
-    assert script.get_heads() == ["0022"]
+    assert len(script.get_heads()) == 1
 
 
 # AC10: the lists are exactly the enums, from which the models derive the checks. The old action
@@ -43,7 +44,9 @@ def test_down_revision() -> None:
 # list of 0016, the last revision that changed `ck_outbox_event_type`
 def test_lists_match_the_enums() -> None:
     migration = _migration("0022_project_archive")
-    assert sorted(migration.NEW_ACTIONS) == sorted(action.value for action in ActivityAction)
+    later = set(_migration("0023_record_custom_values").NEW_ACTIONS) - set(migration.NEW_ACTIONS)
+    everything = {action.value for action in ActivityAction}
+    assert sorted(migration.NEW_ACTIONS) == sorted(everything - later)
     assert migration.OLD_ACTIONS == _migration("0020_project_grants").NEW_ACTIONS
     assert set(migration.NEW_ACTIONS) - set(migration.OLD_ACTIONS) == NEW
     assert sorted(migration.NEW_EVENT_TYPES) == sorted(event.value for event in EventType)

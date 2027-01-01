@@ -94,9 +94,12 @@ async def lock_definitions(connection: AsyncConnection, keys: list[str]) -> dict
     return {row.key: row for row in await connection.execute(statement)}
 
 
-def _available(row: Any, project_id: uuid.UUID | None) -> bool:
-    """An active task field of the organisation, or of the task's own project (CF-07, CF-09)."""
-    if row is None or row.record_type != RecordType.TASK.value:
+def _available(
+    row: Any, project_id: uuid.UUID | None, record_type: RecordType = RecordType.TASK
+) -> bool:
+    """An active field of the record type: of the organisation, or of the record's own project
+    (CF-07, CF-09). Packet 168: projects and risks/issues use the same rule."""
+    if row is None or row.record_type != record_type.value:
         return False
     if row.state != FieldState.ACTIVE.value:
         return False
@@ -126,12 +129,14 @@ def plan_values(
     project_id: uuid.UUID | None,
     requested: dict[str, Any],
     stored: dict[str, Any],
+    record_type: RecordType = RecordType.TASK,
 ) -> ValuePlan:
     """Check every key first, then every value (AC-25 rules 17 and 18). Keys in sorted order, so
-    the answer does not depend on the order of the body. Unchanged values change nothing."""
+    the answer does not depend on the order of the body. Unchanged values change nothing. Packet
+    168: `record_type` names the record of the values (CF-02)."""
     keys = sorted(requested)
     for key in keys:
-        if not _available(definitions.get(key), project_id):
+        if not _available(definitions.get(key), project_id, record_type):
             raise ConflictError(field_key_not_available(key))
     plan = ValuePlan()
     for key in keys:
@@ -171,9 +176,12 @@ async def check_people(connection: AsyncConnection, plan: ValuePlan) -> None:
             raise ConflictError(field_value_not_valid(row.key, row.label))
 
 
-def values_expression(plan: ValuePlan) -> ColumnElement[Any]:
-    """P (ARCHITECTURE.md 5.2): only the named keys change. Code never writes the whole object."""
-    expression: ColumnElement[Any] = task.c.custom_values
+def values_expression(
+    plan: ValuePlan, column: ColumnElement[Any] = task.c.custom_values
+) -> ColumnElement[Any]:
+    """P (ARCHITECTURE.md 5.2): only the named keys change. Code never writes the whole object.
+    Packet 168: `column` is the `custom_values` column of the record."""
+    expression: ColumnElement[Any] = column
     if plan.set:
         expression = expression.op("||")(literal(plan.set, JSONB))
     if plan.cleared:
@@ -246,7 +254,7 @@ async def task_fields(connection: AsyncConnection, task_row: Any) -> list[FieldV
     rows = list(await connection.execute(statement))
     values = task_row.custom_values
     people = await _people(connection, rows, values)
-    changes = await _active_changes(connection, rows)
+    changes = await active_changes(connection, rows)
     return [
         FieldValue(
             field_id=row.id,
@@ -265,7 +273,7 @@ async def task_fields(connection: AsyncConnection, task_row: Any) -> list[FieldV
     ]
 
 
-async def _active_changes(
+async def active_changes(
     connection: AsyncConnection, rows: list[Any]
 ) -> dict[uuid.UUID, ChangeState]:
     """Packet 117: the state of the active CF-10 change of each field, in one query for all
