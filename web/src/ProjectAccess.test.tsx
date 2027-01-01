@@ -493,7 +493,7 @@ test.each(REFUSALS)("the %s write answers %s with its message", async (write, _s
   await section();
   await waitFor(() => expect(callsTo(fetchMock, READ)).toHaveLength(1));
   const place = await drive(write);
-  expect(await within(place).findByText(new RegExp(message.replace(/[.]/g, "\\.")))).toBeTruthy();
+  expect(await within(place).findByText(new RegExp(message.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))).toBeTruthy();
   if (reloads) {
     await waitFor(() => expect(callsTo(fetchMock, READ).length).toBeGreaterThan(1));
   } else {
