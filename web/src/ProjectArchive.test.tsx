@@ -220,12 +220,13 @@ test("a double click sends one request", async () => {
 // DEC-62.12: the history shows the archive entries with a short text. An unknown action keeps the
 // neutral fallback
 test("the history shows the archive and restore entries", async () => {
-  const actor = { id: OWNER.id, name: OWNER.name };
+  // Packet 162: the API sends UUIDs in a history entry (`historyContract.ts`).
+  const actor = { id: "0190c000-0000-7000-8000-00000000b000", name: OWNER.name };
   const at = "2027-01-05T09:30:00Z";
   const items = [
-    { id: "e3", occurred_at: at, action: "project.later_action", actor },
-    { id: "e2", occurred_at: at, action: "project.restored", actor },
-    { id: "e1", occurred_at: at, action: "project.archived", actor },
+    { id: "0190c000-0000-7000-8000-00000000b003", occurred_at: at, action: "project.later_action", actor },
+    { id: "0190c000-0000-7000-8000-00000000b002", occurred_at: at, action: "project.restored", actor },
+    { id: "0190c000-0000-7000-8000-00000000b001", occurred_at: at, action: "project.archived", actor },
   ];
   stubApi({ [READ]: () => json(MANAGED), [HISTORY]: () => json({ items, total: 3, next_cursor: null }) });
   renderPage();

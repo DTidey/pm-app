@@ -174,7 +174,8 @@ test("a frame of another project or of an unknown change reloads nothing", async
   const fetchMock = stubApi({ [READ]: () => json(VIEW) });
   const socket = await livePage(fetchMock);
   changed(socket, "detail", OTHER_PROJECT);
-  changed(socket, "risks_issues");
+  // Packet 162: `risks_issues` is a page change now. `fields` is not one yet (I4-16b).
+  changed(socket, "fields");
   socket.frame({ type: "column.changed", sub: socket.subOf(TOPIC), column: "todo", change: "created" });
   await wait(400);
   expect(callsTo(fetchMock, READ)).toHaveLength(2);

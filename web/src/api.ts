@@ -240,6 +240,9 @@ export type ApiResult<T> =
   // or restore changes nothing. Packet 166: the `project_already_archived` and
   // `project_not_archived` bodies of the project archive and restore too.
   | { kind: "archive-unchanged" }
+  // Packet 162: the `correction_with_managed_edit` (422) body of packet 159. A risk/issue PATCH
+  // named text fields and managed fields together.
+  | { kind: "mixed-edit" }
   // Packet 157: `retry` is true for the retryable 503 `write_conflict_retry`. Nothing changed, and
   // the same request can succeed later.
   | { kind: "failed"; retry?: true };
@@ -388,6 +391,9 @@ async function otherFailureOf<T>(response: Response): Promise<ApiResult<T>> {
       }
       if (typeof type === "string" && ARCHIVE_UNCHANGED.has(type)) {
         return { kind: "archive-unchanged" };
+      }
+      if (type === "correction_with_managed_edit") {
+        return { kind: "mixed-edit" };
       }
       return type === "invalid_reference" ? { kind: "invalid-reference" } : { kind: "failed" };
     }

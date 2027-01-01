@@ -122,7 +122,9 @@ test("AT-12.20, AT-87.9, AT-87.10: a withdrawal event removes the only update wi
   expect(screen.queryByText(/withdrawn/i)).toBeNull();
   expect(screen.queryByRole("list", { name: "Published updates" })).toBeNull();
   expect(callsTo(fetchMock, LIST)).toHaveLength(3);
-  expect(callsTo(fetchMock, READ)).toHaveLength(2);
+  // Packet 162: a `withdrawn` change can be a risk/issue withdrawal, so the page reads the
+  // unresolved counts of the project too.
+  expect(callsTo(fetchMock, READ)).toHaveLength(3);
 });
 
 // AC7: an `updates` frame reads the list again after the window. Two frames give one read
