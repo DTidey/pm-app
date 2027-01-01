@@ -26,6 +26,11 @@ Run a single test:
 uv run pytest tests/test_validate_pr.py::test_spec_link_accepts_three_digit_prefix -q
 ```
 
+Run one pytest shard of the CI `pytest` job (packet 169). `make test` still runs the whole suite.
+```bash
+make test-shard SHARD=1 SHARDS=4   # the test files of shard 1, with the 25 slowest tests
+```
+
 Run the web checks alone (`make lint` and `make test` also run them):
 ```bash
 npm --prefix web test            # Vitest
@@ -133,6 +138,12 @@ The roles are in `.ai/roles/`. Run them in this order:
 5. **Reviewer** (`04_reviewer.md`): sorts findings into Blockers, Important and Suggestions.
 
 ### CI enforcement
+
+The `CI` workflow has parallel jobs (packet 169):
+- `checks`: the PR validator, `make lint` and `make security`.
+- `pytest`: four shards. `.github/scripts/test_shards.py` splits the test files with the timing table `.github/scripts/shard_timings.json`.
+- `web`: Vitest, the web build and the no-eval check.
+- `test`: the required check. It fails unless every other job passed.
 
 `.github/scripts/validate_pr.py` runs on every PR, in the `CI` workflow. For a PR that changes code, it checks that:
 - the PR body links a spec that matches `docs/specs/\d{3}-[a-z0-9][a-z0-9-]*.md`

@@ -10,8 +10,10 @@ on:
 permissions:
   contents: read
 
+# Packet 169: the checks, the pytest shards and the web tests run as parallel jobs. The job
+# `test` is the required status check. It passes only when every other job passed.
 jobs:
-  test:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -43,11 +45,92 @@ jobs:
         run: |
           make security
 
-      # The application image (packet 003). The Docker tests in `make test` reuse its build cache.
+  pytest:
+    runs-on: ubuntu-latest
+    strategy:
+      # One failed shard still lets the other shards report their results.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      # Some pytest tests run Node with the web packages, for example the ESLint configuration test.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          make sync
+
+      # A separate assignment, so a failed script fails the step.
+      - name: Find the image shard
+        id: shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          image=$(uv run python .github/scripts/test_shards.py --shard "$SHARD" --of 4 --needs-image)
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      # The application image (packet 003). Only the shard with the tests of the `images` fixture
+      # builds it. Those tests reuse its build cache.
       - name: Build image
+        if: steps.shard.outputs.image == 'true'
         run: |
           docker build --tag pm-app:ci .
 
       - name: Test
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
-          make test
+          make test-shard SHARD="$SHARD" SHARDS=4
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm --prefix web ci
+
+      - name: Test
+        run: |
+          npm --prefix web test
+
+      - name: Build
+        run: |
+          npm --prefix web run build
+
+      - name: Check the bundle for eval
+        run: |
+          npm --prefix web run check:no-eval
+
+  test:
+    needs: [checks, pytest, web]
+    # Runs also when a needed job failed or was cancelled, so the required check never stays
+    # pending and never passes by a skip.
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to pass
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          PYTEST: ${{ needs.pytest.result }}
+          WEB: ${{ needs.web.result }}
+        run: |
+          echo "checks: $CHECKS, pytest: $PYTEST, web: $WEB"
+          [ "$CHECKS" = success ] && [ "$PYTEST" = success ] && [ "$WEB" = success ]

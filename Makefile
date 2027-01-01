@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -o pipefail -c
 
-.PHONY: sync lint test security precommit dev-certs spike-0008 spike-0008-v11 e2e-dev e2e-clean measure-live measure-at130 measure-fields changelog-check changelog-preview changelog-release
+.PHONY: sync lint test test-shard security precommit dev-certs spike-0008 spike-0008-v11 e2e-dev e2e-clean measure-live measure-at130 measure-fields changelog-check changelog-preview changelog-release
 
 sync:
 	uv sync --locked
@@ -20,6 +20,13 @@ test:
 	npm --prefix web test
 	npm --prefix web run build
 	npm --prefix web run check:no-eval
+
+# One pytest shard of the CI `pytest` job (packet 169), for example SHARD=1 SHARDS=4. The script
+# splits the test files by the timing table .github/scripts/shard_timings.json. The check for an
+# empty list keeps a failed split from running the whole suite. `make test` stays unchanged.
+test-shard:
+	files=$$(uv run python .github/scripts/test_shards.py --shard "$(SHARD)" --of "$(SHARDS)") \
+		&& [ -n "$$files" ] && uv run pytest --durations=25 $$files
 
 security:
 	uv run bandit -q -r .github/scripts api/src

@@ -19,9 +19,9 @@ from workflow_support import SETUP_UV, mask_setup_uv
 
 WORKFLOWS = Path(".github/workflows")
 MAKE_TARGETS = [
-    "sync", "lint", "test", "security", "precommit", "dev-certs", "spike-0008", "spike-0008-v11",
-    "e2e-dev", "e2e-clean", "measure-live", "measure-at130", "measure-fields", "changelog-check",
-    "changelog-preview", "changelog-release",
+    "sync", "lint", "test", "test-shard", "security", "precommit", "dev-certs", "spike-0008",
+    "spike-0008-v11", "e2e-dev", "e2e-clean", "measure-live", "measure-at130", "measure-fields",
+    "changelog-check", "changelog-preview", "changelog-release",
 ]  # fmt: skip
 GITATTRIBUTES = [
     "* text=auto eol=lf",
@@ -55,43 +55,126 @@ def _runs(steps: list[dict]) -> list[str]:
 CI_USES = ["actions/checkout@v7", SETUP_UV, "actions/setup-node@v7"]
 
 
-# AC5 (packet 001), packet 002 AC12, packet 003 AC13: job `test`, read-only permissions, Node 22
-# from web/.nvmrc, the image build and the required step order
+NODE_WITH = {
+    "node-version-file": "web/.nvmrc",
+    "cache": "npm",
+    "cache-dependency-path": "web/package-lock.json",
+}
+PYTEST_SHARDS = [1, 2, 3, 4]
+# Packet 169: the summary job fails unless every needed job reports `success`.
+SUMMARY_RUN = (
+    'echo "checks: $CHECKS, pytest: $PYTEST, web: $WEB"\n'
+    '[ "$CHECKS" = success ] && [ "$PYTEST" = success ] && [ "$WEB" = success ]'
+)
+
+
+def _node_step(steps: list[dict]) -> dict:
+    (node,) = [step for step in steps if step.get("uses") == "actions/setup-node@v7"]
+    return node
+
+
+# AC5 (packet 001), packet 002 AC12, packet 003 AC13, packet 169 AC1: read-only permissions and
+# the jobs `checks`, `pytest`, `web` and `test`. No job sets a name, so the checks keep the job ids.
 def test_ci_workflow_shape() -> None:
     workflow = _load(WORKFLOWS / "ci.yml")
     assert workflow["name"] == "CI"
     assert set(_trigger(workflow)) == {"pull_request", "push"}
     assert _trigger(workflow)["push"] == {"branches": ["main"]}
     assert workflow["permissions"] == {"contents": "read"}
-    assert list(workflow["jobs"]["test"]) == ["runs-on", "steps"], "the job must not set a name"
-    assert list(workflow["jobs"]) == ["test"]
-    steps = workflow["jobs"]["test"]["steps"]
+    assert list(workflow["jobs"]) == ["checks", "pytest", "web", "test"]
+    assert all("name" not in job for job in workflow["jobs"].values())
+
+
+# Packet 169 AC1: `checks` installs, validates the PR (pull requests only), lints and audits
+def test_ci_checks_job() -> None:
+    job = _load(WORKFLOWS / "ci.yml")["jobs"]["checks"]
+    steps = job["steps"]
     # Packet 020: any full setup-uv tag on the 10 line. e2e.yml must use the same tag.
     assert mask_setup_uv(_uses(steps)) == CI_USES
     assert steps[0]["with"] == {"fetch-depth": 0}
-    (node,) = [step for step in steps if step.get("uses") == "actions/setup-node@v7"]
-    assert node["with"] == {
-        "node-version-file": "web/.nvmrc",
-        "cache": "npm",
-        "cache-dependency-path": "web/package-lock.json",
-    }
+    assert _node_step(steps)["with"] == NODE_WITH
     assert _runs(steps) == [
         "make sync",
         "uv run python .github/scripts/validate_pr.py",
         "make lint",
         "make security",
-        "docker build --tag pm-app:ci .",
-        "make test",
     ]
     (validate,) = [step for step in steps if "validate_pr.py" in step.get("run", "")]
     assert validate["if"] == "github.event_name == 'pull_request'"
+
+
+# Packet 169 AC1, AC5: four pytest shards without fail-fast. Only the image shard builds the image.
+def test_ci_pytest_job() -> None:
+    job = _load(WORKFLOWS / "ci.yml")["jobs"]["pytest"]
+    assert job["strategy"] == {"fail-fast": False, "matrix": {"shard": PYTEST_SHARDS}}
+    steps = job["steps"]
+    assert mask_setup_uv(_uses(steps)) == CI_USES
+    assert steps[0]["with"] == {"fetch-depth": 0}
+    assert _node_step(steps)["with"] == NODE_WITH
+    assert _runs(steps) == [
+        "make sync",
+        'image=$(uv run python .github/scripts/test_shards.py --shard "$SHARD" --of 4'
+        ' --needs-image)\necho "image=$image" >> "$GITHUB_OUTPUT"',
+        "docker build --tag pm-app:ci .",
+        'make test-shard SHARD="$SHARD" SHARDS=4',
+    ]
+    shard, build, test = [step for step in steps if "run" in step][1:]
+    assert shard["id"] == "shard" and shard["env"] == {"SHARD": "${{ matrix.shard }}"}
+    assert build["if"] == "steps.shard.outputs.image == 'true'"
+    assert test["env"] == {"SHARD": "${{ matrix.shard }}"}
+    assert "if" not in test
+
+
+# Packet 169 AC1: `web` runs the Vitest tests, the build and the eval check of `make test`
+def test_ci_web_job() -> None:
+    steps = _load(WORKFLOWS / "ci.yml")["jobs"]["web"]["steps"]
+    assert _uses(steps) == ["actions/checkout@v7", "actions/setup-node@v7"]
+    assert _node_step(steps)["with"] == NODE_WITH
+    make_test = _recipes(Path("Makefile").read_text(encoding="utf-8"))["test"]
+    assert _runs(steps) == ["npm --prefix web ci", *make_test[1:]]
+
+
+# Packet 169 AC1: the required check `test` waits for every job, always runs and fails unless
+# every job passed
+def test_ci_summary_job() -> None:
+    workflow = _load(WORKFLOWS / "ci.yml")
+    job = workflow["jobs"]["test"]
+    assert job["needs"] == [name for name in workflow["jobs"] if name != "test"]
+    assert job["if"] == "always()"
+    (step,) = job["steps"]
+    assert step["env"] == {
+        "CHECKS": "${{ needs.checks.result }}",
+        "PYTEST": "${{ needs.pytest.result }}",
+        "WEB": "${{ needs.web.result }}",
+    }
+    assert step["run"].strip() == SUMMARY_RUN
+
+
+def _summary_passes(results: dict[str, str]) -> bool:
+    """Run the summary step in bash with the given job results."""
+    completed = subprocess.run(  # nosec B603 B607 - bash with the fixed step text
+        ["bash", "-e", "-c", SUMMARY_RUN],
+        env={"PATH": os.environ["PATH"], **results},
+        capture_output=True,
+        check=False,
+    )
+    return completed.returncode == 0
+
+
+# Packet 169 AC1 adversarial: a failed, cancelled or skipped job, or an empty result, fails `test`
+@pytest.mark.parametrize("result", ["failure", "cancelled", "skipped", ""])
+@pytest.mark.parametrize("job", ["CHECKS", "PYTEST", "WEB"])
+def test_adversarial_summary_fails_unless_all_succeed(job: str, result: str) -> None:
+    results = {"CHECKS": "success", "PYTEST": "success", "WEB": "success"}
+    assert _summary_passes(results)
+    assert not _summary_passes({**results, job: result})
 
 
 # Packet 020 review round 2: the old placeholder text, the repr of the placeholder and a v11 tag
 # in ci.yml fail the shape check
 @pytest.mark.parametrize("tag", ["<v10 line>", "<setup-uv v10 line>", "v11.0.0"])
 def test_adversarial_ci_setup_uv_literal_detected(tag: str) -> None:
-    steps = _load(WORKFLOWS / "ci.yml")["jobs"]["test"]["steps"]
+    steps = _load(WORKFLOWS / "ci.yml")["jobs"]["checks"]["steps"]
     (setup,) = [step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@")]
     setup["uses"] = f"astral-sh/setup-uv@{tag}"
     assert mask_setup_uv(_uses(steps)) != CI_USES
@@ -649,6 +732,11 @@ def test_makefile_targets() -> None:
             "npm --prefix web test",
             "npm --prefix web run build",
             "npm --prefix web run check:no-eval",
+        ],
+        # Packet 169: one CI shard. An empty file list never runs the whole suite.
+        "test-shard": [
+            'files=$$(uv run python .github/scripts/test_shards.py --shard "$(SHARD)"'
+            ' --of "$(SHARDS)") && [ -n "$$files" ] && uv run pytest --durations=25 $$files'
         ],
         "security": [
             "uv run bandit -q -r .github/scripts api/src",
