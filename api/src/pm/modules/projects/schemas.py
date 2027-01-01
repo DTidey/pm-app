@@ -318,13 +318,21 @@ class OwnerChangedEntry(_HistoryEntry):
     to_owner: NamedRef
 
 
+class ArchiveChangedEntry(_HistoryEntry):
+    """Packet 166 (DEC-62.12): a project archive or restore. The entry holds the actor and the
+    time only."""
+
+    action: Literal["project.archived", "project.restored"]
+
+
 ProjectHistoryEntry = Annotated[
     ProjectEditedEntry
     | LifecycleChangedEntry
     | RagChangedEntry
     | GrantChangedEntry
     | VisibilityChangedEntry
-    | OwnerChangedEntry,
+    | OwnerChangedEntry
+    | ArchiveChangedEntry,
     Field(discriminator="action"),
 ]
 

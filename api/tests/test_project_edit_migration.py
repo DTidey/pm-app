@@ -65,7 +65,7 @@ def test_single_head() -> None:
 def test_lists_match_the_enums() -> None:
     migration = _migration("0016_project_edit")
     assert migration.NEW_ACTIONS == _migration("0017_project_rag").OLD_ACTIONS
-    newer = {  # packets 154, 157 and 158
+    newer = {  # packets 154, 157, 158 and 166
         "project.rag_changed",
         "task.archived",
         "task.restored",
@@ -73,12 +73,16 @@ def test_lists_match_the_enums() -> None:
         "project.grant_removed",
         "project.visibility_changed",
         "project.owner_changed",
+        "project.archived",
+        "project.restored",
     }
     # Packet 159 (revision 0021): the risk/issue history actions.
     newer |= {action.value for action in ActivityAction if action.value.startswith("risk_issue.")}
     assert sorted(migration.NEW_ACTIONS) == sorted(set(ActivityAction) - newer)
     assert migration.OLD_ACTIONS == _migration("0013_assignee_replaced").NEW_ACTIONS
-    assert sorted(migration.NEW_EVENT_TYPES) == sorted(event.value for event in EventType)
+    # Packet 166: revision 0022 adds `project.archive_changed`.
+    later_events = {"project.archive_changed"}
+    assert sorted(migration.NEW_EVENT_TYPES) == sorted({e.value for e in EventType} - later_events)
     assert migration.OLD_EVENT_TYPES == _migration("0015_field_change").NEW_EVENT_TYPES
 
 

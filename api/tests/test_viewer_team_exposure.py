@@ -230,6 +230,10 @@ API_WRITE_ROUTES = {
     "/api/v1/projects/{project_id}/visibility",
     # Packet 165: the owner transfer. Viewers get 403 or 404 (test_project_owner_api.py).
     "/api/v1/projects/{project_id}/owner",
+    # Packet 166: the project archive and restore. Viewers get 403 or 404
+    # (test_project_archive_api.py).
+    "/api/v1/projects/{project_id}/archive",
+    "/api/v1/projects/{project_id}/restore",
 }
 # The routes outside /api/v1. None of them reads a team table.
 OTHER_ROUTES = {

@@ -23,6 +23,9 @@ class EventType(StrEnum):
     # Packet 150 (spec 147 section h): a project page change. Packet 153: its frame goes to the
     # `project:` topic.
     PROJECT_CHANGED = "project.changed"
+    # Packet 166 (spec 147 section h, Decision 8): one row for a project archive or restore. The
+    # hub finds the open views of the project by query and expands it (`pm.live.project_archive`)
+    PROJECT_ARCHIVE_CHANGED = "project.archive_changed"
 
 
 class Change(StrEnum):

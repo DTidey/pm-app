@@ -166,6 +166,11 @@ function EntryText({ entry }: { entry: ProjectHistoryEntry }) {
     // Packet 165 (DEC-62.12): the owner transfer names both owners. An empty name never shows the ID.
     case "project.owner_changed":
       return <>{`transferred the ownership from ${personText(entry.from_owner)} to ${personText(entry.to_owner)}.`}</>;
+    // Packet 166 (DEC-62.12): the archive entries.
+    case "project.archived":
+      return <>archived the project.</>;
+    case "project.restored":
+      return <>restored the project.</>;
     default:
       // Packet 158: an action that this page does not know, for example one of a later packet.
       // A neutral text, and no field of the entry is read.

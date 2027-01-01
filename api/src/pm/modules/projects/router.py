@@ -5,6 +5,8 @@
 /api/v1/projects/{project_id}/history` (AC-10 note 6, DEC-62.12). Packet 158: the grant
 routes, the visibility change and the access reads (AC-12, AC-03, spec 147 section d). Packet
 165: the owner transfer and its candidates (AC-12, D-02, DEC-62.3).
+Packet 166: `POST /api/v1/projects/{project_id}/archive` and `.../restore` with `If-Match` (AC-13,
+D-04, LIF-02, spec 147 section e).
 
 Thin routes: the service applies the policy selectors (POL-01). No table import here
 (import-linter, ARCHITECTURE.md 4.5).
@@ -24,6 +26,7 @@ from pm.common.problems import (
     INVALID_CURSOR_RESPONSE,
     NOT_FOUND_RESPONSE,
     OWNER_RESPONSES,
+    PROJECT_ARCHIVE_RESPONSES,
     PROJECT_EDIT_RESPONSES,
     RAG_RESPONSES,
     UNAUTHENTICATED_RESPONSE,
@@ -32,6 +35,7 @@ from pm.common.problems import (
 )
 from pm.common.text import StorableText
 from pm.modules.projects import (
+    archive,
     edit,
     grant_reads,
     grants,
@@ -140,6 +144,55 @@ async def set_project_rag(
     updated = await rag.set_rag(request.app.state.engine, actor, project_id, expected, body)
     response.headers["ETag"] = f'"{updated.revision}"'
     return updated
+
+
+async def _archive_route(
+    request: Request,
+    response: Response,
+    actor_id: uuid.UUID,
+    project_id: uuid.UUID,
+    if_match: str | None,
+    archived: bool,
+) -> ProjectManagerView:
+    expected = expected_revision(if_match)
+    engine = request.app.state.engine
+    updated = await archive.change_archive(engine, actor_id, project_id, expected, archived)
+    response.headers["ETag"] = f'"{updated.revision}"'
+    return updated
+
+
+@router.post(
+    "/projects/{project_id}/archive",
+    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **PROJECT_ARCHIVE_RESPONSES},
+)
+async def archive_project(
+    request: Request,
+    response: Response,
+    actor: InteractiveActor,
+    project_id: uuid.UUID,
+    if_match: Annotated[str | None, Header()] = None,
+) -> ProjectManagerView:
+    """Packet 166 (AC-13, D-04, LIF-02): the owner or an administrator archives the project, in
+    every lifecycle state. No task changes. `If-Match` holds `revision`. The `ETag` header holds
+    the new revision."""
+    return await _archive_route(request, response, actor.user_id, project_id, if_match, True)
+
+
+@router.post(
+    "/projects/{project_id}/restore",
+    responses={**WRITE_RESPONSES, **NOT_FOUND_RESPONSE, **PROJECT_ARCHIVE_RESPONSES},
+)
+async def restore_project(
+    request: Request,
+    response: Response,
+    actor: InteractiveActor,
+    project_id: uuid.UUID,
+    if_match: Annotated[str | None, Header()] = None,
+) -> ProjectManagerView:
+    """Packet 166 (AC-13, D-04, LIF-02, Decision 13 A): the owner or an administrator restores the
+    project in one transaction. Only tasks whose own flag is clear return, at the bottom of their
+    columns. `If-Match` holds `revision`. The `ETag` header holds the new revision."""
+    return await _archive_route(request, response, actor.user_id, project_id, if_match, False)
 
 
 @router.get(

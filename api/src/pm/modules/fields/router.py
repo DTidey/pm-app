@@ -1,6 +1,7 @@
 """The field definition routes (packet 084, spec 065 section f).
 
-- `GET /api/v1/fields?record_type=task&project_id=&state=`: the definitions that the actor reads
+- `GET /api/v1/fields?record_type=&project_id=&state=`: the definitions that the actor reads.
+  Packet 163: `record_type` is `task`, `project` or `risk_issue`
 - `POST /api/v1/fields`: create (AC-23 rule 1, AC-24 rule 1)
 - `GET /api/v1/fields/{field_id}`: one definition and its `ETag`
 - `PATCH /api/v1/fields/{field_id}` with `If-Match`: label, help text, display order, flags,
@@ -12,7 +13,9 @@
   CF-10): each starts one CF-10 job and answers 202 with the change
 - `GET /api/v1/people?field_id=&task_id=&q=&cursor=`, or `project_id` and `record_type=task` for
   a new task: the people search of a person field (packet 094, AC-26 rule 8). Packet 102:
-  `record_type=task` alone for a new operational task
+  `record_type=task` alone for a new operational task. Packet 163: `project_id` alone for the
+  project, `record_type=project` alone for a new project, `risk_issue_id` for a risk/issue, and
+  `project_id` with `record_type=risk_issue` for a new risk/issue
 
 Thin routes: the services apply the policy (POL-01, POL-02). No table import here (import-linter,
 ARCHITECTURE.md 4.5).
@@ -21,6 +24,7 @@ ARCHITECTURE.md 4.5).
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Path, Query, Request, Response, status
@@ -76,7 +80,8 @@ async def list_fields(
     state: FieldState = FieldState.ACTIVE,
 ) -> FieldList:
     """AC-23 rule 9, AC-24 rules 4 and 6. Organisation fields first, then the project's custom
-    fields. A Portfolio viewer gets no task field (AC-25 rule 4)."""
+    fields. A Portfolio viewer gets no task field (AC-25 rule 4). Packet 163: a viewer gets the
+    organisation fields on projects or risks/issues that are not "Contributors only"."""
     engine = request.app.state.engine
     return await reading.list_fields(engine, actor, record_type, project_id, state)
 
@@ -209,28 +214,57 @@ async def remove_option(
 PEOPLE_TEXT_MAX = 200  # as the board text filter (KX-03)
 
 
-def _people_query(
-    field_id: uuid.UUID,
-    task_id: uuid.UUID | None,
-    project_id: uuid.UUID | None,
-    record_type: RecordType | None,
-    q: str | None,
-) -> people.PeopleQuery:
+@dataclass(frozen=True)
+class PeopleRecord:
+    """The record parameters of `GET /api/v1/people` (AC-26 rule 8)."""
+
+    task_id: uuid.UUID | None
+    risk_issue_id: uuid.UUID | None
+    project_id: uuid.UUID | None
+    record_type: RecordType | None
+
+    def valid(self) -> bool:
+        """An existing task or risk/issue alone. The project alone. Or a record type for a new
+        record: a task with or without a project, a project without one, a risk/issue with one."""
+        if self.task_id is not None or self.risk_issue_id is not None:
+            named = (self.task_id, self.risk_issue_id, self.project_id, self.record_type)
+            return sum(part is not None for part in named) == 1
+        if self.record_type is None:
+            return self.project_id is not None
+        if self.record_type is RecordType.PROJECT:
+            return self.project_id is None
+        return self.record_type is RecordType.TASK or self.project_id is not None
+
+    def kind(self) -> RecordType:
+        """The record type of a valid request. `project_id` alone names the project record."""
+        if self.record_type is not None:
+            return self.record_type
+        if self.risk_issue_id is not None:
+            return RecordType.RISK_ISSUE
+        return RecordType.PROJECT if self.project_id is not None else RecordType.TASK
+
+
+def _people_query(field_id: uuid.UUID, record: PeopleRecord, q: str | None) -> people.PeopleQuery:
     """AC-26 rule 8: a task, or a project with `record_type` for a new task. Packet 102:
-    `record_type` alone for a new operational task. A blank text is no filter. Only tasks take
-    custom fields in Increment 3 (`422 record_type_not_available`)."""
-    new_task = task_id is None and record_type is not None
-    if not new_task and (task_id is None or project_id is not None or record_type is not None):
+    `record_type` alone for a new operational task. Packet 163: the project and risk/issue records
+    of `PeopleRecord`. A blank text is no filter."""
+    if not record.valid():
         error = {
             "type": "value_error",
             "loc": ("query", "task_id"),
-            "msg": "name task_id, or record_type with or without project_id",
+            "msg": "name task_id, risk_issue_id or project_id, or record_type with or without"
+            " project_id",
         }
         raise RequestValidationError([error])
-    if record_type is not None:
-        reading.require_task(record_type)
     text = q.strip() if q is not None else ""
-    return people.PeopleQuery(field_id, task_id, project_id, text or None)
+    return people.PeopleQuery(
+        field_id,
+        record.task_id,
+        record.project_id,
+        text or None,
+        record.kind(),
+        record.risk_issue_id,
+    )
 
 
 @router.get(
@@ -245,8 +279,10 @@ async def search_people(
     record_type: RecordType | None = None,
     q: Annotated[StorableText | None, Query(max_length=PEOPLE_TEXT_MAX)] = None,
     cursor: str | None = None,
+    risk_issue_id: uuid.UUID | None = None,
 ) -> PeoplePage:
     """Packet 094 (CF-08, CF-16, AC-26 rules 1, 8 and 9): 20 enabled people for each page, each
     with the user ID, the name and the team names only. Every denial is a 404."""
-    query = _people_query(field_id, task_id, project_id, record_type, q)
+    record = PeopleRecord(task_id, risk_issue_id, project_id, record_type)
+    query = _people_query(field_id, record, q)
     return await people.search_people(request.app.state.engine, actor, query, cursor)
