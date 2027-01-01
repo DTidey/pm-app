@@ -77,15 +77,15 @@ The test plan maps each AC and each catalogue child case to its test.
 
 ## Checks
 
-Merge round: `origin/main` at `40b63a6c` (packets 164 and 166) is merged in `91dc88c9`. Commit `e1c8500a` adds one AT-106 restore pair through the transfer route. Every check ran once, as its own command, on `e1c8500a`.
+Merge round 2: `origin/main` at `1a806300` (packet 162) is merged in `195fe880`. Commit `997bcc98` maps the route transfer restore pair to AT-106 in the packet 166 test plan. Every check ran once, as its own command, on `997bcc98`.
 
-- `UV_NO_SYNC=1 make lint`: pass (ruff, ruff format, mypy, import-linter, tsc and ESLint).
-- `UV_NO_SYNC=1 make test`: pass. pytest gave 6359 passed. Vitest gave 1796 passed in 90 files. The web build and the no-eval check pass.
+- `UV_NO_SYNC=1 make lint`: pass (ruff, ruff format, mypy with no issues in 600 source files, import-linter, tsc and ESLint).
+- `UV_NO_SYNC=1 make test`: pass. pytest gave 6360 passed. Vitest gave 2118 passed in 93 files. The web build and the no-eval check pass.
 - `UV_NO_SYNC=1 make security`: pass. Bandit, pip-audit and both npm audits report nothing.
-- `UV_NO_SYNC=1 make changelog-check`: pass (20 fragments).
+- `UV_NO_SYNC=1 make changelog-check`: pass (21 fragments).
 - `uv run --no-sync alembic heads`: one head, `0022`, as on main. This packet adds no migration.
-- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 157 passed and 1 failed.
+- `flock /dev/shm/pm-e2e.lock make e2e-dev`: 159 passed and 1 failed.
   - The three tests of `project-access.spec.ts` pass. Their axe-core scans report 0 violations.
-  - The failure is `at108-account-switch.spec.ts:54` ("a read of the old page of A from before the purge"), as in the earlier round. This packet does not change that flow.
-  - The `at108` project alone gave 52 passed, that test included.
+  - The failure is `field-admin.spec.ts:86`. It timed out on the "Project fields" button after the administrator sign-in. This packet does not change that flow.
+  - The `field-admin` project alone gave 6 passed, that test included.
 - `.github/scripts/validate_pr.py` with a fake event (base `origin/main`, head `HEAD`): "PR validation passed."

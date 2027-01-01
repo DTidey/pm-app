@@ -65,3 +65,14 @@
 - Spec 147, "Concurrency with owner-only actions": the transfer and the archive or restore each take `disclosure_revision` FOR UPDATE, then the project row. The archive and the restore check the manager rule on the fresh actor before the revision check.
 - Packet 166 tested the restore against a SQL owner transfer, because the route was not on main. `test_at106_restore_against_route_owner_transfer` sends the transfer through `PUT .../owner`, in both orders. Transfer first: the restore gets 403, and the project stays archived at revision 3 with no rank change. Restore first: the transfer commits at revision 4, and the next archive or restore of the former owner gets 403.
 - The full e2e run failed once on `at108-account-switch.spec.ts:54`, the same test as on 2026-12-31. The `at108` project alone gave 52 passed.
+
+## 2027-01-01: merge of main (packet 162)
+
+- `origin/main` at `1a806300` holds packet 162. The merge commit `195fe880` keeps both sides in each of the 5 conflicts. The commit body lists each resolution.
+- `ProjectHistory.tsx`: main now checks each entry against the contract of its action in `historyContract.ts`. This branch adds the `project.owner_changed` contract. `from_owner` and `to_owner` are `NamedRef` values, as `OwnerChangedEntry` and `_entry` in `projects/history.py` build them.
+- Main imports `personText` from `riskIssuesApi.ts`. That function names a responsible person. So the owner helper of this branch is now `ownerText`. It keeps the text "a user" for an empty name.
+- `historyContract.test.tsx` gets the owner entry in its valid project fixtures. So each key of the entry gets a missing case and a wrong-type case. Four review cases check a bad ID or name inside an owner.
+- `api.ts`: the `mixed-edit` check of main goes into `unprocessableOf()`, after the `owner_unchanged` check.
+- Concurrency: packet 162 adds no owner-only action and no lock on `disclosure_revision`. The lock order of spec 147, "Concurrency with owner-only actions", stays as the earlier merge round records it.
+- `docs/test-plans/166-project-archive.md` now maps `test_at106_restore_against_route_owner_transfer` to AT-106.54 to AT-106.58.
+- The full e2e run failed once on `field-admin.spec.ts:86`. The test timed out on the "Project fields" button after the administrator sign-in. The owner found the same button earlier in that test. The `field-admin` project alone gave 6 passed.
