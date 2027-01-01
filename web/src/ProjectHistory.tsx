@@ -176,6 +176,12 @@ function changeLabel(labels: Record<string, string>, change: unknown, key: "from
   return isKnown(labels, value) ? labels[value] : "unknown";
 }
 
+// Packet 165: an owner of a valid owner entry. An empty name never shows the ID.
+function ownerText(owner: Entry): string {
+  const name = (owner.name as string).trim();
+  return name === "" ? "a user" : name;
+}
+
 // A person inside a valid change: "Not set" only for an explicit null, "unknown" for a missing or
 // malformed person.
 function personLabel(change: Entry, key: "from_person" | "to_person"): string {
@@ -260,6 +266,9 @@ function projectText(value: unknown): ReactNode {
       return `removed access from ${grantee(entry)}.`;
     case "project.visibility_changed":
       return `changed the visibility to ${VISIBILITY_LABELS[entry.to_visibility as Visibility]}.`;
+    // Packet 165 (DEC-62.12): the owner transfer names both owners. An empty name never shows the ID.
+    case "project.owner_changed":
+      return `transferred the ownership from ${ownerText(entry.from_owner as Entry)} to ${ownerText(entry.to_owner as Entry)}.`;
     // Packet 166 (DEC-62.12): the archive entries.
     case "project.archived":
       return "archived the project.";

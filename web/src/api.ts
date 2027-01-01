@@ -240,6 +240,8 @@ export type ApiResult<T> =
   // or restore changes nothing. Packet 166: the `project_already_archived` and
   // `project_not_archived` bodies of the project archive and restore too.
   | { kind: "archive-unchanged" }
+  // Packet 165: the `owner_unchanged` (422) body. The transfer names the current owner.
+  | { kind: "owner-unchanged" }
   // Packet 162: the `correction_with_managed_edit` (422) body of packet 159. A risk/issue PATCH
   // named text fields and managed fields together.
   | { kind: "mixed-edit" }
@@ -353,6 +355,40 @@ async function unauthorised<T>(
   return { kind: "signed-out", reason };
 }
 
+// A 422 answer: the validation items or one problem type (packet 165: split from otherFailureOf).
+async function unprocessableOf<T>(response: Response): Promise<ApiResult<T>> {
+  const body = await readBody(response);
+  const items = validationItems(body);
+  if (items !== null) {
+    return { kind: "invalid", items };
+  }
+  const refusal = bulkRefusal(body);
+  if (refusal !== null) {
+    return { kind: "bulk-refused", ...refusal };
+  }
+  const { type, key } = (body ?? {}) as { type?: unknown; key?: unknown };
+  if (typeof type === "string" && FIELD_PROBLEMS.has(type)) {
+    const named = typeof key === "string" ? { key } : {};
+    return { kind: "field-refused", problem: type as FieldProblem, ...named };
+  }
+  if (type === "project_dates_not_valid") {
+    return { kind: "dates-not-valid" };
+  }
+  if (type === "rag_unchanged") {
+    return { kind: "rag-unchanged" };
+  }
+  if (typeof type === "string" && ARCHIVE_UNCHANGED.has(type)) {
+    return { kind: "archive-unchanged" };
+  }
+  if (type === "owner_unchanged") {
+    return { kind: "owner-unchanged" };
+  }
+  if (type === "correction_with_managed_edit") {
+    return { kind: "mixed-edit" };
+  }
+  return type === "invalid_reference" ? { kind: "invalid-reference" } : { kind: "failed" };
+}
+
 async function otherFailureOf<T>(response: Response): Promise<ApiResult<T>> {
   switch (response.status) {
     case 403:
@@ -368,35 +404,8 @@ async function otherFailureOf<T>(response: Response): Promise<ApiResult<T>> {
       const problem = typeof body?.type === "string" ? body.type : null;
       return { kind: "conflict", problem, current: body?.current };
     }
-    case 422: {
-      const body = await readBody(response);
-      const items = validationItems(body);
-      if (items !== null) {
-        return { kind: "invalid", items };
-      }
-      const refusal = bulkRefusal(body);
-      if (refusal !== null) {
-        return { kind: "bulk-refused", ...refusal };
-      }
-      const { type, key } = (body ?? {}) as { type?: unknown; key?: unknown };
-      if (typeof type === "string" && FIELD_PROBLEMS.has(type)) {
-        const named = typeof key === "string" ? { key } : {};
-        return { kind: "field-refused", problem: type as FieldProblem, ...named };
-      }
-      if (type === "project_dates_not_valid") {
-        return { kind: "dates-not-valid" };
-      }
-      if (type === "rag_unchanged") {
-        return { kind: "rag-unchanged" };
-      }
-      if (typeof type === "string" && ARCHIVE_UNCHANGED.has(type)) {
-        return { kind: "archive-unchanged" };
-      }
-      if (type === "correction_with_managed_edit") {
-        return { kind: "mixed-edit" };
-      }
-      return type === "invalid_reference" ? { kind: "invalid-reference" } : { kind: "failed" };
-    }
+    case 422:
+      return unprocessableOf<T>(response);
     case 503: {
       const body = (await readBody(response)) as { type?: unknown } | null;
       return body?.type === "write_conflict_retry" ? { kind: "failed", retry: true } : { kind: "failed" };

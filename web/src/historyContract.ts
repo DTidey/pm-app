@@ -90,6 +90,9 @@ export const PROJECT_CONTRACTS: Record<string, Contract> = {
   "project.grant_added": GRANT,
   "project.grant_removed": GRANT,
   "project.visibility_changed": { keys: { from_visibility: known(VISIBILITY_LABELS), to_visibility: known(VISIBILITY_LABELS) } },
+  // Packet 165 (`OwnerChangedEntry`, `_entry` in `projects/history.py`): the former and the new
+  // owner, each with its current name.
+  "project.owner_changed": { keys: { from_owner: isNamedRef, to_owner: isNamedRef } },
   // Packet 166 (`ArchiveChangedEntry`, `ARCHIVE_ACTIONS` in `projects/history.py`): the keys of
   // every entry only.
   "project.archived": { keys: {} },

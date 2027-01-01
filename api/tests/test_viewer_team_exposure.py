@@ -163,6 +163,11 @@ API_GET_ROUTES: dict[str, list[str]] = {
         for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
         for kind in ("user", "team")
     ],
+    # Packet 165 (D-02): managers only, as the grant candidates.
+    "/api/v1/projects/{project_id}/owner-candidates": [
+        f"/api/v1/projects/{record}/owner-candidates"
+        for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+    ],
 }
 # Packet 012 AC14: the API routes without a GET method. `POST /api/v1/projects` shares its path
 # with the list. Viewers get 403 or 404 on each of them (test_demo_slice.py, the move tests).
@@ -223,6 +228,8 @@ API_WRITE_ROUTES = {
     # (test_project_grants_api.py). The grant add shares its path with the grant list above.
     "/api/v1/projects/{project_id}/grants/{grant_id}",
     "/api/v1/projects/{project_id}/visibility",
+    # Packet 165: the owner transfer. Viewers get 403 or 404 (test_project_owner_api.py).
+    "/api/v1/projects/{project_id}/owner",
     # Packet 166: the project archive and restore. Viewers get 403 or 404
     # (test_project_archive_api.py).
     "/api/v1/projects/{project_id}/archive",

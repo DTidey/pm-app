@@ -81,6 +81,45 @@ test("the RAG, status and edit entries keep their text", async () => {
   expect(texts[2]).toContain("edited the name, target date.");
 });
 
+// Packet 165 (DEC-62.12, AT-39 historical references): the owner entry names both owners with
+// their current names. An empty name shows a neutral text, never the ID.
+test("the owner entry names the former and the new owner, never an ID", async () => {
+  const texts = await shown([
+    {
+      ...BASE,
+      id: hid(2),
+      action: "project.owner_changed",
+      from_owner: { id: USER_ID, name: "Robin" },
+      to_owner: { id: TEAM_ID, name: "" },
+    },
+    {
+      ...BASE,
+      id: hid(1),
+      action: "project.owner_changed",
+      from_owner: { id: TEAM_ID, name: "Sam" },
+      to_owner: { id: USER_ID, name: "Robin" },
+    },
+  ]);
+  expect(texts[0]).toContain(`${OWNER.name} transferred the ownership from Robin to a user.`);
+  expect(texts[1]).toContain("transferred the ownership from Sam to Robin.");
+  expect(texts.join(" ")).not.toContain(USER_ID);
+  expect(texts.join(" ")).not.toContain(TEAM_ID);
+});
+
+// Packet 165 merge with packet 162 (AC6): an owner entry without an owner, or with an owner of a
+// wrong type, shows the project fallback text.
+test("an owner entry with a missing or wrong-typed owner shows the fallback text", async () => {
+  const owner = { id: USER_ID, name: "Robin" };
+  const texts = await shown([
+    { ...BASE, id: hid(4), action: "project.owner_changed", to_owner: owner },
+    { ...BASE, id: hid(3), action: "project.owner_changed", from_owner: owner },
+    { ...BASE, id: hid(2), action: "project.owner_changed", from_owner: "Robin", to_owner: owner },
+    { ...BASE, id: hid(1), action: "project.owner_changed", from_owner: owner, to_owner: 42 },
+  ]);
+  expect(texts).toHaveLength(4);
+  expect(texts.every((text) => text.endsWith(`${OWNER.name} changed the project.`))).toBe(true);
+});
+
 // Packet 162 merge with packet 158: a known action without its fields falls to the neutral text.
 test("a known entry without its fields shows the neutral text and does not fail", async () => {
   const texts = await shown([

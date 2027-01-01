@@ -129,6 +129,9 @@ export function projectOverviewPath(projectId: string): string {
   return `${projectPath(projectId)}/overview`;
 }
 
+// Packet 165 (ON-02): the address fragment of the access section of the project page.
+export const ACCESS_HASH = "#project-access";
+
 export function teamBoardPath(teamId: string): string {
   return `${TEAM_BOARDS_PATH}/${teamId}`;
 }

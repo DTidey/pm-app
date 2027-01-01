@@ -197,10 +197,14 @@ test("on02 the users page lists the projects with an inactive owner, read-only",
   expect(callsTo(fetchMock, INACTIVE)).toHaveLength(1);
   const texts = rows.map((row) => row.textContent);
   expect(texts).toHaveLength(2);
-  expect(texts).toContain("Website (P-3)ActiveSam SuspendedSuspended");
-  expect(texts).toContain("Old pilot (P-4)Completed, archivedUnnamed userNot a Contributor");
-  // Read-only: no transfer action
+  expect(texts).toContain("Website (P-3)ActiveSam SuspendedSuspendedWebsite: Transfer owner");
+  expect(texts).toContain("Old pilot (P-4)Completed, archivedUnnamed userNot a ContributorOld pilot: Transfer owner");
+  // No write control. Packet 165 (ON-02, DEC-52.9): each row links to the access section.
   expect(screen.queryByRole("button", { name: /transfer/i })).toBeNull();
+  expect(within(section).getAllByRole("link").map((link) => link.textContent)).toEqual([
+    "Website: Transfer owner",
+    "Old pilot: Transfer owner",
+  ]);
 });
 
 // AT-143.13 (ON-02, DEC-52.9): the list of AT-143.12 offers no control of any kind. It has no
@@ -225,11 +229,18 @@ test("AT-143.13: the inactive-owner list offers no control that changes a projec
   fireEvent.click(await screen.findByRole("button", { name: "Show the projects" }));
   const section = screen.getByRole("region", { name: "Projects with an inactive owner" });
   expect((await within(section).findAllByRole("row")).slice(1)).toHaveLength(2);
-  for (const role of ["button", "link", "textbox", "checkbox", "combobox", "radio", "switch", "menu", "menuitem", "spinbutton", "slider"]) {
+  for (const role of ["button", "textbox", "checkbox", "combobox", "radio", "switch", "menu", "menuitem", "spinbutton", "slider"]) {
     expect(within(section).queryAllByRole(role)).toEqual([]);
   }
-  const controls = section.querySelectorAll("button, a, input, select, textarea, form, [contenteditable], [onclick]");
+  const controls = section.querySelectorAll("button, input, select, textarea, form, [contenteditable], [onclick]");
   expect([...controls]).toEqual([]);
+  // Packet 165 (ON-02, DEC-52.9): the only links open the access section of each project. A
+  // link changes nothing: the transfer happens there, after its confirmation.
+  const links = within(section).getAllByRole("link");
+  expect(links.map((link) => link.getAttribute("href"))).toEqual([
+    `/projects/${project(3, "Website").id}/overview#project-access`,
+    `/projects/${project(4, "Intranet").id}/overview#project-access`,
+  ]);
   // Positive control: the users table outside the list has its controls.
   expect(screen.getAllByRole("button").length).toBeGreaterThan(0);
 });
