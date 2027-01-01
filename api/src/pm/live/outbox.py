@@ -65,6 +65,9 @@ PAYLOAD_KEYS: dict[str, frozenset[str]] = {
     # Packet 150 (spec 147 section h): `changed_keys` stays in the outbox row. The hub reads it to
     # skip viewers (I4-03). No client frame holds it (AC-27 rule 6).
     EventType.PROJECT_CHANGED: frozenset({"project_id", "change", "changed_keys"}),
+    # Packet 166 (spec 147 section h): the project and its new archive flag. The hub expands the
+    # row into the frames of the open views. No client frame holds `archived`.
+    EventType.PROJECT_ARCHIVE_CHANGED: frozenset({"project_id", "archived"}),
 }
 POS_KEY = "pos"  # AC-27 rule 14: never in a payload, at any level
 # Packet 087 (spec 065 section e, step 8): one scope record for each task of a bulk team change.
@@ -213,6 +216,12 @@ def project_changed(
         "changed_keys": list(changed_keys),
     }
     events.add(EventType.PROJECT_CHANGED, payload)
+
+
+def project_archive_changed(events: OutboxEvents, project_id: uuid.UUID, archived: bool) -> None:
+    """Packet 166 (Decision 8): one `project.archive_changed` row for a project archive or restore,
+    whatever the number of tasks. `archived` is the new project flag."""
+    events.add(EventType.PROJECT_ARCHIVE_CHANGED, {"project_id": project_id, "archived": archived})
 
 
 def field_change_requested(events: OutboxEvents, change_id: uuid.UUID) -> None:

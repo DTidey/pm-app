@@ -31,6 +31,7 @@ import test_lock_order_concurrency
 import test_lock_order_fields
 import test_lock_order_values
 import test_operator_access
+import test_project_archive_live
 import test_task_archive_live
 from pm.db.tables import metadata
 
@@ -114,6 +115,9 @@ PATHS: dict[str, list[str]] = {
     "task restore": ["test_restore_lock_order"],
     # Packet 161: the bulk archive, an access-change write. No column: an archive writes no rank.
     "bulk archive": ["test_bulk_archive_lock_order", "test_at78_bulk_archive_first_move_conflicts"],
+    # Packet 166: the project restore, one access-change transaction (Decision 13 A). The columns
+    # of both boards, then the returning task rows. A project archive takes no column or task row.
+    "project restore": ["test_project_restore_lock_order"],
 }
 DROP_PATHS = ["move with a drop position", "move drop respace", "move drop repair"]
 TASK_PATHS = [
@@ -339,6 +343,11 @@ SITES: dict[Site, list[str]] = {
     # after `disclosure_revision` and the project row. No column or task row.
     ("pm.modules.projects.grants", "_grantee_user", "for"): ["other table"],
     ("pm.modules.projects.grants", "_grantee_team", "for"): ["other table"],
+    # Packet 166: step 3 the columns of both boards in key order, step 4 the returning task rows
+    # in ID order, then one UPDATE of each task (the ranks only)
+    ("pm.modules.projects.archive", "_lock_returning", "lock_columns"): ["project restore"],
+    ("pm.modules.projects.archive", "_lock_returning", "for"): ["project restore"],
+    ("pm.modules.projects.archive", "_restore_ranks", "task.update"): ["project restore"],
 }
 
 
@@ -433,6 +442,7 @@ def test_every_path_has_tests() -> None:
         test_task_archive_live,
         test_bulk_archive_api,
         test_bulk_archive_live,
+        test_project_archive_live,
     )
     for paths in SITES.values():
         assert set(paths) <= set(PATHS), paths

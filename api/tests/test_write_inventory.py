@@ -36,6 +36,7 @@ from link_support import link
 from pm.operator.access_fixture import project_id
 from pm.policy import write
 from pm.policy.dependencies import InteractiveActor
+from project_archive_support import archive_project, restore_project
 from rag_support import put_rag
 from task_support import create_task, insert_task, move, post, reorder
 from test_project_edit_api import patch_project
@@ -266,6 +267,14 @@ REQUESTS: dict[tuple[str, str], Call] = {
     ("DELETE", "/api/v1/projects/{project_id}/grants/{grant_id}"): _remove_grant,
     ("PUT", "/api/v1/projects/{project_id}/visibility"): lambda b, w, m: put_visibility(
         b, project_id("Private budget"), "organisation"
+    ),
+    # Packet 166: the project archive and restore, each an access change through the helper. No
+    # earlier entry changes Finance review. Old pilot is the archived project of the fixture.
+    ("POST", "/api/v1/projects/{project_id}/archive"): lambda b, w, m: archive_project(
+        b, project_id("Finance review"), 1
+    ),
+    ("POST", "/api/v1/projects/{project_id}/restore"): lambda b, w, m: restore_project(
+        b, project_id("Old pilot"), 1
     ),
 }
 

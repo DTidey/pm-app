@@ -48,6 +48,10 @@ class ActivityAction(StrEnum):
     PROJECT_GRANT_REMOVED = "project.grant_removed"
     PROJECT_VISIBILITY_CHANGED = "project.visibility_changed"
     PROJECT_OWNER_CHANGED = "project.owner_changed"
+    # Packet 166 (spec 147 section e, DEC-62.12, migration 0022): a project archive and a restore.
+    # Audience `project_owner_and_administrators`. The details are empty.
+    PROJECT_ARCHIVED = "project.archived"
+    PROJECT_RESTORED = "project.restored"
 
 
 class Audience(StrEnum):

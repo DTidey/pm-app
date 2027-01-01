@@ -24,6 +24,10 @@ change}` on the `project:` topic. Its `changed_keys` never reach a client: they 
 so a Portfolio viewer skips a change of "Contributors only" fields alone (AC-27 rule 9). A project
 board event that changes the column totals also gives `project.changed {change: counts}` on the
 page of its project, with no task data (AT-85). Both check the project page read.
+
+Packet 166 (spec 147 section h): `project.archive_changed` gives `project.changed {change:
+archive}` on the page of its project. The hub resolver expands the row into the board and task page
+events before the fan-out (`pm.live.project_archive`).
 """
 
 from __future__ import annotations
@@ -173,6 +177,18 @@ def _project_page(payload: Mapping[str, Any]) -> list[Outgoing]:
     return [Outgoing(Topic(TopicKind.PROJECT, project_id), _page_frame(project_id, change), check)]
 
 
+def _archive_page(payload: Mapping[str, Any]) -> list[Outgoing]:
+    """Packet 166 (spec 147 section h): `project.changed {change: archive}` on the project page.
+    The hub resolver (`pm.live.project_archive`) gives the board and task page events."""
+    # Each field is type-checked before use: `uuid.UUID()` of a number raises AttributeError,
+    # which `safe_event_frames()` does not catch
+    if not isinstance(payload["archived"], bool) or not isinstance(payload["project_id"], str):
+        raise TypeError("archived must be a flag and project_id a text")
+    project_id = uuid.UUID(payload["project_id"])
+    topic = Topic(TopicKind.PROJECT, project_id)
+    return [Outgoing(topic, _page_frame(project_id, Change.ARCHIVE), topic_check(topic))]
+
+
 def _board(event_type: str, payload: Mapping[str, Any], watched: Watched) -> list[Outgoing]:
     if event_type == EventType.COLUMN_CHANGED and "task_id" not in payload:
         return _field_boards(payload, watched)
@@ -284,6 +300,8 @@ def event_frames(
         return _field_values(payload, watched)
     if event_type == EventType.PROJECT_CHANGED:
         return _project_page(payload)
+    if event_type == EventType.PROJECT_ARCHIVE_CHANGED:
+        return _archive_page(payload)
     return []
 
 

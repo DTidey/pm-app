@@ -237,11 +237,20 @@ export type ApiResult<T> =
   // Packet 154: the `rag_unchanged` (422) body. Not rated on a project that is Not rated.
   | { kind: "rag-unchanged" }
   // Packet 157: the `task_already_archived` and `task_not_archived` (422) bodies. The archive
-  // or restore changes nothing.
+  // or restore changes nothing. Packet 166: the `project_already_archived` and
+  // `project_not_archived` bodies of the project archive and restore too.
   | { kind: "archive-unchanged" }
   // Packet 157: `retry` is true for the retryable 503 `write_conflict_retry`. Nothing changed, and
   // the same request can succeed later.
   | { kind: "failed"; retry?: true };
+
+// Packets 157 and 166: the 422 bodies of an archive or restore that changes nothing.
+const ARCHIVE_UNCHANGED: ReadonlySet<string> = new Set([
+  "task_already_archived",
+  "task_not_archived",
+  "project_already_archived",
+  "project_not_archived",
+]);
 
 export type FieldProblem =
   | "field_settings_not_valid"
@@ -377,7 +386,7 @@ async function otherFailureOf<T>(response: Response): Promise<ApiResult<T>> {
       if (type === "rag_unchanged") {
         return { kind: "rag-unchanged" };
       }
-      if (type === "task_already_archived" || type === "task_not_archived") {
+      if (typeof type === "string" && ARCHIVE_UNCHANGED.has(type)) {
         return { kind: "archive-unchanged" };
       }
       return type === "invalid_reference" ? { kind: "invalid-reference" } : { kind: "failed" };

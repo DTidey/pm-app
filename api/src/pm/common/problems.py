@@ -550,6 +550,36 @@ ARCHIVE_RESPONSES: dict[int | str, dict[str, Any]] = {
 }
 
 
+# Packet 166 (spec 147 section e): the archive of an archived project, or the restore of a project
+# that is not archived, changes nothing. 422, as the task archive of packet 157.
+PROJECT_ALREADY_ARCHIVED: dict[str, Any] = {
+    "type": "project_already_archived",
+    "title": "The project is already archived.",
+    "status": 422,
+}
+PROJECT_NOT_ARCHIVED: dict[str, Any] = {
+    "type": "project_not_archived",
+    "title": "The project is not archived.",
+    "status": 422,
+}
+PROJECT_ARCHIVE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **REVISION_CONFLICT_RESPONSE,
+    422: {
+        "description": "The archive of an archived project, or the restore of a project that is"
+        " not archived.",
+        "content": {
+            MEDIA_TYPE: {
+                "examples": {
+                    "project_already_archived": {"value": PROJECT_ALREADY_ARCHIVED},
+                    "project_not_archived": {"value": PROJECT_NOT_ARCHIVED},
+                }
+            }
+        },
+    },
+    **IF_MATCH_REQUIRED_RESPONSE,
+}
+
+
 # Packet 159 (spec 147 section b, Decision 2): a risk/issue PATCH names PUB-01 text fields and
 # managed fields together. A correction then never carries a managed edit.
 CORRECTION_WITH_MANAGED_EDIT: dict[str, Any] = {
