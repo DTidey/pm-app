@@ -163,6 +163,15 @@ API_GET_ROUTES: dict[str, list[str]] = {
         for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
         for kind in ("user", "team")
     ],
+    # Packet 167 (AC-02, AC-18): the archived task lists. A viewer gets 403 on a readable project,
+    # 404 on the others and 404 on every team.
+    "/api/v1/projects/{project_id}/archived-tasks": [
+        f"/api/v1/projects/{record}/archived-tasks"
+        for record in [p.id for p in PROJECTS] + [uuid.uuid7()]
+    ],
+    "/api/v1/teams/{team_id}/archived-tasks": [
+        f"/api/v1/teams/{team.id}/archived-tasks" for team in TEAMS
+    ],
 }
 # Packet 012 AC14: the API routes without a GET method. `POST /api/v1/projects` shares its path
 # with the list. Viewers get 403 or 404 on each of them (test_demo_slice.py, the move tests).

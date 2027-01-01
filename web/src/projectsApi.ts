@@ -18,6 +18,8 @@ export interface Project {
   name: string;
   lifecycle_status: LifecycleStatus;
   task_counts: TaskCounts;
+  // Packet 167 (D-06): shown as "Project archived" under the other scopes. Optional for fixtures.
+  archived?: boolean;
 }
 
 export interface ProjectPage {

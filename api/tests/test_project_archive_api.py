@@ -260,8 +260,9 @@ async def test_restore_fixture_project(app: FastAPI, world: World) -> None:
 
 
 async def _counts(browser: Any, project: Any) -> dict[str, int]:
-    """The task counts of one project in the project list, with every archive scope."""
-    page = (await get(browser, "/api/v1/projects", "archive_scope=include_archived")).json()
+    """The task counts of one unarchived project in the project list. Packet 167 (DEC-62.7):
+    Include archived counts every task, so the default scope shows which tasks returned."""
+    page = (await get(browser, "/api/v1/projects")).json()
     (item,) = [item for item in page["items"] if item["id"] == str(project)]
     counts: dict[str, int] = item["task_counts"]
     return counts

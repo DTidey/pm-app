@@ -44,3 +44,11 @@ def archive_labels(archived: bool, project_archived: bool | None) -> list[Archiv
     if project_archived:
         labels.append(ArchiveLabel.PROJECT_ARCHIVED)
     return labels
+
+
+class ArchiveSwitch(StrEnum):
+    """Packet 167 (DEC-62.5, FND-01, MY-01): the archive switch of search and My tasks. Two of
+    the three D-06 scopes. Archived only stays in the archived views."""
+
+    UNARCHIVED_ONLY = "unarchived_only"
+    INCLUDE_ARCHIVED = "include_archived"

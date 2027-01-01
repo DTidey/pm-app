@@ -42,7 +42,7 @@ async def test_empty_board_shape(app: FastAPI, world: World) -> None:
     assert result.status == 200
     body = result.json()
     assert set(body) == BOARD_KEYS
-    assert set(body["project"]) == {"id", "display_id", "name"}
+    assert set(body["project"]) == {"id", "display_id", "name", "archived"}  # packet 167
     assert body["project"]["name"] == "Intranet refresh"
     assert [c["status"] for c in body["columns"]] == STATES
     for each in body["columns"]:

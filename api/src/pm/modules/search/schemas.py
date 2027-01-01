@@ -22,6 +22,7 @@ class SearchProject(_Strict):
     id: uuid.UUID
     display_id: str
     name: str
+    archived: bool  # packet 167 (D-06): true only under Include archived
 
 
 class SearchTask(_Strict):

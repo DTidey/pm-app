@@ -58,6 +58,7 @@ async def test_at01_3_new_project_has_four_empty_columns(app: FastAPI, world: Wo
         "id": created["id"],
         "display_id": created["display_id"],
         "name": "Fresh start",
+        "archived": False,  # packet 167
     }
     assert [each["status"] for each in body["columns"]] == STATES
     for each in body["columns"]:

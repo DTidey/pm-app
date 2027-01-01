@@ -2,7 +2,7 @@
 // administrators. It lists the tasks where the user is a stored assignee and that the user can
 // still read. Filters: state (Done only when checked), work origin, responsible team and project.
 // The address keeps the filters. The server decides every row, count and option (AC-21).
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -24,6 +24,7 @@ import {
   myFilterQuery,
   parseMyFilters,
 } from "./myTasksApi";
+import { IncludeArchived } from "./IncludeArchived";
 import { type Navigate, replaceQuery, taskPath } from "./route";
 import { useMyTasks } from "./useMyTasks";
 import type { OnSignedOut } from "./api";
@@ -45,6 +46,7 @@ export function MyTasks({ navigate, onSignedOut }: MyTasksProps) {
     replaceQuery(myFilterQuery(next));
     setFilters(next);
   };
+  const prune = usePruneAfterSwitch(filters, data.options, change);
   return (
     <section aria-labelledby="my-tasks-heading">
       <h2 id="my-tasks-heading">My tasks</h2>
@@ -59,6 +61,13 @@ export function MyTasks({ navigate, onSignedOut }: MyTasksProps) {
           </Button>
         )}
       </div>
+      <IncludeArchived
+        checked={filters.includeArchived === true}
+        onChange={(checked) => {
+          prune.current = !checked;
+          change({ ...filters, includeArchived: checked });
+        }}
+      />
       <MyTaskFilterControls filters={filters} options={data.options} onChange={change} />
       <MyTaskList
         result={data.result}
@@ -69,6 +78,39 @@ export function MyTasks({ navigate, onSignedOut }: MyTasksProps) {
       />
     </section>
   );
+}
+
+// Packet 167 round 2 (D-06): under Unarchived only, no archived project is a choice. After the
+// switch goes off, the first options answer drops each team or project filter that it no longer
+// offers, so no hidden filter empties the list. Other filter ids stay as before.
+function usePruneAfterSwitch(
+  filters: MyTaskFilters,
+  options: ApiResult<MyTaskOptions> | null,
+  change: (next: MyTaskFilters) => void,
+) {
+  const prune = useRef(false);
+  const latest = useRef({ filters, change });
+  useEffect(() => {
+    latest.current = { filters, change };
+  });
+  useEffect(() => {
+    if (!prune.current || options?.kind !== "ok") {
+      return;
+    }
+    prune.current = false;
+    const current = latest.current.filters;
+    const teams = new Set(options.data.teams.map((team) => team.id));
+    const projects = new Set(options.data.projects.map((project) => project.id));
+    const next = {
+      ...current,
+      teams: current.teams.filter((id) => teams.has(id)),
+      projects: current.projects.filter((id) => projects.has(id)),
+    };
+    if (next.teams.length !== current.teams.length || next.projects.length !== current.projects.length) {
+      latest.current.change(next);
+    }
+  }, [options]);
+  return prune;
 }
 
 interface FilterControlsProps {

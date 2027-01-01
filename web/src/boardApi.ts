@@ -86,7 +86,8 @@ export interface DoneWindow {
 }
 
 export interface ProjectBoard {
-  project: { id: string; display_id: string; name: string };
+  // Packet 167 (D-06): `archived` is true for an archived project. Optional for older fixtures.
+  project: { id: string; display_id: string; name: string; archived?: boolean };
   columns: BoardColumn[];
   done_window: DoneWindow;
   // Packet 102 (CF-06): the fields on the cards. Optional for older fixtures.

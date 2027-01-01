@@ -156,13 +156,17 @@ export function useMyTasks(filters: MyTaskFilters, onSignedOut: OnSignedOut): My
     void reload(interaction);
   }, [key, reload, mountInteraction]);
 
+  // Packet 167 (D-06): the options follow the archive switch. The newest switch answer wins.
+  const includeArchived = filters.includeArchived === true;
+  const optionLoads = useRef(0);
   useEffect(() => {
-    void request(() => getMyTaskOptions("background")).then((answer) => {
-      if (answer !== null) {
+    const load = ++optionLoads.current;
+    void request(() => getMyTaskOptions("background", includeArchived)).then((answer) => {
+      if (answer !== null && load === optionLoads.current) {
         setOptions(answer);
       }
     });
-  }, [request]);
+  }, [request, includeArchived]);
 
   return { result, options, loadingMore, reloading, reload, loadMore };
 }

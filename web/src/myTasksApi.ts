@@ -2,6 +2,7 @@
 // address holds state keys, IDs and the origin key only (DEC-29.5).
 import { type ApiResult, type Interaction, requestJson } from "./api";
 import { cleanIds } from "./boardFilters";
+import { INCLUDE_ARCHIVED_QUERY, includesArchived } from "./IncludeArchived";
 import { type ArchiveLabel, WORKFLOW_STATES, type WorkflowState } from "./labels";
 
 export type WorkOrigin = "project" | "operational";
@@ -33,6 +34,8 @@ export interface MyTaskFilters {
   teams: string[];
   projects: string[];
   origin: WorkOrigin | null;
+  // Packet 167 (MY-01, DEC-62.5): the explicit archive inclusion. Absent or false: Unarchived only.
+  includeArchived?: boolean;
 }
 
 // MY-01: the default leaves Done out. Done comes only when the user checks it.
@@ -63,6 +66,7 @@ export function parseMyFilters(search: string): MyTaskFilters {
     teams: cleanIds(params.getAll("team")),
     projects: cleanIds(params.getAll("project")),
     origin: origin === "project" || origin === "operational" ? origin : null,
+    ...(includesArchived(search) ? { includeArchived: true } : {}),
   };
 }
 
@@ -87,7 +91,11 @@ export function myFilterQuery(filters: MyTaskFilters): string {
   if (filters.origin !== null) {
     params.set("origin", filters.origin);
   }
-  return params.toString();
+  const query = params.toString();
+  if (filters.includeArchived !== true) {
+    return query;
+  }
+  return query === "" ? INCLUDE_ARCHIVED_QUERY : `${query}&${INCLUDE_ARCHIVED_QUERY}`;
 }
 
 export function getMyTasks(
@@ -103,6 +111,11 @@ export function getMyTasks(
   return requestJson<MyTaskPage>(path, { interaction });
 }
 
-export function getMyTaskOptions(interaction: Interaction): Promise<ApiResult<MyTaskOptions>> {
-  return requestJson<MyTaskOptions>("/api/v1/my-tasks/filter-options", { interaction });
+// Packet 167 (D-06): under Include archived, the options also hold archived projects.
+export function getMyTaskOptions(
+  interaction: Interaction,
+  includeArchived = false,
+): Promise<ApiResult<MyTaskOptions>> {
+  const query = includeArchived ? `?${INCLUDE_ARCHIVED_QUERY}` : "";
+  return requestJson<MyTaskOptions>(`/api/v1/my-tasks/filter-options${query}`, { interaction });
 }

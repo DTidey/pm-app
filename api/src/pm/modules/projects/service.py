@@ -122,12 +122,16 @@ async def _risk_counts(connection: AsyncConnection, project_ids: list[uuid.UUID]
 
 
 async def _task_counts(
-    connection: AsyncConnection, actor: Actor, project_ids: list[uuid.UUID]
+    connection: AsyncConnection,
+    actor: Actor,
+    project_ids: list[uuid.UUID],
+    scope: ArchiveScope = ArchiveScope.UNARCHIVED_ONLY,
 ) -> dict[uuid.UUID, TaskCounts]:
-    """PR-03: the task count of each column for each project, from the policy selector."""
+    """PR-03: the task count of each column for each project, from the policy selector. Packet
+    167 (D-06, DEC-62.7): the counts follow the archive scope of the list or the page."""
     if not project_ids:
         return {}
-    counted = counted_project_tasks(actor).where(project.c.id.in_(project_ids)).subquery()
+    counted = counted_project_tasks(actor, scope).where(project.c.id.in_(project_ids)).subquery()
     statement = select(counted.c.project_id, counted.c.workflow_state, func.count()).group_by(
         counted.c.project_id, counted.c.workflow_state
     )
@@ -138,13 +142,19 @@ async def _task_counts(
 
 
 async def _page_counts(
-    connection: AsyncConnection, actor: Actor, project_id: uuid.UUID, archived: bool
+    connection: AsyncConnection,
+    actor: Actor,
+    project_id: uuid.UUID,
+    archived: bool,
+    scope: ArchiveScope = ArchiveScope.UNARCHIVED_ONLY,
 ) -> TaskCounts:
-    """Packet 152 (D-06, DEC-62.7): the counts of one project under Unarchived only, the default
-    scope. An archived project shows zero in each column. The scope choice comes with I4-13."""
-    if archived:
+    """Packet 152 (D-06, DEC-62.7): the counts of one project in the archive scope of the page,
+    Unarchived only by default. There, an archived project shows zero in each column. Packet 167:
+    the page sends the scope choice."""
+    if archived and scope is ArchiveScope.UNARCHIVED_ONLY:
         return TaskCounts()
-    return (await _task_counts(connection, actor, [project_id])).get(project_id, TaskCounts())
+    counts = await _task_counts(connection, actor, [project_id], scope)
+    return counts.get(project_id, TaskCounts())
 
 
 def cursor_context(scope: ArchiveScope) -> str:
@@ -171,7 +181,7 @@ async def list_projects(
         total = await connection.scalar(select(func.count()).select_from(scoped.subquery()))
         rows = (await connection.execute(page)).all()
         shown = [row.id for row in rows[:limit]]
-        counts = await _task_counts(connection, actor, shown)
+        counts = await _task_counts(connection, actor, shown, scope)
         risks = await _risk_counts(connection, shown)
     items = [
         ProjectView(**_view_fields(row, counts.get(row.id, TaskCounts()), risks))
@@ -207,9 +217,13 @@ def _grant_view(row: Any) -> GrantView:
 
 
 async def get_project(
-    engine: AsyncEngine, actor: Actor, project_id: uuid.UUID
+    engine: AsyncEngine,
+    actor: Actor,
+    project_id: uuid.UUID,
+    scope: ArchiveScope = ArchiveScope.UNARCHIVED_ONLY,
 ) -> ProjectView | ProjectManagerView:
-    """One visible project. The manager schema only for the owner and administrators (AC-12)."""
+    """One visible project. The manager schema only for the owner and administrators (AC-12).
+    Packet 167: the task counts follow `scope` (D-06, DEC-62.7)."""
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         statement = _with_owner(visible_projects(actor)).where(project.c.id == project_id)
         row = (await connection.execute(statement)).one_or_none()
@@ -218,7 +232,7 @@ async def get_project(
         record = ProjectRecord.from_row(row)
         if not authorize(actor, Action.PROJECT_READ, record):
             raise ForbiddenError()
-        counts = await _page_counts(connection, actor, project_id, record.archived)
+        counts = await _page_counts(connection, actor, project_id, record.archived, scope)
         risks = await _risk_counts(connection, [project_id])
         if not authorize(actor, Action.PROJECT_MANAGE_ACCESS, record):
             return ProjectView(**_view_fields(row, counts, risks))

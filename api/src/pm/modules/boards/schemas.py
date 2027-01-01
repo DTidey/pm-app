@@ -163,6 +163,9 @@ class BoardProject(_Strict):
     id: uuid.UUID
     display_id: str
     name: str
+    # Packet 167 (D-06, spec 147 section e): the board of an archived project shows empty columns
+    # and a notice with a link to the project page.
+    archived: bool
 
 
 class BoardColumn(_Strict):

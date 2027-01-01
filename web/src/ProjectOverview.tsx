@@ -28,13 +28,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 import { type ApiResult, type Me, type OnSignedOut, type SessionHandle, canWrite, isCurrentSession } from "./api";
-import {
-  LIFECYCLE_LABELS,
-  PRIORITY_LABELS,
-  VISIBILITY_LABELS,
-  WORKFLOW_LABELS,
-  WORKFLOW_STATES,
-} from "./labels";
+import { LIFECYCLE_LABELS, PRIORITY_LABELS, VISIBILITY_LABELS } from "./labels";
 import { Link } from "./Link";
 import { useLiveClient } from "./liveContext";
 import { ProjectEditForm } from "./ProjectEditForm";
@@ -44,8 +38,8 @@ import { ProjectArchive } from "./ProjectArchive";
 import { type ProjectDetail, getProjectDetail } from "./projectsApi";
 import { ProjectUpdates } from "./ProjectUpdates";
 import { RiskIssueRegister } from "./RiskIssueRegister";
-import { type Navigate, PROJECTS_PATH, projectPath } from "./route";
-import { TableScroll } from "./TableScroll";
+import { ProjectCountScope } from "./ProjectCountScope";
+import { type Navigate, PROJECTS_PATH, projectArchivedPath, projectPath } from "./route";
 import { useApiData } from "./useApiData";
 import { useLiveProject } from "./useLiveProject";
 import type { ListSignal } from "./usePagedList";
@@ -182,6 +176,15 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
             Open board
           </Link>
         )}
+        {/* Packet 167 (DEC-62.6): the archived task list, for Contributors and administrators. */}
+        {canWrite(me.role) && project !== null && (
+          <>
+            {" "}
+            <Link to={projectArchivedPath(project.id)} navigate={navigate}>
+              Archived tasks
+            </Link>
+          </>
+        )}
       </p>
       <h2 id="project-heading" tabIndex={-1}>
         {project === null ? "Project" : `${project.name} (${project.display_id})`}
@@ -198,7 +201,7 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
             onStale={() => void reload("background")}
             onSignedOut={onSignedOut}
           />
-          <TaskCountTable project={project} />
+          <ProjectCountScope project={project} onSignedOut={onSignedOut} />
           <ProjectUpdates
             project={project}
             me={me}
@@ -347,39 +350,6 @@ function ProjectFacts({ project }: { project: ProjectDetail }) {
       <h3>Description</h3>
       <p className="whitespace-pre-wrap break-words">{project.description ?? "No description."}</p>
     </div>
-  );
-}
-
-// PR-03, D-03.C: the four counts, aggregates only. D-06, DEC-62.7: Unarchived only, the default
-// scope. The scope choice comes later (I4-13).
-function TaskCountTable({ project }: { project: ProjectDetail }) {
-  return (
-    <>
-      <h3 id="project-counts-heading">Task counts</h3>
-      <p className="text-sm text-muted-foreground">Unarchived only</p>
-      <TableScroll label="Task counts table">
-        <table aria-labelledby="project-counts-heading">
-          <thead>
-            <tr>
-              {WORKFLOW_STATES.map((state) => (
-                <th scope="col" key={state}>
-                  {WORKFLOW_LABELS[state]}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              {WORKFLOW_STATES.map((state) => (
-                <td key={state} className="tabular-nums">
-                  {project.task_counts[state]}
-                </td>
-              ))}
-            </tr>
-          </tbody>
-        </table>
-      </TableScroll>
-    </>
   );
 }
 

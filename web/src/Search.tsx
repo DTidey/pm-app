@@ -3,15 +3,16 @@
 // project to its board. A viewer gets no board (AC-02), so a viewer's project names are text, as
 // in ProjectList. The heading takes focus after each new search, so keyboard users start
 // at the results.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
 import type { ApiResult } from "./api";
 import { ArchiveLabels } from "./ArchiveLabels";
+import { INCLUDE_ARCHIVED_QUERY, IncludeArchived, includesArchived } from "./IncludeArchived";
 import { WORKFLOW_LABELS } from "./labels";
 import { Link } from "./Link";
-import { type Navigate, projectPath, taskPath } from "./route";
+import { type Navigate, projectPath, replaceQuery, taskPath } from "./route";
 import type { SearchPage, SearchProject, SearchResult, SearchTask } from "./searchApi";
 import { useSearch } from "./useSearch";
 import type { OnSignedOut } from "./api";
@@ -52,11 +53,19 @@ function prompt(readsTasks: boolean): string {
 }
 
 function Results({ term, readsTasks, navigate, onSignedOut }: SearchProps & { term: string }) {
-  const data = useSearch(term, onSignedOut);
+  // Packet 167 (FND-01, DEC-62.5, AC-29 rule 10): the switch value is in the address, the term
+  // never is.
+  const [includeArchived, setIncludeArchived] = useState(() => includesArchived(window.location.search));
+  const data = useSearch(term, onSignedOut, includeArchived);
+  const change = (checked: boolean) => {
+    replaceQuery(checked ? INCLUDE_ARCHIVED_QUERY : "");
+    setIncludeArchived(checked);
+  };
   return (
     <>
       {/* Round 3: the term can be 200 characters with no space, so it wraps (styles/index.css). */}
       <p className="search-term">Results for: {term}</p>
+      <IncludeArchived checked={includeArchived} onChange={change} />
       <ResultList
         result={data.result}
         empty={readsTasks ? "No projects or tasks match." : "No projects match."}
@@ -158,7 +167,10 @@ function ProjectRow({ project, boards, navigate }: ProjectRowProps) {
           project.name
         )}
       </p>
-      <p>{boards ? "Project board" : "Project"}</p>
+      <p>
+        {boards ? "Project board" : "Project"}
+        {project.archived === true && <ArchiveLabels labels={["project_archived"]} />}
+      </p>
     </li>
   );
 }
