@@ -242,6 +242,9 @@ export type ApiResult<T> =
   | { kind: "archive-unchanged" }
   // Packet 165: the `owner_unchanged` (422) body. The transfer names the current owner.
   | { kind: "owner-unchanged" }
+  // Packet 162: the `correction_with_managed_edit` (422) body of packet 159. A risk/issue PATCH
+  // named text fields and managed fields together.
+  | { kind: "mixed-edit" }
   // Packet 157: `retry` is true for the retryable 503 `write_conflict_retry`. Nothing changed, and
   // the same request can succeed later.
   | { kind: "failed"; retry?: true };
@@ -379,6 +382,9 @@ async function unprocessableOf<T>(response: Response): Promise<ApiResult<T>> {
   }
   if (type === "owner_unchanged") {
     return { kind: "owner-unchanged" };
+  }
+  if (type === "correction_with_managed_edit") {
+    return { kind: "mixed-edit" };
   }
   return type === "invalid_reference" ? { kind: "invalid-reference" } : { kind: "failed" };
 }

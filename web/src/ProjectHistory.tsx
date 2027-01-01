@@ -2,14 +2,31 @@
 // project page, for the owner and administrators only. The page shows it only with the manager
 // view, and the server checks the audience at each request. A denied read (for example after an
 // owner change) shows no entry. The newest entries come first, 50 to a page, with Load more.
-import { useCallback, useEffect, useRef, useState } from "react";
+//
+// Packet 162 (spec 147 sections b and g, CF-12): the neutral text of the five `risk_issue.*`
+// actions, for the history Dialog of a risk/issue. The project history route returns `project.*`
+// entries only (spec 159). The list, not the action, chooses the texts. An entry shows the text
+// of its action only when it meets the API contract of that action (`historyContract.ts`). Any
+// other entry shows "made a change." in the Dialog and the packet 158 text "changed the project."
+// in the project history. Neither list fails.
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
 import { type ApiResult, type OnSignedOut } from "./api";
-import { LIFECYCLE_LABELS, VISIBILITY_LABELS } from "./labels";
+import { type Entry, PROJECT_CONTRACTS, RISK_CONTRACTS, checked, isKnown, isObject, isPerson, listKey } from "./historyContract";
+import { LIFECYCLE_LABELS, type LifecycleStatus, type RagRating, VISIBILITY_LABELS, type Visibility } from "./labels";
 import { RagBadge } from "./ProjectRag";
 import { type ProjectHistoryEntry, type ProjectHistoryPage, getProjectHistory } from "./projectsApi";
+import {
+  KIND_LABELS,
+  RISK_STATUS_LABELS,
+  type ResponsiblePerson,
+  type RiskHistoryEntry,
+  type RiskKind,
+  type RiskStatus,
+  personText,
+} from "./riskIssuesApi";
 import { serverTime } from "./TaskActivity";
 
 const FIELD_LABELS: Record<string, string> = {
@@ -96,9 +113,9 @@ export function ProjectHistory({ projectId, revision, refreshes, onSignedOut }: 
       {shown !== null && shown.items.length === 0 && <p>No history yet.</p>}
       {shown !== null && shown.items.length > 0 && (
         <ol aria-label="Project history entries" role="list">
-          {shown.items.map((entry) => (
-            <li key={entry.id}>
-              <HistoryEntry entry={entry} />
+          {shown.items.map((entry, index) => (
+            <li key={listKey(entry, index)}>
+              <HistoryEntry view="project" entry={entry} />
             </li>
           ))}
         </ol>
@@ -112,68 +129,152 @@ export function ProjectHistory({ projectId, revision, refreshes, onSignedOut }: 
   );
 }
 
-function HistoryEntry({ entry }: { entry: ProjectHistoryEntry }) {
+// Packet 162: the list decides the text, never the action. The project history shows only the
+// project texts and falls back to "changed the project.". The history Dialog of a risk/issue shows
+// only the risk/issue texts and falls back to "made a change.".
+export type HistoryView = "project" | "risk-issue";
+
+interface HistoryEntryProps {
+  view: HistoryView;
+  entry: ProjectHistoryEntry | RiskHistoryEntry;
+}
+
+export function HistoryEntry({ view, entry }: HistoryEntryProps) {
+  const value: unknown = entry;
+  const time = isObject(value) && typeof value.occurred_at === "string" ? value.occurred_at : "";
+  const actor = isObject(value) && isObject(value.actor) ? value.actor.name : undefined;
   return (
     <p className="break-words">
-      <time dateTime={entry.occurred_at}>{serverTime(entry.occurred_at)}</time> {entry.actor.name}{" "}
-      <EntryText entry={entry} />
+      <time dateTime={time}>{time === "" ? "Unknown time" : serverTime(time)}</time>{" "}
+      {typeof actor === "string" && actor.trim() !== "" ? actor : "Unknown user"}{" "}
+      {view === "project" ? projectText(value) : riskText(value)}
     </p>
   );
 }
+
+const PROJECT_FALLBACK = "changed the project.";
+
+const UNKNOWN_CHANGE = "made a change.";
 
 function fieldList(fields: string[]): string {
   return fields.map((field) => FIELD_LABELS[field] ?? field).join(", ");
 }
 
-// Packet 158: a grant entry names the user or the team. An empty name never shows the ID.
-function granteeText(entry: { grantee_type: "user" | "team"; grantee: { name: string } }): string {
-  const name = entry.grantee.name.trim();
-  if (name === "") {
-    return entry.grantee_type === "team" ? "a team" : "a user";
-  }
-  return `the ${entry.grantee_type === "team" ? "team" : "user"} ${name}`;
+// Packet 162: the labels of the risk/issue fields in a history entry.
+const RISK_FIELD_LABELS: Record<string, string> = {
+  title: "title",
+  description: "description",
+  action_notes: "action notes",
+  kind: "kind",
+  status: "status",
+  responsible_person_id: "responsible person",
+};
+
+// A missing or unknown value inside a valid change shows as "unknown".
+function changeLabel(labels: Record<string, string>, change: unknown, key: "from_value" | "to_value"): string {
+  const value = isObject(change) ? change[key] : undefined;
+  return isKnown(labels, value) ? labels[value] : "unknown";
 }
 
-function personText(person: { name: string }): string {
-  const name = person.name.trim();
+// Packet 165: an owner of a valid owner entry. An empty name never shows the ID.
+function ownerText(owner: Entry): string {
+  const name = (owner.name as string).trim();
   return name === "" ? "a user" : name;
 }
 
-function EntryText({ entry }: { entry: ProjectHistoryEntry }) {
-  switch (entry.action) {
+// A person inside a valid change: "Not set" only for an explicit null, "unknown" for a missing or
+// malformed person.
+function personLabel(change: Entry, key: "from_person" | "to_person"): string {
+  const value = change[key];
+  if (value === null) {
+    return personText(null);
+  }
+  return isPerson(value) ? personText(value as unknown as ResponsiblePerson) : "unknown";
+}
+
+// The changes of a managed edit, for example "the status from Open to Closed". The contract has
+// matched each change to its field name.
+function editedText(entry: Entry): string {
+  const parts: string[] = [];
+  if (isObject(entry.kind)) {
+    parts.push(`the kind from ${changeLabel(KIND_LABELS, entry.kind, "from_value")} to ${changeLabel(KIND_LABELS, entry.kind, "to_value")}`);
+  }
+  if (isObject(entry.status)) {
+    const from = changeLabel(RISK_STATUS_LABELS, entry.status, "from_value");
+    parts.push(`the status from ${from} to ${changeLabel(RISK_STATUS_LABELS, entry.status, "to_value")}`);
+  }
+  if (isObject(entry.responsible_person)) {
+    const change = entry.responsible_person;
+    parts.push(`the responsible person from ${personLabel(change, "from_person")} to ${personLabel(change, "to_person")}`);
+  }
+  return `changed ${parts.join(", ")}.`;
+}
+
+// CF-12: neutral text, never text or a reason (the entries hold none). The text of an entry that
+// meets the contract of its action (`historyContract.ts`), otherwise "made a change.".
+function riskText(value: unknown): string {
+  const entry = checked(RISK_CONTRACTS, value);
+  switch (entry?.action) {
+    case "risk_issue.created": {
+      const kind = KIND_LABELS[entry.kind as RiskKind].toLowerCase();
+      return `created the ${kind} with the status ${RISK_STATUS_LABELS[entry.status as RiskStatus]}.`;
+    }
+    case "risk_issue.edited":
+      return editedText(entry);
+    case "risk_issue.corrected":
+      return `corrected the ${(entry.fields as string[]).map((field) => RISK_FIELD_LABELS[field] ?? field).join(", ")}.`;
+    case "risk_issue.withdrawn":
+      return "withdrew the risk or issue.";
+    case "risk_issue.restored":
+      return "restored the risk or issue.";
+    default:
+      return UNKNOWN_CHANGE;
+  }
+}
+
+// Packet 158: a grant entry names the user or the team. An empty name never shows the ID.
+function grantee(entry: Entry): string {
+  const type = entry.grantee_type as "user" | "team";
+  const name = ((entry.grantee as Entry).name as string).trim();
+  return name === "" ? `a ${type}` : `the ${type} ${name}`;
+}
+
+// Packet 158 (DEC-62.12) and packet 162 (AC6): the text of an entry that meets the contract of
+// its action (`historyContract.ts`). Any other entry, also one of an action that a later packet
+// adds, shows "changed the project.".
+function projectText(value: unknown): ReactNode {
+  const entry = checked(PROJECT_CONTRACTS, value);
+  switch (entry?.action) {
     case "project.rag_changed":
       return (
         <>
-          set the RAG rating to <RagBadge rating={entry.rating} />
+          set the RAG rating to <RagBadge rating={entry.rating as RagRating} />
           {". Reason: "}
-          <span className="whitespace-pre-wrap">{entry.reason}</span>
+          <span className="whitespace-pre-wrap">{entry.reason as string}</span>
         </>
       );
     case "project.lifecycle_changed": {
-      const from = LIFECYCLE_LABELS[entry.from_status];
-      const to = LIFECYCLE_LABELS[entry.to_status];
-      return <>{`changed the status from ${from} to ${to} (${fieldList(entry.fields)}).`}</>;
+      const from = LIFECYCLE_LABELS[entry.from_status as LifecycleStatus];
+      const to = LIFECYCLE_LABELS[entry.to_status as LifecycleStatus];
+      return `changed the status from ${from} to ${to} (${fieldList(entry.fields as string[])}).`;
     }
     case "project.edited":
-      return <>{`edited the ${fieldList(entry.fields)}.`}</>;
-    // Packet 158 (DEC-62.12): the grant and visibility entries, with a short neutral text.
+      return `edited the ${fieldList(entry.fields as string[])}.`;
     case "project.grant_added":
-      return <>{`granted access to ${granteeText(entry)}.`}</>;
+      return `granted access to ${grantee(entry)}.`;
     case "project.grant_removed":
-      return <>{`removed access from ${granteeText(entry)}.`}</>;
+      return `removed access from ${grantee(entry)}.`;
     case "project.visibility_changed":
-      return <>{`changed the visibility to ${VISIBILITY_LABELS[entry.to_visibility] ?? "another value"}.`}</>;
+      return `changed the visibility to ${VISIBILITY_LABELS[entry.to_visibility as Visibility]}.`;
     // Packet 165 (DEC-62.12): the owner transfer names both owners. An empty name never shows the ID.
     case "project.owner_changed":
-      return <>{`transferred the ownership from ${personText(entry.from_owner)} to ${personText(entry.to_owner)}.`}</>;
+      return `transferred the ownership from ${ownerText(entry.from_owner as Entry)} to ${ownerText(entry.to_owner as Entry)}.`;
     // Packet 166 (DEC-62.12): the archive entries.
     case "project.archived":
-      return <>archived the project.</>;
+      return "archived the project.";
     case "project.restored":
-      return <>restored the project.</>;
+      return "restored the project.";
     default:
-      // Packet 158: an action that this page does not know, for example one of a later packet.
-      // A neutral text, and no field of the entry is read.
-      return <>changed the project.</>;
+      return PROJECT_FALLBACK;
   }
 }

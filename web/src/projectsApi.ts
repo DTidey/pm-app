@@ -110,6 +110,9 @@ export interface ProjectDetail extends Project {
   priority: Priority;
   // Packet 154 (PR-05, AC-10 note 6): the current RAG entry, for every reader.
   rag: RagView;
+  // Packet 162 (02, PUB-03): the unresolved risks and issues that are not withdrawn.
+  risk_count: number;
+  issue_count: number;
   revision?: number;
   // Packet 165 (AC-12): the grants of the manager view, oldest first. Absent for other readers.
   grants?: GrantView[];

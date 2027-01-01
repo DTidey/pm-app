@@ -23,6 +23,10 @@
 // visibility change) and a `view.refetch` read it again too, and an access loss purges the page,
 // which closes the section.
 //
+// Packet 162 (spec 147 section b, I4-08): the risks and issues register for every reader, with the
+// unresolved counts. A `risks_issues` change reads the register and the project (the counts). A
+// `withdrawn` change names no record, so it reads the update lists, the register and the project.
+//
 // Packet 166 (spec 147 section e, I4-12b): the archive and restore control for the owner and
 // administrators. An `archive` change reads the project again.
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -46,18 +50,22 @@ import { RagSection } from "./ProjectRag";
 import { ProjectArchive } from "./ProjectArchive";
 import { type ProjectDetail, getProjectDetail } from "./projectsApi";
 import { ProjectUpdates } from "./ProjectUpdates";
+import { RiskIssueRegister } from "./RiskIssueRegister";
 import { type Navigate, PROJECTS_PATH, projectPath } from "./route";
 import { TableScroll } from "./TableScroll";
 import { useApiData } from "./useApiData";
 import { useLiveProject } from "./useLiveProject";
+import type { ListSignal } from "./usePagedList";
 import type { UpdateSignal } from "./useUpdateList";
 
 // Packet 153: the change types that the page shows. Later packets add their own.
 // Packet 166: `archive`, a project archive or restore.
-const PAGE_CHANGES: ReadonlySet<string> = new Set(["detail", "counts", "updates", "withdrawn", "archive"]);
+const PAGE_CHANGES: ReadonlySet<string> = new Set(["detail", "counts", "updates", "withdrawn", "risks_issues", "archive"]);
 // Packet 160: the change types that read the project again. The others read the update lists.
-const PROJECT_CHANGES: readonly string[] = ["detail", "counts", "archive"];
+// Packet 162: a risk/issue change reads the project too, for the unresolved counts.
+const PROJECT_CHANGES: readonly string[] = ["detail", "counts", "risks_issues", "withdrawn", "archive"];
 const UPDATE_CHANGES: readonly string[] = ["updates", "withdrawn"];
+const RISK_CHANGES: readonly string[] = ["risks_issues", "withdrawn"];
 
 // Packet 153 (AC-29): an answer with the purge generation of its request. After a purge, the page
 // shows no answer to a request that it sent before, also one that arrived but did not render yet.
@@ -206,6 +214,15 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
             onDenied={background}
             onSignedOut={onSignedOut}
           />
+          <RiskIssueRegister
+            project={project}
+            me={me}
+            signal={updates.riskSignal}
+            refreshes={refreshes}
+            onChanged={background}
+            onDenied={background}
+            onSignedOut={onSignedOut}
+          />
           {/* AC-13, AT-38: only the manager view (the owner and administrators) shows the control. */}
           {project.revision !== undefined && (
             <ProjectArchive
@@ -305,8 +322,10 @@ function PageAccess({ project, csrfToken, apply, reload, onSignedOut }: PageAcce
 
 // Packet 160: routes the live change types. `detail` and `counts` read the project, `updates` and
 // `withdrawn` give the update lists a new signal. A reload after an access loss names no change type.
+// Packet 162: `risks_issues` and `withdrawn` give the register a new signal.
 function useUpdateRouting(background: () => void) {
   const [signal, setSignal] = useState<UpdateSignal>({ withdrawn: false });
+  const [riskSignal, setRiskSignal] = useState<ListSignal>({ withdrawn: false });
   const reload = (changes: ReadonlySet<string>) => {
     const has = (names: readonly string[]) => changes.size === 0 || names.some((name) => changes.has(name));
     if (has(PROJECT_CHANGES)) {
@@ -315,12 +334,16 @@ function useUpdateRouting(background: () => void) {
     if (has(UPDATE_CHANGES)) {
       setSignal({ withdrawn: changes.has("withdrawn") });
     }
+    if (has(RISK_CHANGES)) {
+      setRiskSignal({ withdrawn: changes.has("withdrawn") });
+    }
   };
   const subscribed = () => {
     background();
     setSignal({ withdrawn: false });
+    setRiskSignal({ withdrawn: false });
   };
-  return { signal, reload, subscribed };
+  return { signal, riskSignal, reload, subscribed };
 }
 
 // KX-09: a failed load and a project that the reader cannot read give different messages. A
