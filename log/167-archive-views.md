@@ -53,3 +53,10 @@
 - The third was `test_project_archive_api.py::test_at25_1_8_at26_4_11_boards_counts_and_flags` of packet 166. It read the list counts under Include archived and expected main's rule, which left out a task with its own flag.
 - DEC-62.7 makes Include archived count every task. The test checks which tasks returned after a restore, so it now reads the default scope. The project is unarchived then, so the expected counts stay the same.
 - The full Vitest run under load had one timing failure in `App.test.tsx`. It passed alone and with its file.
+
+## 2027-01-01: merge of main
+
+- Packet 165 merged into main as `256d105d` while this packet ran. The branch merges it with `git merge --no-ff`, as the lane rule asks.
+- Three inventory files conflicted: `test_read_snapshot_inventory.py`, `test_session_binding_inventory.py` and `test_viewer_team_exposure.py`.
+- Both branches appended to the same lists. Each file keeps the packet 165 owner candidates entry first, then the two packet 167 archived list entries. No entry repeats.
+- `ProjectOverview.tsx`, `projectsApi.ts`, `route.ts`, `projects/router.py` and `e2e/playwright.config.ts` merged with no conflict.
