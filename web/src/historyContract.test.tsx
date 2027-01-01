@@ -4,6 +4,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "vitest";
 
+import { API_WHITESPACE } from "./historyContract";
 import { type HistoryView, HistoryEntry } from "./ProjectHistory";
 import type { ProjectHistoryEntry } from "./projectsApi";
 
@@ -166,4 +167,37 @@ test("history Dialog: a missing value inside a valid change shows unknown", () =
 test("history Dialog: a create with a malformed responsible person shows the fallback text", () => {
   const entry = { ...BASE, action: "risk_issue.created", kind: "risk", status: "open", responsible_person: { name: "Pat" } };
   expect(shown("risk-issue", entry)).toBe("2027-01-05 09:30 UTC Olive Owner made a change.");
+});
+
+// The API blank rule of a RAG reason: Python `str.strip()` in `_nonblank`
+// (`api/src/pm/modules/projects/schemas.py`). It keeps U+FEFF, which JS `trim()` removes, and it
+// removes U+001C-U+001F and U+0085, which JS `trim()` keeps.
+const PYTHON_WHITESPACE = [
+  0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004,
+  0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
+];
+const RAG = { ...BASE, action: "project.rag_changed", rating: "red" };
+
+test("the blank set is the 29 characters of Python str.isspace()", () => {
+  expect([...API_WHITESPACE].map((char) => char.codePointAt(0))).toEqual(PYTHON_WHITESPACE);
+});
+
+test.each([
+  ["U+FEFF", "\uFEFF"],
+  ["U+FEFF twice", "\uFEFF\uFEFF"],
+  ["U+FEFF between spaces", " \uFEFF "],
+  ["U+200B", "\u200B"],
+])("a RAG reason of %s, which the API accepts, shows the RAG change", (_name, reason) => {
+  expect(shown("project", { ...RAG, reason })).toContain("Olive Owner set the RAG rating to");
+});
+
+test.each(PYTHON_WHITESPACE.map((code) => [code.toString(16).padStart(4, "0"), String.fromCodePoint(code)]))(
+  "a RAG reason of only U+%s falls back",
+  (_code, char) => {
+    expect(shown("project", { ...RAG, reason: char.repeat(3) })).toMatch(/Olive Owner changed the project\.$/);
+  },
+);
+
+test("a RAG reason of mixed API whitespace falls back", () => {
+  expect(shown("project", { ...RAG, reason: " \t\u001c\u0085　\n" })).toMatch(/Olive Owner changed the project\.$/);
 });

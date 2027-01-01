@@ -25,7 +25,14 @@ export function isKnown<T extends string>(labels: Record<T, string>, value: unkn
 const isString: Check = (value) => typeof value === "string";
 const isUuid: Check = (value) => typeof value === "string" && UUID.test(value);
 const isTimestamp: Check = (value) => typeof value === "string" && !Number.isNaN(Date.parse(value));
-const isNonBlank: Check = (value) => typeof value === "string" && value.trim() !== "";
+// The API blank rule: `_nonblank` in `api/src/pm/modules/projects/schemas.py` refuses a value
+// whose Python `str.strip()` is empty. `strip()` removes the characters where `str.isspace()` is
+// true, exactly these 29. JS `trim()` differs: it also removes U+FEFF, and it keeps U+001C-U+001F
+// and U+0085. So the check uses this set, not `trim()`.
+export const API_WHITESPACE =
+  "\t\n\v\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000";
+const API_BLANK = new RegExp(`^[${API_WHITESPACE}]*$`);
+const isNonBlank: Check = (value) => typeof value === "string" && !API_BLANK.test(value);
 const known =
   (labels: Record<string, string>): Check =>
   (value) =>

@@ -68,6 +68,7 @@ The web tests are in `web/src/RiskIssues.test.tsx` and `web/src/RiskIssuesLive.t
   - `AC6: a restore refused with 409 risk_issue_not_withdrawn shows its message`
   - `AC6: a withdrawn list page with no withdrawn record names it above Load more`
   - `AC6: a history entry without an action or its fields shows neutral text`
+  - `AC6: a managed edit of the kind alone shows the kind change`
   - `AC6: unknown and project entries in the history Dialog show the risk fallback text` (an unknown action with and without the `project.` prefix, and a `project.grant_added` entry without a grantee)
   - `AC6: a managed edit without a valid fields list shows the fallback, the others still show` (no `fields`, a string, an empty list and a list with a number, then a valid change with a missing value and a valid correction in the same list)
 - AC7:
@@ -100,6 +101,10 @@ The web tests are in `web/src/RiskIssues.test.tsx` and `web/src/RiskIssuesLive.t
   - `history Dialog: %s shows the fallback text`: the field names of a managed edit do not match its changes, or a change is no object.
   - `history Dialog: %s inside a valid change`: "Not set" only for an explicit null person. A missing or malformed person shows "unknown".
   - `history Dialog: a missing value inside a valid change shows unknown`, and `history Dialog: a create with a malformed responsible person shows the fallback text`.
+  - `the blank set is the 29 characters of Python str.isspace()`: the blank check of a RAG reason uses the API rule, not JS `trim()`.
+  - `a RAG reason of %s, which the API accepts, shows the RAG change`: U+FEFF alone, twice and between spaces, and U+200B.
+  - `a RAG reason of only U+%s falls back`, one case for each of the 29 characters, and `a RAG reason of mixed API whitespace falls back`.
+  - The packet 166 actions `project.archived` and `project.restored` are in the table: a complete entry shows its text, and each key is removed and mistyped.
 - `web/src/ProjectHistory.test.tsx`: `a list with invalid entries still shows the valid entries`, with a null entry in the list.
 - `web/src/ProjectHistory.test.tsx`, `web/src/ProjectRag.test.tsx` and `web/src/RiskIssues.test.tsx`: the history entries of the fixtures use UUIDs for the entry, the actor and the people, and hold every key of their action, as the API sends them.
 

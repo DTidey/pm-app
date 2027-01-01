@@ -554,6 +554,34 @@ test("AC6: a managed edit without a valid fields list shows the fallback, the ot
   ]);
 });
 
+// Packet 162 (AC6): a managed edit that changes only the kind names `kind` and holds only the kind
+// change. The Dialog shows the kind change
+test("AC6: a managed edit of the kind alone shows the kind change", async () => {
+  const entries = [
+    {
+      id: hid(70),
+      occurred_at: "2027-01-08T10:00:00Z",
+      actor: ACTOR,
+      action: "risk_issue.edited",
+      fields: ["kind"],
+      kind: { from_value: "risk", to_value: "issue" },
+      status: null,
+      responsible_person: null,
+    },
+  ];
+  stubApi({
+    [READ]: () => json(MANAGED),
+    [REGISTER]: () => json(page([VENDOR])),
+    [`GET ${record(2, "history")}`]: () => json(page(entries)),
+  });
+  renderPage();
+  const dialog = await openDialog(await openDetail("RI-2"), "History RI-2", "History of RI-2");
+  const list = await within(dialog).findByRole("list", { name: "History entries" });
+  expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "2027-01-08 10:00 UTC Olive Owner changed the kind from Risk to Issue.",
+  ]);
+});
+
 // Adversarial: an unknown action and an entry without its fields never fail the history
 test("AC6: an unknown history action shows neutral text and never fails", async () => {
   const entries = [
