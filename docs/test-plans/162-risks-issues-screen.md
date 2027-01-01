@@ -92,12 +92,16 @@ The web tests are in `web/src/RiskIssues.test.tsx` and `web/src/RiskIssuesLive.t
 - `web/src/RiskIssues.test.tsx`: `AC6: an unknown project history action shows neutral text and never fails` expects the packet 158 text "changed the project." for a `project.*` entry.
 - `web/src/ProjectHistory.test.tsx`: a `project.edited` or `project.lifecycle_changed` entry without its fields shows "changed the project." (merge with packet 158).
 - `web/src/ProjectHistory.test.tsx`: `unknown and incomplete entries show the project fallback text`. An unknown action with and without the `project.` prefix, a `risk_issue.created` entry and grant entries without a grantee each show "changed the project.".
-- `web/src/ProjectHistory.test.tsx`: `%s shows the project fallback text`, one case for each invalid entry:
-  - a RAG change with no reason, a non-string reason, a blank reason or an unknown rating
-  - a visibility change with no or an unknown `to_visibility`
-  - a status change with an unknown status, and an edit with a non-string field
-  - a grant added or removed with no or an unknown `grantee_type`, with no grantee or with a grantee without a name.
-- `web/src/ProjectHistory.test.tsx`: `a list with invalid entries still shows the valid entries`.
+- `web/src/historyContract.test.tsx` (new): the API contract of each history action, in both lists.
+  - `a complete entry %j shows its text`: one complete entry for each action shows its text.
+  - `%s %s shows the fallback text`: for each action and each key of its entry, the entry without the key and the entry with a value of a wrong type show the fallback of the list.
+  - `the entry %j shows the fallback text`: a null, a string, a number and a list in place of an entry.
+  - `project history: %s shows the fallback text`: unknown visibility values, a grantee ID that is missing, no UUID or a number, an actor or entry ID that is no UUID, a time that does not parse, and field lists that break the contract.
+  - `history Dialog: %s shows the fallback text`: the field names of a managed edit do not match its changes, or a change is no object.
+  - `history Dialog: %s inside a valid change`: "Not set" only for an explicit null person. A missing or malformed person shows "unknown".
+  - `history Dialog: a missing value inside a valid change shows unknown`, and `history Dialog: a create with a malformed responsible person shows the fallback text`.
+- `web/src/ProjectHistory.test.tsx`: `a list with invalid entries still shows the valid entries`, with a null entry in the list.
+- `web/src/ProjectHistory.test.tsx`, `web/src/ProjectRag.test.tsx` and `web/src/RiskIssues.test.tsx`: the history entries of the fixtures use UUIDs for the entry, the actor and the people, and hold every key of their action, as the API sends them.
 
 ## Adversarial cases
 

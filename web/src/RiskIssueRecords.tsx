@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 
 import type { ApiResult, Interaction, OnSignedOut } from "./api";
+import { listKey } from "./historyContract";
 import { HistoryEntry } from "./ProjectHistory";
 import {
   type RiskHistoryEntry,
@@ -154,8 +155,8 @@ function RecordShell<T extends { id: string }>({ title, note, pages, label, more
         {shown !== null && shown.items.length === 0 && <p>No entry yet.</p>}
         {shown !== null && shown.items.length > 0 && (
           <ol aria-label={label} role="list">
-            {shown.items.map((item) => (
-              <li key={item.id} className="mb-3">
+            {shown.items.map((item, index) => (
+              <li key={listKey(item, index)} className="mb-3">
                 {children(item)}
               </li>
             ))}

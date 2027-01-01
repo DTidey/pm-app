@@ -5,19 +5,28 @@
 //
 // Packet 162 (spec 147 sections b and g, CF-12): the neutral text of the five `risk_issue.*`
 // actions, for the history Dialog of a risk/issue. The project history route returns `project.*`
-// entries only (spec 159). The list, not the action, chooses the texts. In the Dialog, an entry
-// with an unknown action, without an action or without the fields of its action shows "made a
-// change.". In the project history, such an entry shows the packet 158 text "changed the
-// project.". Neither list fails.
+// entries only (spec 159). The list, not the action, chooses the texts. An entry shows the text
+// of its action only when it meets the API contract of that action (`historyContract.ts`). Any
+// other entry shows "made a change." in the Dialog and the packet 158 text "changed the project."
+// in the project history. Neither list fails.
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
 import { type ApiResult, type OnSignedOut } from "./api";
-import { LIFECYCLE_LABELS, RAG_LABELS, VISIBILITY_LABELS } from "./labels";
+import { type Entry, PROJECT_CONTRACTS, RISK_CONTRACTS, checked, isKnown, isObject, isPerson, listKey } from "./historyContract";
+import { LIFECYCLE_LABELS, type LifecycleStatus, type RagRating, VISIBILITY_LABELS, type Visibility } from "./labels";
 import { RagBadge } from "./ProjectRag";
 import { type ProjectHistoryEntry, type ProjectHistoryPage, getProjectHistory } from "./projectsApi";
-import { KIND_LABELS, RISK_STATUS_LABELS, type RiskHistoryEntry, personText } from "./riskIssuesApi";
+import {
+  KIND_LABELS,
+  RISK_STATUS_LABELS,
+  type ResponsiblePerson,
+  type RiskHistoryEntry,
+  type RiskKind,
+  type RiskStatus,
+  personText,
+} from "./riskIssuesApi";
 import { serverTime } from "./TaskActivity";
 
 const FIELD_LABELS: Record<string, string> = {
@@ -104,8 +113,8 @@ export function ProjectHistory({ projectId, revision, refreshes, onSignedOut }: 
       {shown !== null && shown.items.length === 0 && <p>No history yet.</p>}
       {shown !== null && shown.items.length > 0 && (
         <ol aria-label="Project history entries" role="list">
-          {shown.items.map((entry) => (
-            <li key={entry.id}>
+          {shown.items.map((entry, index) => (
+            <li key={listKey(entry, index)}>
               <HistoryEntry view="project" entry={entry} />
             </li>
           ))}
@@ -131,14 +140,14 @@ interface HistoryEntryProps {
 }
 
 export function HistoryEntry({ view, entry }: HistoryEntryProps) {
+  const value: unknown = entry;
+  const time = isObject(value) && typeof value.occurred_at === "string" ? value.occurred_at : "";
+  const actor = isObject(value) && isObject(value.actor) ? value.actor.name : undefined;
   return (
     <p className="break-words">
-      <time dateTime={entry.occurred_at}>{serverTime(String(entry.occurred_at))}</time> {entry.actor?.name ?? "Unknown user"}{" "}
-      {view === "project" ? (
-        <EntryText entry={entry as ProjectHistoryEntry} />
-      ) : (
-        <RiskEntryText entry={entry as RiskHistoryEntry} />
-      )}
+      <time dateTime={time}>{time === "" ? "Unknown time" : serverTime(time)}</time>{" "}
+      {typeof actor === "string" && actor.trim() !== "" ? actor : "Unknown user"}{" "}
+      {view === "project" ? projectText(value) : riskText(value)}
     </p>
   );
 }
@@ -151,22 +160,6 @@ function fieldList(fields: string[]): string {
   return fields.map((field) => FIELD_LABELS[field] ?? field).join(", ");
 }
 
-// Packet 162 (AC6): the checks of an entry field. A history entry comes from the server as JSON,
-// so each text reads a field only after its check. A failed check gives the fallback of the list.
-type Fields = Record<string, unknown>;
-
-function isKnown<T extends string>(labels: Record<T, string>, value: unknown): value is T {
-  return typeof value === "string" && Object.hasOwn(labels, value);
-}
-
-function isFieldList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === "string" && item !== "");
-}
-
-function isNonBlank(value: unknown): value is string {
-  return typeof value === "string" && value.trim() !== "";
-}
-
 // Packet 162: the labels of the risk/issue fields in a history entry.
 const RISK_FIELD_LABELS: Record<string, string> = {
   title: "title",
@@ -177,140 +170,97 @@ const RISK_FIELD_LABELS: Record<string, string> = {
   responsible_person_id: "responsible person",
 };
 
-// A missing value inside a valid change shows as "unknown".
-function label(labels: Record<string, string>, value: unknown): string {
+// A missing or unknown value inside a valid change shows as "unknown".
+function changeLabel(labels: Record<string, string>, change: unknown, key: "from_value" | "to_value"): string {
+  const value = isObject(change) ? change[key] : undefined;
   return isKnown(labels, value) ? labels[value] : "unknown";
 }
 
-function changeLabel(labels: Record<string, string>, change: unknown, key: "from_value" | "to_value"): string {
-  return label(labels, typeof change === "object" && change !== null ? (change as Fields)[key] : undefined);
-}
-
-// A person of a valid change: "Not set" when null or missing, "unknown" when it is no person.
-function personLabel(value: unknown): string {
-  if (value === null || value === undefined) {
+// A person inside a valid change: "Not set" only for an explicit null, "unknown" for a missing or
+// malformed person.
+function personLabel(change: Entry, key: "from_person" | "to_person"): string {
+  const value = change[key];
+  if (value === null) {
     return personText(null);
   }
-  const person = value as Fields;
-  if (typeof value !== "object" || typeof person.name !== "string") {
-    return "unknown";
-  }
-  return personText({ id: String(person.id), name: person.name, active: person.active !== false });
+  return isPerson(value) ? personText(value as unknown as ResponsiblePerson) : "unknown";
 }
 
-// The changes of a managed edit, for example "the status from Open to Closed". Only an entry with
-// a valid `fields` list shows its changes.
-function editedText(entry: Fields): string | null {
-  if (!isFieldList(entry.fields)) {
-    return null;
-  }
+// The changes of a managed edit, for example "the status from Open to Closed". The contract has
+// matched each change to its field name.
+function editedText(entry: Entry): string {
   const parts: string[] = [];
-  if (entry.kind != null) {
+  if (isObject(entry.kind)) {
     parts.push(`the kind from ${changeLabel(KIND_LABELS, entry.kind, "from_value")} to ${changeLabel(KIND_LABELS, entry.kind, "to_value")}`);
   }
-  if (entry.status != null) {
+  if (isObject(entry.status)) {
     const from = changeLabel(RISK_STATUS_LABELS, entry.status, "from_value");
     parts.push(`the status from ${from} to ${changeLabel(RISK_STATUS_LABELS, entry.status, "to_value")}`);
   }
-  if (entry.responsible_person != null) {
-    const change = (typeof entry.responsible_person === "object" ? entry.responsible_person : {}) as Fields;
-    parts.push(`the responsible person from ${personLabel(change.from_person)} to ${personLabel(change.to_person)}`);
+  if (isObject(entry.responsible_person)) {
+    const change = entry.responsible_person;
+    parts.push(`the responsible person from ${personLabel(change, "from_person")} to ${personLabel(change, "to_person")}`);
   }
-  return parts.length === 0 ? null : `changed ${parts.join(", ")}.`;
+  return `changed ${parts.join(", ")}.`;
 }
 
-function createdText(entry: Fields): string | null {
-  if (!isKnown(KIND_LABELS, entry.kind) || !isKnown(RISK_STATUS_LABELS, entry.status)) {
-    return null;
+// CF-12: neutral text, never text or a reason (the entries hold none). The text of an entry that
+// meets the contract of its action (`historyContract.ts`), otherwise "made a change.".
+function riskText(value: unknown): string {
+  const entry = checked(RISK_CONTRACTS, value);
+  switch (entry?.action) {
+    case "risk_issue.created": {
+      const kind = KIND_LABELS[entry.kind as RiskKind].toLowerCase();
+      return `created the ${kind} with the status ${RISK_STATUS_LABELS[entry.status as RiskStatus]}.`;
+    }
+    case "risk_issue.edited":
+      return editedText(entry);
+    case "risk_issue.corrected":
+      return `corrected the ${(entry.fields as string[]).map((field) => RISK_FIELD_LABELS[field] ?? field).join(", ")}.`;
+    case "risk_issue.withdrawn":
+      return "withdrew the risk or issue.";
+    case "risk_issue.restored":
+      return "restored the risk or issue.";
+    default:
+      return UNKNOWN_CHANGE;
   }
-  return `created the ${KIND_LABELS[entry.kind].toLowerCase()} with the status ${RISK_STATUS_LABELS[entry.status]}.`;
-}
-
-function correctedText(entry: Fields): string | null {
-  if (!isFieldList(entry.fields)) {
-    return null;
-  }
-  return `corrected the ${entry.fields.map((field) => RISK_FIELD_LABELS[field] ?? field).join(", ")}.`;
-}
-
-// CF-12: neutral text, never text or a reason (the entries hold none). One text builder for each
-// action. A null answer, or an action not in the table, gives "made a change.".
-const RISK_TEXTS: Record<string, (entry: Fields) => string | null> = {
-  "risk_issue.created": createdText,
-  "risk_issue.edited": editedText,
-  "risk_issue.corrected": correctedText,
-  "risk_issue.withdrawn": () => "withdrew the risk or issue.",
-  "risk_issue.restored": () => "restored the risk or issue.",
-};
-
-function riskEntryText(entry: Fields): string {
-  const text = typeof entry.action === "string" && Object.hasOwn(RISK_TEXTS, entry.action) ? RISK_TEXTS[entry.action](entry) : null;
-  return text ?? UNKNOWN_CHANGE;
-}
-
-function RiskEntryText({ entry }: { entry: RiskHistoryEntry }) {
-  return <>{riskEntryText(entry as unknown as Fields)}</>;
 }
 
 // Packet 158: a grant entry names the user or the team. An empty name never shows the ID.
-// Packet 162: an entry without a known grantee type or a grantee name gives the fallback text.
-function grantText(verb: string): (entry: Fields) => string | null {
-  return (entry) => {
-    const type = entry.grantee_type;
-    const grantee = entry.grantee as Fields | null | undefined;
-    const name = typeof grantee === "object" && grantee !== null ? grantee.name : undefined;
-    if ((type !== "user" && type !== "team") || typeof name !== "string") {
-      return null;
+function grantee(entry: Entry): string {
+  const type = entry.grantee_type as "user" | "team";
+  const name = ((entry.grantee as Entry).name as string).trim();
+  return name === "" ? `a ${type}` : `the ${type} ${name}`;
+}
+
+// Packet 158 (DEC-62.12) and packet 162 (AC6): the text of an entry that meets the contract of
+// its action (`historyContract.ts`). Any other entry, also one of an action that a later packet
+// adds, shows "changed the project.".
+function projectText(value: unknown): ReactNode {
+  const entry = checked(PROJECT_CONTRACTS, value);
+  switch (entry?.action) {
+    case "project.rag_changed":
+      return (
+        <>
+          set the RAG rating to <RagBadge rating={entry.rating as RagRating} />
+          {". Reason: "}
+          <span className="whitespace-pre-wrap">{entry.reason as string}</span>
+        </>
+      );
+    case "project.lifecycle_changed": {
+      const from = LIFECYCLE_LABELS[entry.from_status as LifecycleStatus];
+      const to = LIFECYCLE_LABELS[entry.to_status as LifecycleStatus];
+      return `changed the status from ${from} to ${to} (${fieldList(entry.fields as string[])}).`;
     }
-    return name.trim() === "" ? `${verb} a ${type}.` : `${verb} the ${type} ${name.trim()}.`;
-  };
-}
-
-function ragText(entry: Fields): ReactNode {
-  if (!isKnown(RAG_LABELS, entry.rating) || !isNonBlank(entry.reason)) {
-    return null;
+    case "project.edited":
+      return `edited the ${fieldList(entry.fields as string[])}.`;
+    case "project.grant_added":
+      return `granted access to ${grantee(entry)}.`;
+    case "project.grant_removed":
+      return `removed access from ${grantee(entry)}.`;
+    case "project.visibility_changed":
+      return `changed the visibility to ${VISIBILITY_LABELS[entry.to_visibility as Visibility]}.`;
+    default:
+      return PROJECT_FALLBACK;
   }
-  return (
-    <>
-      set the RAG rating to <RagBadge rating={entry.rating} />
-      {". Reason: "}
-      <span className="whitespace-pre-wrap">{entry.reason}</span>
-    </>
-  );
-}
-
-function lifecycleText(entry: Fields): string | null {
-  if (!isFieldList(entry.fields) || !isKnown(LIFECYCLE_LABELS, entry.from_status) || !isKnown(LIFECYCLE_LABELS, entry.to_status)) {
-    return null;
-  }
-  const from = LIFECYCLE_LABELS[entry.from_status];
-  return `changed the status from ${from} to ${LIFECYCLE_LABELS[entry.to_status]} (${fieldList(entry.fields)}).`;
-}
-
-function editedProjectText(entry: Fields): string | null {
-  return isFieldList(entry.fields) ? `edited the ${fieldList(entry.fields)}.` : null;
-}
-
-function visibilityText(entry: Fields): string | null {
-  return isKnown(VISIBILITY_LABELS, entry.to_visibility) ? `changed the visibility to ${VISIBILITY_LABELS[entry.to_visibility]}.` : null;
-}
-
-// Packet 158 (DEC-62.12) and packet 162 (AC6): one text builder for each project action. Each
-// builder checks the fields of its action first.
-const PROJECT_TEXTS: Record<string, (entry: Fields) => ReactNode> = {
-  "project.rag_changed": ragText,
-  "project.lifecycle_changed": lifecycleText,
-  "project.edited": editedProjectText,
-  "project.grant_added": grantText("granted access to"),
-  "project.grant_removed": grantText("removed access from"),
-  "project.visibility_changed": visibilityText,
-};
-
-function EntryText({ entry }: { entry: ProjectHistoryEntry }) {
-  const fields = entry as unknown as Fields;
-  const action = fields.action;
-  const text = typeof action === "string" && Object.hasOwn(PROJECT_TEXTS, action) ? PROJECT_TEXTS[action](fields) : null;
-  // Packet 158: an action that this page does not know, for example one of a later packet, shows
-  // a neutral text. Packet 162: the one fallback of the project history, also for an invalid entry.
-  return <>{text ?? PROJECT_FALLBACK}</>;
 }

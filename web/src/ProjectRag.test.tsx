@@ -54,12 +54,13 @@ const MANAGED = { ...VIEW, revision: 3, grants: [] };
 const OWNER_ME: Me = { ...CONTRIBUTOR, id: OWNER.id, name: OWNER.name };
 const EMPTY_PAGE = { items: [], total: 0, next_cursor: null };
 
+// Packet 162: the API sends UUIDs in a history entry (`historyContract.ts`).
 function entry(id: string, rating: string, reason: string) {
   return {
-    id,
+    id: `0190c000-0000-7000-8000-00000000e0${id.slice(1).padStart(2, "0")}`,
     occurred_at: "2027-01-05T09:30:00Z",
     action: "project.rag_changed",
-    actor: { id: OWNER.id, name: OWNER.name },
+    actor: { id: "0190c000-0000-7000-8000-00000000e000", name: OWNER.name },
     rating,
     reason,
   };

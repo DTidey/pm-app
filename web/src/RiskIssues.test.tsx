@@ -54,6 +54,12 @@ const MANAGED = { ...VIEW, revision: 3, grants: [] };
 const ARCHIVED = { ...MANAGED, archived: true };
 const OWNER_ME: Me = { ...CONTRIBUTOR, id: OWNER.id, name: OWNER.name };
 const PAT = { id: "0190-pat", name: "Pat Planner" };
+// Packet 162: a history entry names people with UUIDs, as the API does (`historyContract.ts`).
+const ACTOR = { id: "0190c000-0000-7000-8000-00000000a001", name: OWNER.name };
+const PAT_REF = { ...PAT, id: "0190c000-0000-7000-8000-00000000a002" };
+function hid(n: number) {
+  return `0190c000-0000-7000-8000-0000000001${String(n).padStart(2, "0")}`;
+}
 
 function risk(n: number, title: string, extra: Record<string, unknown> = {}) {
   return {
@@ -459,18 +465,18 @@ test("AC2: an archived project offers correction and withdrawal only", async () 
 // AC6 (AC-20): the owner reads the history but gets no revisions and no withdrawn list
 test("AC6: the owner reads the history of a record with neutral text", async () => {
   const entries = [
-    { id: "h3", occurred_at: "2027-01-08T10:00:00Z", actor: OWNER, action: "risk_issue.corrected", fields: ["title", "action_notes"] },
+    { id: hid(3), occurred_at: "2027-01-08T10:00:00Z", actor: ACTOR, action: "risk_issue.corrected", fields: ["title", "action_notes"] },
     {
-      id: "h2",
+      id: hid(2),
       occurred_at: "2027-01-07T10:00:00Z",
-      actor: OWNER,
+      actor: ACTOR,
       action: "risk_issue.edited",
       fields: ["status", "responsible_person_id"],
       kind: null,
       status: { from_value: "open", to_value: "in_progress" },
-      responsible_person: { from_person: null, to_person: { ...PAT, active: false } },
+      responsible_person: { from_person: null, to_person: { ...PAT_REF, active: false } },
     },
-    { id: "h1", occurred_at: "2027-01-05T09:30:00Z", actor: OWNER, action: "risk_issue.created", kind: "risk", status: "open", responsible_person: null },
+    { id: hid(1), occurred_at: "2027-01-05T09:30:00Z", actor: ACTOR, action: "risk_issue.created", kind: "risk", status: "open", responsible_person: null },
   ];
   const fetchMock = stubApi({
     [READ]: () => json(MANAGED),
@@ -496,9 +502,9 @@ test("AC6: the owner reads the history of a record with neutral text", async () 
 // "made a change.", and the Dialog does not fail
 test("AC6: unknown and project entries in the history Dialog show the risk fallback text", async () => {
   const entries = [
-    { id: "h3", occurred_at: "2027-01-09T10:00:00Z", actor: OWNER, action: "custom.something_new" },
-    { id: "h2", occurred_at: "2027-01-08T10:00:00Z", actor: OWNER, action: "project.something_new" },
-    { id: "h1", occurred_at: "2027-01-07T10:00:00Z", actor: OWNER, action: "project.grant_added", grantee_type: "user" },
+    { id: hid(3), occurred_at: "2027-01-09T10:00:00Z", actor: ACTOR, action: "custom.something_new" },
+    { id: hid(2), occurred_at: "2027-01-08T10:00:00Z", actor: ACTOR, action: "project.something_new" },
+    { id: hid(1), occurred_at: "2027-01-07T10:00:00Z", actor: ACTOR, action: "project.grant_added", grantee_type: "user" },
   ];
   stubApi({
     [READ]: () => json(MANAGED),
@@ -521,13 +527,14 @@ test("AC6: unknown and project entries in the history Dialog show the risk fallb
 test("AC6: a managed edit without a valid fields list shows the fallback, the others still show", async () => {
   const at = (n: number) => `2027-01-${String(10 - n).padStart(2, "0")}T10:00:00Z`;
   const status = { from_value: "open", to_value: "closed" };
+  const edit = { actor: ACTOR, action: "risk_issue.edited", kind: null, status, responsible_person: null };
   const entries = [
-    { id: "h6", occurred_at: at(0), actor: OWNER, action: "risk_issue.edited", status },
-    { id: "h5", occurred_at: at(1), actor: OWNER, action: "risk_issue.edited", fields: "status", status },
-    { id: "h4", occurred_at: at(2), actor: OWNER, action: "risk_issue.edited", fields: [], status },
-    { id: "h3", occurred_at: at(3), actor: OWNER, action: "risk_issue.edited", fields: [7], status },
-    { id: "h2", occurred_at: at(4), actor: OWNER, action: "risk_issue.edited", fields: ["status"], status: { from_value: "open" } },
-    { id: "h1", occurred_at: at(5), actor: OWNER, action: "risk_issue.corrected", fields: ["title"] },
+    { ...edit, id: hid(6), occurred_at: at(0) },
+    { ...edit, id: hid(5), occurred_at: at(1), fields: "status" },
+    { ...edit, id: hid(4), occurred_at: at(2), fields: [] },
+    { ...edit, id: hid(3), occurred_at: at(3), fields: [7] },
+    { ...edit, id: hid(2), occurred_at: at(4), fields: ["status"], status: { from_value: "open" } },
+    { id: hid(1), occurred_at: at(5), actor: ACTOR, action: "risk_issue.corrected", fields: ["title"] },
   ];
   stubApi({
     [READ]: () => json(MANAGED),
@@ -550,8 +557,8 @@ test("AC6: a managed edit without a valid fields list shows the fallback, the ot
 // Adversarial: an unknown action and an entry without its fields never fail the history
 test("AC6: an unknown history action shows neutral text and never fails", async () => {
   const entries = [
-    { id: "h2", occurred_at: "2027-01-08T10:00:00Z", actor: OWNER, action: "risk_issue.custom_values_changed" },
-    { id: "h1", occurred_at: "2027-01-07T10:00:00Z", actor: OWNER, action: "risk_issue.corrected" },
+    { id: hid(2), occurred_at: "2027-01-08T10:00:00Z", actor: ACTOR, action: "risk_issue.custom_values_changed" },
+    { id: hid(1), occurred_at: "2027-01-07T10:00:00Z", actor: ACTOR, action: "risk_issue.corrected" },
   ];
   stubApi({
     [READ]: () => json(MANAGED),
@@ -577,8 +584,8 @@ test("AC6: an administrator restores a withdrawn record and reads its revisions"
     withdrawal: { withdrawn_at: "2027-01-06T12:00:00Z", withdrawn_by: OWNER, reason: "Duplicate" },
   };
   const revisions = [
-    { id: "v1", kind: "created", title: "Server outage", description: null, action_notes: null, reason: null, actor: OWNER, occurred_at: "2027-01-05T09:30:00Z" },
-    { id: "v2", kind: "withdrawn", title: "Server outage", description: null, action_notes: "Old notes", reason: "Duplicate", actor: OWNER, occurred_at: "2027-01-06T12:00:00Z" },
+    { id: "v1", kind: "created", title: "Server outage", description: null, action_notes: null, reason: null, actor: ACTOR, occurred_at: "2027-01-05T09:30:00Z" },
+    { id: "v2", kind: "withdrawn", title: "Server outage", description: null, action_notes: "Old notes", reason: "Duplicate", actor: ACTOR, occurred_at: "2027-01-06T12:00:00Z" },
   ];
   const fetchMock = stubApi({
     [READ]: () => json(MANAGED),
@@ -653,8 +660,8 @@ test("AC1: Load more reads the next page", async () => {
 // "changed the project." and never fails
 test("AC6: an unknown project history action shows neutral text and never fails", async () => {
   const entries = [
-    { id: "p2", occurred_at: "2027-01-08T10:00:00Z", actor: OWNER, action: "project.archived" },
-    { id: "p1", occurred_at: "2027-01-07T10:00:00Z", actor: OWNER, action: "project.edited" },
+    { id: hid(52), occurred_at: "2027-01-08T10:00:00Z", actor: ACTOR, action: "project.archived" },
+    { id: hid(51), occurred_at: "2027-01-07T10:00:00Z", actor: ACTOR, action: "project.edited" },
   ];
   stubApi({
     [READ]: () => json(MANAGED),
@@ -884,9 +891,9 @@ test("AC4: after a conflict a correction sends only the text that the user chang
 // Round 3 (spec, history rule): an entry without an action or without its fields never fails
 test("AC6: a history entry without an action or its fields shows neutral text", async () => {
   const entries = [
-    { id: "h3", occurred_at: "2027-01-08T10:00:00Z", actor: OWNER },
-    { id: "h2", occurred_at: "2027-01-07T10:00:00Z", actor: OWNER, action: "risk_issue.created" },
-    { id: "h1", occurred_at: "2027-01-06T10:00:00Z", action: "risk_issue.edited", fields: ["kind"], kind: { to_value: "issue" } },
+    { id: hid(3), occurred_at: "2027-01-08T10:00:00Z", actor: ACTOR },
+    { id: hid(2), occurred_at: "2027-01-07T10:00:00Z", actor: ACTOR, action: "risk_issue.created" },
+    { id: hid(1), occurred_at: "2027-01-06T10:00:00Z", action: "risk_issue.edited", fields: ["kind"], kind: { to_value: "issue" } },
   ];
   stubApi({
     [READ]: () => json(MANAGED),
@@ -899,7 +906,7 @@ test("AC6: a history entry without an action or its fields shows neutral text", 
   expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
     "2027-01-08 10:00 UTC Olive Owner made a change.",
     "2027-01-07 10:00 UTC Olive Owner made a change.",
-    "2027-01-06 10:00 UTC Unknown user changed the kind from unknown to Issue.",
+    "2027-01-06 10:00 UTC Unknown user made a change.",
   ]);
 });
 
