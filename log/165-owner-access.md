@@ -55,3 +55,13 @@
 - `test_blocked_transfer_gives_retryable_503` follows the holder pattern of the task archive test: a holder takes `disclosure_revision` FOR UPDATE, and the transfer gets 4 lock timeouts.
 - `origin/main` moved during this round, because another worktree fetched. The function check and `validate_pr.py` use the merge base `2fa5515` as the base.
 - `test_live_examine_pacing.py` pins the function of each pacer step. The first full run failed on the step at 25,000, which moved from `examine()` to `_checks()` with the same steps. The table entry now names `_checks`.
+
+## 2027-01-01: merge of main (packets 164 and 166)
+
+- `origin/main` at `40b63a6c` holds packets 164 and 166. The merge commit `91dc88c9` keeps both sides in each of the 9 conflicts. The commit body lists each resolution.
+- `api.ts`: this branch moved the 422 branch to `unprocessableOf()`. Main added the `ARCHIVE_UNCHANGED` set to the old inline branch. The helper stays, and it now reads the set. So `project_already_archived` and `project_not_archived` give `archive-unchanged` as on main.
+- The write inventory keeps the owner transfer on Private budget and the archive and restore on Finance review and Old pilot. The entries touch different projects, so the revision values stay correct.
+- Migration `0022` keeps `project.owner_changed` in `ck_activity_action`. `alembic heads` gives one head, `0022`.
+- Spec 147, "Concurrency with owner-only actions": the transfer and the archive or restore each take `disclosure_revision` FOR UPDATE, then the project row. The archive and the restore check the manager rule on the fresh actor before the revision check.
+- Packet 166 tested the restore against a SQL owner transfer, because the route was not on main. `test_at106_restore_against_route_owner_transfer` sends the transfer through `PUT .../owner`, in both orders. Transfer first: the restore gets 403, and the project stays archived at revision 3 with no rank change. Restore first: the transfer commits at revision 4, and the next archive or restore of the former owner gets 403.
+- The full e2e run failed once on `at108-account-switch.spec.ts:54`, the same test as on 2026-12-31. The `at108` project alone gave 52 passed.
