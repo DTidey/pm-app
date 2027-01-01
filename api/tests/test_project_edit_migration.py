@@ -75,6 +75,8 @@ def test_lists_match_the_enums() -> None:
         "project.owner_changed",
         "project.archived",
         "project.restored",
+        "project.custom_values_changed",  # packet 168, revision 0023
+        "risk_issue.custom_values_changed",
     }
     # Packet 159 (revision 0021): the risk/issue history actions.
     newer |= {action.value for action in ActivityAction if action.value.startswith("risk_issue.")}

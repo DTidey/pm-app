@@ -52,6 +52,10 @@ class ActivityAction(StrEnum):
     # Audience `project_owner_and_administrators`. The details are empty.
     PROJECT_ARCHIVED = "project.archived"
     PROJECT_RESTORED = "project.restored"
+    # Packet 168 (spec 147 section f, CF-12, migration 0023): one entry for each changed custom
+    # value of a project or a risk/issue. Long text holds no old or new text.
+    PROJECT_CUSTOM_VALUES_CHANGED = "project.custom_values_changed"
+    RISK_ISSUE_CUSTOM_VALUES_CHANGED = "risk_issue.custom_values_changed"
 
 
 class Audience(StrEnum):

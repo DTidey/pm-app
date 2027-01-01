@@ -13,6 +13,20 @@ const ACTOR = { id: "0190c000-0000-7000-8000-00000000f002", name: "Olive Owner" 
 const TEAM = { id: "0190c000-0000-7000-8000-00000000f003", name: "Data" };
 const PERSON = { id: "0190c000-0000-7000-8000-00000000f004", name: "Pat Planner", active: true };
 const BASE = { id: ID, occurred_at: "2027-01-05T09:30:00Z", actor: ACTOR };
+// Packet 168 (CF-12): one changed custom value, as `CustomValueChange` sends it.
+const FIELD = "0190c000-0000-7000-8000-00000000f005";
+const STAGE = {
+  field_id: FIELD,
+  key: "f_stage1",
+  label: "Stage",
+  type: "single_select",
+  edited: false,
+  before: "opt_low",
+  after: "opt_high",
+  labels: { opt_low: "Low", opt_high: "High" },
+};
+const NOTES = { ...STAGE, key: "f_notes1", label: "Notes", type: "long_text", edited: true, before: null, after: null, labels: {} };
+const ESCALATED = { ...STAGE, key: "f_flag01", label: "Escalated", type: "checkbox", before: null, after: true, labels: {} };
 const FALLBACK: Record<HistoryView, string> = { project: "changed the project.", "risk-issue": "made a change." };
 
 type Fixture = Record<string, unknown>;
@@ -38,6 +52,8 @@ const VALID: Record<HistoryView, [Fixture, string][]> = {
     ],
     [{ action: "project.archived" }, "archived the project."],
     [{ action: "project.restored" }, "restored the project."],
+    [{ action: "project.custom_values_changed", change: STAGE }, "changed Stage from Low to High."],
+    [{ action: "project.custom_values_changed", change: NOTES }, "edited Notes."],
   ],
   "risk-issue": [
     [{ action: "risk_issue.created", kind: "risk", status: "open", responsible_person: null }, "created the risk with the status Open."],
@@ -54,6 +70,7 @@ const VALID: Record<HistoryView, [Fixture, string][]> = {
     [{ action: "risk_issue.corrected", fields: ["title"] }, "corrected the title."],
     [{ action: "risk_issue.withdrawn" }, "withdrew the risk or issue."],
     [{ action: "risk_issue.restored" }, "restored the risk or issue."],
+    [{ action: "risk_issue.custom_values_changed", change: ESCALATED }, "changed Escalated from Not set to Yes."],
   ],
 };
 

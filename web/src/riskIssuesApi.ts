@@ -2,6 +2,7 @@
 // action (SES-01 item 3). A managed edit, a correction and a withdrawal send `If-Match` with the
 // risk/issue revision (CON-01). A restoration takes no `If-Match` (spec 159).
 import { type ApiResult, type Interaction, requestJson } from "./api";
+import type { RecordFieldValue } from "./RecordFields";
 import type { ListPage } from "./usePagedList";
 
 // DEC-62.11: the limits, in characters (code points), as the server counts them.
@@ -59,6 +60,9 @@ export interface RiskIssueView {
   revision: number;
   withdrawn: boolean;
   withdrawal: RiskWithdrawal | null;
+  // Packet 168 (spec 147 section f, Decision 17 A): the readable fields with their values and
+  // their embedded labels. Optional for older fixtures.
+  custom_values?: RecordFieldValue[];
 }
 
 export interface RiskIssuePage extends ListPage<RiskIssueView> {
@@ -135,6 +139,8 @@ export interface ManagedEditBody {
   kind?: RiskKind;
   status?: RiskStatus;
   responsible_person_id?: string | null;
+  // Packet 168: custom values are a managed edit. The named keys only, null clears one key.
+  custom_values?: Record<string, unknown>;
 }
 
 export interface CorrectionBody {

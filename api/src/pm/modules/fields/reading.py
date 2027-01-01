@@ -271,3 +271,35 @@ async def promotion_preview(
             active_organisation_fields=count,
             limit_reached=count >= ORGANISATION_FIELDS_MAX,
         )
+
+
+async def readable_fields(
+    connection: AsyncConnection,
+    actor: Actor,
+    record_type: RecordType,
+    project_id: uuid.UUID | None = None,
+) -> list[Any]:
+    """Packet 168 (spec 147 section f, ARCHITECTURE.md 4.5): the active fields of a project or a
+    risk/issue whose values the actor reads. Organisation fields first, then the project custom
+    fields of `project_id` (risks/issues only, CF-02), each in display order. The caller checked
+    that the actor reads the record.
+
+    C (AC-25 rules 5 to 7 and 10): a Portfolio viewer gets no "Contributors only" field. The field
+    is absent, never empty. Decision 17 A: a viewer gets the values of project custom fields on
+    risks/issues, with the label, the type and the option labels, but no definition read."""
+    own = field_definition.c.tier == Tier.ORGANISATION.value
+    if project_id is not None and record_type is RecordType.RISK_ISSUE:
+        own = own | (field_definition.c.project_id == project_id)
+    statement = (
+        select(field_definition)
+        .where(
+            field_definition.c.record_type == record_type.value,
+            field_definition.c.state == FieldState.ACTIVE.value,
+            own,
+        )
+        .order_by(field_definition.c.tier != Tier.ORGANISATION.value, *ORDER)
+    )
+    rows = list(await connection.execute(statement))
+    if actor.is_contributor:
+        return rows
+    return [row for row in rows if not row.contributors_only]

@@ -27,7 +27,7 @@ from pm.modules.fields.enums import (
     RecordType,
     Tier,
 )
-from pm.modules.tasks.schemas import nonblank
+from pm.modules.tasks.schemas import PersonRef, nonblank
 
 
 class _Strict(BaseModel):
@@ -179,3 +179,40 @@ class PeoplePage(_Strict):
 
     items: list[PersonCandidate]
     next_cursor: str | None
+
+
+class RecordFieldValue(_Strict):
+    """Packet 168 (spec 147 section f, CF-06, Decision 17 A): one readable active field of a
+    project or a risk/issue, with its display data and its value. `value` is the stored value
+    (ARCHITECTURE.md 5.2), or null when the key is absent (empty). Select values are option IDs,
+    and `settings` holds the options with their current labels. A Portfolio viewer gets no help
+    text: the value response embeds the label, the type and the option labels only."""
+
+    field_id: uuid.UUID
+    key: str
+    tier: Tier
+    label: str
+    help_text: str | None
+    type: FieldType
+    settings: dict[str, Any]
+    display_order: int
+    required_on_create: bool
+    value: Any
+    people: list[PersonRef] | None = None
+    change_state: ChangeState | None = None
+
+
+class CustomValueChange(_Strict):
+    """Packet 168 (CF-12): one changed custom value in a project or risk/issue history entry.
+    `before` and `after` are the stored values, null for empty. Long text has `edited` and no
+    values. `labels` holds the current label of each option ID and the current name of each
+    person ID that the values name."""
+
+    field_id: uuid.UUID
+    key: str
+    label: str
+    type: FieldType
+    edited: bool
+    before: Any
+    after: Any
+    labels: dict[str, str]

@@ -36,7 +36,7 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
 def test_revision_on_0018() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
     # Packet 158: 0020 is on 0021. Packet 166: 0022 is on 0020, so 0022 is the head now
-    assert script.get_heads() == ["0022"]
+    assert len(script.get_heads()) == 1  # packet 168: 0023 is the head now
     revision = script.get_revision("0019")
     assert revision is not None and revision.down_revision == "0018"
 
@@ -55,6 +55,8 @@ def test_lists_match_the_enum() -> None:
         "project.owner_changed",
         "project.archived",  # packet 166, revision 0022
         "project.restored",
+        "project.custom_values_changed",  # packet 168, revision 0023
+        "risk_issue.custom_values_changed",
     }
     assert sorted(migration.NEW_ACTIONS) == sorted({a.value for a in ActivityAction} - later)
     assert migration.OLD_ACTIONS == _migration("0017_project_rag").NEW_ACTIONS

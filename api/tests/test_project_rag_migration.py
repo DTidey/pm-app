@@ -61,6 +61,8 @@ def test_lists_match_the_enum() -> None:
         "project.owner_changed",
         "project.archived",  # packet 166, revision 0022
         "project.restored",
+        "project.custom_values_changed",  # packet 168, revision 0023
+        "risk_issue.custom_values_changed",
     }
     # Packet 159: revision 0021 adds the `risk_issue.*` actions.
     newer |= {action.value for action in ActivityAction if action.value.startswith("risk_issue.")}

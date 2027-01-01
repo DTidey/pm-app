@@ -1,14 +1,21 @@
 """Packet 150 (I4-01 of spec 147, section a): the project edit with the expected revision from
 `If-Match` (AC-10, PR-02, PR-03, D-05, CON-01).
 
-The edit changes the standard project fields only. The owner, visibility, the RAG rating, the
-archive flag, grants and custom values have their own routes (DEC-62.4). So the edit is never an
+The edit changes the standard project fields and, from packet 168, the custom values of the
+organisation project fields (spec 147 sections a and f). The owner, visibility, the RAG rating,
+the archive flag and grants have their own routes (DEC-62.4). So the edit is never an
 access change: `disclosure_revision` FOR SHARE, the fresh actor, then the project row FOR NO KEY
 UPDATE (AC-28 rules 1 and 8, DEC-29.4).
 
 A change raises `project.revision`, writes one project history entry (DEC-62.12) and the outbox
 event `project.changed {change: detail}`. The status changes only when the body names it, and
 the edit never touches a task (PR-03, LIF-01).
+
+Packet 168: the edit is the next ordinary edit of CF-05 (C). Every active required organisation
+project field needs a value after the edit, also when the body names no value. The definitions of
+the named keys are locked FOR SHARE after the project row (DEC-29.4). Each changed value writes one
+`project.custom_values_changed` entry (CF-12). The outbox event names the changed field keys, so
+the hub skips a Portfolio viewer for a change of "Contributors only" fields alone (AT-85).
 """
 
 from __future__ import annotations
@@ -26,6 +33,18 @@ from pm.live.enums import Change
 from pm.live.outbox import project_changed
 from pm.modules.activity.enums import ActivityAction
 from pm.modules.activity.service import record_project_activity
+from pm.modules.fields.record_values import (
+    PROJECT_VALUES,
+    changed_keys,
+    plan_record_values,
+    record_value_history,
+)
+from pm.modules.fields.task_values import (
+    ValuePlan,
+    lock_definitions,
+    value_timeouts,
+    values_expression,
+)
 from pm.modules.projects.models import project
 from pm.modules.projects.schemas import ProjectManagerView, ProjectUpdate
 from pm.modules.projects.service import manager_view
@@ -77,23 +96,35 @@ async def _write(
     project_id: uuid.UUID,
     row: Any,
     changes: dict[str, Any],
+    plan: ValuePlan,
 ) -> None:
     actor = authority.actor
+    values = dict(changes)
+    if plan.changes:
+        values["custom_values"] = values_expression(plan, project.c.custom_values)
     await connection.execute(
         project.update()
         .where(project.c.id == project_id)
         .values(
-            **changes,
+            **values,
             revision=project.c.revision + 1,
             updated_at=func.now(),
             updated_by=actor.user_id,
         )
     )
-    action, details = _history(row, changes)
-    await record_project_activity(
-        connection, actor_id=actor.user_id, action=action, project_id=project_id, details=details
-    )
-    project_changed(authority.events, project_id, Change.DETAIL, list(changes))
+    if changes:
+        action, details = _history(row, changes)
+        await record_project_activity(
+            connection,
+            actor_id=actor.user_id,
+            action=action,
+            project_id=project_id,
+            details=details,
+        )
+    record = (project_id, None)
+    await record_value_history(connection, actor.user_id, PROJECT_VALUES, record, plan)
+    keys = [*changes, *changed_keys(plan)]
+    project_changed(authority.events, project_id, Change.DETAIL, keys)
 
 
 async def update_project(
@@ -113,8 +144,16 @@ async def update_project(
             raise RevisionConflictError(await manager_view(connection, fresh, project_id))
         changes = _changes(row, body)
         _check_dates(row, changes)
-        if changes:
-            await _write(connection, authority, project_id, row, changes)
+        requested = body.custom_values or {}
+        definitions = await lock_definitions(connection, list(requested))
+        stored = row.custom_values
+        plan = await plan_record_values(
+            connection, PROJECT_VALUES, None, definitions, requested, stored
+        )
+        if changes or plan.changes:
+            await _write(connection, authority, project_id, row, changes, plan)
         return await manager_view(connection, fresh, project_id)
 
-    return await run_protected_write(engine, actor.user_id, {project_id: LockMode.UPDATE}, work)
+    timeouts = value_timeouts(body.custom_values)  # packet 168: a value write waits 2 s a lock
+    locks = {project_id: LockMode.UPDATE}
+    return await run_protected_write(engine, actor.user_id, locks, work, timeouts=timeouts)

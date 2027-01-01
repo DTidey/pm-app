@@ -167,3 +167,34 @@ def assignee_details(user_id: uuid.UUID) -> dict[str, Any]:
 def replaced_details(removed: uuid.UUID, added: uuid.UUID) -> dict[str, Any]:
     """Packet 087 (spec 065 section e): both sides of one assignee replacement."""
     return {"removed_user_id": str(removed), "added_user_id": str(added)}
+
+
+async def record_owner_activities(
+    connection: AsyncConnection,
+    actor_id: uuid.UUID,
+    action: ActivityAction,
+    entries: list[tuple[uuid.UUID, uuid.UUID | None, dict[str, Any]]],
+) -> None:
+    """Packet 168 (CF-12, CF-10): one project or risk/issue history entry for each
+    `(project_id, risk_issue_id, details)` entry, with the audience of the owner and
+    administrators. `risk_issue_id` is None for a project entry. One `INSERT ... SELECT` over
+    `unnest()`, as `record_task_activities()`."""
+    if not entries:
+        return
+    uuids = ARRAY(UUID(as_uuid=True))
+    source = select(
+        func.unnest(bindparam("ids", [uuid.uuid7() for _ in entries], type_=uuids)),
+        literal(actor_id, UUID(as_uuid=True)),
+        literal(action.value, Text),
+        literal(Audience.PROJECT_OWNER_AND_ADMINISTRATORS.value, Text),
+        func.unnest(bindparam("project_ids", [entry[0] for entry in entries], type_=uuids)),
+        func.unnest(bindparam("risk_issue_ids", [entry[1] for entry in entries], type_=uuids)),
+        cast(
+            func.unnest(
+                bindparam("details", [json.dumps(entry[2]) for entry in entries], ARRAY(Text))
+            ),
+            JSONB,
+        ),
+    )
+    columns = ["id", "actor_id", "action", "audience", "project_id", "risk_issue_id", "details"]
+    await connection.execute(activity.insert().from_select(columns, source))

@@ -26,6 +26,8 @@ VIEW_KEYS |= {"description", "start_date", "target_date", "priority", "task_coun
 VIEW_KEYS |= {"rag"}
 # Packet 159 (02, PUB-03): the unresolved risk and issue counts, for every audience.
 VIEW_KEYS |= {"risk_count", "issue_count"}
+# Packet 168 (spec 147 section f, AT-76): the readable custom values, for every audience.
+VIEW_KEYS |= {"custom_values"}
 
 
 def _in_order(selected: set[str] | tuple[str, ...]) -> list[str]:

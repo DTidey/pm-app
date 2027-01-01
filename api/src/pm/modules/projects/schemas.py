@@ -18,6 +18,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from pm.common.text import StorableText
+from pm.modules.fields.schemas import CustomValueChange, RecordFieldValue
 from pm.modules.projects.enums import (
     PROJECT_NAME_MAX,
     RAG_REASON_MAX,
@@ -28,6 +29,7 @@ from pm.modules.projects.enums import (
     Visibility,
 )
 from pm.modules.tasks.enums import DESCRIPTION_MAX
+from pm.modules.tasks.schemas import CustomValues
 
 
 class _Strict(BaseModel):
@@ -69,6 +71,9 @@ class ProjectCreate(_Strict):
     visibility: Visibility = Visibility.ORGANISATION
     rag: RagRating | None = None
     rag_reason: RagReason | None = None
+    # Packet 168 (CF-02, CF-05): values of organisation project fields. Each active field with
+    # "required when created" needs a value.
+    custom_values: CustomValues | None = None
 
     @model_validator(mode="after")
     def _target_not_before_start(self) -> Self:
@@ -101,8 +106,8 @@ CLEARABLE = frozenset({"description", "start_date", "target_date"})  # packet 15
 class ProjectUpdate(_Strict):
     """Packet 150 (AC-10, PR-02): the standard project fields of an edit with `If-Match`. Only the
     named fields change. Null clears the description or a date. The owner, visibility, the RAG
-    rating, the archive flag, grants and custom values have their own routes, so they are extra
-    fields and get 422 (spec 147 section a, DEC-62.4)."""
+    rating, the archive flag and grants have their own routes, so they are extra fields and get 422
+    (spec 147 section a, DEC-62.4). Packet 168: the custom values of the project too."""
 
     name: (
         Annotated[
@@ -117,6 +122,9 @@ class ProjectUpdate(_Strict):
     target_date: datetime.date | None = None
     priority: Priority | None = None
     lifecycle_status: LifecycleStatus | None = None
+    # Packet 168 (spec 147 section a): the values of organisation project fields. Only the named
+    # keys change, and null clears one key. The object itself cannot be null.
+    custom_values: CustomValues | None = None
 
     @model_validator(mode="after")
     def _no_null(self) -> Self:
@@ -164,6 +172,9 @@ class ProjectView(_Strict):
     # Packet 159 (02, DEC-10, PUB-03): the unresolved risks and issues, withdrawn ones excluded.
     risk_count: int
     issue_count: int
+    # Packet 168 (spec 147 section f, AT-76): the readable active organisation project fields with
+    # their values. A "Contributors only" field is absent for a Portfolio viewer (AC-25 rule 10).
+    custom_values: list[RecordFieldValue] = []
 
 
 class GrantView(_Strict):
@@ -325,6 +336,13 @@ class ArchiveChangedEntry(_HistoryEntry):
     action: Literal["project.archived", "project.restored"]
 
 
+class CustomValuesChangedEntry(_HistoryEntry):
+    """Packet 168 (CF-12): one changed custom value of the project."""
+
+    action: Literal["project.custom_values_changed"]
+    change: CustomValueChange
+
+
 ProjectHistoryEntry = Annotated[
     ProjectEditedEntry
     | LifecycleChangedEntry
@@ -332,7 +350,8 @@ ProjectHistoryEntry = Annotated[
     | GrantChangedEntry
     | VisibilityChangedEntry
     | OwnerChangedEntry
-    | ArchiveChangedEntry,
+    | ArchiveChangedEntry
+    | CustomValuesChangedEntry,
     Field(discriminator="action"),
 ]
 

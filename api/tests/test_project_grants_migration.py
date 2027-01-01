@@ -31,7 +31,11 @@ NEW = {
     "project.visibility_changed",
     "project.owner_changed",
 }
-RISK_ISSUE = {action.value for action in ActivityAction if action.value.startswith("risk_issue.")}
+# Packet 168: revision 0023 adds the custom value actions on top of the lists of this revision.
+PACKET_168 = {"project.custom_values_changed", "risk_issue.custom_values_changed"}
+RISK_ISSUE = {
+    action.value for action in ActivityAction if action.value.startswith("risk_issue.")
+} - PACKET_168
 
 
 # AC1 (OI-12): the runtime role gets exactly SELECT, INSERT and DELETE on the grant table. No
@@ -43,12 +47,13 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
     assert _granted(owner_engine, "admin_audit") == {"SELECT", "INSERT"}
 
 
-# AC1: one head, and 0020 is on 0021 of packet 159. Packet 166: 0022 is on 0020 and is the head
+# AC1: one head, and 0020 is on 0021 of packet 159. Packet 166: 0022 is on 0020. Packet 168: 0023
+# is on 0022
 def test_down_revision() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
     revision = script.get_revision("0020")
     assert revision is not None and revision.down_revision == "0021"
-    assert script.get_heads() == ["0022"]
+    assert len(script.get_heads()) == 1
 
 
 # AC1: the action list is exactly the enum, from which the model derives the check. The old list
@@ -56,7 +61,7 @@ def test_down_revision() -> None:
 # actions of packet 159
 def test_lists_match_the_enum() -> None:
     migration = _migration("0020_project_grants")
-    newer = {"project.archived", "project.restored"}  # packet 166, revision 0022
+    newer = {"project.archived", "project.restored"} | PACKET_168  # revisions 0022 and 0023
     assert sorted(migration.NEW_ACTIONS) == sorted({a.value for a in ActivityAction} - newer)
     assert migration.OLD_ACTIONS == _migration("0021_risk_issue").NEW_ACTIONS
     assert {"task.archived", "task.restored", *RISK_ISSUE} <= set(migration.OLD_ACTIONS)

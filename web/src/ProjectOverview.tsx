@@ -51,6 +51,7 @@ import { useApiData } from "./useApiData";
 import { useLiveProject } from "./useLiveProject";
 import type { ListSignal } from "./usePagedList";
 import type { UpdateSignal } from "./useUpdateList";
+import { ProjectFieldValues } from "./ProjectFieldValues";
 
 // Packet 153: the change types that the page shows. Later packets add their own.
 // Packet 166: `archive`, a project archive or restore.
@@ -201,6 +202,20 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
         <>
           {project.archived && <p className="font-semibold">Project archived</p>}
           <ProjectFacts project={project} />
+          <ProjectFieldValues
+            project={project}
+            csrfToken={me.csrf_token}
+            onSaved={(saved, session) => {
+              if (saved !== null) {
+                apply(saved);
+              }
+              if (isCurrentSession(session)) {
+                void reload("background");
+              }
+            }}
+            onStale={background}
+            onSignedOut={onSignedOut}
+          />
           <RagSection
             project={project}
             csrfToken={me.csrf_token}

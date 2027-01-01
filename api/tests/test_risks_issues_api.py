@@ -62,6 +62,7 @@ RISK_KEYS = {
     "revision",
     "withdrawn",
     "withdrawal",
+    "custom_values",  # packet 168 (spec 147 section f, AT-76)
 }
 MIXED = {
     "type": "correction_with_managed_edit",

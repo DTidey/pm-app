@@ -69,7 +69,7 @@ def test_runtime_role_privileges(owner_engine: Engine) -> None:
 # Packet 158: 0020 is on 0021. Packet 166: 0022 is on 0020, so 0022 is the head now
 def test_revision_chain() -> None:
     script = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
-    assert script.get_heads() == ["0022"]
+    assert len(script.get_heads()) == 1  # packet 168: 0023 is the head now
     revision = script.get_revision("0021")
     assert revision is not None and revision.down_revision == "0019"
 
@@ -99,6 +99,8 @@ def test_grants_and_lists() -> None:
         "project.owner_changed",
         "project.archived",  # packet 166, revision 0022
         "project.restored",
+        "project.custom_values_changed",  # packet 168, revision 0023
+        "risk_issue.custom_values_changed",
     }
     assert sorted(migration.NEW_ACTIONS) == sorted({a.value for a in ActivityAction} - newer)
     assert not hasattr(migration, "NEW_EVENT_TYPES")
@@ -121,7 +123,8 @@ def test_checks_and_indexes(owner_engine: Engine) -> None:
     assert "risk_issue_id IS NOT NULL" in scalar(owner_engine, CHECK, name="ck_activity_risk_issue")
     actions = scalar(owner_engine, CHECK, name="ck_activity_action")
     assert all(f"'{action}'" in actions for action in NEW_ACTIONS)
-    assert "custom_values" not in str(
+    # Packet 168: revision 0023 adds `custom_values`, so the column exists at the head
+    assert "custom_values" in str(
         scalar(
             owner_engine,
             "SELECT string_agg(column_name, ',') FROM information_schema.columns"

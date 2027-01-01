@@ -29,7 +29,6 @@ from field_support import (
     FIELD_LIMIT_REACHED,
     KEY_FORM,
     NOT_PROMOTABLE,
-    RECORD_TYPE_NOT_AVAILABLE,
     SETTINGS_NOT_VALID,
     act,
     audit,
@@ -718,18 +717,19 @@ async def test_at58_project_date_to_number_refused(app: FastAPI, world: World) -
     assert (result.status, result.json()) == (422, TYPE_CHANGE_NOT_ALLOWED)
 
 
-# AC6 adversarial (spec 147 section f, I4-15b): an allowed CF-10 change of a field on projects or
-# risks/issues is refused until the values exist. A Contributor gets the authority answer first,
-# and no change row is written
+# AC6 adversarial (spec 147 section f). Packet 168 (I4-15b): an allowed CF-10 change of a field on
+# projects or risks/issues is accepted now that the values exist. A Contributor still gets the
+# authority answer first, with no change row
 async def test_cf10_refused_for_new_record_types(app: FastAPI, world: World) -> None:
     admin = await world.browser(app, "admin")
     made = await _org(admin, "project")
     contributor = await world.browser(app, "contributor")
     assert (await _convert(contributor, made["id"])).status == 403
+    assert await value(world.engine, "SELECT count(*) FROM field_change") == 0
     for field in (made, await _risk_field(admin)):
         result = await _convert(admin, field["id"])
-        assert (result.status, result.json()) == (422, RECORD_TYPE_NOT_AVAILABLE)
-    assert await value(world.engine, "SELECT count(*) FROM field_change") == 0
+        assert result.status == 202, result.body
+    assert await value(world.engine, "SELECT count(*) FROM field_change") == 2
 
 
 # ---- AC7: the person picker (AC-26 rule 8) ----

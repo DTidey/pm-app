@@ -127,7 +127,7 @@ async def patch_risk_issue(
 ) -> RiskIssueView:
     """Decision 2: text fields with a reason are a PUB-01 correction, managed fields without one
     are a managed edit (AC-11). Both in one body: 422 `correction_with_managed_edit`."""
-    if body.text_fields and body.managed_fields:
+    if body.text_fields and body.managed_edit:
         # ConflictError carries any fixed problem body, and its handler answers with the status of
         # the body: 422 here, as `rag_unchanged` of packet 154.
         raise ConflictError(CORRECTION_WITH_MANAGED_EDIT)

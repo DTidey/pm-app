@@ -24,7 +24,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from pm.auth.models import metadata
 from pm.modules.risks_issues.enums import (
@@ -79,6 +79,8 @@ risk_issue = Table(
     _time("edited_at", nullable=True),  # PUB-01: the "Edited" marker of a correction
     # CON-01: the `If-Match` of every change. Every change raises it.
     Column("revision", Integer, nullable=False, server_default=text("1")),
+    # Packet 168 (CF-02, migration 0023): custom field values, the encoding of `task.custom_values`.
+    Column("custom_values", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
     _time("created_at"),
     _user("created_by"),
     _time("updated_at"),
@@ -98,6 +100,13 @@ risk_issue = Table(
         name="ck_risk_issue_action_notes",
     ),
     Index("ix_risk_issue_project", "project_id", "withdrawn", "status"),
+    # Packet 168 (spec 147 section f, migration 0023): the custom values, as `task.custom_values`.
+    Index(
+        "ix_risk_issue_custom_values",
+        "custom_values",
+        postgresql_using="gin",
+        postgresql_ops={"custom_values": "jsonb_path_ops"},
+    ),
 )
 
 risk_issue_revision = Table(
