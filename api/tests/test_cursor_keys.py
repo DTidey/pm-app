@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import uuid
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -60,9 +61,10 @@ from pm.modules.risks_issues import history as risk_history
 from pm.modules.risks_issues import reading as risks_reading
 from pm.modules.risks_issues.enums import Kind, Status
 from pm.modules.search import service as search_service
+from pm.modules.tasks import archived_views as archived_tasks
 from pm.modules.tasks import assignees as assignees_service
 from pm.modules.tasks import link_options
-from pm.modules.tasks.enums import WorkflowState
+from pm.modules.tasks.enums import ArchiveSwitch, WorkflowState
 from pm.modules.teams import outstanding as outstanding_tasks
 from pm.modules.teams import service as teams_service
 from pm.modules.teams.models import TEAM_NAME_MAX
@@ -235,6 +237,15 @@ def _worst_cases() -> list[tuple[str, list[Any]]]:
     cases.append((risks_reading.revision_context(uuid.UUID(largest)), [largest]))
     cases.append((risk_history.cursor_context(uuid.UUID(largest)), [largest]))
     cases.append((risk_candidates.cursor_context(uuid.UUID(largest)), [largest]))
+    # Packet 167: the archived task lists hold a display number. Search and My tasks name the
+    # archive scope in their contexts.
+    for entry in ("project", "team"):
+        context = archived_tasks.cursor_context(entry, uuid.UUID(largest))
+        cases.append((context, [BIGINT_MAX]))
+    included = ArchiveSwitch.INCLUDE_ARCHIVED
+    cases.append((search_service.cursor_context("x" * 200, included), [2, 1, BIGINT_MAX]))
+    widest = replace(_largest_filter(), archive=included)
+    cases.append((my_tasks_service.cursor_context(widest), [BIGINT_MAX]))
     return cases
 
 
@@ -276,6 +287,7 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         "modules/risks_issues/history.py",  # packet 159
         "modules/risks_issues/reading.py",  # packet 159
         "modules/search/service.py",  # packet 037
+        "modules/tasks/archived_views.py",  # packet 167
         "modules/tasks/assignees.py",  # packet 019
         "modules/tasks/link_options.py",  # packet 077 round 2
         "modules/teams/outstanding.py",  # packet 087
@@ -313,6 +325,12 @@ def test_every_cursor_context_has_a_worst_case() -> None:
         risks_reading.revision_context(largest),
         risk_history.cursor_context(largest),
         risk_candidates.cursor_context(largest),
+    } | {  # packet 167
+        *(archived_tasks.cursor_context(entry, largest) for entry in ("project", "team")),
+        search_service.cursor_context("x" * 200, ArchiveSwitch.INCLUDE_ARCHIVED),
+        my_tasks_service.cursor_context(
+            replace(_largest_filter(), archive=ArchiveSwitch.INCLUDE_ARCHIVED)
+        ),
     }
 
 

@@ -18,7 +18,9 @@ export interface SearchData {
   loadMore: () => Promise<void>;
 }
 
-export function useSearch(term: string, onSignedOut: OnSignedOut): SearchData {
+// Packet 167 (FND-01, DEC-62.5): `includeArchived` is the archive switch. A change reads the
+// first page again, and a Load more of the old scope changes nothing.
+export function useSearch(term: string, onSignedOut: OnSignedOut, includeArchived = false): SearchData {
   const mountInteraction = useContext(MountInteraction);
   const [result, setResult] = useState<ApiResult<SearchPage> | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -62,12 +64,14 @@ export function useSearch(term: string, onSignedOut: OnSignedOut): SearchData {
       shownSession.current = null;
       setResult(null);
       const session = currentSession();
-      const answer = await request(() => inSession(session, () => searchRecords(term, null, interaction)));
+      const answer = await request(() =>
+        inSession(session, () => searchRecords(term, null, interaction, includeArchived)),
+      );
       if (answer !== null && load === loads.current) {
         show(answer, session);
       }
     },
-    [request, term],
+    [request, term, includeArchived],
   );
 
   const loadMore = useCallback(async () => {
@@ -79,7 +83,9 @@ export function useSearch(term: string, onSignedOut: OnSignedOut): SearchData {
     const session = shownSession.current;
     moreFor.current = from;
     setLoadingMore(true);
-    const answer = await request(() => inSession(session, () => searchRecords(term, from.next_cursor, "user")));
+    const answer = await request(() =>
+      inSession(session, () => searchRecords(term, from.next_cursor, "user", includeArchived)),
+    );
     if (answer === null || load !== loads.current || shown.current !== from) {
       return;
     }
@@ -87,7 +93,7 @@ export function useSearch(term: string, onSignedOut: OnSignedOut): SearchData {
       answer.kind === "ok" ? { kind: "ok", data: { ...answer.data, items: [...from.items, ...answer.data.items] } } : answer,
       session,
     );
-  }, [request, term]);
+  }, [request, term, includeArchived]);
 
   // A layout effect, so the page closes in the same commit as the unmount (packet 018 round 3).
   useLayoutEffect(() => {

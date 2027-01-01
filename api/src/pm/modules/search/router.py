@@ -17,6 +17,7 @@ from pm.common.problems import INVALID_CURSOR_RESPONSE, UNAUTHENTICATED_RESPONSE
 from pm.common.text import StorableText
 from pm.modules.search import service
 from pm.modules.search.schemas import SearchPage
+from pm.modules.tasks.enums import ArchiveSwitch
 from pm.policy.dependencies import InteractiveActor
 
 router = APIRouter(prefix="/api/v1", tags=["search"])
@@ -46,5 +47,6 @@ async def get_search(
     term: Annotated[str, Depends(search_term)],
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
     cursor: str | None = None,
+    archive_scope: ArchiveSwitch = ArchiveSwitch.UNARCHIVED_ONLY,  # packet 167 (DEC-62.5)
 ) -> SearchPage:
-    return await service.search(request.app.state.engine, actor, term, limit, cursor)
+    return await service.search(request.app.state.engine, actor, term, limit, cursor, archive_scope)

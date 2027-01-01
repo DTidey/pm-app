@@ -1,13 +1,18 @@
 // Packet 013: the combined project list (PR-01, PR-03) with Create project (AC-05).
-import { useEffect, useRef, useState } from "react";
+// Packet 167 (D-06, DEC-62.7): a scope choice. The rows and the counts follow the chosen scope,
+// Unarchived only by default. An archived project row shows the label "Project archived".
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
 
 import { type OnSignedOut, type ApiResult, type Me, type SessionHandle, canWrite, isCurrentSession } from "./api";
+import { ARCHIVE_SCOPES, ARCHIVE_SCOPE_LABELS, type ArchiveScope, isArchiveScope, listProjectsInScope } from "./archiveViewsApi";
+import { ArchiveLabels } from "./ArchiveLabels";
 import { LIFECYCLE_LABELS, WORKFLOW_LABELS, WORKFLOW_STATES } from "./labels";
 import { Link } from "./Link";
 import { ProjectForm } from "./ProjectForm";
-import { type Project, type ProjectPage, listProjects } from "./projectsApi";
+import type { Project, ProjectPage } from "./projectsApi";
 import { type Navigate, projectOverviewPath, projectPath } from "./route";
 import { useApiData } from "./useApiData";
 import { TableScroll } from "./TableScroll";
@@ -19,7 +24,9 @@ interface ProjectListProps {
 }
 
 export function ProjectList({ me, navigate, onSignedOut }: ProjectListProps) {
-  const { result, reload } = useApiData(listProjects, onSignedOut);
+  const [scope, setScope] = useState<ArchiveScope>("unarchived_only");
+  const load = useCallback((interaction: "user" | "background") => listProjectsInScope(scope, interaction), [scope]);
+  const { result, reload } = useApiData(load, onSignedOut);
   const [formOpen, setFormOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const writer = canWrite(me.role);
@@ -55,6 +62,7 @@ export function ProjectList({ me, navigate, onSignedOut }: ProjectListProps) {
           Refresh
         </Button>
       </div>
+      <ScopeChoice scope={scope} onChange={setScope} />
       <p role="status">{notice}</p>
       {writer && formOpen && (
         <ProjectForm
@@ -138,6 +146,7 @@ function ProjectTable({ result, writer, navigate }: ProjectTableProps) {
                   >
                     {project.name}
                   </Link>
+                  {project.archived === true && <ArchiveLabels labels={["project_archived"]} />}
                 </td>
                 <td>{LIFECYCLE_LABELS[project.lifecycle_status] ?? project.lifecycle_status}</td>
                 {WORKFLOW_STATES.map((state) => (
@@ -156,5 +165,31 @@ function ProjectTable({ result, writer, navigate }: ProjectTableProps) {
         </p>
       )}
     </>
+  );
+}
+
+function ScopeChoice({ scope, onChange }: { scope: ArchiveScope; onChange: (scope: ArchiveScope) => void }) {
+  const id = useId();
+  return (
+    <div className="flex items-center gap-2">
+      <label htmlFor={id} className="text-sm">
+        Archive scope
+      </label>
+      <NativeSelect
+        id={id}
+        value={scope}
+        onChange={(event) => {
+          if (isArchiveScope(event.target.value)) {
+            onChange(event.target.value);
+          }
+        }}
+      >
+        {ARCHIVE_SCOPES.map((value) => (
+          <option key={value} value={value}>
+            {ARCHIVE_SCOPE_LABELS[value]}
+          </option>
+        ))}
+      </NativeSelect>
+    </div>
   );
 }

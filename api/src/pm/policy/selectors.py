@@ -15,7 +15,7 @@ from collections.abc import Set as AbstractSet
 from sqlalchemy import ColumnElement, Select, and_, exists, false, or_, select, true, tuple_
 
 from pm.auth.models import Role, user
-from pm.modules.projects.enums import Visibility
+from pm.modules.projects.enums import ArchiveScope, Visibility
 from pm.modules.projects.models import project, project_access_grant
 from pm.modules.tasks.enums import WorkflowState
 from pm.modules.tasks.models import task, task_assignment
@@ -167,18 +167,29 @@ def scope_visible(
     return true() if team_id in actor.team_ids else false()
 
 
-def counted_project_tasks(actor: Actor | None) -> Select[tuple[object, ...]]:
+def counted_project_tasks(
+    actor: Actor | None, scope: ArchiveScope = ArchiveScope.UNARCHIVED_ONLY
+) -> Select[tuple[object, ...]]:
     """The project and status of each task that the project task counts include (PR-03).
 
     D-03.C: every reader of a visible project sees its counts, viewers included, without task
-    records. Each task counts once (D-03.P). Tasks with their own archive flag and operational
-    tasks are not counted. Invisible projects add nothing (POL-03).
+    records. Each task counts once (D-03.P). Operational tasks are not counted. Invisible projects
+    add nothing (POL-03).
+
+    Packet 167 (D-06, DEC-62.7): the task rows of the archive scope. Unarchived only leaves out the
+    tasks with their own archive flag (the caller lists unarchived projects only). Include archived
+    counts every task. Archived only counts the effectively archived tasks.
     """
-    return (
+    statement = (
         select(task.c.project_id, task.c.workflow_state)
         .join(project, project.c.id == task.c.project_id)
-        .where(project_visible(actor), task.c.archived.is_(False))
+        .where(project_visible(actor))
     )
+    if scope is ArchiveScope.UNARCHIVED_ONLY:
+        return statement.where(task.c.archived.is_(False))
+    if scope is ArchiveScope.ARCHIVED_ONLY:
+        return statement.where(or_(task.c.archived.is_(True), project.c.archived.is_(True)))
+    return statement
 
 
 def _reads_project(project_id: uuid.UUID) -> ColumnElement[bool]:

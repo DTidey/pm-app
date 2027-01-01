@@ -27,6 +27,7 @@ import { AdminTeams } from "./AdminTeams";
 import { AdminUsers } from "./AdminUsers";
 import { type AdminCheck, adminAvailable, registerAdminGate } from "./adminSession";
 import { TopBar } from "./AppShell";
+import { ArchivedTasks } from "./ArchivedTasks";
 import { Board, TeamBoard, type TextMemory } from "./Board";
 import { PositionMemory } from "./boardPosition";
 import { dropForeignColumns } from "./columnChoice";
@@ -973,6 +974,25 @@ function Screen(props: ScreenProps) {
         onSignedOut={onSignedOut}
         textMemory={textMemory}
         positionMemory={positionMemory}
+      />
+    );
+  }
+  // Packet 167 (DEC-62.6, AC-02): the archived task lists, for Contributors and administrators.
+  // The API decides access. A Portfolio viewer reads no task record, so the page is not offered.
+  if (route.name === "project-archived" || route.name === "team-archived") {
+    if (!canWrite(me.role)) {
+      return <NotFound navigate={navigate} />;
+    }
+    const entry = route.name === "project-archived" ? "projects" : "teams";
+    const id = route.name === "project-archived" ? route.projectId : route.teamId;
+    return (
+      <ArchivedTasks
+        key={`${entry}:${id}:${me.role}`}
+        entry={entry}
+        id={id}
+        me={me}
+        navigate={navigate}
+        onSignedOut={onSignedOut}
       />
     );
   }

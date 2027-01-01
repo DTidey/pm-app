@@ -28,7 +28,7 @@ from pm.modules.my_tasks.schemas import (
     MyTaskPage,
     WorkOrigin,
 )
-from pm.modules.tasks.enums import WorkflowState
+from pm.modules.tasks.enums import ArchiveSwitch, WorkflowState
 from pm.policy.dependencies import InteractiveActor
 
 router = APIRouter(prefix="/api/v1", tags=["my-tasks"])
@@ -42,13 +42,15 @@ def my_task_filter(
     team: Annotated[list[uuid.UUID] | None, Query(max_length=VALUES_MAX)] = None,
     project: Annotated[list[uuid.UUID] | None, Query(max_length=VALUES_MAX)] = None,
     origin: Annotated[list[WorkOrigin] | None, Query(max_length=2)] = None,
+    archive_scope: ArchiveSwitch = ArchiveSwitch.UNARCHIVED_ONLY,
 ) -> MyTaskFilter:
     """MY-01: without `state`, To Do, In Progress and Blocked. Done comes only when named. Each
     list is sorted and unique, so one filter has one cursor context.
 
     Final round: the states use the board order of `WorkflowState`, the order of DEFAULT_STATES.
     An explicit selection of the default states is then the same filter as no `state`.
-    Both work origins are the same filter as no `origin` (spec 024), so they have no condition."""
+    Both work origins are the same filter as no `origin` (spec 024), so they have no condition.
+    Packet 167 (DEC-62.5): `archive_scope` is Unarchived only or Include archived."""
     chosen = set(state or DEFAULT_STATES)
     origins = set(origin or [])
     return MyTaskFilter(
@@ -56,6 +58,7 @@ def my_task_filter(
         teams=tuple(sorted(set(team or []))),
         projects=tuple(sorted(set(project or []))),
         origins=() if origins == set(WorkOrigin) else tuple(sorted(origins)),
+        archive=archive_scope,
     )
 
 
@@ -75,5 +78,9 @@ async def get_my_tasks(
 
 
 @router.get("/my-tasks/filter-options", responses=READ_RESPONSES)
-async def get_my_task_options(request: Request, actor: InteractiveActor) -> MyTaskOptions:
-    return await service.my_task_options(request.app.state.engine, actor)
+async def get_my_task_options(
+    request: Request,
+    actor: InteractiveActor,
+    archive_scope: ArchiveSwitch = ArchiveSwitch.UNARCHIVED_ONLY,  # packet 167 (D-06)
+) -> MyTaskOptions:
+    return await service.my_task_options(request.app.state.engine, actor, archive_scope)

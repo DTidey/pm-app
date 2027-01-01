@@ -67,6 +67,7 @@ from pm.modules.progress_updates import router as progress_updates_router
 from pm.modules.projects import router as projects_router
 from pm.modules.risks_issues import router as risks_issues_router
 from pm.modules.search import router as search_router
+from pm.modules.tasks import archived_router as archived_tasks_router
 from pm.modules.tasks import router as tasks_router
 from pm.modules.tasks.errors import (
     PreconditionRequiredError,
@@ -227,6 +228,7 @@ def create_app(
     app.include_router(teams_router.router)
     app.include_router(memberships_router.router)
     app.include_router(tasks_router.router)
+    app.include_router(archived_tasks_router.router)  # packet 167
     app.include_router(boards_router.router)
     app.include_router(activity_router.router)
     app.include_router(comments_router.router)

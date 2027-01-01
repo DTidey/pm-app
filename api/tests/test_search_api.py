@@ -362,7 +362,10 @@ async def test_archived_records_absent(app: FastAPI, world: World) -> None:
     admin = await world.browser(app, "admin")
     for term in ("P-9001048", "T-9001049", "T-90010410", "Archived", "Old pilot"):
         assert (await search(admin, term)).json() == EMPTY
-    assert b"rchived" not in (await search(admin, "zephyr")).body
+    body = (await search(admin, "zephyr")).body
+    # Packet 167: every project result now holds `archived`, so the check names the titles.
+    for title in (b"Archived zephyr", b"Archived task zephyr", b"Old pilot zephyr"):
+        assert title not in body
 
 
 # Adversarial: the body holds no sequence value and no count of issued numbers (AR-01)

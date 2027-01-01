@@ -8,7 +8,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
-from pm.modules.tasks.enums import ArchiveLabel, WorkflowState
+from pm.modules.tasks.enums import ArchiveLabel, ArchiveSwitch, WorkflowState
 from pm.modules.tasks.schemas import ProjectRef, TeamRef
 
 
@@ -36,6 +36,8 @@ class MyTaskFilter:
     teams: tuple[uuid.UUID, ...] = ()
     projects: tuple[uuid.UUID, ...] = ()
     origins: tuple[WorkOrigin, ...] = ()
+    # Packet 167 (MY-01, DEC-44.9, DEC-62.5): the explicit archive inclusion.
+    archive: ArchiveSwitch = ArchiveSwitch.UNARCHIVED_ONLY
 
 
 class MyTask(_Strict):

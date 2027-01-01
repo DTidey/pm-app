@@ -2,7 +2,8 @@
 the actor can still read, through `visible_tasks()` (POL-01).
 
 The query joins `task_assignment` for the actor only. Its key is (task, user), so each task comes
-once. The default leaves out Done, archived tasks and tasks of an archived project. The order is
+once. The default leaves out Done, archived tasks and tasks of an archived project. Packet 167
+(MY-01, DEC-62.5): Include archived adds them back, after the selector decided access. The order is
 display ID descending (KX-11: My tasks keeps its own sort rule). The total and the page come from
 one snapshot (POL-03).
 """
@@ -26,7 +27,7 @@ from pm.modules.my_tasks.schemas import (
 )
 from pm.modules.projects.enums import DISPLAY_PREFIX as PROJECT_PREFIX
 from pm.modules.projects.models import project
-from pm.modules.tasks.enums import DISPLAY_PREFIX, archive_labels
+from pm.modules.tasks.enums import DISPLAY_PREFIX, ArchiveSwitch, archive_labels
 from pm.modules.tasks.models import task, task_assignment
 from pm.modules.tasks.schemas import ProjectRef, TeamRef
 from pm.modules.tasks.service import card_statement
@@ -38,16 +39,16 @@ from pm.policy.selectors import visible_projects, visible_teams
 from pm.policy.snapshot import actor_snapshot
 
 
-def _assigned(actor: Actor) -> Select[tuple[object, ...]]:
-    """The readable, unarchived tasks of the actor, with an unarchived parent (MY-01)."""
+def _assigned(actor: Actor, switch: ArchiveSwitch) -> Select[tuple[object, ...]]:
+    """The readable tasks of the actor. Under Unarchived only, unarchived tasks with an
+    unarchived parent (MY-01). Include archived adds the effectively archived tasks (D-06)."""
     mine = (task_assignment.c.task_id == task.c.id) & (task_assignment.c.user_id == actor.user_id)
-    return (
-        card_statement(actor)
-        .join(task_assignment, mine)
-        .where(
-            task.c.archived.is_(False),
-            task.c.project_id.is_(None) | project.c.archived.is_(False),
-        )
+    statement = card_statement(actor).join(task_assignment, mine)
+    if switch is ArchiveSwitch.INCLUDE_ARCHIVED:
+        return statement
+    return statement.where(
+        task.c.archived.is_(False),
+        task.c.project_id.is_(None) | project.c.archived.is_(False),
     )
 
 
@@ -93,8 +94,8 @@ async def _check_references(
 
 
 def cursor_context(my_filter: MyTaskFilter) -> str:
-    """The cursor context: the list and a digest of its filter, so a cursor of another filter
-    does not decode (400)."""
+    """The cursor context: the list, the archive scope (packet 167) and a digest of its filter,
+    so a cursor of another filter or scope does not decode (400)."""
     canonical = [
         [state.value for state in my_filter.states],
         [str(team_id) for team_id in my_filter.teams],
@@ -102,7 +103,7 @@ def cursor_context(my_filter: MyTaskFilter) -> str:
         [origin.value for origin in my_filter.origins],
     ]
     digest = hashlib.sha256(json.dumps(canonical).encode("ascii")).hexdigest()
-    return f"my-tasks:{digest}"
+    return f"my-tasks:{my_filter.archive.value}:{digest}"
 
 
 def _project_ref(row: Any) -> ProjectRef | None:
@@ -138,7 +139,7 @@ async def my_tasks(
             (key,) = key_parts(decode_cursor(cursor, context), 1)
             after = bigint_key(key, minimum=1)
         await _check_references(connection, actor, my_filter)
-        statement = _assigned(actor).where(*_conditions(my_filter))
+        statement = _assigned(actor, my_filter.archive).where(*_conditions(my_filter))
         total = await _count(connection, statement)
         page = statement.order_by(task.c.display_number.desc()).limit(limit + 1)
         if after is not None:
@@ -153,11 +154,11 @@ async def my_tasks(
 
 
 def _option_statements(
-    actor: Actor,
+    actor: Actor, switch: ArchiveSwitch
 ) -> tuple[Select[tuple[object, ...]], Select[tuple[object, ...]]]:
     """The team and project options of the actor's rows, through the selectors of the reference
-    check."""
-    rows = _assigned(actor).subquery()
+    check. Packet 167 (D-06): under Unarchived only, no archived project is a choice."""
+    rows = _assigned(actor, switch).subquery()
     usable_teams = visible_teams(actor).with_only_columns(team.c.id)
     usable_projects = visible_projects(actor).with_only_columns(project.c.id)
     teams = (
@@ -175,7 +176,9 @@ def _option_statements(
     return teams, projects
 
 
-async def my_task_options(engine: AsyncEngine, actor: Actor) -> MyTaskOptions:
+async def my_task_options(
+    engine: AsyncEngine, actor: Actor, switch: ArchiveSwitch = ArchiveSwitch.UNARCHIVED_ONLY
+) -> MyTaskOptions:
     """The teams and projects of the actor's rows in every state. So every option is in scope
     and gives at least one row.
 
@@ -184,7 +187,7 @@ async def my_task_options(engine: AsyncEngine, actor: Actor) -> MyTaskOptions:
     Contributor cannot select, so an offered option is never refused."""
     async with actor_snapshot(engine, actor.user_id) as (connection, actor):
         _authorize(actor)
-        teams, projects = _option_statements(actor)
+        teams, projects = _option_statements(actor, switch)
         team_rows = (await connection.execute(teams)).all()
         project_rows = (await connection.execute(projects)).all()
     return MyTaskOptions(

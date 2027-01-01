@@ -91,9 +91,12 @@ async def list_projects(
     responses={**UNAUTHENTICATED_RESPONSE, **NOT_FOUND_RESPONSE},
 )
 async def get_project(
-    request: Request, actor: InteractiveActor, project_id: uuid.UUID
+    request: Request,
+    actor: InteractiveActor,
+    project_id: uuid.UUID,
+    archive_scope: ArchiveScope = ArchiveScope.UNARCHIVED_ONLY,  # packet 167 (DEC-62.7)
 ) -> ProjectManagerView | ProjectView:
-    return await service.get_project(request.app.state.engine, actor, project_id)
+    return await service.get_project(request.app.state.engine, actor, project_id, archive_scope)
 
 
 @router.post("/projects", status_code=status.HTTP_201_CREATED, responses=WRITE_RESPONSES)

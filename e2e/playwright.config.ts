@@ -140,5 +140,8 @@ export default defineConfig({
     // Packet 162 (I4-08): create, managed edit, correct and withdraw a risk/issue, the viewer
     // read-only register and the axe-core scans of the register, the detail and two Dialogs.
     { name: "risks-issues", testMatch: "risks-issues.spec.ts", dependencies: ["sign-in"] },
+    // Packet 167 (I4-13): the archived task list with Restore, the board of an archived project,
+    // the project page counts by scope and the "Include archived" switch, with axe-core scans.
+    { name: "archive-views", testMatch: "archive-views.spec.ts", dependencies: ["sign-in"] },
   ],
 });

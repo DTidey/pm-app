@@ -87,6 +87,9 @@ CHECKED_READS = {
     "/api/v1/projects/{project_id}/grant-candidates",
     # Packet 165: the owner candidates.
     "/api/v1/projects/{project_id}/owner-candidates",
+    # Packet 167 (DEC-62.6): the archived task lists.
+    "/api/v1/projects/{project_id}/archived-tasks",
+    "/api/v1/teams/{team_id}/archived-tasks",
 }
 # The GET routes outside /api/v1. They are not protected API routes (spec 051, "Route inventory").
 OUTSIDE_API = {"/auth/login", "/auth/callback", "/auth/signed-out", "/healthz", "/readyz"}

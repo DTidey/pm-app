@@ -15,6 +15,9 @@ export type Route =
   | { name: "project"; projectId: string }
   | { name: "team-boards" }
   | { name: "team-board"; teamId: string }
+  // Packet 167 (DEC-62.6): the archived task lists of a project and a team.
+  | { name: "project-archived"; projectId: string }
+  | { name: "team-archived"; teamId: string }
   | { name: "task"; taskId: string }
   | { name: "admin-users" }
   | { name: "admin-teams" }
@@ -45,6 +48,9 @@ const PROJECT_OVERVIEW_PATH = /^\/projects\/([^/]+)\/overview\/?$/;
 const TASK_PATH = /^\/tasks\/([^/]+)\/?$/;
 const ADMIN_TEAM_PATH = /^\/admin\/teams\/([^/]+)\/?$/;
 const TEAM_BOARD_PATH = /^\/teams\/([^/]+)\/?$/;
+// Packet 167 (DEC-62.6): the archived task lists. The address holds the ID only.
+const PROJECT_ARCHIVED_PATH = /^\/projects\/([^/]+)\/archived\/?$/;
+const TEAM_ARCHIVED_PATH = /^\/teams\/([^/]+)\/archived\/?$/;
 
 // A path with or without one trailing slash.
 function isPath(pathname: string, path: string): boolean {
@@ -105,6 +111,14 @@ export function parseRoute(pathname: string): Route {
   if (boardTeamId !== null) {
     return { name: "team-board", teamId: boardTeamId };
   }
+  const archivedProjectId = idOf(PROJECT_ARCHIVED_PATH, pathname);
+  if (archivedProjectId !== null) {
+    return { name: "project-archived", projectId: archivedProjectId };
+  }
+  const archivedTeamId = idOf(TEAM_ARCHIVED_PATH, pathname);
+  if (archivedTeamId !== null) {
+    return { name: "team-archived", teamId: archivedTeamId };
+  }
   return { name: "not-found" };
 }
 
@@ -134,6 +148,14 @@ export const ACCESS_HASH = "#project-access";
 
 export function teamBoardPath(teamId: string): string {
   return `${TEAM_BOARDS_PATH}/${teamId}`;
+}
+
+export function projectArchivedPath(projectId: string): string {
+  return `${projectPath(projectId)}/archived`;
+}
+
+export function teamArchivedPath(teamId: string): string {
+  return `${teamBoardPath(teamId)}/archived`;
 }
 
 export function taskPath(taskId: string): string {

@@ -273,7 +273,10 @@ async def project_board(
             build=project_cards(shown),
         )
     board_project = BoardProject(
-        id=row.id, display_id=f"{DISPLAY_PREFIX}{row.display_number}", name=row.name
+        id=row.id,
+        display_id=f"{DISPLAY_PREFIX}{row.display_number}",
+        name=row.name,
+        archived=row.archived,
     )
     return ProjectBoard(
         project=board_project,

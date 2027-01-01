@@ -314,7 +314,9 @@ test("an unknown stored column gives To Do", async () => {
   renderBoard();
   await screen.findByText("T-1");
   expect(selector().value).toBe("todo");
-  expect(document.body.innerHTML).not.toContain("archived");
+  // Packet 167: the header now links to "Archived tasks", so the check names the stored markup.
+  expect(document.body.innerHTML).not.toContain("<b>archived</b>");
+  expect(document.body.innerHTML).not.toContain("&lt;b&gt;archived");
 });
 
 // Adversarial: the choice of one project does not apply to another project.

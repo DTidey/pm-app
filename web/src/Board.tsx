@@ -90,9 +90,11 @@ import {
   TEAM_BOARDS_PATH,
   boardReturn,
   markBoardEntry,
+  projectArchivedPath,
   projectOverviewPath,
   replaceQuery,
   taskPath,
+  teamArchivedPath,
   teamBoardReturn,
 } from "./route";
 import { SortControl } from "./SortControl";
@@ -421,11 +423,23 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
             <Link to={projectOverviewPath(target.id)} navigate={navigate}>
               Project overview
             </Link>
+            {/* Packet 167 (DEC-62.6): the archived task list of the project. */}
+            {" "}
+            <Link to={projectArchivedPath(target.id)} navigate={navigate}>
+              Archived tasks
+            </Link>
           </>
         ) : (
-          <Link to={TEAM_BOARDS_PATH} navigate={navigate}>
-            All team boards
-          </Link>
+          <>
+            <Link to={TEAM_BOARDS_PATH} navigate={navigate}>
+              All team boards
+            </Link>
+            {/* Packet 167 (DEC-62.6): the archived task list of the team. */}
+            {" "}
+            <Link to={teamArchivedPath(target.id)} navigate={navigate}>
+              Archived tasks
+            </Link>
+          </>
         )}
       </p>
       {result === null && (
@@ -434,7 +448,7 @@ function BoardScreen(props: ScreenProps & { target: BoardTarget }) {
           <p>Loading.</p>
         </>
       )}
-      {result !== null && <BoardHeader result={result} kind={target.kind} />}
+      {result !== null && <BoardHeader result={result} kind={target.kind} navigate={navigate} />}
       {client !== null && shown !== null && (
         <LiveIndicator live={live} updatedAt={board.updatedAt} />
       )}
@@ -934,7 +948,13 @@ function useStableCardFields(fields: CardField[] | undefined): CardField[] {
 
 // KX-01: the page title and the scope label. KX-09: a failed load and denied access give
 // different messages.
-function BoardHeader({ result, kind }: { result: ApiResult<BoardView>; kind: BoardTarget["kind"] }) {
+interface BoardHeaderProps {
+  result: ApiResult<BoardView>;
+  kind: BoardTarget["kind"];
+  navigate: Navigate;
+}
+
+function BoardHeader({ result, kind, navigate }: BoardHeaderProps) {
   if (result.kind === "signed-out") {
     return null;
   }
@@ -948,6 +968,9 @@ function BoardHeader({ result, kind }: { result: ApiResult<BoardView>; kind: Boa
             : `${board.team.name} team board`}
         </h2>
         <p>Work you can access</p>
+        {"project" in board && board.project.archived === true && (
+          <ArchivedBoardNotice projectId={board.project.id} navigate={navigate} />
+        )}
       </>
     );
   }
@@ -965,5 +988,18 @@ function BoardHeader({ result, kind }: { result: ApiResult<BoardView>; kind: Boa
       <h2 id="board-heading" tabIndex={-1}>Board</h2>
       <p role="alert">{message}</p>
     </>
+  );
+}
+
+// Packet 167 (D-06, spec 147 section e): an active board uses Unarchived only, so the board of an
+// archived project has empty columns. The notice says why and links to the project page.
+function ArchivedBoardNotice({ projectId, navigate }: { projectId: string; navigate: Navigate }) {
+  return (
+    <p className="font-semibold">
+      Project archived. Its tasks are not on the board.{" "}
+      <Link to={projectOverviewPath(projectId)} navigate={navigate}>
+        Open the project page
+      </Link>
+    </p>
   );
 }
