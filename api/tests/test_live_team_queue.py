@@ -9,13 +9,15 @@ and decides only then. AC-27 rules 5 and 14, AT-84 and AT-100 (hidden bursts).
 from __future__ import annotations
 
 import uuid
+from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
 
-from access_support import World, value
+from access_support import LIMITS, World, value
 from admin_support import DATA, PLATFORM, send
 from pm.live.checks import Check
+from pm.live.connection import LiveConnection
 from pm.live.outqueue import (
     HARD_FRAMES,
     MAX_CHECKS_PER_FRAME,
@@ -24,8 +26,10 @@ from pm.live.outqueue import (
     OutQueue,
     Queued,
 )
+from pm.live.protocol import MessageGate, frame
 from pm.live.screen import screen_queue
-from pm.live.topics import Subscription, Topic, TopicKind
+from pm.live.stats import LiveStats
+from pm.live.topics import Subscription, Topic, TopicIndex, TopicKind
 from subscription_support import INTRANET, RESEARCH
 from task_support import insert_task
 
@@ -139,3 +143,63 @@ async def test_revocation_then_readable_frame(app: FastAPI, world: World, burst:
     assert [item.frame for item in queue] == [readable.frame]
     assert readable.revision == committed > screened_at
     assert sum(dropped) == burst
+
+
+# Packet 164 (AT-107, AC-29 rule 2): the I3-05 case above on a real connection, with the
+# production callbacks of `LiveConnection._screen_once()`. Without a burst, nothing is denied
+# and the readable frame stays. With the burst, the screen denies the hidden frames, so the board
+# is superseded: the readable frame is replaced by one standalone `view.refetch {sub}`. No
+# slow-client closure happens in either run
+@pytest.mark.parametrize("burst", [0, 600])
+async def test_revocation_then_readable_frame_supersedes(
+    app: FastAPI, world: World, burst: int
+) -> None:
+    admin = await world.browser(app, "admin")
+    contributor = world.users["contributor"]
+    body = {"user_id": str(contributor)}
+    assert (await send(admin, "POST", f"/api/v1/teams/{DATA}/memberships", body)).status == 201
+    by = world.users["admin"]
+    hidden = await insert_task(world.engine, DATA, RESEARCH, title="Hidden", created_by=by)
+    shown = await insert_task(world.engine, DATA, INTRANET, title="Shown", created_by=by)
+    screened_at = await _revision(world)
+    connection = LiveConnection(
+        cast(Any, None),
+        world.engine,
+        LIMITS,
+        uuid.uuid7(),
+        contributor,
+        LiveStats(),
+        MessageGate(),
+        topics=TopicIndex(),
+    )
+    subscription = Subscription("d", Topic(TopicKind.TEAM_BOARD, DATA), screened_at)
+    connection.open_subscription(subscription)
+    connection._queue.pop_front(1)  # `subscribed`
+    for n in range(burst):
+        item = _screened(subscription, n, hidden, screened_at)
+        assert connection.enqueue(item.frame, item.checks[0], subscription, revision=screened_at)
+    readable = _screened(subscription, burst, shown, screened_at)
+    check = Check(team_board=DATA, task=shown)
+    assert connection.enqueue(readable.frame, check, subscription, revision=screened_at)
+    path = f"/api/v1/teams/{PLATFORM}/memberships/{contributor}"
+    assert (await send(admin, "DELETE", path)).status == 204  # the revocation commits
+    await screen_queue(
+        world.engine,
+        contributor,
+        connection._queue,
+        connection.wanted,
+        connection._count_dropped,
+        connection._denied,
+        connection._decide_slow_client,
+        connection._supersede,
+    )
+    assert not connection.closing  # no slow-client closure
+    items = list(connection._queue)
+    if burst:
+        assert [(item.frame, item.superseding) for item in items] == [
+            (frame("view.refetch", sub="d"), True)
+        ]
+        assert connection._stats.frames_dropped == burst + 1
+    else:
+        assert [(item.frame, item.superseding) for item in items] == [(readable.frame, False)]
+        assert connection._stats.frames_dropped == 0

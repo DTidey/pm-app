@@ -294,12 +294,20 @@ class VisibilityChangedEntry(_HistoryEntry):
     to_visibility: Visibility
 
 
+class ArchiveChangedEntry(_HistoryEntry):
+    """Packet 166 (DEC-62.12): a project archive or restore. The entry holds the actor and the
+    time only."""
+
+    action: Literal["project.archived", "project.restored"]
+
+
 ProjectHistoryEntry = Annotated[
     ProjectEditedEntry
     | LifecycleChangedEntry
     | RagChangedEntry
     | GrantChangedEntry
-    | VisibilityChangedEntry,
+    | VisibilityChangedEntry
+    | ArchiveChangedEntry,
     Field(discriminator="action"),
 ]
 

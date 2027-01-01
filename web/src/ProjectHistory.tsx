@@ -260,6 +260,11 @@ function projectText(value: unknown): ReactNode {
       return `removed access from ${grantee(entry)}.`;
     case "project.visibility_changed":
       return `changed the visibility to ${VISIBILITY_LABELS[entry.to_visibility as Visibility]}.`;
+    // Packet 166 (DEC-62.12): the archive entries.
+    case "project.archived":
+      return "archived the project.";
+    case "project.restored":
+      return "restored the project.";
     default:
       return PROJECT_FALLBACK;
   }

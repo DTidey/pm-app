@@ -223,6 +223,10 @@ API_WRITE_ROUTES = {
     # (test_project_grants_api.py). The grant add shares its path with the grant list above.
     "/api/v1/projects/{project_id}/grants/{grant_id}",
     "/api/v1/projects/{project_id}/visibility",
+    # Packet 166: the project archive and restore. Viewers get 403 or 404
+    # (test_project_archive_api.py).
+    "/api/v1/projects/{project_id}/archive",
+    "/api/v1/projects/{project_id}/restore",
 }
 # The routes outside /api/v1. None of them reads a team table.
 OTHER_ROUTES = {

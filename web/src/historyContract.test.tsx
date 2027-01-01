@@ -31,6 +31,8 @@ const VALID: Record<HistoryView, [Fixture, string][]> = {
       { action: "project.visibility_changed", from_visibility: "organisation", to_visibility: "restricted" },
       "changed the visibility to Restricted.",
     ],
+    [{ action: "project.archived" }, "archived the project."],
+    [{ action: "project.restored" }, "restored the project."],
   ],
   "risk-issue": [
     [{ action: "risk_issue.created", kind: "risk", status: "open", responsible_person: null }, "created the risk with the status Open."],

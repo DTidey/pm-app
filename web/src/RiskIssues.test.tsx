@@ -660,7 +660,7 @@ test("AC1: Load more reads the next page", async () => {
 // "changed the project." and never fails
 test("AC6: an unknown project history action shows neutral text and never fails", async () => {
   const entries = [
-    { id: hid(52), occurred_at: "2027-01-08T10:00:00Z", actor: ACTOR, action: "project.archived" },
+    { id: hid(52), occurred_at: "2027-01-08T10:00:00Z", actor: ACTOR, action: "project.later_action" },
     { id: hid(51), occurred_at: "2027-01-07T10:00:00Z", actor: ACTOR, action: "project.edited" },
   ];
   stubApi({

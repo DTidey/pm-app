@@ -83,6 +83,10 @@ export const PROJECT_CONTRACTS: Record<string, Contract> = {
   "project.grant_added": GRANT,
   "project.grant_removed": GRANT,
   "project.visibility_changed": { keys: { from_visibility: known(VISIBILITY_LABELS), to_visibility: known(VISIBILITY_LABELS) } },
+  // Packet 166 (`ArchiveChangedEntry`, `ARCHIVE_ACTIONS` in `projects/history.py`): the keys of
+  // every entry only.
+  "project.archived": { keys: {} },
+  "project.restored": { keys: {} },
 };
 
 // A managed edit names exactly the fields of its changes (`_change` in `risks_issues/history.py`):

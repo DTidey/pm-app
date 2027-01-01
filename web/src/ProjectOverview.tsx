@@ -21,6 +21,8 @@
 // Packet 162 (spec 147 section b, I4-08): the risks and issues register for every reader, with the
 // unresolved counts. A `risks_issues` change reads the register and the project (the counts). A
 // `withdrawn` change names no record, so it reads the update lists, the register and the project.
+// Packet 166 (spec 147 section e, I4-12b): the archive and restore control for the owner and
+// administrators. An `archive` change reads the project again.
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -38,6 +40,7 @@ import { useLiveClient } from "./liveContext";
 import { ProjectEditForm } from "./ProjectEditForm";
 import { ProjectHistory } from "./ProjectHistory";
 import { RagSection } from "./ProjectRag";
+import { ProjectArchive } from "./ProjectArchive";
 import { type ProjectDetail, getProjectDetail } from "./projectsApi";
 import { ProjectUpdates } from "./ProjectUpdates";
 import { RiskIssueRegister } from "./RiskIssueRegister";
@@ -49,10 +52,11 @@ import type { ListSignal } from "./usePagedList";
 import type { UpdateSignal } from "./useUpdateList";
 
 // Packet 153: the change types that the page shows. Later packets add their own.
-const PAGE_CHANGES: ReadonlySet<string> = new Set(["detail", "counts", "updates", "withdrawn", "risks_issues"]);
+// Packet 166: `archive`, a project archive or restore.
+const PAGE_CHANGES: ReadonlySet<string> = new Set(["detail", "counts", "updates", "withdrawn", "risks_issues", "archive"]);
 // Packet 160: the change types that read the project again. The others read the update lists.
 // Packet 162: a risk/issue change reads the project too, for the unresolved counts.
-const PROJECT_CHANGES: readonly string[] = ["detail", "counts", "risks_issues", "withdrawn"];
+const PROJECT_CHANGES: readonly string[] = ["detail", "counts", "risks_issues", "withdrawn", "archive"];
 const UPDATE_CHANGES: readonly string[] = ["updates", "withdrawn"];
 const RISK_CHANGES: readonly string[] = ["risks_issues", "withdrawn"];
 
@@ -155,6 +159,17 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
     }
   };
 
+  // Packet 166: the answer of an archive or restore is the manager view, shown at once.
+  const onArchiveSaved = (saved: ProjectDetail | null, session: SessionHandle | null, message: string) => {
+    if (saved !== null) {
+      apply(saved);
+    }
+    setNotice(message);
+    if (isCurrentSession(session)) {
+      void reload("background");
+    }
+  };
+
   return (
     <section aria-labelledby="project-heading">
       <p className="flex flex-wrap gap-4">
@@ -201,6 +216,16 @@ export function ProjectOverview({ projectId, me, navigate, onSignedOut }: Projec
             onDenied={background}
             onSignedOut={onSignedOut}
           />
+          {/* AC-13, AT-38: only the manager view (the owner and administrators) shows the control. */}
+          {project.revision !== undefined && (
+            <ProjectArchive
+              project={project}
+              csrfToken={me.csrf_token}
+              onSaved={onArchiveSaved}
+              onStale={background}
+              onSignedOut={onSignedOut}
+            />
+          )}
           <div className="actions">
             {editable && !editing && (
               <Button
