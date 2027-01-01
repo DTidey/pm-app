@@ -80,9 +80,13 @@ AT cases: the test plan maps the 53 I4-13 child cases of `docs/acceptance/increm
 
 ## Checks
 
+All checks ran on `80da0ce7`, after the merge of `origin/main` `256d105d`. The last commit changes this draft only.
+
 - [x] `UV_NO_SYNC=1 make lint`: ruff, ruff format, mypy, import-linter, tsc and ESLint pass.
-- [x] `UV_NO_SYNC=1 make test` (full): pytest 6,335 passed and 3 failed in the first run. The 3 failures were 2 route inventory lists and 1 packet 166 count check under Include archived (DEC-62.7). After the fix, their files pass: 66 passed. Vitest 2,081 tests in 93 files pass. The web build and the no-eval check pass.
+- [x] `UV_NO_SYNC=1 make test` (full): pytest 6,384 passed with no failure. Vitest 2,139 tests in 94 files pass. The web build and the no-eval check pass.
 - [x] `UV_NO_SYNC=1 make security`: Bandit reports no issue. pip-audit and npm audit in `web/` and `e2e/` report no vulnerability.
-- [x] `UV_NO_SYNC=1 make changelog-check`: 21 fragment files and the Unreleased section pass.
-- [x] `flock /dev/shm/pm-e2e.lock make e2e-dev` (full): 159 passed. Both tests of `archive-views.spec.ts` passed. The 5 axe-core scans of this packet report 0 violations. The cleanup left no container, network, volume or image tag.
-- [x] `.github/scripts/validate_pr.py` with a fake event (base `origin/main` `1a806300`, head `HEAD`) prints "PR validation passed."
+- [x] `UV_NO_SYNC=1 make changelog-check`: 22 fragment files and the Unreleased section pass.
+- [x] `flock /dev/shm/pm-e2e.lock make e2e-dev` (full): 161 passed, 1 failed. Both tests of `archive-views.spec.ts` ran and passed, and their 5 axe-core scans report 0 violations.
+  - The failure was `at108-session-expiry.spec.ts`: the Dex sign-in text did not show within 20 seconds, while the full `make test` ran in parallel.
+  - The same test alone passed, with 38 passed including its dependencies. Each cleanup left no container, network, volume or image tag.
+- [x] `.github/scripts/validate_pr.py` with a fake event (base `origin/main` `256d105d`, head `HEAD`) prints "PR validation passed." on `80da0ce7` and on the final tip.
