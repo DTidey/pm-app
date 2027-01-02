@@ -67,8 +67,9 @@ class Subscription:
     # this inbox. None: its cutoff
     seen: int | None = None
     # Packet 100: the outbox position up to which field retirements and restores were decided for
-    # this task page or board. None: its cutoff. Separate from `seen`, which the inbox, comment and
-    # team board rules own.
+    # this task page or board. Packet 170: also the mark changes, and for a project page too.
+    # None: its cutoff. Separate from `seen`, which the inbox, comment, team board and project
+    # page rules own.
     fields_seen: int | None = None
 
     @property

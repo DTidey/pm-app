@@ -154,10 +154,14 @@ async def _bump(
     """AC-25 rule 20. The payload names the change only. AC-25 rule 8: a task field mark has no
     read effect, so no field ID or project goes into `access.changed`. Packet 100 (AC-29 rule 2):
     a retirement or a restore names the field and its "show on cards" flag at the change, so the
-    examination finds the views that showed it (`pm.live.field_affected`)."""
+    examination finds the views that showed it (`pm.live.field_affected`). Packet 170: so does
+    the mark change of an active project or risk/issue field. Round 3: a retirement or a restore
+    also carries the mark at the change, so a viewer gets no frame for a field it did not read."""
     change: dict[str, Any] = {"kind": kind}
     if row is not None:
         change |= {"field_id": str(row.id), "show_on_cards": bool(row.show_on_cards)}
+    if row is not None and kind in (enums.RETIRED_ACTION, enums.RESTORED_ACTION):
+        change["contributors_only"] = bool(row.contributors_only)
     await bump_disclosure_revision(connection, authority.events, change)
 
 
@@ -363,7 +367,12 @@ async def edit_field(
         details = {**_audit_base(row), "changes": audited}
         await _audit(connection, fresh, enums.CHANGED_ACTION, details)
         if "contributors_only" in changes:
-            await _bump(connection, authority, "field.contributors_only_changed")
+            # AC-25 rule 8. Packet 170 round 2: no view shows a retired field, so it is not named
+            shown = (
+                row.record_type != RecordType.TASK.value and row.state == FieldState.ACTIVE.value
+            )
+            named = row if shown else None
+            await _bump(connection, authority, "field.contributors_only_changed", named)
         if "show_on_cards" in changes and row.state == FieldState.ACTIVE.value:
             card_fields_changed(authority.events, team_boards=True)  # CF-06: every board
         return view_from_row(updated)

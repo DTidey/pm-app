@@ -15,6 +15,10 @@ can alter it, and `_Before.undo()` of `pm.live.affected` undoes both:
 A change that names no ID (for example `dev-seed`) is a change of the whole access state: it
 affects every project page. Any other change leaves the manager status as it was. A page that the
 user can no longer read closes instead (`topic_check()`, AC-27 rules 17 and 18).
+
+Packet 170 (AC-25 rule 8, AC-29 rule 2): a task field mark change names no ID either, but it is no
+whole-state change. It never alters the manager status, so it affects no project page.
+`pm.live.field_affected` decides the mark change of a project or risk/issue field.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from pm.live.affected import OWNER_CHANGED, _Before
 from pm.live.checks import ID_BATCH, batches
+from pm.live.field_affected import MARK_KIND
 from pm.live.set_checks import Pacer
 from pm.modules.projects.models import project
 from pm.policy.actions import ProjectRecord, is_manager
@@ -40,7 +45,7 @@ Case = tuple[Actor, int, uuid.UUID]
 
 
 def _whole_state(change: Change) -> bool:
-    return not set(change) - {"kind"}
+    return not set(change) - {"kind"} and change.get("kind") != MARK_KIND
 
 
 def _relevant(change: Change, actor: Actor, project_id: uuid.UUID) -> bool:
