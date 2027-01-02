@@ -70,3 +70,17 @@ services:
         read_only: true
         bind:
           create_host_path: false
+    # Packet 171: nginx ends an HTTP/2 connection after 1000 requests (keepalive_requests). At
+    # that GOAWAY, Chromium can fail a request that it starts in the same milliseconds with
+    # net::ERR_FAILED, with no retry. The Vite dev server sends about 200 module requests for
+    # each page load, so a test with several tabs passes 1000 requests in one connection, and a
+    # failed module request leaves a blank page. nginx.conf includes conf.d/*.conf in `http`.
+    configs:
+      - source: e2e-keepalive
+        target: /etc/nginx/conf.d/zz-e2e-keepalive.conf
+
+configs:
+  # More requests than any one browser context of the smoke test sends to one connection.
+  e2e-keepalive:
+    content: |
+      keepalive_requests 1000000;
