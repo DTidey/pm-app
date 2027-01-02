@@ -2,18 +2,19 @@
 // server checks every value. The screen never cuts a value to fit a limit (01 section 12.1): it
 // explains the refusal next to the control.
 import type { ApiResult } from "./api";
-import { FIELD_LIMITS, OPTIONS_MAX, OPTION_LABEL_MAX, UNIT_MAX, isSelect } from "./fieldLabels";
-import type { FieldTier, FieldType, SettingsInput } from "./fieldsApi";
+import { FIELD_LIMITS, OPTIONS_MAX, OPTION_LABEL_MAX, RECORD_NOUNS, UNIT_MAX, isSelect } from "./fieldLabels";
+import type { FieldTier, FieldType, RecordType, SettingsInput } from "./fieldsApi";
 
 export type FieldFailure = Exclude<ApiResult<unknown>, { kind: "ok" }>;
 
-const TIER_NAMES: Record<FieldTier, string> = {
-  organisation: "organisation task fields",
-  project: "project fields of this project",
-};
+// CF-11: the organisation set counts one record type. The project set counts the project custom
+// fields on tasks and on risks/issues together (spec 147 Decision 9).
+function setName(tier: FieldTier, recordType: RecordType): string {
+  return tier === "organisation" ? `organisation ${RECORD_NOUNS[recordType]} fields` : "project fields of this project";
+}
 
-export function limitMessage(tier: FieldTier): string {
-  return `The limit of ${FIELD_LIMITS[tier]} active ${TIER_NAMES[tier]} is reached. Retire a field first.`;
+export function limitMessage(tier: FieldTier, recordType: RecordType = "task"): string {
+  return `The limit of ${FIELD_LIMITS[tier]} active ${setName(tier, recordType)} is reached. Retire a field first.`;
 }
 
 const AUTHORITY: Record<FieldTier, string> = {
@@ -31,22 +32,22 @@ const CONFLICTS: Record<string, string> = {
   field_change_pending: FIELD_CHANGE_PENDING,
 };
 
-function conflictText(problem: string | null, tier: FieldTier): string {
+function conflictText(problem: string | null, tier: FieldTier, recordType: RecordType): string {
   if (problem === "field_limit_reached") {
-    return limitMessage(tier);
+    return limitMessage(tier, recordType);
   }
   return (problem !== null && CONFLICTS[problem]) || "The field changed. Check the list and try again.";
 }
 
 // A 401 ends the session elsewhere (onSignedOut), so it has no message here.
-export function fieldFailureMessage(result: FieldFailure, tier: FieldTier): string {
+export function fieldFailureMessage(result: FieldFailure, tier: FieldTier, recordType: RecordType = "task"): string {
   switch (result.kind) {
     case "forbidden":
       return AUTHORITY[tier];
     case "not-found":
       return "The field or the project was not found. Check the list and try again.";
     case "conflict":
-      return conflictText(result.problem, tier);
+      return conflictText(result.problem, tier, recordType);
     case "invalid":
       return result.items.map((item) => item.msg).join(" ") || "A value is not valid.";
     case "field-refused":
@@ -65,14 +66,14 @@ const PROMOTE_FORBIDDEN =
 
 // CF-14, CF-11: a promotion adds an organisation field, so the server checks the organisation
 // limit (AC-23 rule 4). It never applies the project limit or the project authority.
-export function promotionFailureMessage(result: FieldFailure): string {
+export function promotionFailureMessage(result: FieldFailure, recordType: RecordType = "task"): string {
   if (result.kind === "forbidden") {
     return PROMOTE_FORBIDDEN;
   }
   if (result.kind === "conflict" && result.problem === "revision_conflict") {
     return "The field changed after the preview. Check the new preview, then promote again.";
   }
-  return fieldFailureMessage(result, result.kind === "conflict" ? "organisation" : "project");
+  return fieldFailureMessage(result, result.kind === "conflict" ? "organisation" : "project", recordType);
 }
 
 function optionsMessage(options: SettingsInput["options"]): string | null {

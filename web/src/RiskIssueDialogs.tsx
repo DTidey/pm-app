@@ -4,6 +4,10 @@
 // with a reason and withdraw it with a reason in every project state. Administrators restore it.
 // An edit, a correction and a withdrawal send `If-Match`. After a `409 revision_conflict` the
 // input stays, and the `current` record of the answer becomes the base (CON-01).
+//
+// Packet 172 (spec 147 section f, CF-05): the create Dialog shows the organisation risk/issue
+// fields and the project custom fields on risks/issues (RecordCreateFields). An edit refused for
+// an empty required field names the field.
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -29,6 +33,7 @@ import {
   managedBody,
   rebaseDraft,
 } from "./riskDraft";
+import { RecordCreateFields, type RecordCreateState, useRecordCreateFields } from "./RecordCreateFields";
 import { ManagedFields, TextFields } from "./RiskIssueFields";
 import {
   RISK_REASON_MAX,
@@ -141,6 +146,7 @@ function DialogFields({ props, flow }: { props: RiskDialogProps; flow: RiskFlow 
         <ManagedFields {...group} projectId={projectId} onSignedOut={onSignedOut} />
       )}
       {(action === "create" || action === "correct") && <TextFields {...group} />}
+      {action === "create" && <RecordCreateFields idPrefix="risk-create-field" state={flow.fields} disabled={flow.pending} />}
       {action !== "create" && action !== "edit" && (
         <UpdateTextField
           id={`risk-${action}-reason`}
@@ -156,10 +162,16 @@ function DialogFields({ props, flow }: { props: RiskDialogProps; flow: RiskFlow 
   );
 }
 
-function send(props: RiskDialogProps, base: RiskIssueView | null, draft: RiskDraft): Promise<ApiResult<RiskIssueView | undefined>> {
+function send(
+  props: RiskDialogProps,
+  base: RiskIssueView | null,
+  draft: RiskDraft,
+  fields: RecordCreateState,
+): Promise<ApiResult<RiskIssueView | undefined>> {
   const { action, projectId, csrfToken } = props;
   if (action === "create") {
-    return createRiskIssue(projectId, createBody(draft), csrfToken);
+    const values = fields.values();
+    return createRiskIssue(projectId, { ...createBody(draft), ...(values === undefined ? {} : { custom_values: values }) }, csrfToken);
   }
   if (base === null) {
     return Promise.resolve({ kind: "failed" }); // every other action needs its record
@@ -189,6 +201,11 @@ function useMounted() {
 
 function useRiskFlow(props: RiskDialogProps) {
   const { action, record } = props;
+  const fields = useRecordCreateFields(
+    { recordType: "risk_issue", projectId: props.projectId },
+    props.onSignedOut,
+    action === "create",
+  );
   // CON-01: the base is the record at the opening. Only a 409 changes it: its `current` becomes the
   // base. After a 409 whose `current` is no record, the next shown revision becomes the base.
   const [base, setBaseState] = useState(record);
@@ -214,7 +231,8 @@ function useRiskFlow(props: RiskDialogProps) {
       return;
     }
     const local = draftErrors(action, draft, base);
-    if (Object.keys(local).length > 0) {
+    const fieldsReady = action !== "create" || fields.check();
+    if (Object.keys(local).length > 0 || !fieldsReady) {
       setErrors(local);
       return;
     }
@@ -223,20 +241,22 @@ function useRiskFlow(props: RiskDialogProps) {
     setErrors({});
     props.onStart();
     const session = currentSession();
-    const result = await send(props, base, draft);
+    const result = await send(props, base, draft, fields);
     pendingRef.current = false;
     if (!mounted.current) {
       return;
     }
     setPending(false);
-    applyAnswer(result, session, { props, setErrors, setBase, setConflicted });
+    applyAnswer(result, session, { props, base, fields, setErrors, setBase, setConflicted });
   };
 
-  return { base, draft, setDraft, errors, pending, save };
+  return { base, draft, setDraft, errors, pending, save, fields };
 }
 
 interface AnswerContext {
   props: RiskDialogProps;
+  base: RiskIssueView | null;
+  fields: RecordCreateState;
   setErrors: (errors: DraftErrors) => void;
   setBase: (base: RiskIssueView) => void;
   setConflicted: (conflicted: boolean) => void;
@@ -279,6 +299,12 @@ function refusalText(result: ApiResult<unknown>, create: boolean): string {
   return create ? "The risk or issue was not created. Try again." : "The change was not saved. Try again.";
 }
 
+// CF-05: the next ordinary edit of a risk/issue needs a value for each required field.
+function requiredFirst(base: RiskIssueView | null, key: string | undefined): string {
+  const label = base?.custom_values?.find((field) => field.key === key)?.label ?? "A required field";
+  return `${label} needs a value first. Set it in the fields of this risk or issue, then save again.`;
+}
+
 function applyAnswer(result: ApiResult<RiskIssueView | undefined>, session: SessionHandle | null, context: AnswerContext) {
   const { props, setErrors } = context;
   const create = props.action === "create";
@@ -299,6 +325,11 @@ function applyAnswer(result: ApiResult<RiskIssueView | undefined>, session: Sess
   } else if (result.kind === "forbidden") {
     setErrors({ form: [create ? "You cannot add a risk or issue to this project." : "You cannot change this risk or issue."] });
     props.onDenied();
+  } else if (result.kind === "field-refused" && create) {
+    const message = context.fields.refused(result.key, result.problem);
+    setErrors(message === null ? {} : { form: [message] });
+  } else if (result.kind === "field-refused" && result.problem === "field_value_not_valid") {
+    setErrors({ form: [requiredFirst(context.base, result.key)] });
   } else {
     setErrors({ form: [refusalText(result, create)] });
   }

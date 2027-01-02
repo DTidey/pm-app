@@ -1,6 +1,7 @@
 // Packet 013: Create project (PR-02 C fields that packet 012 accepts, AC-05).
 // Packet 154 (PR-02, PR-05): an optional first RAG rating. Not rated is the default and sends no
 // rating (DEC-62.11). A colour needs a reason, and the form sends both together.
+// Packet 172 (spec 147 section f, CF-05): the organisation project fields (RecordCreateFields).
 import { type FormEvent, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,9 @@ import {
 } from "./labels";
 import { type OnSignedOut, type SessionHandle, currentSession } from "./api";
 import { type Project, type ProjectCreateBody, RAG_REASON_MAX, createProject, textLength } from "./projectsApi";
+import { type NewRecord, RecordCreateFields, useRecordCreateFields } from "./RecordCreateFields";
+
+const NEW_PROJECT: NewRecord = { recordType: "project" };
 
 const FIELDS = ["name", "description", "start_date", "target_date", "priority", "visibility", "rag", "rag_reason"];
 
@@ -47,12 +51,13 @@ const INITIAL: Values = {
 
 // The optional fields go into the body only when they hold a value. The server applies the
 // defaults and checks every value.
-function bodyOf(values: Values): ProjectCreateBody {
+function bodyOf(values: Values, customValues: Record<string, unknown> | undefined): ProjectCreateBody {
   const body: ProjectCreateBody = {
     name: values.name,
     priority: values.priority,
     visibility: values.visibility,
   };
+  if (customValues !== undefined) body.custom_values = customValues;
   if (values.description !== "") body.description = values.description;
   if (values.start_date !== "") body.start_date = values.start_date;
   if (values.target_date !== "") body.target_date = values.target_date;
@@ -88,6 +93,7 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
   const [errors, setErrors] = useState<FieldErrors>({});
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
+  const fields = useRecordCreateFields(NEW_PROJECT, onSignedOut);
 
   const set = <K extends keyof Values>(key: K, value: Values[K]) =>
     setValues((current) => ({ ...current, [key]: value }));
@@ -98,7 +104,8 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
       return;
     }
     const local = ragErrors(values);
-    if (Object.keys(local).length > 0) {
+    const fieldsReady = fields.check();
+    if (Object.keys(local).length > 0 || !fieldsReady) {
       setErrors(local);
       return;
     }
@@ -106,7 +113,7 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
     setPending(true);
     setErrors({});
     const session = currentSession();
-    const result = await createProject(bodyOf(values), csrfToken);
+    const result = await createProject(bodyOf(values, fields.values()), csrfToken);
     pendingRef.current = false;
     setPending(false);
     if (result.kind === "ok") {
@@ -115,6 +122,9 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
       onSignedOut(result.reason);
     } else if (result.kind === "invalid") {
       setErrors(fieldErrors(result.items, FIELDS));
+    } else if (result.kind === "field-refused") {
+      const message = fields.refused(result.key, result.problem);
+      setErrors(message === null ? {} : { [FORM_LEVEL]: [message] });
     } else if (result.kind === "forbidden") {
       setErrors({ [FORM_LEVEL]: ["You cannot create a project."] });
     } else {
@@ -202,6 +212,7 @@ export function ProjectForm({ csrfToken, onCreated, onCancel, onSignedOut }: Pro
         <FieldError id="project-visibility-error" messages={errors.visibility} />
       </div>
       <RagFields values={values} errors={errors} set={set} />
+      <RecordCreateFields idPrefix="project-create-field" state={fields} disabled={pending} />
       <div className="actions">
         {/* Packet 105 (spec 063 item 1): inactive, not disabled, during the create, so the focused
             button keeps the focus. The submit ignores a second press (pendingRef). */}

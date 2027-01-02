@@ -6,13 +6,16 @@
 import { type ApiResult, type Interaction, requestJson } from "./api";
 
 // Packet 168 (AC-26 rule 8): `projectRecordId` is the project record itself, `riskIssueId` a
-// published risk/issue.
+// published risk/issue. Packet 172: `newProject` is a new project, `newRiskIssueIn` a new
+// risk/issue of that project (packet 163 routes).
 export type PickerRecord =
   | { taskId: string }
   | { projectId: string }
   | { operational: true }
   | { projectRecordId: string }
-  | { riskIssueId: string };
+  | { riskIssueId: string }
+  | { newProject: true }
+  | { newRiskIssueIn: string };
 
 export interface PersonCandidate {
   id: string;
@@ -37,6 +40,12 @@ function recordQuery(record: PickerRecord): string {
   }
   if ("riskIssueId" in record) {
     return `risk_issue_id=${encodeURIComponent(record.riskIssueId)}`;
+  }
+  if ("newProject" in record) {
+    return "record_type=project";
+  }
+  if ("newRiskIssueIn" in record) {
+    return `record_type=risk_issue&project_id=${encodeURIComponent(record.newRiskIssueIn)}`;
   }
   return "record_type=task";
 }

@@ -132,6 +132,13 @@ interface ProjectEditFormProps {
   onSignedOut: OnSignedOut;
 }
 
+// Packet 172 (CF-05): the next ordinary edit of a project needs a value for each required field.
+// The edit form holds no field value, so the refusal names the field to set first.
+export function requiredFirst(project: ProjectDetail, key: string | undefined): string {
+  const label = project.custom_values?.find((field) => field.key === key)?.label ?? "A required field";
+  return `${label} needs a value first. Set it in the fields of this project, then save again.`;
+}
+
 export function ProjectEditForm(props: ProjectEditFormProps) {
   const { project, csrfToken, onSaved, onStale, onCancel, onSignedOut } = props;
   const [base, setBase] = useState(project);
@@ -212,6 +219,8 @@ export function ProjectEditForm(props: ProjectEditFormProps) {
       }
       setErrors({ [FORM_LEVEL]: [STALE_MESSAGES[result.kind]] });
       onStale();
+    } else if (result.kind === "field-refused" && result.problem === "field_value_not_valid") {
+      setErrors({ [FORM_LEVEL]: [requiredFirst(project, result.key)] });
     } else {
       setErrors({ [FORM_LEVEL]: ["The save failed. Try again."] });
     }

@@ -24,13 +24,23 @@ import {
   limitMessage,
   settingsMessage,
 } from "./fieldMessages";
-import { type FieldDefinition, type FieldTier, type FieldType, type Send, createField, editField } from "./fieldsApi";
+import {
+  type FieldDefinition,
+  type FieldTier,
+  type FieldType,
+  type RecordType,
+  type Send,
+  createField,
+  editField,
+} from "./fieldsApi";
 
 const FIELDS = ["label", "help_text", "type", "settings"];
 const SUBMIT = "submit";
 
 export interface FieldFormProps {
   tier: FieldTier;
+  // Packet 172: the record type of a new field. An edit keeps the record type of its field.
+  recordType: RecordType;
   projectId: string | null;
   // Edit mode when a field is given, else create mode.
   field?: FieldDefinition;
@@ -43,7 +53,7 @@ export interface FieldFormProps {
   onPendingChange: (pending: boolean) => void;
 }
 
-function errorsOf(result: FieldFailure, draft: FieldDraft, tier: FieldTier): FieldErrors {
+function errorsOf(result: FieldFailure, draft: FieldDraft, tier: FieldTier, recordType: RecordType): FieldErrors {
   if (result.kind === "invalid") {
     return fieldErrors(result.items, FIELDS);
   }
@@ -54,20 +64,20 @@ function errorsOf(result: FieldFailure, draft: FieldDraft, tier: FieldTier): Fie
     return { settings: [OPTION_REMOVAL_MESSAGE] };
   }
   if (result.kind === "conflict" && result.problem === "field_limit_reached") {
-    return { [SUBMIT]: [limitMessage(tier)] };
+    return { [SUBMIT]: [limitMessage(tier, recordType)] };
   }
   return { [FORM_LEVEL]: [fieldFailureMessage(result, tier)] };
 }
 
 // The save of the form: one request at a time, then the server answer.
 function useFieldSubmit(props: FieldFormProps, draft: FieldDraft) {
-  const { tier, projectId, field, send, csrfToken, onSaved, onSignedOut, onPendingChange } = props;
+  const { tier, recordType, projectId, field, send, csrfToken, onSaved, onSignedOut, onPendingChange } = props;
   const [errors, setErrors] = useState<FieldErrors>({});
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
   const request = () =>
     field === undefined
-      ? createField(send, createBody(draft, tier, projectId), csrfToken)
+      ? createField(send, createBody(draft, tier, recordType, projectId), csrfToken)
       : editField(send, field, editBody(field, draft), csrfToken);
   const setBusy = (busy: boolean) => {
     pendingRef.current = busy;
@@ -89,14 +99,14 @@ function useFieldSubmit(props: FieldFormProps, draft: FieldDraft) {
     } else if (result.kind === "signed-out") {
       onSignedOut(result.reason);
     } else {
-      setErrors(errorsOf(result, draft, tier));
+      setErrors(errorsOf(result, draft, tier, recordType));
     }
   };
   return { errors, pending, submit };
 }
 
 export function FieldForm(props: FieldFormProps) {
-  const { tier, field, onCancel } = props;
+  const { tier, recordType, field, onCancel } = props;
   const [draft, setDraft] = useState<FieldDraft>(() => draftOf(field));
   const { errors, pending, submit } = useFieldSubmit(props, draft);
   const prefix = field === undefined ? `${tier}-field-create` : `${tier}-field-edit`;
@@ -109,7 +119,13 @@ export function FieldForm(props: FieldFormProps) {
       <FieldError id={`${prefix}-error`} messages={errors[FORM_LEVEL]} />
       <FieldBasics prefix={prefix} draft={draft} editing={field !== undefined} errors={errors} onChange={update} />
       <FieldTypeSettings prefix={prefix} draft={draft} editing={field !== undefined} errors={errors.settings} onChange={update} />
-      <FieldFlagControls prefix={prefix} tier={tier} draft={draft} onChange={update} />
+      <FieldFlagControls
+        prefix={prefix}
+        tier={tier}
+        recordType={field?.record_type ?? recordType}
+        draft={draft}
+        onChange={update}
+      />
       <FieldError id={`${prefix}-submit-error`} messages={errors[SUBMIT]} />
       <div className="actions">
         <Button type="submit" disabled={pending} {...describedBy(`${prefix}-submit-error`, errors[SUBMIT])}>

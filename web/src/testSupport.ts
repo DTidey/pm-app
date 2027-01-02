@@ -120,7 +120,14 @@ const PROJECT_UPDATES = /^GET \/api\/v1\/projects\/[^/?]+\/updates(\?.*)?$/;
 // route gets no risk/issue.
 const PROJECT_RISKS = /^GET \/api\/v1\/projects\/[^/?]+\/risks-issues(\?.*)?$/;
 
+// Packet 172: the create forms of projects and risks/issues read their active fields. A test that
+// does not name the route gets no field.
+const RECORD_CREATE_FIELDS = /^GET \/api\/v1\/fields\?record_type=(project|risk_issue)(&project_id=[^&]+)?&state=active$/;
+
 function defaultHandler(key: string): Handler | undefined {
+  if (RECORD_CREATE_FIELDS.test(key)) {
+    return () => json({ items: [], card_field_keys: null });
+  }
   if (key === UNREAD_COUNT) {
     return () => json({ unread: 0 });
   }
