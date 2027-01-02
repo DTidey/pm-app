@@ -517,6 +517,23 @@
     color: var(--color-muted-foreground);
   }
 
+  /* Packet 172 (AT-76): the set field values of a project list row */
+  .project-row-fields {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0;
+    font-size: 0.8125rem;
+  }
+
+  .project-row-fields dt {
+    color: var(--color-muted-foreground);
+  }
+
+  .project-row-fields dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
   .field-value {
     overflow-wrap: anywhere;
     white-space: pre-wrap;

@@ -1,5 +1,5 @@
 // Packet 099: the state of the field form and the request bodies that it sends (packet 084).
-import { isSelect } from "./fieldLabels";
+import { isSelect, offersCards, offersRequired } from "./fieldLabels";
 import type {
   Cardinality,
   FieldCreateBody,
@@ -8,6 +8,7 @@ import type {
   FieldTier,
   FieldType,
   OptionColour,
+  RecordType,
   SettingsInput,
 } from "./fieldsApi";
 
@@ -27,6 +28,7 @@ export interface FieldDraft {
   decimalPlaces: number;
   unit: string;
   cardinality: Cardinality;
+  requiredOnCreate: boolean;
   showOnCards: boolean;
   contributorsOnly: boolean;
   showInSummary: boolean;
@@ -49,6 +51,7 @@ export function draftOf(field: FieldDefinition | undefined): FieldDraft {
     decimalPlaces: settings.decimal_places ?? 0,
     unit: settings.unit ?? "",
     cardinality: settings.cardinality ?? "single",
+    requiredOnCreate: field?.required_on_create ?? false,
     showOnCards: field?.show_on_cards ?? false,
     contributorsOnly: field?.contributors_only ?? false,
     showInSummary: field?.show_in_summary ?? false,
@@ -68,17 +71,23 @@ export function settingsOf(draft: FieldDraft): SettingsInput {
   return draft.type === "person" ? { cardinality: draft.cardinality } : {};
 }
 
-// CF-06: only organisation fields have "show on cards". The project chooses its card fields.
-// CF-05: no field on tasks is required at creation, so the form never sends that flag.
-export function createBody(draft: FieldDraft, tier: FieldTier, projectId: string | null): FieldCreateBody {
+// CF-06: only organisation task fields have "show on cards". The project chooses its card fields.
+// CF-05: only organisation project and risk/issue fields are required when created (packet 172).
+export function createBody(
+  draft: FieldDraft,
+  tier: FieldTier,
+  recordType: RecordType,
+  projectId: string | null,
+): FieldCreateBody {
   return {
-    record_type: "task",
+    record_type: recordType,
     ...(projectId === null ? {} : { project_id: projectId }),
     label: draft.label,
     ...(draft.helpText === "" ? {} : { help_text: draft.helpText }),
     type: draft.type,
     settings: settingsOf(draft),
-    ...(tier === "organisation" ? { show_on_cards: draft.showOnCards } : {}),
+    ...(offersRequired(tier, recordType) ? { required_on_create: draft.requiredOnCreate } : {}),
+    ...(offersCards(tier, recordType) ? { show_on_cards: draft.showOnCards } : {}),
     contributors_only: draft.contributorsOnly,
     show_in_summary: draft.showInSummary,
   };
@@ -109,7 +118,10 @@ export function editBody(field: FieldDefinition, draft: FieldDraft): FieldEditBo
   if (settingsChanged(field, draft)) {
     body.settings = settingsOf(draft);
   }
-  if (field.tier === "organisation" && draft.showOnCards !== field.show_on_cards) {
+  if (offersRequired(field.tier, field.record_type) && draft.requiredOnCreate !== field.required_on_create) {
+    body.required_on_create = draft.requiredOnCreate;
+  }
+  if (offersCards(field.tier, field.record_type) && draft.showOnCards !== field.show_on_cards) {
     body.show_on_cards = draft.showOnCards;
   }
   if (draft.contributorsOnly !== field.contributors_only) {

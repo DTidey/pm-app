@@ -22,6 +22,8 @@ export type FieldType =
   | "url";
 
 export type FieldTier = "organisation" | "project";
+// Packet 172 (CF-02): the record types of a field. A project custom field never targets `project`.
+export type RecordType = "task" | "project" | "risk_issue";
 export type FieldState = "active" | "retired";
 export type Cardinality = "single" | "multiple";
 
@@ -74,7 +76,7 @@ export interface FieldDefinition {
   id: string;
   key: string;
   tier: FieldTier;
-  record_type: "task";
+  record_type: RecordType;
   project_id: string | null;
   label: string;
   help_text: string | null;
@@ -91,6 +93,7 @@ export interface FieldDefinition {
 }
 
 export interface FieldFlags {
+  required_on_create?: boolean;
   show_on_cards?: boolean;
   contributors_only?: boolean;
   show_in_summary?: boolean;
@@ -111,7 +114,7 @@ export interface SettingsInput {
 }
 
 export interface FieldCreateBody extends FieldFlags {
-  record_type: "task";
+  record_type: RecordType;
   project_id?: string;
   label: string;
   help_text?: string;
@@ -148,22 +151,24 @@ export type Send = <T>(path: string, options: RequestOptions) => Promise<ApiResu
 
 const FIELDS_PATH = "/api/v1/fields";
 
-function listPath(state: FieldState, projectId: string | null): string {
+function listPath(recordType: RecordType, state: FieldState, projectId: string | null): string {
   const project = projectId === null ? "" : `&project_id=${encodeURIComponent(projectId)}`;
-  return `${FIELDS_PATH}?record_type=task${project}&state=${state}`;
+  return `${FIELDS_PATH}?record_type=${recordType}${project}&state=${state}`;
 }
 
 // The active and the retired fields of one tier. Retired fields come only to the defining
 // authority (01 section 6.2). Both reads belong to the session of the first (packet 051).
+// Packet 172: of one record type.
 export async function loadFieldSet(
   send: Send,
   tier: FieldTier,
+  recordType: RecordType,
   projectId: string | null,
   interaction: Interaction,
 ): Promise<ApiResult<FieldSet>> {
   const session = currentSession();
   const read = (state: FieldState) =>
-    inSession(session, () => send<FieldListBody>(listPath(state, projectId), { interaction }));
+    inSession(session, () => send<FieldListBody>(listPath(recordType, state, projectId), { interaction }));
   const active = await read("active");
   if (active.kind !== "ok") {
     return active;

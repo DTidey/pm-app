@@ -8,9 +8,9 @@ import { Button } from "@/components/ui/button";
 import { type Interaction, type Me, type OnSignedOut, type SessionHandle, isCurrentSession } from "./api";
 import { type FieldAction, FieldActionDialog, type FieldActionKind } from "./FieldActionDialog";
 import { FieldForm } from "./FieldForm";
-import { changeActive } from "./fieldLabels";
+import { RECORD_NOUNS, changeActive } from "./fieldLabels";
 import { fieldFailureMessage } from "./fieldMessages";
-import { type FieldDefinition, type FieldSet, type FieldTier, type Send, loadFieldSet } from "./fieldsApi";
+import { type FieldDefinition, type FieldSet, type FieldTier, type RecordType, type Send, loadFieldSet } from "./fieldsApi";
 import { FieldTable } from "./FieldTable";
 import { useApiData } from "./useApiData";
 import { useChangePoll } from "./useChangePoll";
@@ -20,6 +20,8 @@ type Panel = { id: number } & ({ kind: "none" } | { kind: "create" } | { kind: "
 
 export interface FieldManagerProps {
   tier: FieldTier;
+  // Packet 172 (CF-02): the record type of the listed fields.
+  recordType: RecordType;
   projectId: string | null;
   send: Send;
   me: Me;
@@ -37,7 +39,14 @@ function anyChangeActive(set: FieldSet): boolean {
   return [...set.active, ...set.retired].some(changeActive);
 }
 
-const LIST_NAMES: Record<FieldTier, string> = { organisation: "organisation fields", project: "project fields" };
+// The task lists keep their packet 099 names. Packet 172: the other lists name the record type.
+function listName(tier: FieldTier, recordType: RecordType): string {
+  const base = tier === "organisation" ? "organisation" : "project";
+  if (recordType === "task") {
+    return `${base} fields`;
+  }
+  return tier === "organisation" ? `${base} ${RECORD_NOUNS[recordType]} fields` : `${base} fields on risks/issues`;
+}
 
 // The open form, the open Dialog and the notice of one field list.
 function usePanels(reload: (interaction: Interaction) => Promise<void>) {
@@ -72,8 +81,11 @@ function usePanels(reload: (interaction: Interaction) => Promise<void>) {
 type Panels = ReturnType<typeof usePanels>;
 
 export function FieldManager(props: FieldManagerProps) {
-  const { tier, projectId, send, me, onSignedOut, extra, level = 3 } = props;
-  const load = useCallback((interaction: Interaction) => loadFieldSet(send, tier, projectId, interaction), [send, tier, projectId]);
+  const { tier, recordType, projectId, send, me, onSignedOut, extra, level = 3 } = props;
+  const load = useCallback(
+    (interaction: Interaction) => loadFieldSet(send, tier, recordType, projectId, interaction),
+    [send, tier, recordType, projectId],
+  );
   const { result, reload } = useApiData(load, onSignedOut);
   const panels = usePanels(reload);
   useChangePoll(result?.kind === "ok" && anyChangeActive(result.data), () => reload("background"));
@@ -91,11 +103,12 @@ export function FieldManager(props: FieldManagerProps) {
       <OpenPanels {...props} panels={panels} />
       {result === null && <p>Loading.</p>}
       {result !== null && result.kind !== "ok" && result.kind !== "signed-out" && (
-        <p role="alert">The fields could not be loaded. {fieldFailureMessage(result, tier)}</p>
+        <p role="alert">The fields could not be loaded. {fieldFailureMessage(result, tier, recordType)}</p>
       )}
       {result?.kind === "ok" && (
         <FieldLists
           tier={tier}
+          recordType={recordType}
           level={level}
           set={result.data}
           busy={panels.busy}
@@ -110,7 +123,8 @@ export function FieldManager(props: FieldManagerProps) {
 }
 
 // The open field form and the open confirmation Dialog.
-function OpenPanels({ tier, projectId, send, me, onSignedOut, heading, panels }: FieldManagerProps & { panels: Panels }) {
+function OpenPanels(props: FieldManagerProps & { panels: Panels }) {
+  const { tier, recordType, projectId, send, me, onSignedOut, heading, panels } = props;
   const { panel, action, trigger } = panels;
   return (
     <>
@@ -118,6 +132,7 @@ function OpenPanels({ tier, projectId, send, me, onSignedOut, heading, panels }:
         <FieldForm
           key={panel.id}
           tier={tier}
+          recordType={recordType}
           projectId={projectId}
           field={panel.kind === "edit" ? panel.field : undefined}
           send={send}
@@ -152,6 +167,7 @@ function OpenPanels({ tier, projectId, send, me, onSignedOut, heading, panels }:
 
 interface FieldListsProps {
   tier: FieldTier;
+  recordType: RecordType;
   level: 3 | 4;
   set: FieldSet;
   busy: boolean;
@@ -160,10 +176,11 @@ interface FieldListsProps {
   onAction: (kind: FieldActionKind, field: FieldDefinition, trigger: HTMLElement) => void;
 }
 
-function FieldLists({ tier, level, set, busy, canPromote, onEdit, onAction }: FieldListsProps) {
+function FieldLists({ tier, recordType, level, set, busy, canPromote, onEdit, onAction }: FieldListsProps) {
   const Heading = level === 4 ? "h4" : "h3";
-  const cardKeys = tier === "project" ? new Set(set.cardFieldKeys) : null;
-  const name = LIST_NAMES[tier];
+  // CF-06: the card choice of a project holds task fields only.
+  const cardKeys = tier === "project" && recordType === "task" ? new Set(set.cardFieldKeys) : null;
+  const name = listName(tier, recordType);
   const common = { cardKeys, busy, onEdit, onAction };
   return (
     <>

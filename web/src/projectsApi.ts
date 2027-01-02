@@ -22,6 +22,9 @@ export interface Project {
   task_counts: TaskCounts;
   // Packet 167 (D-06): shown as "Project archived" under the other scopes. Optional for fixtures.
   archived?: boolean;
+  // Packet 168 (AT-76): the readable organisation project fields with their values. Optional for
+  // older fixtures.
+  custom_values?: RecordFieldValue[];
 }
 
 export interface ProjectPage {
@@ -40,6 +43,8 @@ export interface ProjectCreateBody {
   // Packet 154 (PR-02, PR-05): an optional first rating with its reason, both or neither.
   rag?: Exclude<RagRating, "not_rated">;
   rag_reason?: string;
+  // Packet 172 (CF-05): the values of the organisation project fields, by key.
+  custom_values?: Record<string, unknown>;
 }
 
 export function listProjects(interaction: Interaction): Promise<ApiResult<ProjectPage>> {

@@ -118,6 +118,8 @@ export interface RiskIssueCreateBody {
   status: RiskStatus;
   responsible_person_id?: string;
   action_notes?: string;
+  // Packet 172 (CF-05): the values of the organisation and project risk/issue fields, by key.
+  custom_values?: Record<string, unknown>;
 }
 
 export function createRiskIssue(

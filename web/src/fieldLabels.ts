@@ -7,6 +7,7 @@ import type {
   FieldTier,
   FieldType,
   OptionColour,
+  RecordType,
 } from "./fieldsApi";
 
 export const TYPE_LABELS: Record<FieldType, string> = {
@@ -43,6 +44,24 @@ export const OPTION_LABEL_MAX = 100;
 export const UNIT_MAX = 20;
 export const DECIMAL_PLACES_MAX = 6;
 
+// Packet 172 (CF-02): the record type in a choice, and as a noun in a sentence.
+export const RECORD_TYPE_LABELS: Record<RecordType, string> = {
+  task: "Tasks",
+  project: "Projects",
+  risk_issue: "Risks and issues",
+};
+export const RECORD_NOUNS: Record<RecordType, string> = { task: "task", project: "project", risk_issue: "risk/issue" };
+
+// CF-05 (DEC-52.11): only an organisation field on projects or risks/issues can be required when
+// created. CF-06: only an organisation task field has "show on cards".
+export function offersRequired(tier: FieldTier, recordType: RecordType): boolean {
+  return tier === "organisation" && recordType !== "task";
+}
+
+export function offersCards(tier: FieldTier, recordType: RecordType): boolean {
+  return tier === "organisation" && recordType === "task";
+}
+
 export function isSelect(type: FieldType): boolean {
   return type === "single_select" || type === "multi_select";
 }
@@ -64,6 +83,9 @@ export function typeSummary(field: FieldDefinition): string {
 // the project choice of a project field (CF-06).
 export function flagNames(field: FieldDefinition, showOnCards: boolean): string[] {
   const names: string[] = [];
+  if (field.required_on_create) {
+    names.push("Required when created");
+  }
   if (showOnCards) {
     names.push("Show on cards");
   }

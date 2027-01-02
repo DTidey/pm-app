@@ -145,5 +145,7 @@ export default defineConfig({
     { name: "archive-views", testMatch: "archive-views.spec.ts", dependencies: ["sign-in"] },
     // Packet 168 (I4-15b): custom values on the project page and on a risk/issue, with axe scans.
     { name: "record-values", testMatch: "record-values.spec.ts", dependencies: ["sign-in"] },
+    // Packet 172 (I4-16b): the project and risk/issue field screens, AT-56 and AT-76, with axe scans.
+    { name: "record-field-screens", testMatch: "record-field-screens.spec.ts", dependencies: ["sign-in"] },
   ],
 });

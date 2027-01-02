@@ -20,13 +20,14 @@ import {
   type FieldDefinition,
   type FieldTier,
   type PromotionPreview,
+  type RecordType,
   type Send,
   promoteField,
   readPromotion,
   restoreField,
   retireField,
 } from "./fieldsApi";
-import { FIELD_LIMITS } from "./fieldLabels";
+import { FIELD_LIMITS, RECORD_NOUNS } from "./fieldLabels";
 import { OptionChip } from "./FieldOptions";
 
 export type FieldActionKind = "retire" | "restore" | "promote";
@@ -66,14 +67,15 @@ const DONE: Record<FieldActionKind, (label: string) => string> = {
   promote: (label) => `Field ${label} is now an organisation field.`,
 };
 
-function description(kind: FieldActionKind, label: string): string {
+// Packet 172 (CF-14): a promotion keeps the record type, so the text names it.
+function description(kind: FieldActionKind, label: string, recordType: RecordType): string {
   if (kind === "retire") {
     return `${label} leaves forms, cards and filters. Its stored values stay, and you can restore it later.`;
   }
   if (kind === "restore") {
     return `${label} shows again on forms, cards and filters, with its stored values.`;
   }
-  return `${label} becomes an organisation task field. Its key and its stored values stay.`;
+  return `${label} becomes an organisation ${RECORD_NOUNS[recordType]} field. Its key and its stored values stay.`;
 }
 
 export function FieldActionDialog(props: FieldActionDialogProps) {
@@ -85,7 +87,7 @@ export function FieldActionDialog(props: FieldActionDialogProps) {
       <DialogContent showCloseButton={false} finalFocus={() => returnFocus(flow.done.current) ?? true}>
         <DialogHeader>
           <DialogTitle>{TITLES[kind]}</DialogTitle>
-          <DialogDescription>{description(kind, field.label)}</DialogDescription>
+          <DialogDescription>{description(kind, field.label, field.record_type)}</DialogDescription>
         </DialogHeader>
         {kind === "promote" && <PromotionDetails preview={flow.preview} loading={flow.loading} />}
         {flow.alert !== "" && <p role="alert">{flow.alert}</p>}
@@ -116,9 +118,9 @@ function usePreview(props: FieldActionDialogProps, setAlert: (text: string) => v
       onSignedOut(result.reason);
     } else {
       setPreview(null);
-      setAlert(promotionFailureMessage(result));
+      setAlert(promotionFailureMessage(result, action.field.record_type));
     }
-  }, [send, action.field.id, onSignedOut, setAlert]);
+  }, [send, action.field.id, action.field.record_type, onSignedOut, setAlert]);
   useEffect(() => {
     if (action.kind === "promote") {
       void load();
@@ -162,7 +164,12 @@ function useActionFlow(props: FieldActionDialogProps) {
       onSignedOut(result.reason);
     } else {
       // A retire or a restore checks the tier of the field. A promotion checks the organisation.
-      setAlert(action.kind === "promote" ? promotionFailureMessage(result) : fieldFailureMessage(result, tier));
+      const recordType = action.field.record_type;
+      setAlert(
+        action.kind === "promote"
+          ? promotionFailureMessage(result, recordType)
+          : fieldFailureMessage(result, tier, recordType),
+      );
       if (result.kind === "conflict" && result.problem === "revision_conflict" && action.kind === "promote") {
         void load();
       }
@@ -180,6 +187,7 @@ function PromotionDetails({ preview, loading }: { preview: PromotionPreview | nu
   }
   const options = preview.field.settings.options ?? [];
   const limit = FIELD_LIMITS.organisation;
+  const noun = RECORD_NOUNS[preview.field.record_type];
   return (
     <div className="promotion-preview">
       <p>{preview.statement}</p>
@@ -194,10 +202,10 @@ function PromotionDetails({ preview, loading }: { preview: PromotionPreview | nu
         </ul>
       )}
       <p>
-        Active organisation task fields: {preview.active_organisation_fields} of {limit}.
+        Active organisation {noun} fields: {preview.active_organisation_fields} of {limit}.
       </p>
       {preview.limit_reached && (
-        <p role="alert">The limit of {limit} active organisation task fields is reached. Retire an organisation field first.</p>
+        <p role="alert">The limit of {limit} active organisation {noun} fields is reached. Retire an organisation field first.</p>
       )}
     </div>
   );
