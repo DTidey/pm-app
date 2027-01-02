@@ -56,6 +56,7 @@ The make targets are:
 | `make sync` | Installs the locked dependencies (`uv sync --locked` and `npm ci` in `web/`) |
 | `make lint` | Runs `ruff check`, `ruff format --check`, mypy (strict, `api/`), `tsc --noEmit` and ESLint (`web/`) |
 | `make test` | Runs pytest and Vitest, builds the web bundle, and fails if the bundle uses `eval` |
+| `make test-shard` | Runs one pytest shard of the `CI` workflow, for example `make test-shard SHARD=1 SHARDS=4`. Refer to "CI test shards" |
 | `make security` | Runs Bandit on `.github/scripts` and `api/src`, and pip-audit on the locked dependencies of every dependency group. Runs `npm audit` on the web runtime dependencies and the `e2e/` lock file |
 | `make precommit` | Runs the pre-commit hooks on every file |
 | `make dev-certs` | Writes the local HTTPS certificate into `.dev-certs/` with mkcert. Refer to "Local stack" |
@@ -70,6 +71,31 @@ make sync
 make lint
 make test
 make security
+```
+
+## CI test shards
+
+The `CI` workflow runs these jobs in parallel (packet 169):
+
+| Job | What it does |
+|---|---|
+| `checks` | Runs the PR validator on pull requests, `make lint` and `make security` |
+| `pytest (1)` to `pytest (4)` | Each job runs one shard with `make test-shard`, against its own PostgreSQL 17 test container |
+| `web` | Runs Vitest, builds the web bundle and runs the `eval` check |
+| `test` | Waits for the other jobs. It fails unless every other job passed. It is the required check |
+
+The full suite runs on every pull request and on every push to `main`. The shards only divide the work.
+
+- `.github/scripts/test_shards.py` splits the test files of the pytest `testpaths` by file. The split is deterministic.
+- The timing table `.github/scripts/shard_timings.json` holds the seconds of each file. The script uses it to balance the shards. A new file gets the median time of the table.
+- The files that use the `images` fixture stay in one shard. Only that shard builds the application image.
+- `tests/test_shard_split.py` checks that every collected test file is in exactly one shard.
+
+To refresh the timing table after large test changes, run the full suite with a JUnit report, then rewrite the table:
+
+```bash
+uv run pytest --junitxml=/tmp/junit.xml
+uv run python .github/scripts/test_shards.py --timings-from /tmp/junit.xml
 ```
 
 ## ADR-0008 validation spike
