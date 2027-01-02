@@ -54,8 +54,11 @@ PAYLOAD_KEYS: dict[str, frozenset[str]] = {
             "from_team_id",
             "to_team_id",
             "tasks",  # packet 087: the scope records of a bulk team change
-            "field_id",  # packet 100: the field of a retirement or a restore
+            # Packet 100: the field of a retirement or a restore. Packet 170: also of the mark
+            # change of a project or risk/issue field
+            "field_id",
             "show_on_cards",  # packet 100: its "show on cards" flag at the change
+            "contributors_only",  # packet 170: the mark of a retired or restored field
             "from_user_id",  # packet 165: the former owner of an owner transfer
             "to_user_id",  # packet 165: the new owner of an owner transfer
         }

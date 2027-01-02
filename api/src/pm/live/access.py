@@ -37,11 +37,13 @@ open task page or board that stays readable only when that view showed the field
 
 Packet 153 (spec 147 section h): a project page subscription closes when the user no longer
 reads the project (`topic_check()`, AC-27 rules 17 and 18). Its queued `project.changed` frames
-drain first, each with its own check. The project page shows no task field, so a field
-retirement leaves it alone. Packet 165 (spec 147 section d): a project page that stays readable
-gets `view.refetch {sub}` when a role change or an owner transfer changed whether the user
-manages the project, so the client purges the RAG history and the grant list (AC-29 rules 1 and
-2, `pm.live.project_affected`).
+drain first, each with its own check. Packet 170: a project page shows project and risk/issue
+fields, so it joins the field rule. A retirement or a restore of such a field refetches the pages
+that showed it. A "Contributors only" mark change refetches only the pages of Portfolio viewers,
+and a viewer gets no frame for a field that is already marked. Packet 165 (spec 147 section d):
+a project page that stays readable gets `view.refetch {sub}` when a role change or an owner
+transfer changed whether the user manages the project, so the client purges the RAG history and
+the grant list (AC-29 rules 1 and 2, `pm.live.project_affected`).
 
 Fail closed (AC-27 rule 18, P 5 seconds, round 2 finding 5): the deadline is absolute, 4 seconds
 after the start of the last confirmed tick. Every read and examination is bounded by it. When it
@@ -362,7 +364,8 @@ class _Decision:
         inboxes: list[tuple[Entry, Actor]] = []
         pages: list[tuple[Entry, Actor]] = []  # packet 077: task pages of users who are not admins
         teams: list[tuple[Entry, Actor]] = []  # packet 081: team boards that stay readable
-        views: list[Entry] = []  # packet 100: task pages and boards that stay readable
+        # Packet 100: task pages and boards that stay readable. Packet 170: project pages too
+        views: list[tuple[Entry, Actor]] = []
         projects: list[tuple[Entry, Actor]] = []  # packet 165: project pages that stay readable
         for (entry, actor), readable in zip(checked, allowed, strict=True):
             await pacer.step()
@@ -378,12 +381,12 @@ class _Decision:
                 self._lower(subscription.examined_up_to)
                 inboxes.append((entry, actor))
                 continue
+            views.append((entry, actor))
+            self._lower(subscription.fields_examined_up_to)
             if kind is TopicKind.PROJECT:  # packet 165: the manager values of the page
                 self._lower(subscription.examined_up_to)
                 projects.append((entry, actor))
                 continue
-            views.append(entry)
-            self._lower(subscription.fields_examined_up_to)
             if kind is TopicKind.TASK and not actor.is_administrator:
                 self._lower(subscription.examined_up_to)
                 pages.append((entry, actor))
@@ -415,48 +418,52 @@ class _Decision:
         inboxes: list[tuple[Entry, Actor]],
         pages: list[tuple[Entry, Actor]],
         teams: list[tuple[Entry, Actor]],
-        views: list[Entry],
+        views: list[tuple[Entry, Actor]],
         projects: list[tuple[Entry, Actor]],
         result: Examination,
         pacer: Pacer,
     ) -> None:
         """Packet 165 (split from examine()): the refetch rules, in this order, each for the
-        subscriptions that stay readable."""
+        subscriptions that stay readable. Packet 170: the field rule runs last, so a project page
+        that the manager rule refetches gets no second frame."""
         if inboxes:
             await self._refetches(inboxes, result, pacer)
         if pages:
             await self._comment_refetches(pages, result, pacer)
         if teams:
             await self._team_refetches(teams, result, pacer)
-        if views:
-            await self._field_refetches(views, result, pacer)
         if projects:
             await self._project_refetches(projects, result, pacer)
+        if views:
+            await self._field_refetches(views, result, pacer)
 
     def _lower(self, position: int) -> None:
         """Packet 100: the first read of the changes starts at the lowest position of all rules."""
         self.lowest = position if self.lowest is None else min(self.lowest, position)
 
-    async def _field_refetches(self, views: list[Entry], result: Examination, pacer: Pacer) -> None:
+    async def _field_refetches(
+        self, views: list[tuple[Entry, Actor]], result: Examination, pacer: Pacer
+    ) -> None:
         """Packet 100 (AC-29 rule 2): the task pages and boards that showed a field that retired
         or returned after the position up to which the fields of each view were examined. A view
         that another rule refetches gets no second frame. The changes come from the one read of
-        the examination (`_changes_after()`)."""
-        low = views[0][1].fields_examined_up_to
-        for entry in views:
+        the examination (`_changes_after()`). Packet 170: also the project pages, and the
+        "Contributors only" changes of project and risk/issue fields for a Portfolio viewer."""
+        low = views[0][0][1].fields_examined_up_to
+        for entry, _actor in views:
             await pacer.step()
             low = min(low, entry[1].fields_examined_up_to)
         changes = await self._changes_after(low)
         positions = [pos for pos, _payload in changes]
-        cases: list[tuple[Topic, int]] = []
+        cases: list[tuple[Topic, int, bool]] = []
         pending: list[Entry] = []
-        for entry in views:
+        for entry, actor in views:
             await pacer.step()
             result.fields_seen.append((entry[1], self.highest))
             start = bisect.bisect_right(positions, entry[1].fields_examined_up_to)
             if start < len(changes):
                 pending.append(entry)
-                cases.append((entry[1].topic, start))
+                cases.append((entry[1].topic, start, actor.is_contributor))
         if not cases:
             return
         payloads = [payload for _pos, payload in changes]
