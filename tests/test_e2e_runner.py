@@ -322,6 +322,17 @@ def test_e2e_compose_model(e2e_model: dict, tmp_path: Path) -> None:
     assert all(service["image"].endswith(f":e2e-{RUN_ID}") for service in _built(services))
 
 
+# Packet 171 AC1: only the e2e proxy keeps one HTTP/2 connection for more than the 1000 requests
+# of the nginx default, so no GOAWAY falls inside a page load of a test.
+def test_e2e_proxy_keeps_connections_past_default_request_limit(e2e_model: dict) -> None:
+    (config,) = e2e_model["services"]["proxy-dev"]["configs"]
+    assert config["target"] == "/etc/nginx/conf.d/zz-e2e-keepalive.conf"
+    content = e2e_model["configs"][config["source"]]["content"]
+    assert content.strip() == "keepalive_requests 1000000;"
+    assert "keepalive_requests" not in (ROOT / "deploy/nginx/nginx.conf").read_text("utf-8")
+    assert "configs" not in json.dumps(e2e_model["services"]["api-dev"])
+
+
 # Packet 108 (AC5): throwaway data, so the E2E server runs without durability.
 E2E_NON_DURABLE_OPTIONS = (
     "fsync=off",
